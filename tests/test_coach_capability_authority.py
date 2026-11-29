@@ -318,7 +318,11 @@ def test_direct_apply_is_closed_without_an_approved_direct_apply_disclosure(monk
     assert not caps.direct_apply_allowed(authority)  # still needs the approval list
     monkeypatch.setattr(caps, "APPROVED_VERSIONS",
                         MappingProxyType({caps.TRAINING_PLAN_WRITE: frozenset({CAP_VERSION})}))
-    assert caps.direct_apply_allowed(authority)
+    # Founder confirm-all (#547 c7255836571 F2): closed even when both lists hold it.
+    assert caps.CONFIRM_ALL_PLAN_MUTATIONS is True
+    assert not caps.direct_apply_allowed(authority)
+    monkeypatch.setattr(caps, "CONFIRM_ALL_PLAN_MUTATIONS", False)
+    assert caps.direct_apply_allowed(authority)  # the underlying rule, unchanged
 
 
 def test_changed_document_leaves_reports_exact_leaves_from_the_stored_plan():

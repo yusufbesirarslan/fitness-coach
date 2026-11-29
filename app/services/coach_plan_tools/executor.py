@@ -521,13 +521,36 @@ def stored_training_capability(user_id, pending):
 
 
 def training_plan_read_authorized(user_id):
+    """Whether the saved Training Plan READ (B1) is open for this turn.
+
+    Final legal delta (#547 c7255836571 F2): the saved plan is read only under
+    the SEPARATE combined Coach Training READ/WRITE capability
+    (``coach.training_plan_edit``), captured for this Coach operation at its
+    generation, in addition to the r2 Coach read categories. The r2 grant
+    alone never opens it. Closed in this source (no approved capability
+    version), so the tool is neither published nor executed. Ordinary r2
+    chat, the current-workout context and permitted history are unaffected.
+    """
     coach_privacy.assert_principal(user_id)
-    return ai_consent.authorize_coach_read(
-        user_id, "training_history", "fitness_preferences", "tool_results")
+    if not ai_consent.authorize_coach_read(
+            user_id, "training_history", "fitness_preferences", "tool_results"):
+        return False
+    return _training_read_capability(user_id) is not None
+
+
+def _training_read_capability(user_id):
+    capability = training_write_authority(user_id)
+    return capability if isinstance(capability, ai_consent.CapabilityAuthority) else None
 
 
 def execute_plan_read(user_id):
-    """Read the plan under current D1 authority and settle the read transaction."""
+    """Read the plan under current D1 authority and settle the read transaction.
+
+    Saved-plan content is published to the model only after a publication-time
+    recheck of the turn's Training capability (``authorize_capabilities``): a
+    withdrawal acknowledged during the read raises ``ConsentDenied`` (the
+    turn ends) and never forwards plan content.
+    """
     from .plan_read import ERROR_PLAN_UNREADABLE, READ_PLAN_TOOL, read_current_training_plan
 
     if not training_plan_read_authorized(user_id):
@@ -544,6 +567,12 @@ def execute_plan_read(user_id):
                        "error": ERROR_PLAN_UNREADABLE}
         finally:
             _settle_transaction()
+        # Same rule as the saved Nutrition Plan READ: a refused recheck ends
+        # the turn (ConsentDenied propagates); content is never published.
+        capability = _training_read_capability(user_id)
+        if capability is None:
+            raise ai_consent.ConsentDenied("AI_CAPABILITY_CONSENT_REQUIRED")
+        ai_consent.authorize_capabilities(capability)
     _log(READ_PLAN_TOOL, _outcome_of(payload))
     return payload
 

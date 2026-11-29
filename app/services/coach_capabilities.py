@@ -72,6 +72,14 @@ DIRECT_APPLY_VERSIONS = frozenset()
 # Versioned server-owned low-impact rule (see coach_plan_policy.decisions).
 RISK_POLICY_VERSION = "coach-risk-v1"
 
+# Founder confirm-all (#547 c7255836571 F2, c7258476396 F6): for the first
+# public release EVERY Coach saved-plan mutation keeps preview + explicit
+# confirmation, including the reversible one-exercise ±1 set rule. While True
+# no direct-apply authority can open, whatever ``DIRECT_APPLY_VERSIONS`` or
+# ``APPROVED_VERSIONS`` hold. A code constant: no env/config/request channel;
+# changing it is a separate founder decision with its own approved disclosure.
+CONFIRM_ALL_PLAN_MUTATIONS = True
+
 
 def spec(capability):
     return SPECS.get(capability) if isinstance(capability, str) else None
@@ -117,7 +125,12 @@ def grant_open(policy):
 
 
 def direct_apply_allowed(authority):
-    """Low-impact direct apply needs an approved disclosure that says so."""
+    """Low-impact direct apply needs an approved disclosure that says so.
+
+    Never while ``CONFIRM_ALL_PLAN_MUTATIONS`` (the first-public policy).
+    """
+    if CONFIRM_ALL_PLAN_MUTATIONS:
+        return False
     from app.services import ai_consent
     return bool(isinstance(authority, ai_consent.CapabilityAuthority)
                 and authority.capability == TRAINING_PLAN_WRITE
