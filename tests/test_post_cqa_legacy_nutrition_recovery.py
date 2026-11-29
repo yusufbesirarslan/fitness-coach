@@ -302,3 +302,20 @@ def test_enforcement_off_with_ledger_on_binds_no_row_for_any_key(app, native, be
         assert receipt(native, headers, LEGACY_KEY) == "UNKNOWN"
     # Pre-existing posture: nothing is metered or deduplicated for any key.
     assert rows(owner) == [] and len(ledger["generator"].calls) == 2
+
+
+def test_a_pre_reservation_409_with_unknown_is_not_a_release_signal(native, bearer, ledger):
+    from app.models import UserSession
+    user = ledger["account"]("f1-target-409")
+    owner, headers = user.id, bearer(user)
+    ledger["consent"]["granted"].add(owner)
+    UserSession.query.filter_by(user_id=owner).delete()
+    db.session.commit()
+    refused = generate(native, headers, LEGACY_KEY, NEW_INPUT)
+    assert (refused.status_code, code(refused)) == (409, "NUTRITION_TARGET_REQUIRED")
+    # Answered before reservation: the key is still not-yet-bound, so UNKNOWN
+    # here is NOT the IDEMPOTENCY_CONFLICT release case; the client keeps it.
+    assert receipt(native, headers, LEGACY_KEY) == "UNKNOWN" and rows(owner) == []
+    set_target(owner)
+    assert generate(native, headers, LEGACY_KEY, NEW_INPUT).status_code == 200
+    assert len(ledger["generator"].calls) == 1 and len(rows(owner)) == 1
