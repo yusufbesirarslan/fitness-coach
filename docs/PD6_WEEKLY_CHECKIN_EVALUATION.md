@@ -162,8 +162,8 @@ The W1/W2 tip `b7d2e9f4a1c3` precedes PD5 `c8e1f3a5b702`,
 which precedes PD6 `e6a4b91d702c`, the W3 lane head. The accepted composed
 lineage (final isolated integration #573) continues
 `e6a4b91d702c → 6e25ecb68c09` (product analytics) `→ f14209ba73c6`
-(retention coverage and the dedicated PD6 allowance accounting). The single
-Alembic head is `f14209ba73c6`. The worker uses the
+(retention coverage and the dedicated PD6 allowance accounting) `→ 47742cf2ff11`
+(Model L persistence, inactive). The single Alembic head is `47742cf2ff11`. The worker uses the
 standard metered physical-attempt boundary, with no Coach tool-loop opener
 reservation. The canonical check-in writer owns body weight and calorie
 targets. The worker persists only the review operation and result.

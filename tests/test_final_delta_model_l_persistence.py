@@ -420,3 +420,47 @@ def test_capture_stays_off(app):
     from app.services.product_analytics import FLAG
     assert app.config.get(FLAG) in (False, None, 0, "0")
     assert L.MODEL_L_AVAILABLE is False and L.MODEL_L_EVENTS == frozenset()
+
+
+# --- review P3 hardening ------------------------------------------------------------
+
+
+def test_upgrade_refuses_a_table_with_drifted_nullability(tmp_path):
+    engine = sa.create_engine(f"sqlite:///{tmp_path / 'nullable.db'}")
+    try:
+        with engine.begin() as connection:
+            connection.execute(sa.text("CREATE TABLE user (id INTEGER PRIMARY KEY)"))
+            connection.execute(sa.text(
+                f"CREATE TABLE {TABLE} (user_id INTEGER NOT NULL PRIMARY KEY REFERENCES user(id) "
+                "ON DELETE CASCADE, objected_at DATETIME, objection_cleared_at DATETIME, "
+                "notice_version VARCHAR(40), notice_effective_at DATETIME, revision INTEGER, "
+                "updated_at DATETIME NOT NULL, "
+                "CONSTRAINT ck_product_analytics_preference_revision CHECK (revision >= 1), "
+                "CONSTRAINT ck_product_analytics_preference_notice CHECK "
+                "((notice_version IS NULL) = (notice_effective_at IS NULL)))"))
+            with pytest.raises(RuntimeError, match="schema mismatch"):
+                _run(connection, _migration().upgrade)
+    finally:
+        engine.dispose()
+
+
+def test_an_aware_event_time_refuses_instead_of_raising(model_l_open):
+    from datetime import timezone
+    owner = L.OwnerState(False, NOTICE, T0, False)
+    aware = (T0 + timedelta(days=1)).replace(tzinfo=timezone.utc)
+    assert L.decide(EVENT, owner, occurred_at=aware, source="server",
+                    raw_retention_days=60) == L.RETROACTIVE
+
+
+def test_unreadable_state_rolls_back_the_session(app, owner, monkeypatch):
+    rolled = []
+    def broken(*_a, **_k):
+        raise sa.exc.OperationalError("SELECT", {}, Exception("down"))
+    monkeypatch.setattr(P, "current", broken)
+    monkeypatch.setattr(db.session, "rollback", lambda: rolled.append(True))
+    assert P.owner_state(owner.id, erasure_pending=False) is None and rolled == [True]
+
+
+def test_a_missing_owner_is_an_integrity_error_not_a_conflict(app):
+    with pytest.raises(sa.exc.IntegrityError):
+        P.object_to_analytics(987654, now=T0)

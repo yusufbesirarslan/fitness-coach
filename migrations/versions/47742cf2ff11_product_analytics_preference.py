@@ -33,6 +33,7 @@ expand_contract = "expand"
 TABLE = "product_analytics_preference"
 _COLUMNS = {"user_id", "objected_at", "objection_cleared_at", "notice_version",
             "notice_effective_at", "revision", "updated_at"}
+_NOT_NULL = {"user_id", "revision", "updated_at"}
 _CHECKS = {"ck_product_analytics_preference_revision",
            "ck_product_analytics_preference_notice"}
 
@@ -61,13 +62,16 @@ def upgrade():
     if not sa.inspect(bind).has_table(TABLE):
         _create()
     inspector = sa.inspect(bind)
-    columns = {column["name"] for column in inspector.get_columns(TABLE)}
+    reflected = {column["name"]: column for column in inspector.get_columns(TABLE)}
+    columns = set(reflected)
     primary = inspector.get_pk_constraint(TABLE).get("constrained_columns")
     checks = {item["name"] for item in inspector.get_check_constraints(TABLE)}
     foreign = [(item["referred_table"], item["constrained_columns"],
                 (item.get("options") or {}).get("ondelete"))
                for item in inspector.get_foreign_keys(TABLE)]
     if (columns != _COLUMNS or primary != ["user_id"] or not _CHECKS <= checks
+            or any(reflected[name]["nullable"] != (name not in _NOT_NULL) for name in columns)
+            or reflected["notice_version"]["type"].length != 40
             or [(table, cols, (ondelete or "").upper()) for table, cols, ondelete in foreign]
             != [("user", ["user_id"], "CASCADE")]):
         raise RuntimeError(f"{TABLE} schema mismatch")

@@ -183,8 +183,9 @@ def _coach_unavailable():
         503, True, retry_after=user_retry_after())
     if (coach_plan_tools.plan_changed_this_turn()
             or coach_plan_tools.proposal_created_this_turn()):
-        # Never a retryable answer once a plan tool committed or staged a
-        # proposal: the allowance layer's typed refusal stays (#547 F-TCQA-01).
+        # Unmarked after a committed plan tool or staged proposal: the
+        # allowance layer's typed refusal replaces this answer exactly as on
+        # the #577 base (F-TCQA-01 does not change that path).
         return response
     # With ledger + premium enforcement ON this keeps the same answer when the
     # turn's only refusal was a spend-guard window (#547 F-TCQA-01).

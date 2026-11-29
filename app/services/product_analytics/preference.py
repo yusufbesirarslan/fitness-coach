@@ -103,6 +103,8 @@ def _write(user_id, change, expected_revision, now):
                 db.session.commit()
                 return view(fresh)
             except IntegrityError:
+                if _attempt:
+                    raise  # still no row after a retry: not a race (e.g. no such owner)
                 continue  # a concurrent first write won; lock theirs and re-decide
         raise PreferenceConflict(None)
     except Exception:
@@ -159,6 +161,7 @@ def owner_state(user_id, *, erasure_pending):
     try:
         row = current(user_id)
     except SQLAlchemyError:
+        db.session.rollback()  # never leave the caller in an aborted transaction
         return None
     if row is None:
         return model_l.OwnerState(objected=False, notice_version=None,

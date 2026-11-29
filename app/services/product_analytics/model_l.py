@@ -100,7 +100,9 @@ def decide(event, owner, *, occurred_at, source, raw_retention_days, model_c_gra
     if (MODEL_L_NOTICE_VERSION is None or owner.notice_version != MODEL_L_NOTICE_VERSION
             or not isinstance(owner.notice_effective_at, datetime)):
         return NOTICE_NOT_EFFECTIVE
-    if not isinstance(occurred_at, datetime) or occurred_at < owner.notice_effective_at:
+    if (not isinstance(occurred_at, datetime)
+            or (occurred_at.tzinfo is None) != (owner.notice_effective_at.tzinfo is None)
+            or occurred_at < owner.notice_effective_at):
         return RETROACTIVE
     if owner.erasure_pending is not False:
         return ERASURE_PENDING

@@ -50,7 +50,7 @@ It does not reuse `product_analytics_consent`. That table is Model C's opt-in au
 
 ## Data migration behaviour
 
-- The upgrade creates one empty table, or verifies an existing one on create_all-first boots. The verifier checks exact columns, the PK, both CHECKs and the CASCADE FK, and refuses on any mismatch.
+- The upgrade creates one empty table, or verifies an existing one on create_all-first boots. The verifier checks the exact column set and nullability, the `notice_version` length, the PK, both CHECK names and the CASCADE FK, and refuses on any mismatch. It does not compare every column type.
 - There is no backfill. No existing grant or opt-out is read or rewritten.
 - The downgrade takes `ACCESS EXCLUSIVE` on PostgreSQL and refuses if any row exists, because an objection must never be lost.
 - Expand/contract gate: `expand`, PASS (76 revisions). The R6 forward chain now ends at `47742cf2ff11`.
