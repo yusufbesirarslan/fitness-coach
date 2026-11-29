@@ -29,7 +29,6 @@ import pytest
 from flask import g
 
 from ai_allowance_support import enable_subscriptions, premium_row
-from consent_projection_support import allow_synthetic_authority
 from app.extensions import db
 from app.models import AiAllowanceBucket, AiUsageReservation, NutritionPlan
 from app.services import ai, ai_consent
@@ -53,7 +52,7 @@ NEW_INPUT = {"proteins": ["Yumurta"], "carbs": ["Pirinç"], "fats": ["Zeytinyağ
 
 
 @pytest.fixture
-def ledger(app, make_user, monkeypatch, no_provider):
+def ledger(app, make_user, monkeypatch, no_provider, synthetic_ai_layer):
     app.config.update(
         AI_PREMIUM_ALLOWANCE_ENFORCEMENT_ENABLED=True, AI_ALLOWANCE_LEDGER_ENABLED=True,
         AI_TRAINING_ALLOWANCE_ENFORCEMENT_ENABLED=True,
@@ -63,9 +62,9 @@ def ledger(app, make_user, monkeypatch, no_provider):
             starter_eligible_from=datetime(2026, 1, 1, tzinfo=timezone.utc),
             premium=ScopePolicy("WEEKLY", {f: 5 for f in SUPPORTED_FEATURES}, 1)))
     enable_subscriptions(app, monkeypatch)
-    # Provider-layer isolation only; the operation capture and publication
-    # decisions below are the switch this module exercises.
-    allow_synthetic_authority(monkeypatch, app)
+    # ``synthetic_ai_layer`` (the named D1 test seam) isolates the provider
+    # layer only; the operation capture and publication decisions below are
+    # the switch this module exercises.
     consent = {"granted": set(), "withdraw_during_generation": False}
 
     def begin(owner, feature, *route):
