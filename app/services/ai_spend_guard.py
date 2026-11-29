@@ -41,6 +41,7 @@ coach soft error) without another provider call. The message never states
 which ceiling or threshold was hit.
 """
 import logging
+import math
 import os
 import threading
 import time
@@ -127,12 +128,18 @@ class AISpendLimitExceeded(BlockingConcurrencyLimit):
 
     `scope` ("user" | "global") and `provider_class` are for logs and metrics
     only; the message is deliberately identical for every ceiling.
+
+    `retry_after` (#547 F-CQA-05) is set ONLY for a refusal by one of the
+    account's OWN windows: whole seconds until that window's fixed bucket
+    rolls over (never a guess). Global, feature, backend and identity
+    refusals leave it None: their reopening is not knowable per account.
     """
 
-    def __init__(self, scope, provider_class):
+    def __init__(self, scope, provider_class, retry_after=None):
         super().__init__("AI capacity temporarily unavailable")
         self.scope = scope
         self.provider_class = provider_class
+        self.retry_after = retry_after
 
 
 # ── Subject (whose budget a call spends) ────────────────────────────────────
@@ -344,7 +351,7 @@ class _RedisUnavailable(Exception):
 
 
 def _redis_admit(client, planned):
-    """Return the scope that rejects the call, or None when admitted."""
+    """Return the planned entry that rejects the call, or None when admitted."""
     try:
         pipe = client.pipeline(transaction=True)
         for key, _limit, ttl, _scope in planned:
@@ -364,7 +371,7 @@ def _redis_admit(client, planned):
             except Exception:
                 # Left over-counted until the window rolls: only ever stricter.
                 _log.warning("[AI-SPEND] compensation failed; counters over-count until window end")
-            return scope
+            return (_key, limit, _ttl, scope)
     return None
 
 
@@ -380,9 +387,9 @@ def _local_admit(planned, now):
             for key in list(_local_counts):
                 if ":".join(key.rsplit(":", 2)[-2:]) not in current:
                     del _local_counts[key]
-        for key, limit, _ttl, scope in planned:
+        for key, limit, ttl, scope in planned:
             if _local_counts.get(key, 0) + 1 > limit:
-                return scope
+                return (key, limit, ttl, scope)
         for key, _limit, _ttl, _scope in planned:
             _local_counts[key] = _local_counts.get(key, 0) + 1
     return None
@@ -433,20 +440,75 @@ def charge(provider, feature=None):
         planned = [(key, max(1, limit - (reserve - 1)), ttl, scope)
                    for key, limit, ttl, scope in planned]
     client = _get_redis()
-    rejected = None
+    entry = None
     if client is not None:
         try:
-            rejected = _redis_admit(client, planned)
+            entry = _redis_admit(client, planned)
         except _RedisUnavailable:
             _warn_redis_degraded()
-            rejected = "backend"
+            entry = _BACKEND_REFUSAL
     elif feature == "coach_weekly_review":
-        rejected = "backend"
+        entry = _BACKEND_REFUSAL
     else:
-        rejected = _local_admit(planned, now)
-    if rejected is not None:
+        entry = _local_admit(planned, now)
+    if entry is not None:
+        rejected = entry[3]
+        retry_after = _own_window_retry_after(entry, now)
         _record_rejection(rejected, cls, provider, subject)
-        raise AISpendLimitExceeded(rejected, cls)
+        _note_user_retry_after(retry_after)
+        raise AISpendLimitExceeded(rejected, cls, retry_after=retry_after)
+
+
+# A refusal with no window behind it (Redis unavailable, no physical budget).
+_BACKEND_REFUSAL = (None, 0, None, "backend")
+_USER_RETRY_AFTER_KEY = "axisai.ai_spend.user_retry_after"
+
+
+def _own_window_retry_after(entry, now):
+    """Seconds until the rejecting account window rolls over, else None.
+
+    Only ``scope == "user"``: those keys are fixed buckets (``_bucket``) whose
+    length is recoverable from the key's TTL, so the reopening instant is a
+    fact, not an estimate. The ceiling and the count are never exposed.
+    """
+    _key, _limit, ttl, scope = entry
+    if scope != "user" or type(ttl) is not int:
+        return None
+    window = ttl - _KEY_TTL_GRACE_SECONDS
+    if window not in _WINDOW_SECONDS.values():
+        return None
+    boundary = (int(now // window) + 1) * window
+    return max(1, math.ceil(boundary - now))
+
+
+def _note_user_retry_after(retry_after):
+    """Expose an own-window refusal to THIS request's transport.
+
+    Stored in the request's own WSGI environ (strictly per request; Flask
+    ``g`` belongs to the app context, which can outlive one request). Threads
+    without a request context (streaming producer, joined workers) record
+    nothing: the transport then sends no Retry-After, which is always safe.
+    """
+    if retry_after is None:
+        return
+    try:
+        from flask import has_request_context, request
+        if not has_request_context():
+            return
+        previous = request.environ.get(_USER_RETRY_AFTER_KEY)
+        request.environ[_USER_RETRY_AFTER_KEY] = (
+            retry_after if previous is None else max(previous, retry_after))
+    except Exception:
+        pass
+
+
+def user_retry_after():
+    """The largest own-window Retry-After refused in this request, or None."""
+    try:
+        from flask import has_request_context, request
+        return request.environ.get(_USER_RETRY_AFTER_KEY) if has_request_context() else None
+    except Exception:
+        return None
 
 
 def _reset_local_for_tests():

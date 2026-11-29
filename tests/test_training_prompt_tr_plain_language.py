@@ -49,6 +49,8 @@ SYNTHETIC_IDS = (
 )
 SAFETY_INJURIES = "kifoz, bel fıtığı"
 LEGACY_NOTE = "RPE 7, kontrollü tempo"
+# #547 F-FQA-07: the English example note is English (was LEGACY_NOTE).
+EN_NOTE = "RPE 7, move with control, don't rush"
 
 
 def _features(injuries="Hiçbiri"):
@@ -152,8 +154,19 @@ def test_english_prompt_keeps_its_rule_and_example_note(injuries):
     assert _lang_rule(prompt) == (
         "6. İçerik dili: ENGLISH; ama gun ve tip kanonik Türkçe kalacak; "
         "exercise_id opak kimliktir, çevrilmez.")
-    assert _example_note(prompt) == LEGACY_NOTE
+    assert _example_note(prompt) == EN_NOTE
+    assert LEGACY_NOTE not in prompt
     assert "Üslup:" not in prompt
+
+
+def test_english_example_note_is_english_short_and_exercise_agnostic():
+    prompt, _ = _prompt("en")
+    note = _example_note(prompt)
+    assert note.startswith("RPE 7,")          # same prescribed intensity
+    assert note.isascii()                     # no Turkish directive leaks into EN
+    assert len(note) <= 2 * len(LEGACY_NOTE)
+    for specific in ("knee", "squat", "lower", "hip", "depth"):
+        assert specific not in note.lower()
 
 
 def test_turkish_and_english_prompts_differ_only_in_rule_6_and_example_note():
@@ -165,7 +178,7 @@ def test_turkish_and_english_prompts_differ_only_in_rule_6_and_example_note():
     json_line = tr_lines.index("JSON FORMAT") + 1
     assert [tr_lines[i].split(".", 1)[0] for i in differing[:-1]] == ["6"]
     assert differing[-1] == json_line
-    assert tr_lines[json_line].replace(_example_note(tr), LEGACY_NOTE) == en_lines[json_line]
+    assert tr_lines[json_line].replace(_example_note(tr), EN_NOTE) == en_lines[json_line]
 
 
 # ── Exercise identity and response contract ──────────────────────────────

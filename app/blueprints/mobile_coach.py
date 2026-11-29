@@ -168,6 +168,20 @@ def send_coach_message():
         return consent_error_response(error)
 
 
+def _coach_unavailable():
+    """503 ``COACH_UNAVAILABLE``, unchanged code/status/body (#547 F-CQA-05).
+
+    ``Retry-After`` is added only when THIS request was refused by one of the
+    account's own spend windows: the seconds until that window rolls over,
+    computed by the spend guard from its fixed bucket. A provider failure, a
+    global/backend refusal or anything unknown sends no header (never a guess).
+    """
+    from app.services.ai_spend_guard import user_retry_after
+    return mobile_error(
+        "COACH_UNAVAILABLE", "The Coach is temporarily unavailable.",
+        503, True, retry_after=user_retry_after())
+
+
 def _send_authorized_turn(user, question, handoff):
     user_id = user.id
     quota_enabled = current_app.config.get("AI_CHAT_QUOTA_ENABLED", True)
@@ -208,9 +222,7 @@ def _send_authorized_turn(user, question, handoff):
         ai_recovery.record_ai_failure(user_id)
         if quota_enabled and not attempt_possible:
             _refund_quota(user)
-        return mobile_error(
-            "COACH_UNAVAILABLE", "The Coach is temporarily unavailable.",
-            503, True)
+        return _coach_unavailable()
 
     if result["is_error_fallback"]:
         # Web `/ask` answers 200 with the friendly fallback sentence and
@@ -235,9 +247,7 @@ def _send_authorized_turn(user, question, handoff):
                 "Your plan was updated or a change is awaiting confirmation, "
                 "but the Coach reply could not be completed.", 503, False)
         else:
-            response = mobile_error(
-                "COACH_UNAVAILABLE", "The Coach is temporarily unavailable.",
-                503, True)
+            response = _coach_unavailable()
         from app.consent_publication import protect_response
         return protect_response(_with_deferred_summary(response, result))
 
@@ -302,9 +312,32 @@ def resolve_plan_confirmation():
     body, status = mobile_coach.direct_confirmation_response(
         result, message, coach_plan_tools.turn_plan_effects(user.id, user.language))
     if body is not None:
+        if mobile_coach.is_first_resolution(result):
+            _record_resolution_note(user.id, message)
         return jsonify(body)
     code, text, retryable = _CONFIRMATION_ERRORS[status]
     return mobile_error(code, text, status, retryable)
+
+
+
+def _record_resolution_note(user_id, message):
+    """Best-effort terminal history row (#547 F-FQA-10).
+
+    The resolution itself is already committed and its 200 answer stands: a
+    failed write here is logged (type + request id only) and never turns a
+    completed change into an error or a retry.
+    """
+    from app.services import memory_manager
+    try:
+        memory_manager.record_resolution_note(user_id, message)
+    except Exception as error:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        current_app.logger.warning(
+            "mobile_coach event=resolution_note_failed error_type=%s request_id=%s",
+            type(error).__name__, current_request_id())
 
 
 @bp.get("/coach/history")

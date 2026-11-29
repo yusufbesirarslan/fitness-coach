@@ -1100,8 +1100,12 @@ def _resolved_cancel_result(row, named):
     (a replayed tap); applied, stale or superseded is a 409, never a claim
     that the plan was left unchanged.
     """
-    if named is None or row.status == STATUS_CANCELLED:
+    if named is None:
         return results.cancelled_pending_result()
+    if row.status == STATUS_CANCELLED:
+        # #547 F-FQA-10: the named tap is a REPLAY of an earlier cancel; the
+        # marker keeps the transport from recording a second terminal row.
+        return dict(results.cancelled_pending_result(), replayed=True)
     return results.error_result(results.ERROR_NO_PENDING_CONFIRMATION)
 
 

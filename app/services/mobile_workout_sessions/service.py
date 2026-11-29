@@ -190,16 +190,28 @@ def start(user_id: int, secret, workout_ref: object) -> SessionCommandResult:
         replayed=not created)
 
 
+#: Scheduled day kinds a direct finish may complete (#547 F-CQA-01: a
+#: dedicated cardio day is a scheduled workout day). Only DAY references reach
+#: here: a G4 add-on cardio session is minted over slot + 7 and never resolves
+#: through ``build_workout``, so it keeps its own outcome command.
+FINISHABLE_KINDS = frozenset({"training", "cardio"})
+
+
 def finish_workout(user_id, secret, workout_ref, workout_date, **completion_kwargs):
-    """Finish the selected day's strength workout without a prior start."""
+    """Finish the selected day's scheduled workout without a prior start.
+
+    Strength and dedicated cardio days complete through the one canonical
+    authority (``start_session`` → ``complete_workout``): one day claim, replay
+    as ``already_completed``. Rest days and other weekdays stay refused.
+    """
     today = app_today()
     if not isinstance(workout_date, str):
         raise InvalidSessionRequest("workout date is required")
     if workout_date != today.isoformat():
         raise WorkoutNotStartable("the workout date is no longer current")
     workout = resolve_startable_workout(user_id, secret, workout_ref, today)
-    if workout["kind"] != "training":
-        raise WorkoutNotStartable("only strength workouts can use this command")
+    if workout["kind"] not in FINISHABLE_KINDS:
+        raise WorkoutNotStartable("that workout cannot be finished with this command")
     result = start_session(
         user_id, today=today,
         native=NativeWorkoutIdentity(

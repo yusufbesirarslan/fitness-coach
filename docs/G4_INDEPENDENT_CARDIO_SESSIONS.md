@@ -68,6 +68,7 @@ A legacy client reading an account whose plan was made by a new client sees the 
     - `partial`: some sessions terminal.
     - `not_started`: none terminal.
   - A single-session day keeps exactly its existing meaning.
+- **Dedicated cardio days (#547 F-CQA-01).** A `kardiyo` day is a scheduled workout day (kind `cardio`). Its DAY reference may use the direct photo-free finish `POST /training/workout-sessions/finish` (`mobile_workout_sessions.FINISHABLE_KINDS = {training, cardio}`), which goes through the same `start_session` → `complete_workout` canonical claim as a strength day: one `workout_completion_day`, replay `already_completed`, counted by the streak and the weekly count. Rest days, other weekdays, a closed Istanbul day and G4 add-on session refs (slot + 7, never resolvable as a day) stay refused.
 - **Rewards (unchanged, deliberately).** A session outcome never writes or alters `workout_completion_day`, XP, streaks, quests, Pump Check or the completion fence.
   - Existing streak, reward and progress metrics keep counting the day's own workout.
   - Crediting cardio-session outcomes in any metric needs a contract-level decision first (D1).

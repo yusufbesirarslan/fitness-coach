@@ -127,6 +127,25 @@ Each retry, tool round, summary job and fan-out call spends a separate attempt.
   the hard input budget below: every counted attempt has a bounded maximum
   input and output, so calls × per-attempt maximum is a real bound.
 
+### Own-window Retry-After on the native Coach 503 (#547 F-CQA-05)
+
+A spend refusal ends a Coach turn as the soft fallback, which the native
+route answers as 503 `COACH_UNAVAILABLE` (retryable). That code, status, body
+and enum are unchanged. When the refusal came from one of the ACCOUNT's own
+heavy windows (`scope == "user"`: minute, hour or UTC day), the guard knows
+the exact reopening instant of that fixed bucket, so `AISpendLimitExceeded`
+carries `retry_after` = whole seconds until the rejecting window rolls over
+(the longest exhausted own window decides) and the route adds `Retry-After`.
+Global, expensive-feature, backend (Redis unavailable) and identity refusals
+and plain provider failures send NO header: their reopening is not knowable
+per account and is never guessed. The fact travels in the request's own WSGI
+environ (`ai_spend_guard.user_retry_after`); threads without a request
+context record nothing. No ceiling value changed: production-effective caps
+remain unread (AWS out of scope) and the QA observation of about 8 Coach
+edits per hour at source defaults is NOT a verified production capacity; a
+separately authorized production readback plus real-provider capacity
+qualification is still required.
+
 ### Coach turn admission (2026-11-24)
 
 A Coach turn is a tool loop. The real Sonnet 5.5 E2E (isolated runtime,

@@ -163,8 +163,10 @@ def build_training_prompt(
     # The example "not" is what the model imitates on EVERY exercise, so the
     # TR one stays short (output tokens) and exercise-agnostic (the example ID
     # is whichever catalog choice the request allows); same RPE 7 intensity.
+    # #547 F-FQA-07: the EN example was the legacy TURKISH note, so English
+    # plans imitated a Turkish directive; it is now plain English, same shape.
     if language == "en":
-        example_note = "RPE 7, kontrollü tempo"
+        example_note = "RPE 7, move with control, don't rush"
     else:
         example_note = "RPE 7, hareketi acele etmeden kontrollü yap"
     return f"""

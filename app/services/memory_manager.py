@@ -159,6 +159,40 @@ def record_turn(conversation, question, answer, usage=None, interrupted=False,
     return user_message, assistant_message
 
 
+
+def record_resolution_note(user_id, text):
+    """Persist a direct Confirm/Cancel's terminal answer as ONE assistant row.
+
+    #547 F-FQA-10. The button resolves a pending change without a Coach turn,
+    so before this the conversation ended on the proposal's question even after
+    the change was applied (and after a reload). ``text`` is the server's own
+    deterministic, localized resolution copy (never model output). Display
+    persistence only: no user row, no provenance mark (not memory-eligible),
+    no usage, no analytics event, no summary. Written to the owner's EXISTING
+    active conversation only (a proposal implies one); never creates one.
+    The caller invokes it once, for a first resolution (never on a replay).
+    Returns the row, or ``None`` when there is nothing to write into.
+    """
+    from app.extensions import db
+    from app.models import CoachConversation, CoachMessage
+
+    if not isinstance(text, str) or not text.strip():
+        return None
+    from app.services import ai_consent
+    ai_consent.fence_active(user_id)
+    conversation = (CoachConversation.query
+                    .filter_by(user_id=user_id, archived_at=None)
+                    .order_by(CoachConversation.id.asc()).first())
+    if conversation is None:
+        db.session.rollback()
+        return None
+    row = CoachMessage(conversation_id=conversation.id, role="assistant",
+                       content=text, token_estimate=estimate_tokens(text))
+    db.session.add(row)
+    db.session.commit()
+    return row
+
+
 def _normalize_context_budget(budget):
     return max(budget, 0)
 
