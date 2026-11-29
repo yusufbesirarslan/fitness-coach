@@ -274,3 +274,31 @@ def test_ledger_off_has_no_receipt_and_no_key_authority(app, native, bearer, led
     assert generate(native, bearer(user), LEGACY_KEY, NEW_INPUT).status_code == 200
     assert rows(user.id) == []  # no ledger row: the key carries no server meaning
     db.session.rollback()
+
+
+def test_another_features_row_refuses_every_attempt_and_reads_unknown(native, bearer, ledger):
+    user = ledger["account"]("f1-other-feature")
+    owner, headers = user.id, bearer(user)
+    ledger["consent"]["granted"].add(owner)
+    E.prepare(owner, "coach", {"message": "hi"}, key=LEGACY_KEY).start()
+    for body in (OLD_INPUT, NEW_INPUT):
+        refused = generate(native, headers, LEGACY_KEY, body)
+        assert (refused.status_code, code(refused)) == (409, "AI_ALLOWANCE_IDEMPOTENCY_CONFLICT")
+    # 409 + UNKNOWN: no Nutrition dispatch can exist under this key, so the
+    # client releases it and the next explicit attempt mints a new key.
+    assert receipt(native, headers, LEGACY_KEY) == "UNKNOWN"
+    assert ledger["generator"].calls == [] and used(owner) == (0, 0)
+    assert generate(native, headers, "fedcba9876543210fedcba9876543210", NEW_INPUT).status_code == 200
+    assert len(ledger["generator"].calls) == 1 and used(owner) == (1, 0)
+
+
+def test_enforcement_off_with_ledger_on_binds_no_row_for_any_key(app, native, bearer, ledger):
+    user = ledger["account"]("f1-enforcement-off")
+    owner, headers = user.id, bearer(user)
+    app.config["AI_PREMIUM_ALLOWANCE_ENFORCEMENT_ENABLED"] = False
+    ledger["consent"]["granted"].add(owner)
+    for _ in range(2):
+        assert generate(native, headers, LEGACY_KEY, NEW_INPUT).status_code == 200
+        assert receipt(native, headers, LEGACY_KEY) == "UNKNOWN"
+    # Pre-existing posture: nothing is metered or deduplicated for any key.
+    assert rows(owner) == [] and len(ledger["generator"].calls) == 2

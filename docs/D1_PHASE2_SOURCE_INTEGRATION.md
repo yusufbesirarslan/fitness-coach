@@ -16,16 +16,17 @@ Endpoint opening still requires approved exact contracts/EN/TR text and route fa
 
 Clients from 101119 onward persist one `{key, fingerprint}` per account and endpoint before dispatch. A refusal outside their release list, such as a pre-reservation 403 consent refusal, leaves that record behind. Any later, different input then answers "in progress" locally.
 
-`UNKNOWN` cannot clear such a record: absent, purged, foreign, historical-unbound and not-yet-bound keys all read `UNKNOWN`. The authority that settles it is the ledger's owner-scoped key uniqueness. `reserve_dispatch_within` runs under the owner lock, and `uq_ai_usage_reservation_key` admits **at most one dispatch per (owner, key), ever**:
+`UNKNOWN` cannot clear such a record: absent, purged, foreign, historical-unbound and not-yet-bound keys all read `UNKNOWN`. The authority that settles it is the ledger's owner-scoped key uniqueness. `reserve_dispatch_within` runs under the owner lock, and `uq_ai_usage_reservation_key` admits **at most one dispatch per (owner, key) while its ledger row is retained** (until purge, at least 90 days after the row becomes terminal):
 
 | Ledger row for the key | Same-key request with a new input |
 |---|---|
 | none (never bound, or purged after ≥ 90 days terminal) | one fresh admission, one unit, one dispatch |
 | `RESERVED` (in flight or abandoned, receipt `PENDING`) | 409 `AI_ALLOWANCE_IDEMPOTENCY_CONFLICT`, before any provider work |
 | terminal (receipt `TERMINAL`) | 409 `AI_ALLOWANCE_IDEMPOTENCY_CONFLICT` (same input: `AI_ALLOWANCE_RESERVATION_CONFLICT`) |
+| another feature's row, or a historical row with NULL `request_fingerprint` (receipt for this feature `UNKNOWN`) | 409 `AI_ALLOWANCE_IDEMPOTENCY_CONFLICT` on every attempt: no dispatch of THIS feature can ever exist under the key |
 
-**Client rule (WS-B).** A persisted key whose owner-bound receipt is `UNKNOWN` is never released and never replaced by a new key. The next *explicit* user attempt reuses that key and rebinds the local fingerprint to the new input. On 409 the client keeps the key and re-reads the receipt: `PENDING` keeps waiting, `TERMINAL` reconciles and then reads the canonical saved plan. Receipt failure or 404 keeps the key, as today. There is no automatic send after a grant, and no time-based release.
+**Client rule (WS-B).** A persisted key whose owner-bound receipt is `UNKNOWN` is never released and never replaced by a new key. The next *explicit* user attempt reuses that key and rebinds the local fingerprint to the new input. On 409 the client keeps the key and re-reads the receipt: `PENDING` keeps waiting, `TERMINAL` reconciles and then reads the canonical saved plan, and `UNKNOWN` after that 409 releases the key (the row that refused it can never be a dispatch of this feature), so the NEXT explicit attempt mints a new key. Receipt failure or 404 keeps the key, as today. There is no automatic send after a grant, and no time-based release.
 
-The rule needs the ledger ON: with `AI_ALLOWANCE_LEDGER_ENABLED` off there is no receipt (404) and no key authority.
+The rule needs BOTH `AI_ALLOWANCE_LEDGER_ENABLED` (receipt) and `AI_PREMIUM_ALLOWANCE_ENFORCEMENT_ENABLED` (admission, `execution.FLAG`) on. Ledger off: no receipt (404) and no key authority. Ledger on with enforcement off (the documented enforcement-rollback posture): the receipt answers `UNKNOWN` and generation binds no row, so the server deduplicates nothing for ANY key, fresh or reused. That is pre-existing and unmetered, and every send remains an explicit tap; it is not a guarantee this rule can give.
 
 Tests: `tests/test_post_cqa_legacy_nutrition_recovery.py`.

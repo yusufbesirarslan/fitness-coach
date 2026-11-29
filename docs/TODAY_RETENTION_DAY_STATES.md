@@ -17,7 +17,7 @@ Founder disposition #547 c7251901643 F2. Source only: no migration, no flag, no 
 
 ## Derivation
 
-`workout_retention.project` makes one coverage read through the end of the week. The streak still sees only rows effective on or before today. Each date takes the coverage row in force (`effective_date <= date`); for a future date, that can only be the row staged for tomorrow.
+`workout_retention.project` makes one coverage read through the end of the week. The streak still sees only rows effective on or before today. Each date takes the coverage row in force: the latest row with `effective_date <= date`. For a future date that is at most the row staged for tomorrow; without one, today's or an earlier row stays in force.
 
 | State | Rule |
 |---|---|
