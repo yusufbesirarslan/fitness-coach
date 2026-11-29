@@ -55,7 +55,7 @@ Capability purposes are never in `BINDINGS`, so they never open a provider dispa
 
 - Inside a Coach operation, the write family is published and executable only with the turn's captured capability (`training_write_authority`, one capture per turn, cached on `g`).
 - Cancel stays available.
-- The read tool (B1) and ordinary chat are untouched.
+- The saved Training Plan READ (B1 `get_current_training_plan`) is fenced under the same combined capability (final legal delta, #547 c7255836571 F2). `training_plan_read_authorized` requires the r2 read categories AND the turn's captured `coach.training_plan_edit` capability, so the tool is neither published nor executed with r2 alone. `execute_plan_read` rechecks the capability with `authorize_capabilities` before the result reaches the model; a refusal raises `ConsentDenied` and ends the turn, as for the saved Nutrition Plan READ. Ordinary chat, the current-workout context and permitted history are untouched.
 - Outside any AI operation (non-AI callers and tests), `NOT_IN_AI_OPERATION` applies and behaviour is unchanged.
 
 **Nutrition (C1/C2):**
@@ -74,6 +74,8 @@ Capability purposes are never in `BINDINGS`, so they never open a provider dispa
 - no ACTIVE session is touched.
 
 Such a change applies directly only when `direct_apply_allowed`, which needs an approved version that is also listed in `DIRECT_APPLY_VERSIONS`. Every other change keeps preview + explicit confirmation. Undo keeps its confirmed restore.
+
+**Confirm-all (founder, first public release).** `CONFIRM_ALL_PLAN_MUTATIONS = True` is a code constant. While it holds, `direct_apply_allowed` is always False, whatever `DIRECT_APPLY_VERSIONS` or `APPROVED_VERSIONS` contain. Every Coach saved-plan mutation, including the ±1 set rule, therefore stays proposal → preview → explicit Confirm/Cancel, with Undo unchanged. Changing it is a separate founder decision with its own approved disclosure.
 
 A Training proposal staged by an AI operation before this change carries no capability key: confirm answers `PENDING_CONFIRMATION_STALE` (409 on the native endpoint) and retires it, rather than asking for a consent the user may already hold. The saved Nutrition Plan READ also rechecks the capability (`authorize_capabilities`) before publishing plan content to the model.
 
