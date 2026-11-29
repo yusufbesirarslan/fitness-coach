@@ -44,6 +44,8 @@ def _get_fs_session():
 
 # The only parameter names whose values the egress policy screens.
 _SCREENED_NAMES = ("food_id", "search_expression")
+# One or more trailing ``[...]`` groups (PHP/Rails-style array parameters).
+_BRACKET_SUFFIX = re.compile(r"(?:\s*\[[^\[\]]*\])+\s*$")
 # GET request-body arguments: a body is never screened, so a GET has none.
 _GET_BODY_ARGUMENTS = ("data", "json", "files")
 
@@ -91,6 +93,12 @@ def _screened_name(name):
                      if unicodedata.category(ch) not in ("Cc", "Cf"))
     folded = folded.strip().casefold()
     if folded in _SCREENED_NAMES:
+        raise ProviderRequestWithheld
+    # #575 residual (final legal delta): a bracket/array alias of a screened
+    # name (``food_id[]``, ``search_expression[0]``, ``food_id[a][]``) is
+    # refused too. Whether a provider parser reads it as the plain name is not
+    # ours to rely on; the value would leave unscreened under it.
+    if _BRACKET_SUFFIX.sub("", folded).strip() in _SCREENED_NAMES:
         raise ProviderRequestWithheld
     return None
 

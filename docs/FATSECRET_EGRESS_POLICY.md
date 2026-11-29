@@ -120,10 +120,13 @@ Deterministic screening reduces accidental disclosure. It is **not** anonymisati
 
 The legacy browser `/api/food/<food_id>/servings` route logs `id_state=canonical|non_canonical`, the serving count and its outcome. It does not log the raw path argument (T6). The route also stays closed (see above).
 
+The closed browser `/api/food/servings-by-name` route logs only a closed event (`servings_by_name event=cache_hit|relevant_match|no_servings|no_match|failed`), the provider ID's `id_state` and, on failure, the exception type. It no longer logs the raw `name` or the provider ID (#575 residual, final legal delta). The route stays closed.
+
+The transport backstop also refuses a bracket/array alias of a screened name (`food_id[]`, `food_id[0]`, `search_expression[q]`, nested `[..][..]`, after the same NFKC/Cc/Cf/case fold), in params or the URL query, before any session use (#575 residual, final legal delta). Other bracketed names are unscreened and pass unchanged.
+
 Other residuals:
 
-- The closed browser `/api/food/servings-by-name` route still logs the raw `name` and the cached or matched provider ID. It is unreachable in the target release.
 - `_fs_post` is screened by the release switch only. Its one caller is the token request.
 - The nginx error log (R1) and unrouted spellings (R2) are described in `deploy/nginx/README.md`.
 
-Tests: `tests/test_fatsecret_egress_policy.py` (the assessment matrix of 37 withheld, 72 allowed and 22 IDs, plus egress with a fake transport). nginx: `tests/test_priv_log_01_nginx_access_log.py` and `tests/test_priv_log_01_nginx_integration.py`; see also `deploy/nginx/README.md` R2.
+Tests: `tests/test_final_delta_fatsecret_residuals.py` (the two residuals), `tests/test_fatsecret_egress_policy.py` (the assessment matrix of 37 withheld, 72 allowed and 22 IDs, plus egress with a fake transport). nginx: `tests/test_priv_log_01_nginx_access_log.py` and `tests/test_priv_log_01_nginx_integration.py`; see also `deploy/nginx/README.md` R2.
