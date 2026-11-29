@@ -182,6 +182,19 @@ _DIRECT_STALE = frozenset({
 })
 
 
+
+#: The tool statuses that mean THIS request resolved the proposal. A replay
+#: (Training ``replayed``, Nutrition ``replayed: True``) already recorded it.
+_FIRST_RESOLUTION_STATUSES = frozenset({"applied", "no_op", "cancelled"})
+
+
+def is_first_resolution(result):
+    """True only for the request that actually resolved the proposal."""
+    return (isinstance(result, dict)
+            and result.get("status") in _FIRST_RESOLUTION_STATUSES
+            and result.get("replayed") is not True)
+
+
 def direct_confirmation_response(result, message, plan_effects):
     """``(body, status)`` for a direct Confirm/Cancel; ``body`` is ``None``
     for a refusal, which the route renders as its typed error envelope."""

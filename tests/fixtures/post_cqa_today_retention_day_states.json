@@ -1,0 +1,386 @@
+{
+  "covered_week_after_thursday_midnight": {
+    "now_istanbul": "2026-11-27T00:00:00",
+    "retention": {
+      "completed_days": 3,
+      "day_states": [
+        {
+          "date": "2026-11-23",
+          "state": "completed"
+        },
+        {
+          "date": "2026-11-24",
+          "state": "rest"
+        },
+        {
+          "date": "2026-11-25",
+          "state": "completed"
+        },
+        {
+          "date": "2026-11-26",
+          "state": "missed"
+        },
+        {
+          "date": "2026-11-27",
+          "state": "rest"
+        },
+        {
+          "date": "2026-11-28",
+          "state": "upcoming"
+        },
+        {
+          "date": "2026-11-29",
+          "state": "rest"
+        }
+      ],
+      "streak_days": 0,
+      "streak_status": "verified",
+      "week_days": [
+        true,
+        false,
+        true,
+        true,
+        false,
+        false,
+        false
+      ],
+      "week_start": "2026-11-23"
+    }
+  },
+  "covered_week_next_monday": {
+    "now_istanbul": "2026-11-30T00:00:00",
+    "retention": {
+      "completed_days": 0,
+      "day_states": [
+        {
+          "date": "2026-11-30",
+          "state": "open"
+        },
+        {
+          "date": "2026-12-01",
+          "state": "rest"
+        },
+        {
+          "date": "2026-12-02",
+          "state": "upcoming"
+        },
+        {
+          "date": "2026-12-03",
+          "state": "upcoming"
+        },
+        {
+          "date": "2026-12-04",
+          "state": "rest"
+        },
+        {
+          "date": "2026-12-05",
+          "state": "upcoming"
+        },
+        {
+          "date": "2026-12-06",
+          "state": "rest"
+        }
+      ],
+      "streak_days": 0,
+      "streak_status": "verified",
+      "week_days": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "week_start": "2026-11-30"
+    }
+  },
+  "covered_week_sunday_last_second": {
+    "now_istanbul": "2026-11-29T23:59:59",
+    "retention": {
+      "completed_days": 3,
+      "day_states": [
+        {
+          "date": "2026-11-23",
+          "state": "completed"
+        },
+        {
+          "date": "2026-11-24",
+          "state": "rest"
+        },
+        {
+          "date": "2026-11-25",
+          "state": "completed"
+        },
+        {
+          "date": "2026-11-26",
+          "state": "missed"
+        },
+        {
+          "date": "2026-11-27",
+          "state": "rest"
+        },
+        {
+          "date": "2026-11-28",
+          "state": "missed"
+        },
+        {
+          "date": "2026-11-29",
+          "state": "rest"
+        }
+      ],
+      "streak_days": 0,
+      "streak_status": "verified",
+      "week_days": [
+        true,
+        false,
+        true,
+        true,
+        false,
+        false,
+        false
+      ],
+      "week_start": "2026-11-23"
+    }
+  },
+  "covered_week_thursday_noon": {
+    "now_istanbul": "2026-11-26T12:00:00",
+    "retention": {
+      "completed_days": 3,
+      "day_states": [
+        {
+          "date": "2026-11-23",
+          "state": "completed"
+        },
+        {
+          "date": "2026-11-24",
+          "state": "rest"
+        },
+        {
+          "date": "2026-11-25",
+          "state": "completed"
+        },
+        {
+          "date": "2026-11-26",
+          "state": "open"
+        },
+        {
+          "date": "2026-11-27",
+          "state": "rest"
+        },
+        {
+          "date": "2026-11-28",
+          "state": "upcoming"
+        },
+        {
+          "date": "2026-11-29",
+          "state": "rest"
+        }
+      ],
+      "streak_days": 2,
+      "streak_status": "bounded",
+      "week_days": [
+        true,
+        false,
+        true,
+        true,
+        false,
+        false,
+        false
+      ],
+      "week_start": "2026-11-23"
+    }
+  },
+  "no_plan_keeps_history_only": {
+    "now_istanbul": "2026-11-25T12:00:00",
+    "retention": {
+      "completed_days": 1,
+      "day_states": [
+        {
+          "date": "2026-11-23",
+          "state": "completed"
+        },
+        {
+          "date": "2026-11-24",
+          "state": "missed"
+        },
+        {
+          "date": "2026-11-25",
+          "state": "unknown"
+        },
+        {
+          "date": "2026-11-26",
+          "state": "unknown"
+        },
+        {
+          "date": "2026-11-27",
+          "state": "unknown"
+        },
+        {
+          "date": "2026-11-28",
+          "state": "unknown"
+        },
+        {
+          "date": "2026-11-29",
+          "state": "unknown"
+        }
+      ],
+      "streak_days": null,
+      "streak_status": "no_plan",
+      "week_days": [
+        true,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "week_start": "2026-11-23"
+    }
+  },
+  "no_plan_no_coverage": {
+    "now_istanbul": "2026-11-25T12:00:00",
+    "retention": {
+      "completed_days": 0,
+      "day_states": [
+        {
+          "date": "2026-11-23",
+          "state": "unknown"
+        },
+        {
+          "date": "2026-11-24",
+          "state": "unknown"
+        },
+        {
+          "date": "2026-11-25",
+          "state": "unknown"
+        },
+        {
+          "date": "2026-11-26",
+          "state": "unknown"
+        },
+        {
+          "date": "2026-11-27",
+          "state": "unknown"
+        },
+        {
+          "date": "2026-11-28",
+          "state": "unknown"
+        },
+        {
+          "date": "2026-11-29",
+          "state": "unknown"
+        }
+      ],
+      "streak_days": null,
+      "streak_status": "no_plan",
+      "week_days": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "week_start": "2026-11-23"
+    }
+  },
+  "plan_start_day": {
+    "now_istanbul": "2026-11-25T12:00:00",
+    "retention": {
+      "completed_days": 0,
+      "day_states": [
+        {
+          "date": "2026-11-23",
+          "state": "unknown"
+        },
+        {
+          "date": "2026-11-24",
+          "state": "unknown"
+        },
+        {
+          "date": "2026-11-25",
+          "state": "unknown"
+        },
+        {
+          "date": "2026-11-26",
+          "state": "upcoming"
+        },
+        {
+          "date": "2026-11-27",
+          "state": "rest"
+        },
+        {
+          "date": "2026-11-28",
+          "state": "upcoming"
+        },
+        {
+          "date": "2026-11-29",
+          "state": "rest"
+        }
+      ],
+      "streak_days": null,
+      "streak_status": "unavailable",
+      "week_days": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "week_start": "2026-11-23"
+    }
+  },
+  "schedule_change_is_prospective": {
+    "now_istanbul": "2026-11-25T12:00:00",
+    "retention": {
+      "completed_days": 1,
+      "day_states": [
+        {
+          "date": "2026-11-23",
+          "state": "completed"
+        },
+        {
+          "date": "2026-11-24",
+          "state": "missed"
+        },
+        {
+          "date": "2026-11-25",
+          "state": "open"
+        },
+        {
+          "date": "2026-11-26",
+          "state": "rest"
+        },
+        {
+          "date": "2026-11-27",
+          "state": "rest"
+        },
+        {
+          "date": "2026-11-28",
+          "state": "rest"
+        },
+        {
+          "date": "2026-11-29",
+          "state": "rest"
+        }
+      ],
+      "streak_days": 0,
+      "streak_status": "verified",
+      "week_days": [
+        true,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "week_start": "2026-11-23"
+    }
+  }
+}

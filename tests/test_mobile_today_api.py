@@ -540,11 +540,24 @@ def test_retention_canonical_days_recovery_and_midnight(client, mobile_user, oth
             assert response.status_code == 200
             return response.json["today"]["retention"]
 
+    # #547 F2: ``day_states`` is additive. Wednesday's G4 add-on is activity
+    # (week_days) but never fulfils the scheduled strength day (still open).
     assert read("2026-07-22T23:59:59") == {
         "streak_status": "bounded", "streak_days": 1, "week_start": "2026-07-20",
         "completed_days": 2, "week_days": [True, False, True, False, False, False, False],
+        "day_states": [
+            {"date": "2026-07-20", "state": "completed"},
+            {"date": "2026-07-21", "state": "rest"},
+            {"date": "2026-07-22", "state": "open"},
+            {"date": "2026-07-23", "state": "upcoming"},
+            {"date": "2026-07-24", "state": "rest"},
+            {"date": "2026-07-25", "state": "rest"},
+            {"date": "2026-07-26", "state": "rest"},
+        ],
     }
-    assert read("2026-07-23T00:00:00")["streak_days"] == 0
+    after_midnight = read("2026-07-23T00:00:00")
+    assert after_midnight["streak_days"] == 0
+    assert [d["state"] for d in after_midnight["day_states"][2:4]] == ["missed", "open"]
     db.session.add(PumpCheck(user_id=mobile_user.id, date_key="2026-07-23"))
     db.session.add(WorkoutCompletionDay(user_id=mobile_user.id, date_key="2026-07-26", proof="none"))
     db.session.commit()

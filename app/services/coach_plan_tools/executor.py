@@ -602,12 +602,16 @@ def execute_direct_confirmation(user_id, proposal_id, decision):
     name = CONFIRM_TOOL if intent == CONFIRM else CANCEL_PENDING_TOOL
     result = execute_plan_tool(user_id, name, {})
     if (intent == CANCEL and plan_mutation_tools_enabled()
-            and result.get("error") == results.ERROR_NO_PENDING_CONFIRMATION
-            and nutrition.release_stranded(user_id, proposal_id)):
-        # Closed boundary: an owned Nutrition quote can still be cancelled,
-        # never applied (only after the Training path found nothing, so a
-        # Training cancel pays no extra read).
-        return nutrition.cancelled_result()
+            and result.get("error") == results.ERROR_NO_PENDING_CONFIRMATION):
+        released = nutrition.release_stranded(user_id, proposal_id)
+        if released:
+            # Closed boundary: an owned Nutrition quote can still be cancelled,
+            # never applied (only after the Training path found nothing, so a
+            # Training cancel pays no extra read). A repeated tap is marked so
+            # the transport never records a second terminal answer.
+            if released == nutrition.STRANDED_REPLAYED:
+                return dict(nutrition.cancelled_result(), replayed=True)
+            return nutrition.cancelled_result()
     return result
 
 
@@ -1100,8 +1104,12 @@ def _resolved_cancel_result(row, named):
     (a replayed tap); applied, stale or superseded is a 409, never a claim
     that the plan was left unchanged.
     """
-    if named is None or row.status == STATUS_CANCELLED:
+    if named is None:
         return results.cancelled_pending_result()
+    if row.status == STATUS_CANCELLED:
+        # #547 F-FQA-10: the named tap is a REPLAY of an earlier cancel; the
+        # marker keeps the transport from recording a second terminal row.
+        return dict(results.cancelled_pending_result(), replayed=True)
     return results.error_result(results.ERROR_NO_PENDING_CONFIRMATION)
 
 

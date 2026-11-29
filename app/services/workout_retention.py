@@ -11,6 +11,10 @@ from app.timeutil import app_today
 
 LOOKBACK_DAYS = 366
 ONE_DAY = timedelta(days=1)
+SCHEDULE_TIPS = ("dinlenme", "antrenman", "kardiyo")
+# Dated scheduled-day fulfillment (#547 F2). Closed set; a client treats any
+# other value as "unknown". Activity (``week_days``) stays a separate fact.
+DAY_STATES = ("completed", "rest", "missed", "open", "upcoming", "unknown")
 
 
 def stage_schedule(owner, plan, *, starts_plan=False):
@@ -76,11 +80,15 @@ def project(owner, today, *, has_plan):
              .where(WorkoutScheduleCoverage.effective_date < first)
              .order_by(WorkoutScheduleCoverage.effective_date.desc()).limit(1)
              .scalar_subquery())
-    coverage = WorkoutScheduleCoverage.query.filter_by(user_id=owner).filter(
-        WorkoutScheduleCoverage.effective_date <= today,
+    days = [week + timedelta(days=offset) for offset in range(7)]
+    # One read through the end of this Istanbul week: tomorrow's staged row is
+    # the only coverage a future day can have. The streak sees today and earlier.
+    staged = WorkoutScheduleCoverage.query.filter_by(user_id=owner).filter(
+        WorkoutScheduleCoverage.effective_date <= days[-1],
         (WorkoutScheduleCoverage.effective_date >= first)
         | (WorkoutScheduleCoverage.effective_date == prior),
     ).order_by(WorkoutScheduleCoverage.effective_date).all()
+    coverage = [row for row in staged if row.effective_date <= today]
     earliest = min(week, max(first, coverage[0].effective_date)) if coverage else week
     canonical = completed_days(owner, (
         earliest + timedelta(days=offset) for offset in range((today - earliest).days + 1)
@@ -91,11 +99,46 @@ def project(owner, today, *, has_plan):
         TrainingSessionOutcome.date_key.between(earliest.isoformat(), today.isoformat())
     )))
     status, streak = _streak(today, first, coverage, canonical, has_plan)
-    days = [week + timedelta(days=offset) for offset in range(7)]
     indicators = [
         day <= today and (day in canonical or day.isoformat() in cardio_days)
         for day in days
     ]
     return {"streak_status": status, "streak_days": streak,
             "week_start": week.isoformat(), "completed_days": sum(indicators),
-            "week_days": indicators}
+            "week_days": indicators,
+            "day_states": _day_states(days, today, staged, canonical, has_plan)}
+
+
+def _tip(row, day):
+    schedule = None if row is None else row.schedule
+    if not isinstance(schedule, list) or len(schedule) != 7:
+        return None
+    tip = schedule[day.weekday()]
+    return tip if tip in SCHEDULE_TIPS else None
+
+
+def _day_states(days, today, staged, canonical, has_plan):
+    """Scheduled-day fulfillment for each date, from the coverage row in force.
+
+    Same authorities as the streak: the effective coverage row for the date
+    (prospective, never rewritten), the Istanbul day and the canonical claim.
+    A G4 add-on outcome, a rest-day completion or an unknown-schedule
+    completion is activity (``week_days``), never fulfillment here.
+    """
+    states, index = [], -1
+    for day in days:
+        while index + 1 < len(staged) and staged[index + 1].effective_date <= day:
+            index += 1
+        tip = _tip(staged[index] if index >= 0 else None, day)
+        if tip is None or (day >= today and not has_plan):
+            state = "unknown"
+        elif tip == "dinlenme":
+            state = "rest"
+        elif day > today:
+            state = "upcoming"
+        elif day in canonical:
+            state = "completed"
+        else:
+            state = "open" if day == today else "missed"
+        states.append({"date": day.isoformat(), "state": state})
+    return states

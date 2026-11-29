@@ -219,7 +219,7 @@ def test_current_refusal_has_no_physical_attempt(pg_app, authorized, monkeypatch
             redis.fail = True
         elif condition == "spend":
             monkeypatch.setattr(ai_spend_guard, "_redis_admit",
-                                lambda *_: "global")
+                                lambda *_: (("spend", 0, None, "global"),))
         elif condition == "purpose":
             monkeypatch.delitem(ai_consent.BINDINGS, provider.FEATURE)
         elif condition == "allowance":

@@ -597,8 +597,17 @@ def cancelled_result():
     return {"domain": DOMAIN, "operation": "cancel", "status": STATUS_CANCELLED}
 
 
+#: ``release_stranded`` outcomes. Both are truthy (callers that only ask
+#: "was it released?" are unchanged); ``REPLAYED`` = a repeat of an earlier
+#: release (#547 F-FQA-10: never recorded as a second terminal answer).
+STRANDED_RELEASED = "released"
+STRANDED_REPLAYED = "replayed"
+
+
 def release_stranded(user_id, proposal_id=None):
-    """Closed gate only: release the owner's stranded quote. True if released.
+    """Closed gate only: release the owner's stranded quote.
+
+    Returns ``STRANDED_RELEASED``/``STRANDED_REPLAYED`` (truthy) or ``False``.
 
     Never applies anything and needs no AI authority (C1 refuses while open).
     With no id, targets the owner's one pending quote; reads nothing when the
@@ -612,7 +621,11 @@ def release_stranded(user_id, proposal_id=None):
         if quote is None:
             return False
         try:
-            released = service.release_unavailable(user_id, quote.proposal_id).status == STATUS_CANCELLED
+            release = service.release_unavailable(user_id, quote.proposal_id)
+            released = False
+            if release.status == STATUS_CANCELLED:
+                released = (STRANDED_REPLAYED if release.replayed is True
+                            else STRANDED_RELEASED)
             outcome = STATUS_CANCELLED if released else "NO_PENDING_CONFIRMATION"
         except EditError as error:
             released, outcome = False, _BY_EDIT_ERROR.get(str(error), "INTERNAL_ERROR")

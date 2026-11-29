@@ -226,6 +226,21 @@ replays (`applied`), never applies twice. 409
 Typed answers in chat keep working unchanged. See
 docs/ADAPTIVE_COACH_FOUNDATION_V1.md.
 
+**Terminal history row (#547 F-FQA-10).** The request that actually resolves
+the proposal (tool status `applied`/`no_op`/`cancelled`, not a replay) also
+persists that same server `message` as ONE assistant row in the owner's
+existing active conversation (`memory_manager.record_resolution_note`), so
+`GET /coach/history` (and every reload/session restore) ends on the terminal
+answer instead of the proposal's question. Deterministic server copy only: no
+model call, no user row, no provenance (not memory-eligible), no analytics
+event, no conversation is ever created for it. A replayed confirm (`replayed`)
+or a replayed named cancel (`replayed: True`, including the closed-gate stranded Nutrition release) writes nothing; refusals
+(404/409/400/503 and D1 envelopes) write nothing. The write is best-effort
+after the committed resolution: a failure is logged
+(`event=resolution_note_failed`) and the 200 answer stands. Response body is
+unchanged; a client renders `message` as the terminal bubble and treats
+history as authoritative on reload.
+
 ### Nutrition plan effects and Confirm/Cancel (Adaptive Coach C2, additive)
 
 Present ONLY while the C2 Nutrition boundary is available (C1 source gate +
