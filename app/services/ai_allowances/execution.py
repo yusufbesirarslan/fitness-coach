@@ -66,6 +66,13 @@ CONSENT_FEATURE = {"coach": "coach", "training_generation": "training_plan",
 
 class ExecutionRefused(AllowanceError, ai_spend_guard.AISpendLimitExceeded):
     """Existing allowance catalogue AND terminal provider refusal semantics."""
+    #: Set ONLY by ``provider_refused`` for a swallowed spend-guard WINDOW
+    #: refusal (the exact ``AISpendLimitExceeded`` raised by ``charge()``):
+    #: its scope ("user" | "global" | "feature" | "backend"). Never set for an
+    #: allowance, consent, physical-budget, input-budget or model-policy
+    #: refusal. See ``answer_spend_refusal`` (#547 F-TCQA-01).
+    spend_scope = None
+
     def __init__(self, code, **details):
         self.code, self.details = code, details
         self.status, self.retryable = CATALOG[code]
@@ -186,6 +193,7 @@ def canonical_within(owner):
     ).values(canonical_committed=True).execution_options(synchronize_session=False)).rowcount
     if changed != 1:
         _refuse("AI_ALLOWANCE_TEMPORARILY_UNAVAILABLE")
+    action.canonical_marked = True
 
 
 def provider_refused(error):
@@ -194,8 +202,54 @@ def provider_refused(error):
     if action is not None:
         with action._lock:
             if action.refusal is None:
-                action.refusal = (error if isinstance(error, ai_consent.ConsentDenied)
-                    else ExecutionRefused('AI_ALLOWANCE_TEMPORARILY_UNAVAILABLE'))
+                if isinstance(error, ai_consent.ConsentDenied):
+                    action.refusal = error
+                else:
+                    refusal = ExecutionRefused('AI_ALLOWANCE_TEMPORARILY_UNAVAILABLE')
+                    if type(error) is ai_spend_guard.AISpendLimitExceeded:
+                        refusal.spend_scope = error.scope
+                    action.refusal = refusal
+
+
+#: Request-local marker: the route answered THIS request with its own
+#: existing spend-refusal contract (``answer_spend_refusal``).
+_SPEND_ANSWER = "allowance_spend_answer"
+
+
+def answer_spend_refusal(response):
+    """Declare ``response`` the route's own answer to a spend-window refusal.
+
+    #547 F-TCQA-01. With the ledger and premium enforcement ON, a spend-guard
+    refusal swallowed inside a logical action (``provider_refused``) made
+    ``typed_refusal`` replace the route's answer with the generic
+    ``AI_ALLOWANCE_TEMPORARILY_UNAVAILABLE`` + a constant ``Retry-After: 30``,
+    so the Coach's own ``COACH_UNAVAILABLE`` + exact own-window Retry-After
+    (F-CQA-05) never reached a client. A route that renders that pre-existing
+    contract marks its response here; ``typed_refusal`` then keeps it ONLY if
+    every refusal in the request is a spend-guard window refusal, no
+    allowance refusal exists, no action succeeded or marked a canonical
+    write, and the answer is a non-streamed 503 (``_keeps_spend_answer``).
+    Everything else (allowance exhaustion, consent, physical/input budget,
+    model policy, a committed plan tool) is replaced exactly as before. The
+    refusal itself is never cleared: success/canonical writes still refuse
+    and settlement is unchanged.
+    """
+    if has_request_context():
+        setattr(g, _SPEND_ANSWER, response)
+    return response
+
+
+def _keeps_spend_answer(result):
+    if g.get(_SPEND_ANSWER) is not result or g.get("allowance_refusal") is not None:
+        return False
+    if result.status_code != 503 or result.is_streamed:
+        return False
+    actions = g.get("allowance_actions", [])
+    refusals = [action.refusal for action in actions if action.refusal is not None]
+    return (bool(refusals)
+            and all(isinstance(refusal, ExecutionRefused) and refusal.spend_scope
+                    for refusal in refusals)
+            and not any(action.successful or action.canonical_marked for action in actions))
 
 
 def current_action():
@@ -229,6 +283,7 @@ class Action:
     failure_outcome: str = "provider_error"
     refusal: object = None
     result_known: bool = False
+    canonical_marked: bool = False
     _lock: object = field(default_factory=threading.Lock)
 
     def bind_within(self):
@@ -536,6 +591,8 @@ def install(app):
         if error is None:
             error = next((a.refusal for a in g.get("allowance_actions", []) if a.refusal), None)
         if error:
+            if _keeps_spend_answer(result):
+                return result
             result.close()
             return response(error)
         actions = g.get("allowance_actions", [])
