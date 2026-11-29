@@ -351,7 +351,12 @@ class _RedisUnavailable(Exception):
 
 
 def _redis_admit(client, planned):
-    """Return the planned entry that rejects the call, or None when admitted."""
+    """None when admitted, else EVERY exceeded planned entry, in planned order.
+
+    The decision is unchanged (any exceeded entry refuses; the first one is the
+    reported scope, global first). The full set lets ``charge`` tell whether
+    only the account's own windows refused (#547 F-CQA-05).
+    """
     try:
         pipe = client.pipeline(transaction=True)
         for key, _limit, ttl, _scope in planned:
@@ -361,17 +366,18 @@ def _redis_admit(client, planned):
     except Exception as exc:
         raise _RedisUnavailable() from exc
     counts = results[0::2]
-    for (_key, limit, _ttl, scope), count in zip(planned, counts):
-        if int(count) > limit:
-            try:
-                undo = client.pipeline(transaction=True)
-                for key, _l, _t, _s in planned:
-                    undo.decr(key)
-                undo.execute()
-            except Exception:
-                # Left over-counted until the window rolls: only ever stricter.
-                _log.warning("[AI-SPEND] compensation failed; counters over-count until window end")
-            return (_key, limit, _ttl, scope)
+    exceeded = tuple(entry for entry, count in zip(planned, counts)
+                     if int(count) > entry[1])
+    if exceeded:
+        try:
+            undo = client.pipeline(transaction=True)
+            for key, _l, _t, _s in planned:
+                undo.decr(key)
+            undo.execute()
+        except Exception:
+            # Left over-counted until the window rolls: only ever stricter.
+            _log.warning("[AI-SPEND] compensation failed; counters over-count until window end")
+        return exceeded
     return None
 
 
@@ -387,9 +393,10 @@ def _local_admit(planned, now):
             for key in list(_local_counts):
                 if ":".join(key.rsplit(":", 2)[-2:]) not in current:
                     del _local_counts[key]
-        for key, limit, ttl, scope in planned:
-            if _local_counts.get(key, 0) + 1 > limit:
-                return (key, limit, ttl, scope)
+        exceeded = tuple(entry for entry in planned
+                         if _local_counts.get(entry[0], 0) + 1 > entry[1])
+        if exceeded:
+            return exceeded
         for key, _limit, _ttl, _scope in planned:
             _local_counts[key] = _local_counts.get(key, 0) + 1
     return None
@@ -452,7 +459,7 @@ def charge(provider, feature=None):
     else:
         entry = _local_admit(planned, now)
     if entry is not None:
-        rejected = entry[3]
+        rejected = entry[0][3]
         retry_after = _own_window_retry_after(entry, now)
         _record_rejection(rejected, cls, provider, subject)
         _note_user_retry_after(retry_after)
@@ -460,25 +467,34 @@ def charge(provider, feature=None):
 
 
 # A refusal with no window behind it (Redis unavailable, no physical budget).
-_BACKEND_REFUSAL = (None, 0, None, "backend")
+_BACKEND_REFUSAL = ((None, 0, None, "backend"),)
+# Request-local "a refusal without a knowable reopening happened": poisons the
+# header for the rest of the request (a global/backend ceiling may still bind).
+_UNKNOWN_REOPENING = -1
 _USER_RETRY_AFTER_KEY = "axisai.ai_spend.user_retry_after"
 
 
-def _own_window_retry_after(entry, now):
-    """Seconds until the rejecting account window rolls over, else None.
+def _own_window_retry_after(exceeded, now):
+    """Seconds until EVERY exceeded window has rolled over, else None.
 
-    Only ``scope == "user"``: those keys are fixed buckets (``_bucket``) whose
+    Known only when all exceeded entries are the account's own windows
+    (``scope == "user"``): those keys are fixed buckets (``_bucket``) whose
     length is recoverable from the key's TTL, so the reopening instant is a
-    fact, not an estimate. The ceiling and the count are never exposed.
+    fact, not an estimate; the latest boundary among them decides. Any global,
+    feature or backend entry in the set → None (never a guess). The ceiling
+    and the count are never exposed.
     """
-    _key, _limit, ttl, scope = entry
-    if scope != "user" or type(ttl) is not int:
+    boundaries = []
+    for _key, _limit, ttl, scope in exceeded:
+        if scope != "user" or type(ttl) is not int:
+            return None
+        window = ttl - _KEY_TTL_GRACE_SECONDS
+        if window not in _WINDOW_SECONDS.values():
+            return None
+        boundaries.append((int(now // window) + 1) * window)
+    if not boundaries:
         return None
-    window = ttl - _KEY_TTL_GRACE_SECONDS
-    if window not in _WINDOW_SECONDS.values():
-        return None
-    boundary = (int(now // window) + 1) * window
-    return max(1, math.ceil(boundary - now))
+    return max(1, math.ceil(max(boundaries) - now))
 
 
 def _note_user_retry_after(retry_after):
@@ -489,15 +505,18 @@ def _note_user_retry_after(retry_after):
     without a request context (streaming producer, joined workers) record
     nothing: the transport then sends no Retry-After, which is always safe.
     """
-    if retry_after is None:
-        return
     try:
         from flask import has_request_context, request
         if not has_request_context():
             return
         previous = request.environ.get(_USER_RETRY_AFTER_KEY)
-        request.environ[_USER_RETRY_AFTER_KEY] = (
-            retry_after if previous is None else max(previous, retry_after))
+        if retry_after is None or previous == _UNKNOWN_REOPENING:
+            # A refusal whose reopening is unknowable makes the whole
+            # request's answer unknowable: no header, ever, for this request.
+            request.environ[_USER_RETRY_AFTER_KEY] = _UNKNOWN_REOPENING
+        else:
+            request.environ[_USER_RETRY_AFTER_KEY] = (
+                retry_after if previous is None else max(previous, retry_after))
     except Exception:
         pass
 
@@ -506,7 +525,10 @@ def user_retry_after():
     """The largest own-window Retry-After refused in this request, or None."""
     try:
         from flask import has_request_context, request
-        return request.environ.get(_USER_RETRY_AFTER_KEY) if has_request_context() else None
+        if not has_request_context():
+            return None
+        value = request.environ.get(_USER_RETRY_AFTER_KEY)
+        return value if type(value) is int and value > 0 else None
     except Exception:
         return None
 

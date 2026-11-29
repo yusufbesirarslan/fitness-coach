@@ -602,12 +602,16 @@ def execute_direct_confirmation(user_id, proposal_id, decision):
     name = CONFIRM_TOOL if intent == CONFIRM else CANCEL_PENDING_TOOL
     result = execute_plan_tool(user_id, name, {})
     if (intent == CANCEL and plan_mutation_tools_enabled()
-            and result.get("error") == results.ERROR_NO_PENDING_CONFIRMATION
-            and nutrition.release_stranded(user_id, proposal_id)):
-        # Closed boundary: an owned Nutrition quote can still be cancelled,
-        # never applied (only after the Training path found nothing, so a
-        # Training cancel pays no extra read).
-        return nutrition.cancelled_result()
+            and result.get("error") == results.ERROR_NO_PENDING_CONFIRMATION):
+        released = nutrition.release_stranded(user_id, proposal_id)
+        if released:
+            # Closed boundary: an owned Nutrition quote can still be cancelled,
+            # never applied (only after the Training path found nothing, so a
+            # Training cancel pays no extra read). A repeated tap is marked so
+            # the transport never records a second terminal answer.
+            if released == nutrition.STRANDED_REPLAYED:
+                return dict(nutrition.cancelled_result(), replayed=True)
+            return nutrition.cancelled_result()
     return result
 
 

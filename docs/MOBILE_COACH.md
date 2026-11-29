@@ -234,7 +234,7 @@ existing active conversation (`memory_manager.record_resolution_note`), so
 answer instead of the proposal's question. Deterministic server copy only: no
 model call, no user row, no provenance (not memory-eligible), no analytics
 event, no conversation is ever created for it. A replayed confirm (`replayed`)
-or a replayed named cancel (`replayed: True`) writes nothing; refusals
+or a replayed named cancel (`replayed: True`, including the closed-gate stranded Nutrition release) writes nothing; refusals
 (404/409/400/503 and D1 envelopes) write nothing. The write is best-effort
 after the committed resolution: a failure is logged
 (`event=resolution_note_failed`) and the 200 answer stands. Response body is

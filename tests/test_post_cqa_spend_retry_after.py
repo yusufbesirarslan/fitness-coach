@@ -155,3 +155,29 @@ def test_plain_provider_failure_keeps_the_header_free_503(
     assert response.status_code == 503
     assert _error(response)["code"] == "COACH_UNAVAILABLE"
     assert "Retry-After" not in response.headers
+
+
+# ── review r1 (P3-1/P3-2): never a header a non-own ceiling could contradict ──
+
+def test_an_exceeded_feature_window_beside_an_own_window_gives_no_header(monkeypatch):
+    # User day 3 → the expensive-feature daily key is 1; minute 1. The second
+    # training_plan attempt exceeds BOTH the own minute AND the feature day:
+    # the feature key reopens at UTC midnight, so "30 s" would be false.
+    _limits(monkeypatch, {("user", "heavy", "d"): 3, ("user", "heavy", "m"): 1})
+    with ai_spend_guard.subject_scope(11):
+        ai_spend_guard.charge("bedrock", feature="training_plan")
+        with pytest.raises(AISpendLimitExceeded) as caught:
+            ai_spend_guard.charge("bedrock", feature="training_plan")
+    assert caught.value.scope == "user"          # reported scope unchanged
+    assert caught.value.retry_after is None
+
+
+def test_a_later_unknowable_refusal_poisons_the_request_header(app, monkeypatch):
+    _limits(monkeypatch, {("user", "heavy", "m"): 1})
+    with app.test_request_context("/"):
+        _refusal(subject=12)
+        assert ai_spend_guard.user_retry_after() == MINUTE_LEFT
+        ai_spend_guard._note_user_retry_after(None)   # e.g. a global/backend refusal
+        assert ai_spend_guard.user_retry_after() is None
+        _refusal(subject=13)                          # later own-window refusal
+        assert ai_spend_guard.user_retry_after() is None

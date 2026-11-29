@@ -12,7 +12,11 @@ import pytest
 from app.extensions import db
 from app.models import CoachConversation, CoachMessage
 from app.services import memory_manager
+from app.services.nutrition_plan_mutation import access as nutrition_access
 from app.services.product_analytics import emit as analytics_emit
+from tests.test_adaptive_coach_c2_nutrition import (  # noqa: F401 -- C2 fixtures
+    _answer as c2_answer, _stage as c2_stage, c2,
+)
 from tests.test_adaptive_coach_b2 import (  # noqa: F401 -- shared B2 fixtures
     _answer, _journal, _monday, _pre_capability_suite, _seed, _stage, authority,
     fences, tools_on,
@@ -142,3 +146,43 @@ def test_the_note_writer_refuses_empty_text_and_missing_conversations(app, alice
     assert memory_manager.record_resolution_note(alice.id, "Done.") is None
     assert CoachMessage.query.count() == 0
     db.session.rollback()
+
+
+# ── Nutrition (C2) resolutions, incl. the closed-gate stranded release ────────
+
+@pytest.fixture
+def nutrition_case(c2, alice):
+    proposal_id = c2_stage(c2)
+    _converse(alice)
+    return proposal_id
+
+
+def _assistant_rows():
+    return CoachMessage.query.filter_by(role="assistant").count()
+
+
+@pytest.mark.parametrize("decision", ["confirm", "cancel"])
+def test_nutrition_resolution_writes_one_note_and_its_replay_none(
+        nutrition_case, mobile, bearer, alice, decision):
+    headers = bearer(alice)
+    before = _assistant_rows()
+    first = c2_answer(mobile, headers, nutrition_case, decision)
+    assert first.status_code == 200, first.get_json()
+    assert _assistant_rows() == before + 1
+    assert _texts(mobile, headers)[-1] == ("assistant", first.get_json()["message"])
+    again = c2_answer(mobile, headers, nutrition_case, decision)
+    assert again.status_code == 200
+    assert _assistant_rows() == before + 1
+
+
+def test_stranded_nutrition_cancel_replay_writes_no_second_note(
+        nutrition_case, mobile, bearer, alice, monkeypatch):
+    monkeypatch.setattr(nutrition_access, "NUTRITION_EDITS_ENABLED", False)
+    headers = bearer(alice)
+    before = _assistant_rows()
+    first = c2_answer(mobile, headers, nutrition_case, "cancel")
+    assert first.status_code == 200 and first.get_json()["outcome"] == "cancelled"
+    assert _assistant_rows() == before + 1
+    again = c2_answer(mobile, headers, nutrition_case, "cancel")
+    assert again.status_code == 200 and again.get_json()["outcome"] == "cancelled"
+    assert _assistant_rows() == before + 1

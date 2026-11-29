@@ -134,11 +134,14 @@ route answers as 503 `COACH_UNAVAILABLE` (retryable). That code, status, body
 and enum are unchanged. When the refusal came from one of the ACCOUNT's own
 heavy windows (`scope == "user"`: minute, hour or UTC day), the guard knows
 the exact reopening instant of that fixed bucket, so `AISpendLimitExceeded`
-carries `retry_after` = whole seconds until the rejecting window rolls over
-(the longest exhausted own window decides) and the route adds `Retry-After`.
-Global, expensive-feature, backend (Redis unavailable) and identity refusals
-and plain provider failures send NO header: their reopening is not knowable
-per account and is never guessed. The fact travels in the request's own WSGI
+carries `retry_after` = whole seconds until every exceeded window has rolled
+over (the latest boundary decides) and the route adds `Retry-After`. The
+admit functions report EVERY exceeded entry (the reported scope is still the
+first one, global first); if ANY exceeded entry is global, expensive-feature
+or backend (Redis unavailable), there is no header. Identity refusals and
+plain provider failures send none either: their reopening is not knowable per
+account and is never guessed. Within one request, any such unknowable refusal
+suppresses the header for the rest of that request. The fact travels in the request's own WSGI
 environ (`ai_spend_guard.user_retry_after`); threads without a request
 context record nothing. No ceiling value changed: production-effective caps
 remain unread (AWS out of scope) and the QA observation of about 8 Coach
