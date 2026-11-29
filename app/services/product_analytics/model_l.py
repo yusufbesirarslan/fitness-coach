@@ -11,10 +11,11 @@ separate activation gates close. Until then nothing here is bound or reached:
 * No emitter, ingress, dispatch or pipeline module imports this module
   (AST gate in ``tests/test_final_delta_model_l_scaffolding.py``), so capture
   is unchanged and stays OFF (``FITX_PRODUCT_ANALYTICS_ENABLED`` default 0).
-* The durable owner objection and the per-owner effective-notice record need
-  new persistent state (``product_analytics_consent.status`` admits only
-  ``granted|withdrawn`` and is Model C's own authority). That migration is
-  returned to the founder for disposition and is NOT implemented.
+* The durable owner objection and the per-owner effective-notice record live
+  in ``product_analytics_preference`` (migration ``47742cf2ff11``, founder
+  approved in principle), owned by ``preference``, the only importer of this
+  module; ``preference.owner_state`` builds ``OwnerState``. Nothing at runtime
+  imports ``preference`` either.
 
 ``decide`` is the one pure rule a future wiring must call before recording or
 enqueuing a Model L event. Its order is the contract:
@@ -66,7 +67,7 @@ RETENTION_UNBOUNDED = "retention_unbounded"
 
 @dataclass(frozen=True)
 class OwnerState:
-    """What a future durable store would prove for one owner (no store exists).
+    """What the durable store (``preference.owner_state``) proves for one owner.
 
     ``objected`` None means unknown and refuses. ``notice_version`` and
     ``notice_effective_at`` describe the Model L notice this owner was given.

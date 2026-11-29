@@ -109,7 +109,8 @@ def _user_child_models():
         TrainingPlanReplacementGenerationOperation, TrainingPlanReplacementProposal,
         TrainingPlanReplacementReceipt, PumpCheck,
         PumpCheckComment, PumpCheckComparison, PumpCheckComparisonRequest,
-        PumpCheckLike, ProductAnalyticsConsent, ProductAnalyticsOutbox, Supplement, TrainingPlan,
+        PumpCheckLike, ProductAnalyticsConsent, ProductAnalyticsOutbox,
+        ProductAnalyticsPreference, Supplement, TrainingPlan,
         UserBadge, UserChallengeProgress, UserQuestProgress, UserSession,
         UserWearableConnection, WaterLog,
         WearableActivityLog, WearableSleepLog, WearableWorkoutLog,
@@ -123,6 +124,8 @@ def _user_child_models():
         # Product analytics v2: the purge enqueues vendor erasure for the live
         # pseudonym (no user FK) BEFORE these mapping rows are deleted.
         ProductAnalyticsOutbox, ProductAnalyticsConsent,
+        # Model L owner objection/notice state (owner FK CASCADE as well).
+        ProductAnalyticsPreference,
         AppleSubscription, AppleAccountAssociation, ExerciseNote, UserSession, CognitoSession, MobileAuthSession, WeeklyLog, WeeklyCheckIn, WeeklyReviewAdmission,
         NutritionPlanEditOperation, NutritionPlanMutationRecord, NutritionPlan,
         # PlanMutationRecord before TrainingPlan: the journal describes plan

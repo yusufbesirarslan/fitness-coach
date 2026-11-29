@@ -1473,6 +1473,38 @@ class ProductAnalyticsConsent(db.Model):
     )
 
 
+class ProductAnalyticsPreference(db.Model):
+    """Durable account-level Model L analytics state (INACTIVE; nothing reads it
+    for capture). Owned by ``app.services.product_analytics.preference``.
+
+    One row per owner, created only by an explicit owner action or a recorded
+    notice; a missing row is "nothing recorded", never consent. ``objected_at``
+    non-NULL = the owner objected (opt-out), which outranks every grant.
+    ``notice_version`` + ``notice_effective_at`` are the exact Model L notice
+    this owner was given and when it took effect (both or neither).
+    ``revision`` increases on every write (compare-and-set for concurrent
+    Settings updates). Separate from ``ProductAnalyticsConsent`` (Model C's
+    opt-in authority, ``status`` granted|withdrawn): an objection is not a
+    withdrawal and never touches generation, subject or erasure state.
+    """
+    __tablename__ = "product_analytics_preference"
+
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"),
+                        primary_key=True, autoincrement=False)
+    objected_at = db.Column(db.DateTime)
+    objection_cleared_at = db.Column(db.DateTime)
+    notice_version = db.Column(db.String(40))
+    notice_effective_at = db.Column(db.DateTime)
+    revision = db.Column(db.Integer, nullable=False)
+    updated_at = db.Column(db.DateTime, nullable=False)
+
+    __table_args__ = (
+        db.CheckConstraint("revision >= 1", name="ck_product_analytics_preference_revision"),
+        db.CheckConstraint("(notice_version IS NULL) = (notice_effective_at IS NULL)",
+                           name="ck_product_analytics_preference_notice"),
+    )
+
+
 class ProductAnalyticsOutbox(db.Model):
     """Validated, consent-fenced analytics events awaiting dispatch.
 
