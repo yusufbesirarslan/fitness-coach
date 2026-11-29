@@ -333,6 +333,9 @@ def direct_apply_open(monkeypatch):
         coach_capabilities.TRAINING_PLAN_WRITE: frozenset({"synthetic-capability"})}))
     monkeypatch.setattr(coach_capabilities, "DIRECT_APPLY_VERSIONS",
                         frozenset({"synthetic-capability"}))
+    # Founder confirm-all (c7258476396 F2) disables direct apply in source;
+    # these tests exercise the dormant mechanism only.
+    monkeypatch.setattr(coach_capabilities, "CONFIRM_ALL_PLAN_MUTATIONS", False)
 
 
 def test_small_set_change_still_confirms_while_direct_apply_is_closed(
