@@ -276,3 +276,43 @@ With `AI_ALLOWANCE_LEDGER_ENABLED` and `AI_PREMIUM_ALLOWANCE_ENFORCEMENT_ENABLED
 - The refusal is never cleared. The reservation is released with zero attempts, the key's receipt is `TERMINAL`, a same-key replay is a 409 with no dispatch, and a new explicit key is one new unit.
 
 Tests: `tests/test_final_delta_f_tcqa_01_spend_refusal.py`.
+
+## Pre-reservation terminal receipt (#547 F-FSRQ-01, founder Option B)
+
+**Problem.** A send refused by the route limiter (429 `COACH_RATE_LIMITED`) or the failure cooldown (429 `COACH_COOLING_DOWN`) is refused before its logical action, so no allowance row existed for its `Idempotency-Key`. `GET /api/v1/ai/actions/coach` answered UNKNOWN forever, and the client kept the key, which locked the composer to that exact text, also across relaunch.
+
+**The receipt.** With ledger + premium enforcement ON and ready, the route records a server-authoritative TERMINAL receipt for THAT request (`_record_pre_reservation_refusal` → `execution.record_refused_before_reservation` → `service.record_refused_before_reservation`). It is written only when all of these hold:
+- the body is valid and canonical: the same `ai_pipeline.coach_command` the admission fingerprints;
+- the key is well formed;
+- the authenticated owner has **no** row for that key.
+
+The write runs under the same owner lock (taken `NOWAIT`, plus a 200 ms `lock_timeout` on PostgreSQL) and per-owner key uniqueness as admission. The row is `RELEASED` / `refused_before_provider` / `CONFIRMED_NOT_BILLED`, with zero attempts, no physical budget and no bucket movement (nothing held, used or released). It can never fund a provider entry.
+
+**When nothing is recorded:**
+- The owner row is busy. D1 holds it through each provider call, so a refusal never waits behind work.
+- The owner already has `service.PRE_RESERVATION_RECEIPTS_PER_HOUR` (120) receipts in the last hour. This is an abuse bound, since each row is kept 90 days.
+- `_authorize` refuses: cohort, not in plan, or verification pending.
+
+In all of these the client keeps its key, as before. Like an admission at that instant, `_authorize` may lazily create the current period bucket or the once-per-account Starter grant. No unit is held, used or released.
+
+**What it never does:**
+- Rewrite an existing PENDING, SUCCEEDED or TERMINAL row, the same or another feature or fingerprint, or a lost race. The existing receipt answers instead.
+- Change the answer. The code, status and body are unchanged, no refusal is put on `g`, and a failure, a missing or invalid key, or enforcement OFF simply records nothing.
+- Infer safety from HTTP 429 or an absent receipt. The route itself refused this request before `_send_authorized_turn`, so no D1 operation, quota, reservation, provider attempt, tool, proposal or plan write ran.
+
+**Consequences:**
+- A replay of the key is refused like any retained terminal key: same text → 409 `AI_ALLOWANCE_RESERVATION_CONFLICT`, other text → 409 `AI_ALLOWANCE_IDEMPOTENCY_CONFLICT`. It is never dispatched.
+- An admission of the same key that is still racing towards its reservation is fenced the same way.
+- The client releases the key on this TERMINAL evidence only for a key it minted fresh for this exact send (mobile `AiActionIdentity.refused`). Only then is TERMINAL necessarily this request's own receipt. A reused or restored key is reconciled by the next `prepare()` as before (`AiActionRecorded`), so an earlier admitted attempt is never presented as a refusal. The user then edits and explicitly sends a new request; nothing is resent automatically.
+
+**Residuals:**
+- **Legacy keys:** a key locked by an older server stays UNKNOWN until its text is resent once. That resend gets either a new 429, which records the receipt, or an admission.
+- **`COACH_BUSY`:** 503 `COACH_BUSY` from the concurrency gate is answered before the view and records nothing. Its key stays retained, as before.
+
+## Route limiter wait and refused retries (#547 O-FSRQ-02)
+
+**Counting.** `_route_limit_refusal` first reads both route windows (`AI_RATELIMIT`, `AI_BURST_RATELIMIT`) without counting. A request either window would refuse is answered 429 with **no hit**, so a burst-refused retry no longer consumes the hourly admission budget. Otherwise the unchanged `_check_rate_limits` hits both windows atomically and decides, so the admitted caps, abuse protection and the concurrency guarantee are unchanged.
+
+**`Retry-After`.** It is the limiter's own remaining time for the latest exceeded window (`get_window_stats`). If that cannot be read, no header is sent, never the window length.
+
+**Fallback and limits of the change.** The read-only check is advisory: if it cannot run (storage error, limiter disabled), the old counting path answers exactly as before. Under a race, the atomic hit can still refuse after the check passed, and such an attempt is counted. No limit value, key, scope or the global limiter policy changed.

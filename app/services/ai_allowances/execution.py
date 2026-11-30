@@ -104,18 +104,29 @@ def require_ready():
     it, as approved). Apple OFF is never sufficient: every other gate below
     and in D1 (signed cohort, consent, spend guard, physical budgets) stays.
     """
+    code = _readiness_refusal()
+    if code is not None:
+        _refuse(code)
+
+
+def _readiness_refusal():
+    """The ONE readiness rule of ``require_ready``, without its side effects.
+
+    None = ready (or enforcement OFF, where ``require_ready`` is a no-op).
+    """
     if not enabled():
-        return
+        return None
     if any(current_app.config.get(key) is not True for key in (
         "AI_ALLOWANCE_LEDGER_ENABLED", "AI_TRAINING_ALLOWANCE_ENFORCEMENT_ENABLED",
     )):
-        _refuse("AI_ALLOWANCE_TEMPORARILY_UNAVAILABLE")
+        return "AI_ALLOWANCE_TEMPORARILY_UNAVAILABLE"
     policy = current_app.config.get("AI_ALLOWANCE_POLICY")
     if (not isinstance(policy, AllowancePolicy) or policy.premium is None
             or set(policy.premium.allowances) != set(SUPPORTED_FEATURES)):
-        _refuse("AI_ALLOWANCE_POLICY_UNCONFIGURED")
+        return "AI_ALLOWANCE_POLICY_UNCONFIGURED"
     if current_app.config.get("APPLE_SUBSCRIPTIONS_ENABLED") is not True and not policy.campaign_ready:
-        _refuse("AI_ALLOWANCE_TEMPORARILY_UNAVAILABLE")
+        return "AI_ALLOWANCE_TEMPORARILY_UNAVAILABLE"
+    return None
 
 
 def fingerprint(owner, action, value):
@@ -237,6 +248,44 @@ def answer_spend_refusal(response):
     if has_request_context():
         setattr(g, _SPEND_ANSWER, response)
     return response
+
+
+#: Logical actions whose routes may record a pre-reservation terminal receipt.
+PRE_RESERVATION_RECEIPT_FEATURES = frozenset({"coach"})
+
+
+def record_refused_before_reservation(owner, feature, command):
+    """Server-authoritative terminal receipt for THIS refused request (#547 F-FSRQ-01).
+
+    Called only by a route that has itself refused the current request
+    BEFORE its logical action (no reservation, provider door, tool, proposal
+    or plan write ran), with the exact canonical ``command`` that action
+    would have fingerprinted. Requires enforcement ON and ready, the
+    authenticated request owner, a well-formed ``Idempotency-Key`` and an
+    owner with no row for that key (``service.record_refused_before_reservation``).
+
+    Never raises and never changes the route's own answer: no refusal is
+    attached to ``g`` (``typed_refusal`` sees nothing), a failure or a
+    missing/invalid key records nothing (the client keeps its key, exactly as
+    before). Returns True only when the receipt was committed by this call.
+    """
+    if (feature not in PRE_RESERVATION_RECEIPT_FEATURES or not enabled()
+            or _readiness_refusal() is not None or not has_request_context()):
+        return False
+    try:
+        _check_owner(owner)
+        return ledger.record_refused_before_reservation(
+            owner, feature, request.headers.get("Idempotency-Key"),
+            fingerprint(owner, feature, command), ATTEMPT_LIMITS[feature])
+    except Exception as error:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        current_app.logger.info(
+            "ai_allowance event=pre_reservation_receipt_skipped feature=%s reason=%s",
+            feature, getattr(error, "code", type(error).__name__))
+        return False
 
 
 def _keeps_spend_answer(result):

@@ -20,7 +20,8 @@ ALLOWED_IMPORTERS = {
     "app/services/training_plan_replacement/service.py", "app/services/plan_mutation/service.py",
     "app/services/workout_completion/service.py",
     # #547 F-TCQA-01: the native Coach route marks its own spend-refusal
-    # answer; it may use ONLY ``execution.answer_spend_refusal`` (pinned below).
+    # answer (``execution.answer_spend_refusal``); #547 F-FSRQ-01 adds ONLY
+    # ``execution.record_refused_before_reservation`` (both pinned below).
     "app/blueprints/mobile_coach.py",
 }
 
@@ -51,14 +52,15 @@ def test_only_qualified_domain_seams_import_allowance_execution():
     assert importers == ALLOWED_IMPORTERS
 
 
-def test_native_coach_route_uses_only_the_spend_answer_marker():
+def test_native_coach_route_uses_only_the_spend_answer_marker_and_refusal_receipt():
     source = (ROOT / "app/blueprints/mobile_coach.py").read_text(encoding="utf-8")
     tree = ast.parse(source)
     imported = [(m, n) for m, n in _imports(tree) if "ai_allowances" in m or "ai_allowances" in n]
-    assert imported == [("app.services.ai_allowances", ["execution"])]
+    assert imported and set(map(lambda i: (i[0], tuple(i[1])), imported)) == {
+        ("app.services.ai_allowances", ("execution",))}
     used = {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)
             and isinstance(node.value, ast.Name) and node.value.id == "allowance_execution"}
-    assert used == {"answer_spend_refusal"}
+    assert used == {"answer_spend_refusal", "record_refused_before_reservation"}
 
 
 def test_legacy_quota_shim_uses_execution_readiness_and_never_writes_ledger():

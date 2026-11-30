@@ -109,10 +109,35 @@ the 90/91-day boundary), `test_an_overdue_erasure_halts_capture_but_erasure_keep
 This is the founder-supplied PostHog reply (#547 c7272436751). It is recorded as the vendor's own statement, not as an independently verified hard deletion bound.
 
 - **One-month event retention setting:** whole months are deleted monthly. The oldest events are about two months old when deleted, and backup copies expire about two weeks after that, so roughly 2.5 months in all.
-- **Three-month setting:** up to about four months. That exceeds the founder's 90-day ceiling and must not be selected.
+- **Three-month setting:** up to about four months. That exceeds the 90-day ceiling that is still effective in code. The founder has since superseded the 90-day *target* for Model L with the one-year setting (§4b); the effective ceilings change only through an accepted budget.
 - **Person profiles** persist until deleted. Under Model L no profile exists for a live subject (`$process_person_profile: false`). A retired subject gets a profile marker only so that the vendor bulk delete can remove it (`wire.erasure_profile_batch`), and the erasure job keeps it until the vendor reports the deletion verified.
 - **Preferred:** the one-month setting for a later authorized G3 configuration. It is not applied, and no vendor setting was changed.
 - **Still open:** neither B-8/G2-5 nor the effective 90-day maximum including lag (G5-8) has passed. Capture stays refused unless the AxisAI-side bound (`settings.retention_bounded` / `l_raw_retention_days`) fits and the activation gates close.
+
+## 4b. One-year longitudinal target (founder, #547 c7275400046 / c7277073946 F4): INACTIVE alignment
+
+The founder superseded the 90-day internal target **for the intended Model L scope only**: the intended PostHog setting is one year and user-level longitudinal journeys (D30/D90/D180 cohorts) stay mandatory. The setting is founder-reported, not read back, and it is **not** a deletion guarantee. Model C's authority and its 90-day `retention_bounded` guard are unchanged.
+
+**Source (closed):** `app/services/product_analytics/longitudinal.py` is the one seam through which an accepted budget can change the effective Model L controls. `ACCEPTED = None` is a code constant, with no env, config or request channel. While it is None:
+
+- Model L subjects rotate at most 60 days after issue (`settings.l_subject_ceiling()` → `L_SUBJECT_CEILING`), also while Model L is closed again;
+- `model_l.decide` refuses raw retention above 90 days.
+
+An accepted `LongitudinalRetention(subject_max_age, raw_retention_budget, evidence_ref)` changes only these two Model L ceilings:
+
+- one pseudonymous subject lives for the accepted window, never longer than any configured rotation;
+- `l_raw_retention_days` still composes subject age + 1 d backdate + overdue alarm + 7 d escalation margin;
+- `decide` refuses anything above the accepted raw budget.
+
+Every other guarantee is untouched: the 48 h outbox ceiling, objection and account-deletion erasure, forward-only fresh subjects after a terminal erasure, no C/L dual emission, no retroactive capture, the overdue halt and the restore procedure in §4. A retired subject is never rejoined and deleted rows are never resurrected. No migration. No numerical maximum is defined in code.
+
+**The one remaining retention decision (owed before effective binding):** accept an exact, evidence-backed `subject_max_age` and `raw_retention_budget`. The raw budget is the maximum age of raw vendor data including live copies, backup/restore expiry and deletion lag. It rests on:
+
+1. a readback of the actual PostHog project retention setting;
+2. PostHog's monthly-deletion and backup lag at that setting (the 1-month and 3-month figures in §4a do not extrapolate to 12 months);
+3. the D365 metric feasibility at the subject/retention boundary.
+
+The accepted budget then fills ⟦SUBJECT AGE⟧ and ⟦RETENTION⟧ in `MODEL_L_PRIVACY_TERMS_CANDIDATE.md`.
 
 ## 5. Monitoring
 

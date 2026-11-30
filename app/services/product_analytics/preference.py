@@ -73,7 +73,9 @@ from app.services.product_analytics import consent, model_l, settings
 
 CONTRACT_VERSION = 1
 #: Founder FD-7(a): a live Model L subject is retired at most 60 days after issue
-#: (the one constant, shared with ``settings.l_raw_retention_days``).
+#: (the one constant, shared with ``settings.l_raw_retention_days``). Effective
+#: through ``settings.l_subject_ceiling`` while no longitudinal budget is
+#: accepted (#547 c7275400046; ``longitudinal.ACCEPTED`` is None).
 L_SUBJECT_MAX_AGE = settings.L_SUBJECT_CEILING
 #: Erasure receipt states that settle a retired subject.
 TERMINAL = frozenset({"verified", "not_required"})
@@ -293,7 +295,8 @@ def rotate_due(now, *, max_age=None, limit=100):
     than ``min(max_age, L_SUBJECT_MAX_AGE)`` ago. Busy rows are skipped
     (``SKIP LOCKED``) and rotate on a later pass. No new subject is minted
     here; the next eligible emission mints one after the erasure settles."""
-    age = L_SUBJECT_MAX_AGE if max_age is None else min(max_age, L_SUBJECT_MAX_AGE)
+    ceiling = settings.l_subject_ceiling()   # L_SUBJECT_MAX_AGE until accepted
+    age = ceiling if max_age is None else min(max_age, ceiling)
     due = (ProductAnalyticsPreference.query
            .filter(ProductAnalyticsPreference.subject.isnot(None),
                    ProductAnalyticsPreference.subject_issued_at.isnot(None),
