@@ -510,6 +510,19 @@ def test_dispatch_fences_a_generation_mismatch_and_an_unbounded_retention(l_open
     assert stats["fenced"] == 1 and transport.sent == []
 
 
+def test_a_notice_change_before_exposure_never_marks_the_subject_exposed(l_open, owner,
+                                                                         monkeypatch):
+    P.record_notice(owner.id, NOTICE)
+    _emit(owner.id)
+    subject = _pref(owner.id).subject
+    monkeypatch.setattr(L, "MODEL_L_NOTICE_VERSION", "model-l-synthetic-notice-v2")
+    stats, sent = _send()
+    assert (stats["fenced"], sent) == (1, [])
+    assert _pref(owner.id).vendor_exposed_at is None         # nothing reached the vendor
+    P.object_to_analytics(owner.id)
+    assert _job(subject).status == "not_required"            # no profile marker owed
+
+
 def test_dispatch_skips_an_l_row_until_its_exposure_is_committed(l_open, owner, monkeypatch):
     P.record_notice(owner.id, NOTICE)
     _emit(owner.id)

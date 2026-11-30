@@ -214,8 +214,15 @@ def test_emission_and_account_purge_never_deadlock(pg_app):
     """Review P2-1: emit takes the owner user row FOR KEY SHARE before the
     preference row, the same order as the purge (user FOR UPDATE first)."""
     from app.cli import _purge_user
+
+    def deadlocks():
+        with db.engine.connect() as conn:
+            return conn.execute(sa.text(
+                "SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()"
+            )).scalar_one()
     with pg_app.app_context():
         P.record_notice(1, NOTICE)
+        before = deadlocks()
     release, entered = threading.Event(), threading.Event()
 
     def purge():
@@ -235,6 +242,8 @@ def test_emission_and_account_purge_never_deadlock(pg_app):
     with pg_app.app_context():
         assert ProductAnalyticsOutbox.query.count() == 0
         assert ProductAnalyticsPreference.query.count() == 0
+        time.sleep(2.0)                                 # backend stats flush (>= 1 s idle)
+        assert deadlocks() == before                    # neither side was a deadlock victim
 
 
 def _migration():
