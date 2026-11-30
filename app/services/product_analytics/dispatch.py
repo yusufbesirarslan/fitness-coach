@@ -1,5 +1,13 @@
 """Consent-fenced outbox dispatch and the vendor-erasure receipt lifecycle.
 
+First-party pivot (#547 c7284587020): the ACTIVE destination is
+``store.FirstPartySink``. Every fence below is unchanged; in transaction B the
+delivered rows are inserted into the first-party event store and their outbox
+rows deleted in the SAME transaction (one commit, no network I/O), so "send"
+below reads "persist". ``vendor_exposed_at`` then means "rows may exist in
+the first-party store". The vendor send and the vendor-erasure lifecycle are
+the INACTIVE PostHog adapter (tests only).
+
 Runs only in the worker's analytics pass (``pipeline``), never in a request.
 
 Dispatch, per pass, in two short transactions:
@@ -54,7 +62,7 @@ from sqlalchemy.exc import OperationalError
 from app.extensions import db
 from app.models import (ProductAnalyticsConsent, ProductAnalyticsErasure, ProductAnalyticsOutbox,
                         ProductAnalyticsPreference)
-from app.services.product_analytics import consent, model_l, preference, wire
+from app.services.product_analytics import consent, model_l, preference, store, wire
 from app.services.product_analytics.settings import OUTBOX_HARD_CEILING
 from app.services.product_analytics.transport import TransportFailure
 
@@ -216,9 +224,20 @@ def _l_eligible(pref, row, now, l_raw_retention_days):
 
 
 def dispatch_once(transport, *, limit=50, now=None, max_age=MAX_AGE, l_raw_retention_days=None):
+    """One fenced dispatch batch to ``transport``: the first-party store
+    (``store.FirstPartySink``, the active destination) or the inactive vendor
+    adapter (a ``transport`` with ``api_key``/``send``; tests only).
+
+    The fencing loop is destination-independent. Only the final hand-off
+    differs: the first-party sink inserts the delivered rows and deletes their
+    outbox rows in THIS transaction (one commit, both or neither; no network
+    I/O); the vendor adapter encodes and sends the batch."""
     now = now or datetime.utcnow()
     max_age = min(max_age, MAX_AGE)
+    first_party = isinstance(transport, store.FirstPartySink)
     stats = {"sent": 0, "fenced": 0, "retry": 0, "dropped": 0, "skipped": 0}
+    if first_party:
+        stats.update(dict.fromkeys(store.FirstPartySink.STATS, 0))
     attempted = ()
     try:
         owners = _due_owners(now, limit)
@@ -284,7 +303,7 @@ def dispatch_once(transport, *, limit=50, now=None, max_age=MAX_AGE, l_raw_reten
                     db.session.delete(row)
                     stats["dropped"] += 1
                 else:
-                    deliver.append(row)
+                    deliver.append((row, "l"))
                 continue
             grant = grants.get(row.user_id)
             if grant is None and row.user_id in present:
@@ -300,19 +319,25 @@ def dispatch_once(transport, *, limit=50, now=None, max_age=MAX_AGE, l_raw_reten
                 db.session.delete(row)
                 stats["dropped"] += 1
             else:
-                deliver.append(row)
-        if deliver:
-            body = wire.encode(wire.build_batch(transport.api_key, deliver))
-            attempted = tuple(row.id for row in deliver)
+                deliver.append((row, "c"))
+        if deliver and first_party:
+            # Atomic outbox -> store: insert + outbox delete in THIS transaction.
+            attempted = tuple(row.id for row, _model in deliver)
+            stats.update(transport.deliver(deliver, now))
+        elif deliver:
+            # Inactive vendor adapter (unchanged encode-and-send).
+            sent = [row for row, _model in deliver]
+            body = wire.encode(wire.build_batch(transport.api_key, sent))
+            attempted = tuple(row.id for row in sent)
             try:
                 transport.send(body)
             except TransportFailure:
-                for row in deliver:
+                for row in sent:
                     _retry(row, now, stats)
             else:
-                for row in deliver:
+                for row in sent:
                     db.session.delete(row)
-                stats["sent"] = len(deliver)
+                stats["sent"] = len(sent)
         db.session.commit()
         return stats
     except Exception as error:

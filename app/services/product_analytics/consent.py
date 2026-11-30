@@ -19,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from app.extensions import db
 from app.models import (ProductAnalyticsConsent, ProductAnalyticsErasure,
                         ProductAnalyticsOutbox)
+from app.services.product_analytics import settings, store
 from app.services.product_analytics.catalog import NOTICE_VERSION
 
 # PROPOSAL pending privacy review: re-ask yearly.
@@ -119,22 +120,50 @@ def grant(user_id, notice_version, *, now=None):
 
 
 def _retire_subject(row, reason, now):
-    """Record the durable vendor-erasure job for the subject being retired.
+    """Erase the subject being retired and record its durable receipt.
 
-    The caller holds the consent row lock. Dispatch commits
-    ``vendor_exposed_at`` BEFORE any send under that subject, so a subject
-    that was never exposed provably has nothing at the vendor and its job is
-    settled as ``not_required`` without any vendor call (no profile is ever
-    created for it)."""
-    if row.subject and ProductAnalyticsErasure.query.filter_by(
-            subject=row.subject).one_or_none() is None:
-        exposed = row.vendor_exposed_at is not None
+    The caller holds the owner's row lock (consent, or preference for Model L)
+    and commits. Shared by Model C withdrawal/rotation/account deletion and
+    Model L objection/rotation/account deletion.
+
+    First-party destination (``settings.DESTINATION``, #547 c7284587020 F3):
+    the subject's stored events are deleted HERE, synchronously, in the
+    caller's transaction, and the receipt is terminal at once: ``verified`` /
+    ``local_deleted`` when rows were deleted or exposure was committed, else
+    ``not_required`` / ``never_exposed``. Erasure is effective the moment the
+    retirement commits. The receipt also fences the store: no row can ever be
+    inserted for a subject that has one.
+
+    An EXISTING receipt for the subject is never rewritten: a vendor erasure
+    still owed from before the pivot stays exactly as it is (its disposition
+    is separate), while any local rows are deleted anyway.
+
+    Inactive vendor destination (unchanged): dispatch commits
+    ``vendor_exposed_at`` BEFORE any send, so a never-exposed subject is
+    settled ``not_required`` without a vendor call; an exposed one gets a
+    ``pending`` vendor job."""
+    if not row.subject:
+        return
+    first_party = settings.DESTINATION == settings.FIRST_PARTY
+    deleted = store.erase_subject(row.subject) if first_party else 0
+    if ProductAnalyticsErasure.query.filter_by(subject=row.subject).one_or_none() is not None:
+        return
+    exposed = row.vendor_exposed_at is not None
+    if first_party:
+        settled = exposed or deleted > 0
         db.session.add(ProductAnalyticsErasure(
             subject=row.subject, reason=reason,
-            status="pending" if exposed else "not_required", attempts=0,
+            status="verified" if settled else "not_required", attempts=0,
             requested_at=now, next_attempt_at=now,
-            last_outcome=None if exposed else "never_exposed",
-            completed_at=None if exposed else now))
+            last_outcome=store.LOCAL_DELETED if settled else store.NEVER_EXPOSED,
+            completed_at=now))
+        return
+    db.session.add(ProductAnalyticsErasure(
+        subject=row.subject, reason=reason,
+        status="pending" if exposed else "not_required", attempts=0,
+        requested_at=now, next_attempt_at=now,
+        last_outcome=None if exposed else "never_exposed",
+        completed_at=None if exposed else now))
 
 
 def withdraw(user_id, *, now=None):
@@ -143,25 +172,33 @@ def withdraw(user_id, *, now=None):
     now = now or _now()
     try:
         row = _locked_row(user_id)
-        if row.status == GRANTED or row.subject is not None:
-            _retire_subject(row, "withdrawn", now)
-            row.generation += 1
-        ProductAnalyticsOutbox.query.filter_by(user_id=user_id).delete(
-            synchronize_session=False)
-        row.status = WITHDRAWN
-        row.subject = None
-        row.grant_id = None
-        row.withdrawn_at = now
-        row.granted_at = None
-        row.expires_at = None
-        row.vendor_exposed_at = None
-        row.subject_issued_at = None
-        row.updated_at = now
+        withdraw_locked(row, now)
         db.session.commit()
         return view(row, now)
     except Exception:
         db.session.rollback()
         raise
+
+
+def withdraw_locked(row, now):
+    """The withdrawal body for an already LOCKED consent row (no commit):
+    retire (erase + receipt) the subject, fence by generation, purge the
+    owner's unsent rows and clear the grant. Also used by the restore
+    quarantine (``restore``), which must never leave a restored grant live."""
+    if row.status == GRANTED or row.subject is not None:
+        _retire_subject(row, "withdrawn", now)
+        row.generation += 1
+    ProductAnalyticsOutbox.query.filter_by(user_id=row.user_id).delete(
+        synchronize_session=False)
+    row.status = WITHDRAWN
+    row.subject = None
+    row.grant_id = None
+    row.withdrawn_at = now
+    row.granted_at = None
+    row.expires_at = None
+    row.vendor_exposed_at = None
+    row.subject_issued_at = None
+    row.updated_at = now
 
 
 def enqueue_account_erasure(user_id, *, now=None):

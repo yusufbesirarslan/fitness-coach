@@ -40,6 +40,15 @@ VARIANT = {"path": "ai_direct"}
 HOLD = 0.6
 WAIT = 15
 
+@pytest.fixture(autouse=True)
+def inactive_vendor_adapter(monkeypatch):
+    """First-party pivot (#547 c7284587020): the ACTIVE destination is the
+    AxisAI-owned store (``tests/test_first_party_analytics_phase1*.py``). This
+    suite qualifies the INACTIVE PostHog adapter and its vendor-erasure
+    lifecycle, so it selects that adapter explicitly (test-only)."""
+    from app.services.product_analytics import settings as _destination
+    monkeypatch.setattr(_destination, "DESTINATION", _destination.POSTHOG)
+
 
 @pytest.fixture
 def pg_app(monkeypatch):

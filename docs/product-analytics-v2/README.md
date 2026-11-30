@@ -37,6 +37,12 @@ never composed by v2. **Recommended founder decision D-2:** remove it from the
 first-public binary (its privacy manifest declares "not linked" data and three
 required-reason APIs that the first-public app would not use).
 
+> **First-party pivot (#547 c7284587020, Phase 1, INACTIVE).**
+> - PostHog is superseded as the intended personal-data destination. The active destination is AxisAI's own PostgreSQL store (`settings.DESTINATION = "first_party"`, `store.py`, migration `d879a3276c53`).
+> - Erasure is synchronous and local, with terminal receipts. The event-age backstop always runs and the worker always enqueues the pass. Capture refuses until a verified `BACKUP_EXPIRY` exists.
+> - The vendor modules below (`wire`, `posthog_transport`, the vendor erasure steps) are kept but unreachable at runtime.
+> - See [FIRST_PARTY_STORE.md](FIRST_PARTY_STORE.md). The vendor rows in this section describe the inactive adapter.
+
 ## 2. Components
 
 Backend (`app/services/product_analytics/`, `app/blueprints/mobile_analytics.py`):

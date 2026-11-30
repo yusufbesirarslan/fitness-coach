@@ -7,8 +7,10 @@ mean the corresponding optional purge does not run. Retention values are
 APPROVAL-PENDING proposals (docs/product-analytics-v2/RETENTION.md); this
 module only enforces their technical bounds.
 
-Destinations are code constants (``posthog_transport``). Configuration only
-selects the region, and ``eu`` is the only accepted value.
+Destinations are code constants. The active one is ``DESTINATION`` =
+``first_party`` (AxisAI's own store, #547 c7284587020); the inactive PostHog
+adapter's configuration only selects the region, and ``eu`` is the only
+accepted value.
 """
 import re
 from dataclasses import dataclass
@@ -162,3 +164,95 @@ def l_raw_retention_days(policy):
                 else min(policy.subject_max_age, ceiling))
     total = rotation + CLIENT_BACKDATE + policy.erasure_overdue + ESCALATION_MARGIN
     return -(-total // timedelta(days=1))   # ceiling in whole days
+
+
+# ── First-party destination (#547 c7284587020 F1/F3) ─────────────────────────
+
+#: The ONE analytics destination. A code constant: no env, config or request
+#: channel. ``first_party`` = AxisAI's own PostgreSQL store
+#: (``product_analytics.store``); the PostHog transport, wire and vendor
+#: erasure steps are kept in source but are never built or called while this
+#: is ``first_party`` (gate tests).
+FIRST_PARTY = "first_party"
+#: The INACTIVE vendor adapter's name. Only tests that qualify that adapter
+#: select it (by monkeypatching ``DESTINATION``); no runtime channel can.
+POSTHOG = "posthog"
+DESTINATION = FIRST_PARTY
+
+#: Verified maximum time a DELETED analytics row can survive in any AxisAI
+#: backup copy (RDS automated backups/PITR, manual RDS/EBS snapshots, any
+#: replica), or ``None`` while that is unverified. NONE today: manual snapshots
+#: have no automatic expiry (docs/BACKUP_RESTORE_REDELETION_RUNBOOK.md) and the
+#: automated-backup window has not been read back. ``None`` means unbounded, so
+#: every first-party capture refuses (``first_party_bounded`` False, Model L
+#: ``decide`` sees no raw budget). Binding it is a reviewed source change that
+#: carries the read-back evidence reference; it is never guessed.
+BACKUP_EXPIRY = None
+#: Live-copy slack after the subject's own age: the event-age backstop runs at
+#: most once per pass, so a row can outlive its cutoff by this margin.
+LOCAL_CLEANUP_MARGIN = timedelta(days=2)
+
+
+def _backup_expiry():
+    value = BACKUP_EXPIRY
+    if type(value) is not timedelta or value < timedelta(0):
+        return None
+    return value
+
+
+def first_party_bounded(policy):
+    """True only if Model C raw retention in the first-party store, INCLUDING
+    backup copies, provably fits the 90-day ceiling:
+
+    rotation + client backdate + cleanup margin + verified backup expiry <= ceiling.
+
+    No vendor overdue/escalation term: erasure is synchronous and local. False
+    (capture halted) without a rotation or without a verified backup expiry."""
+    backup = _backup_expiry()
+    if policy.subject_max_age is None or backup is None:
+        return False
+    return (policy.subject_max_age + CLIENT_BACKDATE + LOCAL_CLEANUP_MARGIN + backup
+            <= RAW_RETENTION_CEILING)
+
+
+def l_raw_retention_days_first_party(policy):
+    """Whole days of raw Model L retention in the first-party store, INCLUDING
+    backup copies, or None (unbounded: ``model_l.decide`` refuses).
+
+    Effective Model L rotation (``l_subject_ceiling``, capped by the configured
+    rotation) + client backdate + cleanup margin + verified backup expiry."""
+    backup = _backup_expiry()
+    if backup is None:
+        return None
+    ceiling = l_subject_ceiling()
+    rotation = (ceiling if policy.subject_max_age is None
+                else min(policy.subject_max_age, ceiling))
+    total = rotation + CLIENT_BACKDATE + LOCAL_CLEANUP_MARGIN + backup
+    return -(-total // timedelta(days=1))
+
+
+def l_capture_retention_days(policy):
+    """The Model L raw-retention days for the ACTIVE destination (emit and
+    dispatch both decide with this one value)."""
+    if DESTINATION == FIRST_PARTY:
+        return l_raw_retention_days_first_party(policy)
+    return l_raw_retention_days(policy)
+
+
+def event_age_limits(policy):
+    """Event-age backstop per model for the first-party store: no stored row
+    may be older than its model's longest possible subject life + backdate +
+    cleanup margin, whatever capture or rotation did. Always defined (deletion
+    never waits for an accepted budget):
+
+    * Model L: the EFFECTIVE Model L subject ceiling (60 d frozen, or an
+      accepted longitudinal subject age) + 1 d + 2 d.
+    * Model C: the configured rotation + 1 d + 2 d, never above the existing
+      90-day raw ceiling; the 90-day ceiling when no rotation is configured.
+    """
+    l_age = l_subject_ceiling() + CLIENT_BACKDATE + LOCAL_CLEANUP_MARGIN
+    c_age = RAW_RETENTION_CEILING
+    if policy.subject_max_age is not None:
+        c_age = min(policy.subject_max_age + CLIENT_BACKDATE + LOCAL_CLEANUP_MARGIN,
+                    RAW_RETENTION_CEILING)
+    return {"l": l_age, "c": c_age}

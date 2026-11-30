@@ -17,7 +17,15 @@
   rotation setting, and also while Model L is closed again (a rollback must
   not stretch retention of subjects already issued).
 
-Vendor-side raw event retention is a PostHog project setting (gate G3), not
+* First-party event store (#547 c7284587020 F3): rotation and every other
+  retirement delete the retired subject's stored events synchronously
+  (``consent._retire_subject``); the event-age backstop then deletes any
+  stored row older than its model's longest possible subject life + backdate
+  + cleanup margin (``settings.event_age_limits``), in batches of short
+  committed transactions, AFTER the main cleanup commit. It always runs,
+  whether capture is ON or OFF, and never waits for an accepted budget.
+
+Vendor-side raw event retention (inactive PostHog adapter) is a PostHog project setting (gate G3), not
 code; see docs/product-analytics-v2/RETENTION.md. Each statement touches only
 analytics tables and locks only the rows it deletes.
 """
@@ -26,7 +34,7 @@ from datetime import datetime
 from app.extensions import db
 from app.models import (ProductAnalyticsConsent, ProductAnalyticsErasure, ProductAnalyticsOutbox,
                         ProductAnalyticsPreference)
-from app.services.product_analytics import consent, preference
+from app.services.product_analytics import consent, preference, settings, store
 from app.services.product_analytics.settings import OUTBOX_HARD_CEILING
 
 ROTATION_BATCH = 100
@@ -35,7 +43,7 @@ ROTATION_BATCH = 100
 def cleanup(policy, *, now=None):
     now = now or datetime.utcnow()
     stats = {"outbox_expired": 0, "receipts_purged": 0, "subjects_rotated": 0,
-             "l_subjects_rotated": 0}
+             "l_subjects_rotated": 0, "events_expired": 0}
     try:
         # Model L first: preference row locks precede any consent row lock.
         stats["l_subjects_rotated"] = preference.rotate_due(
@@ -69,7 +77,8 @@ def cleanup(policy, *, now=None):
                                                         .isnot(None))))
                                         .delete(synchronize_session=False))
         db.session.commit()
-        return stats
     except Exception:
         db.session.rollback()
         raise
+    stats["events_expired"] = store.expire_events(now, settings.event_age_limits(policy))
+    return stats

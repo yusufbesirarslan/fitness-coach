@@ -378,7 +378,7 @@ ROLLOUT_FLAGS = (
     ),
     FeatureFlag(
         key="FITX_PRODUCT_ANALYTICS_ENABLED",
-        capability="First-public privacy-first product analytics v2: GET/PUT /api/v1/analytics/consent (independent optional grant/withdraw), POST /api/v1/analytics/events (strict client observations under the current grant), and post-commit server-authoritative success events into a consent-fenced outbox. Dispatch and vendor erasure run only in the worker pass with complete PostHog EU configuration (none exists in any environment; missing config = no vendor call). OFF: routes 404 before auth and every emitter returns without a DB read; owed vendor erasure still runs when erasure credentials exist.",
+        capability="First-public privacy-first product analytics v2: GET/PUT /api/v1/analytics/consent (independent optional grant/withdraw), POST /api/v1/analytics/events (strict client observations under the current grant), and post-commit server-authoritative success events into a consent-fenced outbox. First-party pivot (#547 c7284587020): the worker pass persists fenced rows into AxisAI's own first-party event store (atomic with the outbox delete; no vendor, no network) only while ON AND a verified backup expiry bounds retention (`settings.BACKUP_EXPIRY`, None today = capture refused); the PostHog adapter is inactive and unreachable. OFF: routes 404 before auth and every emitter returns without a DB read; retention cleanup, synchronous erasure and the event-age backstop still run every pass.",
         owner=_OWNER,
         default=False,
         depends_on=("MOBILE_AUTH_ENABLED",),
@@ -391,10 +391,10 @@ ROLLOUT_FLAGS = (
                        "Updated App Store privacy answers and separate activation approval"),
         success_signals=("zero events without a valid current grant",
                          "zero vendor keys outside the catalog allowlist",
-                         "withdrawal leaves zero undispatched rows and one pending erasure job"),
+                         "withdrawal leaves zero undispatched rows, zero stored events and one terminal erasure receipt"),
         abort_signals=("any event for a withdrawn or expired grant", "any non-allowlisted property on the wire",
                        "any account identifier, content or health value in an event"),
-        rollback="Set FITX_PRODUCT_ANALYTICS_ENABLED=0; routes 404, emitters stop. Outbox rows are not dispatched while OFF; consent and erasure rows are retained (expand-only).",
+        rollback="Set FITX_PRODUCT_ANALYTICS_ENABLED=0; routes 404, emitters stop. Outbox rows are not dispatched while OFF; consent, erasure and stored event rows are retained and retention/erasure keep running (expand-only).",
         lifecycle=LIFECYCLE_BLOCKED, review_by="2026-12-31", decision=DECISION_ENABLE,
     ),
     FeatureFlag(
