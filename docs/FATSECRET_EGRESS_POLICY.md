@@ -127,7 +127,7 @@ The transport backstop also refuses a bracket/array alias of a screened name (`f
 Other residuals:
 
 - `_fs_post` is screened by the release switch only. Its one caller is the token request.
-- `food_search` (legacy `/api/food/search`) still has a DEBUG-level cache-hit log carrying the query and cached food ID (emitted only when the logger runs at DEBUG). It is pre-existing and outside the two #575 residuals; not changed here.
+- `food_search` (legacy `/api/food/search`) cache-hit DEBUG log now carries only `food_search event=cache_hit id_state=canonical|non_canonical|none`: no query text and no provider ID (approved narrow cleanup, #547 c7267123752 F3; final authority binding S1). No other log site was changed or audited by that cleanup.
 - The nginx error log (R1) and unrouted spellings (R2) are described in `deploy/nginx/README.md`.
 
 Tests: `tests/test_final_delta_fatsecret_residuals.py` (the two residuals), `tests/test_fatsecret_egress_policy.py` (the assessment matrix of 37 withheld, 72 allowed and 22 IDs, plus egress with a fake transport). nginx: `tests/test_priv_log_01_nginx_access_log.py` and `tests/test_priv_log_01_nginx_integration.py`; see also `deploy/nginx/README.md` R2.
