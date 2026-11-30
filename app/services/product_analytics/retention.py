@@ -31,6 +31,8 @@ analytics tables and locks only the rows it deletes.
 """
 from datetime import datetime
 
+from flask import current_app
+
 from app.extensions import db
 from app.models import (ProductAnalyticsConsent, ProductAnalyticsErasure, ProductAnalyticsOutbox,
                         ProductAnalyticsPreference)
@@ -80,8 +82,14 @@ def cleanup(policy, *, now=None):
     except Exception:
         db.session.rollback()
         # The event-age backstop never depends on the steps above (review
-        # P3-5): it still runs, then the original fault propagates.
-        store.expire_events(now, settings.event_age_limits(policy))
+        # P3-5): it still runs, then the ORIGINAL fault propagates (a backstop
+        # failure here is logged by type only and never replaces it; P3-N1).
+        try:
+            store.expire_events(now, settings.event_age_limits(policy))
+        except Exception as backstop_error:
+            db.session.rollback()
+            current_app.logger.error("product_analytics event=backstop_failed error_type=%s",
+                                     type(backstop_error).__name__)
         raise
     stats["events_expired"] = store.expire_events(now, settings.event_age_limits(policy))
     return stats

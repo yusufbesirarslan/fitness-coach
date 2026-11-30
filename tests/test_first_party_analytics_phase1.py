@@ -637,6 +637,22 @@ def test_the_backstop_still_runs_when_another_cleanup_step_fails(app, monkeypatc
     assert _events() == []                                    # review P3-5
 
 
+def test_a_backstop_failure_never_replaces_the_original_cleanup_fault(app, monkeypatch,
+                                                                     caplog):
+    def broken(*args, **kwargs):
+        raise LookupError("rotation fault")
+
+    def backstop(*args, **kwargs):
+        raise OperationalError("DELETE", {}, Exception("synthetic"))
+
+    monkeypatch.setattr(P, "rotate_due", broken)
+    monkeypatch.setattr(store, "expire_events", backstop)
+    with caplog.at_level(logging.ERROR), pytest.raises(LookupError):
+        retention.cleanup(settings.retention_policy({}))
+    assert "event=backstop_failed error_type=OperationalError" in caplog.text
+    assert "synthetic" not in caplog.text
+
+
 def test_the_backstop_runs_while_capture_is_off(app):
     now = datetime.utcnow()
     _stored("old", "l", timedelta(days=100), now)
