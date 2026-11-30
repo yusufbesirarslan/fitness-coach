@@ -209,11 +209,12 @@ def test_closed_source_binds_nothing(app):
 def test_closed_emitter_never_reads_the_preference(app, owner, monkeypatch):
     app.config[FLAG] = True
     try:
-        def forbidden(*_a, **_k):
-            raise AssertionError("closed Model L read the preference store")
-        monkeypatch.setattr(P, "current", forbidden)
+        reads = []      # recorded, not raised: the emitter swallows its own errors
+        monkeypatch.setattr(P, "current", lambda *a, **k: reads.append(a))
+        monkeypatch.setattr(P, "state_of", lambda *a, **k: reads.append(a))
         for event in L.SERVER_EVENTS:
             emit.emit_authoritative(owner.id, event, "ref", {})
+        assert reads == []
         assert ProductAnalyticsOutbox.query.count() == 0
         assert ProductAnalyticsPreference.query.count() == 0
     finally:
@@ -357,6 +358,24 @@ def test_lift_is_forward_only_and_mints_a_fresh_subject_only_after_erasure_settl
     second = _pref(owner.id).subject
     assert second not in (None, first) and P.subject_live(_pref(owner.id))
     assert [r.subject for r in ProductAnalyticsOutbox.query.all()] == [second]
+
+
+def test_mint_itself_refuses_while_a_previous_erasure_is_pending(l_open, owner):
+    P.record_notice(owner.id, NOTICE)
+    _emit(owner.id)
+    _send()
+    P.object_to_analytics(owner.id)                 # exposed -> pending job
+    row = P.current(owner.id, lock=True)
+    retired = row.subject
+    assert P.mint_subject(row, datetime.utcnow()) is False
+    assert row.subject == retired and row.subject_issued_at is None
+    db.session.rollback()
+    job = _job(retired)
+    job.status, job.completed_at = "not_required", datetime.utcnow()
+    db.session.commit()
+    row = P.current(owner.id, lock=True)
+    assert P.mint_subject(row, datetime.utcnow()) is True and row.subject != retired
+    db.session.rollback()
 
 
 def test_a_retired_subject_without_a_findable_job_is_uncertain_and_refuses(l_open, owner):

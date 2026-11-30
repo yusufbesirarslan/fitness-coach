@@ -94,7 +94,7 @@ def test_a_changed_byte_fails_closed(monkeypatch):
     original = C.text_bytes
     monkeypatch.setattr(C, "text_bytes", lambda v, l: original(v, l) + (b" " if l == "tr" else b""))
     for version in C.PINNED:
-        with pytest.raises(C.CandidateMismatch):
+        with pytest.raises(C.CandidateMismatch, match=f"{version} tr text hash"):
             C.verified(version)
     with pytest.raises(C.CandidateMismatch):
         C.activation_bindings()

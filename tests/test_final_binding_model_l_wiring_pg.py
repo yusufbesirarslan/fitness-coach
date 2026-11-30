@@ -168,6 +168,10 @@ def test_dispatch_skips_an_owner_whose_preference_row_is_busy(pg_app):
     with pg_app.app_context():
         P.record_notice(1, NOTICE)
         _emitted()
+        # Expose the subject first, so only the busy-owner rule can stop the send.
+        assert dispatch.dispatch_once(SyntheticTransport(), now=datetime.utcnow()
+                                      + timedelta(seconds=1), l_raw_retention_days=82)["sent"] == 1
+        _emitted(ref="plan:2")
     release, entered = threading.Event(), threading.Event()
     holder = background(pg_app, _hold_preference, pg_app, 1, release, entered)
     assert entered.wait(WAIT)
