@@ -286,7 +286,14 @@ Tests: `tests/test_final_delta_f_tcqa_01_spend_refusal.py`.
 - the key is well formed;
 - the authenticated owner has **no** row for that key.
 
-The write runs under the same owner lock and per-owner key uniqueness as admission. The row is `RELEASED` / `refused_before_provider` / `CONFIRMED_NOT_BILLED`, with zero attempts, no physical budget and no bucket movement (nothing held, used or released). It can never fund a provider entry.
+The write runs under the same owner lock (taken `NOWAIT`, plus a 200 ms `lock_timeout` on PostgreSQL) and per-owner key uniqueness as admission. The row is `RELEASED` / `refused_before_provider` / `CONFIRMED_NOT_BILLED`, with zero attempts, no physical budget and no bucket movement (nothing held, used or released). It can never fund a provider entry.
+
+**When nothing is recorded:**
+- The owner row is busy. D1 holds it through each provider call, so a refusal never waits behind work.
+- The owner already has `service.PRE_RESERVATION_RECEIPTS_PER_HOUR` (120) receipts in the last hour. This is an abuse bound, since each row is kept 90 days.
+- `_authorize` refuses: cohort, not in plan, or verification pending.
+
+In all of these the client keeps its key, as before. Like an admission at that instant, `_authorize` may lazily create the current period bucket or the once-per-account Starter grant. No unit is held, used or released.
 
 **What it never does:**
 - Rewrite an existing PENDING, SUCCEEDED or TERMINAL row, the same or another feature or fingerprint, or a lost race. The existing receipt answers instead.
@@ -296,7 +303,7 @@ The write runs under the same owner lock and per-owner key uniqueness as admissi
 **Consequences:**
 - A replay of the key is refused like any retained terminal key: same text → 409 `AI_ALLOWANCE_RESERVATION_CONFLICT`, other text → 409 `AI_ALLOWANCE_IDEMPOTENCY_CONFLICT`. It is never dispatched.
 - An admission of the same key that is still racing towards its reservation is fenced the same way.
-- The client releases the key only on this TERMINAL evidence (mobile `AiActionIdentity.refused`). The user then edits and explicitly sends a new request; nothing is resent automatically.
+- The client releases the key on this TERMINAL evidence only for a key it minted fresh for this exact send (mobile `AiActionIdentity.refused`). Only then is TERMINAL necessarily this request's own receipt. A reused or restored key is reconciled by the next `prepare()` as before (`AiActionRecorded`), so an earlier admitted attempt is never presented as a refusal. The user then edits and explicitly sends a new request; nothing is resent automatically.
 
 **Residuals:**
 - **Legacy keys:** a key locked by an older server stays UNKNOWN until its text is resent once. That resend gets either a new 429, which records the receipt, or an admission.

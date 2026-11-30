@@ -17,7 +17,7 @@ Supersedes the transfer and retention fills of §5 in `FINAL_EXACT_CONTENT_FOR_A
 | Item | State (30 Nov 2026) | Text consequence |
 |---|---|---|
 | Provider | **PostHog**, retained by founder order | Named. The executed DPA names the processor **PostHog Inc.** (c7275012779), so ⟦VENDOR ENTITY⟧ may be filled with it. |
-| Contract | **PostHog's standard DPA, executed** (document-verified by the founder, c7275012779; both signatures dated 2026-11-30). It is documentary evidence, not a vendor-portal or certificate-chain attestation, and it is not a transfer mechanism. The contract itself stays off GitHub. | ⟦DPA⟧ may be filled: "PostHog’s standard data processing agreement" (G2-1 evidenced). |
+| Contract | **PostHog's standard DPA, executed** (document-verified by the founder, c7275012779, which records both signature blocks dated 2026-11-30). It is documentary evidence, not a vendor-portal or certificate-chain attestation, and it is not a transfer mechanism. The contract itself stays off GitHub. | ⟦DPA⟧ may be filled: "PostHog’s standard data processing agreement" (G2-1 evidenced). |
 | Data location | AxisAI's code sends only to PostHog's **EU cloud** endpoints (`posthog_transport`, region `eu`). Subprocessors, support and backup locations are not verified. | ⟦LOCATION⟧ stays open until G2-1/G2-2 document every location. |
 | KVKK Art. 9 transfer mechanism | **UNRESOLVED.** The SS-2 route was declined, and the standard DPA does not establish one. | ⟦MECHANISM⟧ stays **open**. No sentence names a mechanism, a contract signature or an Authority notification until one exists (G2-3). |
 | Lawful basis per event variant | **Unresolved (D4)** | ⟦BASIS⟧ stays open. |
@@ -56,7 +56,7 @@ AxisAI bu olayları sunucusu üzerinden, ⟦VERİ İŞLEME SÖZLEŞMESİ⟧ kaps
 | Slot (EN / TR) | Fill allowed only when | Candidate fill | Never write |
 |---|---|---|---|
 | ⟦DPA⟧ / ⟦VERİ İŞLEME SÖZLEŞMESİ⟧ | the standard DPA is executed (G2-1) | "PostHog’s standard data processing agreement" / "PostHog’un standart veri işleme sözleşmesi" | that a DPA is in force before execution |
-| ⟦VENDOR ENTITY⟧ / ⟦VERİ İŞLEYEN⟧ | the executed DPA names the entity | "PostHog, Inc." (to confirm) | an entity not in the executed DPA |
+| ⟦VENDOR ENTITY⟧ / ⟦VERİ İŞLEYEN⟧ | the executed DPA names the entity | "PostHog Inc." (named in the executed DPA, c7275012779) | an entity not in the executed DPA |
 | ⟦LOCATION⟧ / ⟦KONUM⟧ | G2-1/G2-2 document every processing, support, log and backup location | from the executed DPA and dated subprocessor list | "only in Frankfurt/the EU" without that list |
 | ⟦MECHANISM⟧ / ⟦AKTARIM MEKANİZMASI⟧ | an applicable KVKK Art. 9 mechanism exists and, where required, is notified (G2-3) | the exact mechanism actually executed, plus section 9 reference | "standard contract", "notified to the Authority" or any mechanism not in force. **Publication is blocked while this slot is open.** |
 | ⟦SUBJECT AGE⟧ / ⟦KOD SÜRESİ⟧ | the longitudinal budget is accepted (`longitudinal.ACCEPTED`, B-8 revised) | the accepted subject age, e.g. "⟦D⟧ days" / "⟦D⟧ günde"; until then the frozen effective value "60 days" / "60 günde" | a lifetime longer than the code enforces |

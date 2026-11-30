@@ -17,6 +17,8 @@ for the latest exceeded window, or absent when that cannot be read.
 Real composition: route, ledger, receipt route, provider door and Coach loop;
 only SDK clients are fakes and D1 uses the named ``synthetic_ai_layer`` seam.
 """
+from datetime import datetime, timezone
+
 import pytest
 from limits import parse
 
@@ -238,6 +240,21 @@ def test_exhausted_allowance_still_records_without_touching_the_bucket(
     assert receipt(app, bearer(alice), KEY) == "TERMINAL"
     bucket = AiAllowanceBucket.query.filter_by(user_id=alice.id, feature="coach").one()
     assert (bucket.used, bucket.reserved) == (bucket.granted, 0)
+
+
+def test_receipts_per_owner_are_capped_per_hour(app, alice, both_on, monkeypatch):
+    """Review F4: a client minting endless keys cannot grow the ledger unbounded."""
+    monkeypatch.setattr(ledger, "PRE_RESERVATION_RECEIPTS_PER_HOUR", 2)
+    keys = [f"f-fsrq-01-cap-{i:018d}" for i in range(3)]
+    assert [ledger.record_refused_before_reservation(
+        alice.id, "coach", key, _fingerprint(alice.id), 8) for key in keys] == [True, True, False]
+    assert AiUsageReservation.query.count() == 2
+    # Ordinary zero-attempt settlements are not counted as receipts.
+    ledger.reserve_dispatch_within(alice.id, "coach", "f-fsrq-01-admit-000000000001",
+                                   _fingerprint(alice.id), 8)
+    db.session.commit()
+    assert ledger._recent_pre_reservation_receipts(
+        alice.id, datetime.now(timezone.utc)) == 2
 
 
 # ── Ledger seam: atomic admission ordering, both directions ───────────────────

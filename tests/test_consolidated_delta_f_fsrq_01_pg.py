@@ -102,7 +102,9 @@ def test_receipt_and_admission_race_leaves_one_coherent_row(pg):
         assert reserved == 0
 
 
-def test_receipt_waits_for_an_open_admission_and_never_overwrites_it(pg):
+def test_receipt_never_waits_for_an_open_admission_and_never_overwrites_it(pg):
+    """Review F1: contended owner -> immediate no-op, never a queued refusal."""
+    import time
     started, release = threading.Event(), threading.Event()
     box = {}
 
@@ -114,24 +116,38 @@ def test_receipt_waits_for_an_open_admission_and_never_overwrites_it(pg):
             db.session.commit()
             db.session.remove()
 
-    def receipt():
-        with pg.app_context():
-            box["value"] = _receipt()
-            db.session.remove()
-
     first = threading.Thread(target=admission)
     first.start()
     assert started.wait(10)
-    second = threading.Thread(target=receipt)
-    second.start()
     with pg.app_context():
-        assert wait_until_blocked(db.engine)
+        begin = time.monotonic()
+        box["value"] = _receipt()
+        box["elapsed"] = time.monotonic() - begin
+        db.session.remove()
     release.set()
     first.join(15)
-    second.join(15)
-    assert box["value"] is False
+    assert box["value"] is False and box["elapsed"] < 1.0
     assert scalar(pg, "SELECT state FROM ai_usage_reservation") == "RESERVED"
     assert scalar(pg, "SELECT billing_evidence FROM ai_usage_reservation") == "UNKNOWN"
+
+
+def test_a_provider_call_holding_the_owner_row_never_delays_the_refusal(pg):
+    """D1 holds ``FOR UPDATE`` on the user row through each SDK call."""
+    import time
+    import sqlalchemy as sa
+    with pg.app_context():
+        holder = db.engine.connect()
+        tx = holder.begin()
+        holder.execute(sa.text("SELECT id FROM \"user\" WHERE id = 1 FOR UPDATE"))
+        try:
+            begin = time.monotonic()
+            assert _receipt() is False
+            assert time.monotonic() - begin < 1.0
+        finally:
+            tx.rollback()
+            holder.close()
+            db.session.remove()
+        assert _receipt() is True                    # free owner: recorded
 
 
 def test_owner_scoped_keys_stay_isolated_under_concurrency(pg):
