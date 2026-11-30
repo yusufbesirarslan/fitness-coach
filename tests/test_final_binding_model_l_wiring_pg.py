@@ -210,6 +210,33 @@ def test_account_purge_takes_the_preference_lock_first_and_queues_erasure(pg_app
         assert ProductAnalyticsPreference.query.count() == 0
 
 
+def test_emission_and_account_purge_never_deadlock(pg_app):
+    """Review P2-1: emit takes the owner user row FOR KEY SHARE before the
+    preference row, the same order as the purge (user FOR UPDATE first)."""
+    from app.cli import _purge_user
+    with pg_app.app_context():
+        P.record_notice(1, NOTICE)
+    release, entered = threading.Event(), threading.Event()
+
+    def purge():
+        user = db.session.query(User).filter_by(id=1).with_for_update().one()
+        entered.set()
+        assert release.wait(WAIT)
+        _purge_user(user)
+        db.session.commit()
+    purger = background(pg_app, purge)
+    assert entered.wait(WAIT)
+    emitter = background(pg_app, _emitted)
+    time.sleep(HOLD)
+    assert not emitter["done"].is_set()                 # waits on the user row, holds nothing
+    release.set()
+    join(purger)                                        # no DeadlockDetected
+    join(emitter)
+    with pg_app.app_context():
+        assert ProductAnalyticsOutbox.query.count() == 0
+        assert ProductAnalyticsPreference.query.count() == 0
+
+
 def _migration():
     spec = importlib.util.spec_from_file_location("model_l_subject_pg", MIGRATION)
     module = importlib.util.module_from_spec(spec)

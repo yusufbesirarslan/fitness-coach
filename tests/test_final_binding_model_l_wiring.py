@@ -285,16 +285,49 @@ def test_emitter_failure_never_raises_into_the_writer(l_open, owner, monkeypatch
     assert ProductAnalyticsOutbox.query.count() == 0
 
 
-def test_l_subject_is_random_and_never_the_model_c_pseudonym(l_open, client, owner):
+def test_a_valid_model_c_grant_excludes_model_l_and_its_subject_is_never_c(l_open, client,
+                                                                           owner):
+    """Review P2-2: one canonical action never appears under two pseudonyms."""
+    import uuid
     _grant(client, owner)
     P.record_notice(owner.id, NOTICE)
     _emit(owner.id)
     c_subject = ProductAnalyticsConsent.query.filter_by(user_id=owner.id).one().subject
+    assert {r.subject for r in ProductAnalyticsOutbox.query.filter_by(name=EVENT).all()} == {
+        c_subject}                                              # Model C unchanged, L skipped
+    assert _pref(owner.id).subject is None                     # no L subject minted
+    client.put("/api/v1/analytics/consent", headers=owner.headers(),
+               json={"decision": "withdraw"})
+    _emit(owner.id, ref="plan:2")
     l_subject = _pref(owner.id).subject
-    import uuid
-    assert l_subject != c_subject and uuid.UUID(l_subject).version == 4
-    rows = {r.subject for r in ProductAnalyticsOutbox.query.filter_by(name=EVENT).all()}
-    assert rows == {c_subject, l_subject}         # Model C unchanged and independent
+    assert l_subject is not None and l_subject != c_subject and uuid.UUID(l_subject).version == 4
+    assert [r.subject for r in ProductAnalyticsOutbox.query.filter_by(name=EVENT).all()] == [
+        l_subject]
+
+
+def test_dispatch_fences_an_l_row_once_a_model_c_grant_is_valid(l_open, client, owner):
+    P.record_notice(owner.id, NOTICE)
+    _emit(owner.id)
+    l_subject = _pref(owner.id).subject
+    _grant(client, owner)                                   # opted in after the L stage
+    stats, sent = _send()
+    assert l_subject not in {item["distinct_id"] for item in sent}
+    assert stats["fenced"] >= 1
+    assert not [r for r in ProductAnalyticsOutbox.query.all() if r.subject == l_subject]
+
+
+def test_dispatch_recheck_uses_the_rows_authority(l_open, owner):
+    P.record_notice(owner.id, NOTICE)
+    _emit(owner.id)
+    row = ProductAnalyticsOutbox.query.one()
+    row.authority = "client"                                 # cannot happen; defence in depth
+    db.session.commit()
+    stats, sent = _send()
+    assert (stats["fenced"], sent) == (1, [])
+
+
+def test_one_sixty_day_l_rotation_constant():
+    assert P.L_SUBJECT_MAX_AGE is settings.L_SUBJECT_CEILING == timedelta(days=60)
 
 
 # ── S3 objection / erasure / lift ──────────────────────────────────────────────

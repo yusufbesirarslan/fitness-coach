@@ -97,6 +97,9 @@ def _mark_l_exposure(owners, now):
                 ProductAnalyticsPreference.subject_issued_at.isnot(None),
                 ProductAnalyticsPreference.vendor_exposed_at.is_(None),
                 ProductAnalyticsPreference.objected_at.is_(None),
+                # Only under the current approved notice (review P3-1): a
+                # subject whose rows would all be fenced is never marked.
+                ProductAnalyticsPreference.notice_version == model_l.MODEL_L_NOTICE_VERSION,
                 sendable)
         .order_by(ProductAnalyticsPreference.user_id)
         .with_for_update(skip_locked=True).all())]
@@ -207,7 +210,7 @@ def _l_eligible(pref, row, now, l_raw_retention_days):
     except (TypeError, ValueError):
         return False
     state = preference.state_of(pref)
-    return model_l.decide(row.name, state, occurred_at=row.occurred_at, source="server",
+    return model_l.decide(row.name, state, occurred_at=row.occurred_at, source=row.authority,
                           raw_retention_days=l_raw_retention_days,
                           properties=properties) == model_l.ELIGIBLE
 
@@ -263,8 +266,15 @@ def dispatch_once(transport, *, limit=50, now=None, max_age=MAX_AGE, l_raw_reten
                 continue
             pref = prefs.get(row.user_id)
             if preference.subject_live(pref) and row.subject == pref.subject:
-                # Model L row: generation + fresh rule decision + exposure.
-                if (row.generation != pref.generation
+                # Model L row: Model C exclusivity + generation + fresh rule
+                # decision + exposure. A valid Model C opt-in grant means the
+                # owner is captured under the C pseudonym only (never both).
+                c_grant = grants.get(row.user_id)
+                if c_grant is None and row.user_id in present:
+                    stats["skipped"] += 1      # consent row busy elsewhere: next pass
+                    continue
+                if (consent.is_valid(c_grant, now)
+                        or row.generation != pref.generation
                         or not _l_eligible(pref, row, now, l_raw_retention_days)):
                     db.session.delete(row)
                     stats["fenced"] += 1

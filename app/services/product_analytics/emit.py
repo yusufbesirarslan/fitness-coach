@@ -29,7 +29,7 @@ from flask import current_app
 from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
-from app.models import ProductAnalyticsOutbox
+from app.models import ProductAnalyticsOutbox, User
 from app.services import product_analytics
 from app.services.product_analytics import consent, model_l, preference, settings
 from app.services.product_analytics.catalog import valid_properties
@@ -90,13 +90,28 @@ def emit_authoritative(user_id, name, canonical_ref, properties=None):
 def _emit_model_l(user_id, name, canonical_ref, properties):
     """Stage one Model L server event only when ``model_l.decide`` is ELIGIBLE.
 
-    Lock order: the owner's preference row (FOR UPDATE: a subject may be
-    minted) before the outbox. The rule is decided under that lock, so an
-    objection, notice change or retirement either commits first (refused) or
-    waits for this short transaction. Never touches Model C consent."""
+    Lock order: the owner's ``user`` row FOR KEY SHARE (the outbox insert's
+    FK check takes it anyway; taking it FIRST matches the account purge, which
+    holds ``user`` FOR UPDATE before the preference row, so the two can never
+    deadlock), then the preference row (FOR UPDATE: a subject may be minted),
+    then the Model C consent row (read), then the outbox. The rule is decided
+    under those locks, so an objection, notice change or retirement either
+    commits first (refused) or waits for this short transaction.
+
+    While the owner holds a valid Model C opt-in grant, Model L stages
+    nothing: the event is already captured under the C pseudonym, and one
+    canonical action under two pseudonyms would link them at the vendor."""
     try:
         now = datetime.utcnow()
+        owner = (db.session.query(User.id).filter(User.id == user_id)
+                 .with_for_update(key_share=True).one_or_none())
+        if owner is None:
+            db.session.rollback()
+            return
         row = preference.current(user_id, lock=True)
+        if row is not None and consent.is_valid(consent.current(user_id, read_lock=True), now):
+            db.session.rollback()
+            return
         state = preference.state_of(row)
         days = settings.l_raw_retention_days(
             settings.retention_policy(ChainMap(current_app.config, os.environ)))

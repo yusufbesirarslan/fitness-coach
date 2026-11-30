@@ -57,22 +57,24 @@ Objection erasure uses Model C's closed reason ``withdrawn`` (the erasure
 table's CHECK admits ``withdrawn|account_deleted|rotated`` only; a separate
 ``objected`` label would widen that CHECK, which this revision does not do).
 
-Lock order (emit, dispatch, objection, rotation, purge): preference row
-BEFORE the Model C consent row, then outbox. Writes here take the preference
+Lock order (emit, dispatch, objection, rotation, purge): [owner ``user``
+row, emit FOR KEY SHARE / purge FOR UPDATE] -> preference row -> Model C
+consent row -> outbox. Writes here take the preference
 row lock first; nothing here takes the consent row lock.
 """
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.extensions import db
 from app.models import ProductAnalyticsErasure, ProductAnalyticsOutbox, ProductAnalyticsPreference
-from app.services.product_analytics import consent, model_l
+from app.services.product_analytics import consent, model_l, settings
 
 CONTRACT_VERSION = 1
-#: Founder FD-7(a): a live Model L subject is retired at most 60 days after issue.
-L_SUBJECT_MAX_AGE = timedelta(days=60)
+#: Founder FD-7(a): a live Model L subject is retired at most 60 days after issue
+#: (the one constant, shared with ``settings.l_raw_retention_days``).
+L_SUBJECT_MAX_AGE = settings.L_SUBJECT_CEILING
 #: Erasure receipt states that settle a retired subject.
 TERMINAL = frozenset({"verified", "not_required"})
 #: Model C's closed erasure reasons, reused (no CHECK widening).
