@@ -298,7 +298,11 @@ def _purge_user(user):
     # Product analytics v2: the durable vendor-erasure job for the live
     # pseudonym commits atomically with this purge, before the child-model
     # loop below deletes the only account-to-pseudonym mapping.
+    # Model L (final authority binding S3): the live L pseudonym's erasure job
+    # first, preference row lock before the Model C consent row lock.
     from app.services.product_analytics import consent as analytics_consent
+    from app.services.product_analytics import preference as analytics_preference
+    analytics_preference.enqueue_account_erasure(uid)
     analytics_consent.enqueue_account_erasure(uid)
 
     for Model in _USER_CHILD_MODELS:

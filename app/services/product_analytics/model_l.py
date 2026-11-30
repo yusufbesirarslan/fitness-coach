@@ -8,9 +8,12 @@ separate activation gates close. Until then nothing here is bound or reached:
 * ``MODEL_L_AVAILABLE`` is ``False`` and ``MODEL_L_EVENTS`` / ``ORDINARY`` /
   ``MODEL_L_NOTICE_VERSION`` are empty code constants (no env, config, request
   or flag channel). Binding them is an approval-bound source change.
-* No emitter, ingress, dispatch or pipeline module imports this module
-  (AST gate in ``tests/test_final_delta_model_l_scaffolding.py``), so capture
-  is unchanged and stays OFF (``FITX_PRODUCT_ANALYTICS_ENABLED`` default 0).
+* Final authority binding S5 (#547 c7271303104 F5/F6) wires this rule, closed:
+  ``emit`` calls ``source_open`` first (no DB read while closed) and
+  ``decide`` before staging; ``dispatch`` re-calls ``decide`` before any send.
+  The AST gate (``tests/test_final_binding_model_l_wiring.py``) admits only
+  those importers plus the store and the owner Settings transport. Capture
+  stays OFF (``FITX_PRODUCT_ANALYTICS_ENABLED`` default 0).
 * The durable owner objection and the per-owner effective-notice record live
   in ``product_analytics_preference`` (migration ``47742cf2ff11``, founder
   approved in principle), owned by ``preference``, the only importer of this
@@ -22,8 +25,9 @@ enqueuing a Model L event. Its order is the contract:
 
 1. source closed;
 2. device-side (client) variants never qualify;
-3. only an exact allowlisted server event classified ``ordinary`` qualifies
-   (health-adjacent or unclassified variants never do);
+3. only an exact allowlisted server event AND exact property variant
+   classified ``ordinary`` qualifies (health-adjacent or unclassified
+   variants never do);
 4. unknown owner state fails closed;
 5. an owner objection refuses, whatever any other grant says (a Model C
    opt-in grant never overrides an L objection);
@@ -45,6 +49,11 @@ from .catalog import SERVER_EVENTS
 MODEL_L_AVAILABLE = False
 # Exact future allowlist (server events only), approval-bound. EMPTY.
 MODEL_L_EVENTS = frozenset()
+# event -> frozenset of exact property variants (each a frozenset of
+# ``(key, enum value)`` pairs; an event without properties lists
+# ``frozenset()``). Only a listed variant of a listed event qualifies (F4: the
+# candidate allowlist is per exact enum variant). EMPTY; binding is step S6.
+MODEL_L_VARIANTS = MappingProxyType({})
 # event -> "ordinary" for every allowlisted event; anything else excluded. EMPTY.
 ORDINARY = MappingProxyType({})
 # The exact approved bilingual Model L notice version. NONE.
@@ -78,11 +87,31 @@ class OwnerState:
     erasure_pending: bool
 
 
-def decide(event, owner, *, occurred_at, source, raw_retention_days, model_c_granted=False):
+def source_open(event):
+    """Pure, DB-free pre-check for emitters: could ``event`` ever qualify?
+
+    False while the source is closed, so a closed emitter reads nothing."""
+    return bool(MODEL_L_AVAILABLE and MODEL_L_NOTICE_VERSION is not None
+                and event in MODEL_L_EVENTS and event in SERVER_EVENTS)
+
+
+def _variant(properties):
+    if properties is None:
+        properties = {}
+    if type(properties) is not dict or not all(
+            type(key) is str and type(value) is str for key, value in properties.items()):
+        return None
+    return frozenset(properties.items())
+
+
+def decide(event, owner, *, occurred_at, source, raw_retention_days, properties=None,
+           model_c_granted=False):
     """The reason code for one candidate Model L event; ``ELIGIBLE`` or a refusal.
 
-    ``model_c_granted`` is accepted only to make precedence explicit: it never
-    changes the answer (an objection still refuses; no grant is required).
+    ``properties`` is the event's closed enum property set; only an exact
+    allowlisted variant qualifies. ``model_c_granted`` is accepted only to make
+    precedence explicit: it never changes the answer (an objection still
+    refuses; no grant is required).
     """
     del model_c_granted  # deliberately irrelevant to Model L
     if not MODEL_L_AVAILABLE:
@@ -90,6 +119,9 @@ def decide(event, owner, *, occurred_at, source, raw_retention_days, model_c_gra
     if source != "server":
         return DEVICE_VARIANT
     if event not in MODEL_L_EVENTS or event not in SERVER_EVENTS:
+        return NOT_ALLOWLISTED
+    variant = _variant(properties)
+    if variant is None or variant not in MODEL_L_VARIANTS.get(event, frozenset()):
         return NOT_ALLOWLISTED
     if ORDINARY.get(event) != "ordinary":
         return NOT_ORDINARY

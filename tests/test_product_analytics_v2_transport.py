@@ -326,10 +326,12 @@ def test_cleanup_expires_outbox_rows_by_configured_age_and_purges_only_terminal_
     ])
     db.session.commit()
     assert retention.cleanup(settings.retention_policy({}), now=now) == {
-        "outbox_expired": 0, "receipts_purged": 0, "subjects_rotated": 0}
+        "outbox_expired": 0, "receipts_purged": 0, "subjects_rotated": 0,
+        "l_subjects_rotated": 0}
     policy = settings.retention_policy({settings.OUTBOX_MAX_AGE: "6", settings.RECEIPT_RETENTION: "90"})
     assert retention.cleanup(policy, now=now) == {
-        "outbox_expired": 1, "receipts_purged": 2, "subjects_rotated": 0}
+        "outbox_expired": 1, "receipts_purged": 2, "subjects_rotated": 0,
+        "l_subjects_rotated": 0}
     assert {j.subject for j in ProductAnalyticsErasure.query.all()} == {"s-open", "s-recent"}
 
 

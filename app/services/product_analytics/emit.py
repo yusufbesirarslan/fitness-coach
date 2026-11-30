@@ -20,7 +20,9 @@ loses that one event (undercount, never overcount).
 import hashlib
 import hmac
 import json
+import os
 import uuid
+from collections import ChainMap
 from datetime import datetime
 
 from flask import current_app
@@ -29,7 +31,7 @@ from sqlalchemy.exc import IntegrityError
 from app.extensions import db
 from app.models import ProductAnalyticsOutbox
 from app.services import product_analytics
-from app.services.product_analytics import consent
+from app.services.product_analytics import consent, model_l, preference, settings
 from app.services.product_analytics.catalog import valid_properties
 
 _KEY_LABEL = b"axisai/product-analytics/event-id/v1"
@@ -74,9 +76,51 @@ def stage(row, name, canonical_ref, properties, *, occurred_at=None, authority="
 
 
 def emit_authoritative(user_id, name, canonical_ref, properties=None):
-    """Post-commit, best-effort, never raises. No-op (no DB access) when OFF."""
+    """Post-commit, best-effort, never raises. No-op (no DB access) when OFF.
+
+    Model C (opt-in grant) first, unchanged; then Model L, which reads nothing
+    while its source is closed (``model_l.source_open``)."""
     if not product_analytics.enabled():
         return
+    _emit_model_c(user_id, name, canonical_ref, properties)
+    if model_l.source_open(name):
+        _emit_model_l(user_id, name, canonical_ref, properties)
+
+
+def _emit_model_l(user_id, name, canonical_ref, properties):
+    """Stage one Model L server event only when ``model_l.decide`` is ELIGIBLE.
+
+    Lock order: the owner's preference row (FOR UPDATE: a subject may be
+    minted) before the outbox. The rule is decided under that lock, so an
+    objection, notice change or retirement either commits first (refused) or
+    waits for this short transaction. Never touches Model C consent."""
+    try:
+        now = datetime.utcnow()
+        row = preference.current(user_id, lock=True)
+        state = preference.state_of(row)
+        days = settings.l_raw_retention_days(
+            settings.retention_policy(ChainMap(current_app.config, os.environ)))
+        if (model_l.decide(name, state, occurred_at=now, source="server",
+                           raw_retention_days=days, properties=properties or {})
+                != model_l.ELIGIBLE
+                or not (preference.subject_live(row) or preference.mint_subject(row, now))):
+            db.session.rollback()
+            return
+        stage(row, name, canonical_ref, properties or {}, occurred_at=now)
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+    except Exception as error:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        current_app.logger.warning(
+            "product_analytics event=emit_l_failed name=%s error_type=%s",
+            name, type(error).__name__)
+
+
+def _emit_model_c(user_id, name, canonical_ref, properties):
     try:
         row = consent.current(user_id)
         if not consent.is_valid(row):

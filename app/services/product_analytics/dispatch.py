@@ -28,10 +28,23 @@ acknowledgement replays the same ``uuid`` (stable event identity); vendor-side
 de-duplication by ``uuid`` is not documented by PostHog, so a replay may count
 twice at the vendor (documented bound, verified at gate G5).
 
+Model L (final authority binding S5, closed): only while
+``model_l.MODEL_L_AVAILABLE``, transaction A also commits exposure on each
+due owner's LIVE Model L subject, and transaction B locks the owners'
+preference rows FIRST (preference -> consent -> outbox). A row staged under
+the owner's live L subject is sent only if its generation matches AND
+``model_l.decide`` is ELIGIBLE again now (objection, notice, erasure-pending,
+allowlist, retention re-checked; no late dispatch after a retirement) AND the
+L exposure is committed; otherwise it is fenced (deleted). An owner whose
+preference row is busy elsewhere is skipped for the pass. While Model L is
+closed nothing here reads a preference row and every non-Model-C row is
+fenced exactly as before.
+
 Erasure: ``pending`` -> profile marker sent -> ``materialized`` -> person
 found, bulk delete accepted -> ``requested`` -> vendor reports verified ->
 ``verified``. Never terminal-failed; overdue jobs are counted for alarms.
 """
+import json
 import time
 from datetime import datetime, timedelta
 
@@ -39,8 +52,9 @@ from sqlalchemy import text, update
 from sqlalchemy.exc import OperationalError
 
 from app.extensions import db
-from app.models import ProductAnalyticsConsent, ProductAnalyticsErasure, ProductAnalyticsOutbox
-from app.services.product_analytics import consent, wire
+from app.models import (ProductAnalyticsConsent, ProductAnalyticsErasure, ProductAnalyticsOutbox,
+                        ProductAnalyticsPreference)
+from app.services.product_analytics import consent, model_l, preference, wire
 from app.services.product_analytics.settings import OUTBOX_HARD_CEILING
 from app.services.product_analytics.transport import TransportFailure
 
@@ -66,12 +80,42 @@ def _due_owners(now, limit):
     return sorted({user_id for (user_id,) in rows})
 
 
+def _mark_l_exposure(owners, now):
+    """Model L half of transaction A (no commit): live L subjects with a
+    sendable row get ``vendor_exposed_at``. Preference rows are locked
+    ``SKIP LOCKED`` BEFORE any consent row (lock order)."""
+    sendable = (db.session.query(ProductAnalyticsOutbox.id)
+                .filter(ProductAnalyticsOutbox.user_id == ProductAnalyticsPreference.user_id,
+                        ProductAnalyticsOutbox.generation == ProductAnalyticsPreference.generation,
+                        ProductAnalyticsOutbox.subject == ProductAnalyticsPreference.subject,
+                        ProductAnalyticsOutbox.next_attempt_at <= now)
+                .exists())
+    ids = [user_id for (user_id,) in (
+        db.session.query(ProductAnalyticsPreference.user_id)
+        .filter(ProductAnalyticsPreference.user_id.in_(owners),
+                ProductAnalyticsPreference.subject.isnot(None),
+                ProductAnalyticsPreference.subject_issued_at.isnot(None),
+                ProductAnalyticsPreference.vendor_exposed_at.is_(None),
+                ProductAnalyticsPreference.objected_at.is_(None),
+                sendable)
+        .order_by(ProductAnalyticsPreference.user_id)
+        .with_for_update(skip_locked=True).all())]
+    if ids:
+        db.session.execute(
+            update(ProductAnalyticsPreference)
+            .where(ProductAnalyticsPreference.user_id.in_(ids))
+            .values(vendor_exposed_at=now)
+            .execution_options(synchronize_session=False))
+
+
 def _mark_exposure(owners, now):
     """Transaction A: commit exposure for each owner's current granted subject.
 
     Locks with ``SKIP LOCKED`` first: an owner whose consent row is held (a
     withdrawal, purge or another pass) is skipped, never waited on, so one
     busy account cannot stall dispatch for everyone else (PG-qualified)."""
+    if owners and model_l.MODEL_L_AVAILABLE:
+        _mark_l_exposure(owners, now)
     if owners:
         sendable = (db.session.query(ProductAnalyticsOutbox.id)
                     .filter(ProductAnalyticsOutbox.user_id == ProductAnalyticsConsent.user_id,
@@ -156,7 +200,19 @@ def _cap_lock_hold():
             {"ms": str(int(LOCK_HOLD_CAP.total_seconds() * 1000))})
 
 
-def dispatch_once(transport, *, limit=50, now=None, max_age=MAX_AGE):
+def _l_eligible(pref, row, now, l_raw_retention_days):
+    """Dispatch-time recheck of one Model L row under the locked preference."""
+    try:
+        properties = json.loads(row.properties)
+    except (TypeError, ValueError):
+        return False
+    state = preference.state_of(pref)
+    return model_l.decide(row.name, state, occurred_at=row.occurred_at, source="server",
+                          raw_retention_days=l_raw_retention_days,
+                          properties=properties) == model_l.ELIGIBLE
+
+
+def dispatch_once(transport, *, limit=50, now=None, max_age=MAX_AGE, l_raw_retention_days=None):
     now = now or datetime.utcnow()
     max_age = min(max_age, MAX_AGE)
     stats = {"sent": 0, "fenced": 0, "retry": 0, "dropped": 0, "skipped": 0}
@@ -167,8 +223,23 @@ def dispatch_once(transport, *, limit=50, now=None, max_age=MAX_AGE):
             db.session.rollback()
             return stats
         _mark_exposure(owners, now)
-        # Transaction B: consent first, then outbox (same order as withdrawal/purge).
+        # Transaction B: Model L preference (only while L is available), then
+        # consent, then outbox (same order as objection/withdrawal/purge).
         _cap_lock_hold()
+        prefs, l_busy = {}, set()
+        if model_l.MODEL_L_AVAILABLE:
+            prefs = {row.user_id: row for row in (
+                ProductAnalyticsPreference.query
+                .filter(ProductAnalyticsPreference.user_id.in_(owners))
+                .order_by(ProductAnalyticsPreference.user_id).populate_existing()
+                .with_for_update(skip_locked=True).all())}
+            unlocked = [user_id for user_id in owners if user_id not in prefs]
+            if unlocked:
+                # A preference row held by an objection/emission/purge: skip
+                # that owner's rows this pass (never send around a busy owner).
+                l_busy = {user_id for (user_id,) in db.session.query(
+                    ProductAnalyticsPreference.user_id)
+                    .filter(ProductAnalyticsPreference.user_id.in_(unlocked)).all()}
         grants = {row.user_id: row for row in (
             ProductAnalyticsConsent.query.filter(ProductAnalyticsConsent.user_id.in_(owners))
             .order_by(ProductAnalyticsConsent.user_id).populate_existing()
@@ -187,6 +258,24 @@ def dispatch_once(transport, *, limit=50, now=None, max_age=MAX_AGE):
                        .filter(ProductAnalyticsConsent.user_id.in_(missing)).all()}
         deliver = []
         for row in rows:
+            if row.user_id in l_busy:
+                stats["skipped"] += 1          # owner's preference busy elsewhere: next pass
+                continue
+            pref = prefs.get(row.user_id)
+            if preference.subject_live(pref) and row.subject == pref.subject:
+                # Model L row: generation + fresh rule decision + exposure.
+                if (row.generation != pref.generation
+                        or not _l_eligible(pref, row, now, l_raw_retention_days)):
+                    db.session.delete(row)
+                    stats["fenced"] += 1
+                elif pref.vendor_exposed_at is None:
+                    stats["skipped"] += 1      # L exposure not yet committed: next pass
+                elif now - row.occurred_at > max_age:
+                    db.session.delete(row)
+                    stats["dropped"] += 1
+                else:
+                    deliver.append(row)
+                continue
             grant = grants.get(row.user_id)
             if grant is None and row.user_id in present:
                 stats["skipped"] += 1          # owner busy elsewhere: next pass

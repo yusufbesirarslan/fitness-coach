@@ -29,21 +29,54 @@ Semantics:
   changing the Settings control concurrently cannot silently overwrite each
   other (a missing row is revision 0).
 * Erasure: owner FK CASCADE and ``_purge_user`` delete the row with the
-  account. Erasure-pending is NOT this store's fact: ``owner_state`` requires
-  the caller to state it.
+  account, AFTER ``enqueue_account_erasure`` queued the vendor erasure of a
+  live Model L subject in the same purge transaction.
 
-Lock order for future wiring: preference row (read lock) BEFORE the Model C
-consent row, then outbox. Writes here take only the preference row lock.
+Subject lifecycle (founder FD-7(a)/FD-8, #547 c7271303104 F5; migration
+``c4f8a2d61e93``). The owner's Model L pseudonym is a random UUID, never
+derived from the account. It is minted only by Model L emission
+(``mint_subject``) when ``model_l.decide`` already answered eligible, never by
+a notice, a lift or a read:
+
+* LIVE: ``subject`` + ``subject_issued_at`` set. ``vendor_exposed_at`` is
+  committed by dispatch before any send under it.
+* RETIRED: ``subject`` kept, ``subject_issued_at`` NULL. Retirement (objection,
+  rotation at most ``L_SUBJECT_MAX_AGE`` after issue, account deletion) purges
+  the owner's unsent rows of that subject, bumps ``generation`` (fencing any
+  staged or in-flight row) and records the vendor-erasure job through Model C's
+  own ``consent._retire_subject`` (``pending`` if exposed, else settled
+  ``not_required``). The retired subject stays on the row, so the owner keeps
+  its association with that erasure until it is terminal; a new subject is
+  minted only after that (``subject_erasure_pending`` False), so at most one owner
+  erasure is ever outstanding and every earlier one is terminal.
+* Erasure-pending is the STORE's fact (``subject_erasure_pending``): a retired subject
+  whose job is not terminal, or whose job cannot be found (uncertain), is
+  pending. A read failure is unknown and refuses (``owner_state`` -> None).
+
+Objection erasure uses Model C's closed reason ``withdrawn`` (the erasure
+table's CHECK admits ``withdrawn|account_deleted|rotated`` only; a separate
+``objected`` label would widen that CHECK, which this revision does not do).
+
+Lock order (emit, dispatch, objection, rotation, purge): preference row
+BEFORE the Model C consent row, then outbox. Writes here take the preference
+row lock first; nothing here takes the consent row lock.
 """
-from datetime import datetime
+import uuid
+from datetime import datetime, timedelta
 
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.extensions import db
-from app.models import ProductAnalyticsPreference
-from app.services.product_analytics import model_l
+from app.models import ProductAnalyticsErasure, ProductAnalyticsOutbox, ProductAnalyticsPreference
+from app.services.product_analytics import consent, model_l
 
 CONTRACT_VERSION = 1
+#: Founder FD-7(a): a live Model L subject is retired at most 60 days after issue.
+L_SUBJECT_MAX_AGE = timedelta(days=60)
+#: Erasure receipt states that settle a retired subject.
+TERMINAL = frozenset({"verified", "not_required"})
+#: Model C's closed erasure reasons, reused (no CHECK widening).
+OBJECTION_REASON = "withdrawn"
 
 
 class PreferenceConflict(Exception):
@@ -93,7 +126,8 @@ def _write(user_id, change, expected_revision, now):
                     row.updated_at = now
                 db.session.commit()
                 return view(row)
-            fresh = ProductAnalyticsPreference(user_id=user_id, revision=1, updated_at=now)
+            fresh = ProductAnalyticsPreference(user_id=user_id, revision=1, updated_at=now,
+                                               generation=0)
             if not change(fresh, now):
                 db.session.commit()
                 return view(None)  # nothing to record: no row is created
@@ -112,11 +146,67 @@ def _write(user_id, change, expected_revision, now):
         raise
 
 
-def _object(row, now):
-    if row.objected_at is not None:
+def subject_live(row):
+    return row is not None and row.subject is not None and row.subject_issued_at is not None
+
+
+def subject_retired(row):
+    return row is not None and row.subject is not None and row.subject_issued_at is None
+
+
+def retire_subject(row, reason, now):
+    """Retire the owner's live Model L subject. Caller holds the preference row
+    lock; no commit. Returns True when a live subject was retired.
+
+    Purge unsent L rows of that subject -> erasure job (Model C helper, pending
+    if exposed) -> generation bump (fences staged/in-flight rows). The subject
+    stays on the row (retired) until a later mint after a terminal erasure."""
+    if not subject_live(row):
         return False
-    row.objected_at = now
+    ProductAnalyticsOutbox.query.filter_by(user_id=row.user_id, subject=row.subject).delete(
+        synchronize_session=False)
+    consent._retire_subject(row, reason, now)
+    row.generation = (row.generation or 0) + 1
+    row.subject_issued_at = None
+    row.vendor_exposed_at = None
     return True
+
+
+def subject_erasure_pending(row):
+    """The store's erasure-pending fact for one owner row (may raise on read).
+
+    Only a retired subject can carry an outstanding owner erasure (a new
+    subject is never minted before the previous erasure is terminal). A
+    retired subject without a findable job is uncertain and counts as pending.
+    """
+    if not subject_retired(row):
+        return False
+    job = ProductAnalyticsErasure.query.filter_by(subject=row.subject).one_or_none()
+    return job is None or job.status not in TERMINAL
+
+
+def mint_subject(row, now):
+    """Mint a fresh random live subject. Caller holds the row lock, already
+    obtained an ELIGIBLE ``model_l.decide`` and commits. Refuses (returns
+    False) while a previous subject is live or its erasure is not terminal."""
+    if subject_live(row) or subject_erasure_pending(row):
+        return False
+    row.subject = str(uuid.uuid4())
+    row.subject_issued_at = now
+    row.vendor_exposed_at = None
+    if row.generation is None:
+        row.generation = 0
+    return True
+
+
+def _object(row, now):
+    changed = row.objected_at is None
+    if changed:
+        row.objected_at = now
+    # Durable objection precedence: purge unsent L rows and queue erasure of
+    # previously sent ones, atomically with the objection itself.
+    retired = retire_subject(row, OBJECTION_REASON, now)
+    return changed or retired
 
 
 def _clear(row, now):
@@ -152,24 +242,62 @@ def record_notice(user_id, notice_version, *, now=None):
     return _write(user_id, change, None, now or _now())
 
 
-def owner_state(user_id, *, erasure_pending):
-    """The ``model_l.OwnerState`` this store proves, or None when unreadable.
+def state_of(row, *, erasure_pending=False):
+    """``model_l.OwnerState`` for an already-read (usually locked) row.
 
-    ``erasure_pending`` is the caller's fact (it is not stored here) and must
-    be a bool. A missing row proves "not objected, no effective notice".
-    """
-    try:
-        row = current(user_id)
-    except SQLAlchemyError:
-        db.session.rollback()  # never leave the caller in an aborted transaction
-        return None
+    Erasure-pending = the store's fact OR the caller's extra fact. May raise
+    on a read failure; ``owner_state`` turns that into None (fail closed)."""
+    pending = erasure_pending is not False or subject_erasure_pending(row)
     if row is None:
         return model_l.OwnerState(objected=False, notice_version=None,
-                                  notice_effective_at=None, erasure_pending=erasure_pending)
+                                  notice_effective_at=None, erasure_pending=pending)
     effective = row.notice_effective_at
     if effective is not None and row.objection_cleared_at is not None:
         effective = max(effective, row.objection_cleared_at)
     return model_l.OwnerState(objected=row.objected_at is not None,
                               notice_version=row.notice_version,
                               notice_effective_at=effective,
-                              erasure_pending=erasure_pending)
+                              erasure_pending=pending)
+
+
+
+def owner_state(user_id, *, erasure_pending=False):
+    """The ``model_l.OwnerState`` this store proves, or None when unreadable.
+
+    Erasure-pending is derived from the store (a retired subject whose vendor
+    erasure is not terminal); ``erasure_pending`` lets a caller add a fact of
+    its own (it can never clear the store's). A missing row proves "not
+    objected, no effective notice, nothing pending".
+    """
+    try:
+        return state_of(current(user_id), erasure_pending=erasure_pending)
+    except SQLAlchemyError:
+        db.session.rollback()  # never leave the caller in an aborted transaction
+        return None
+
+
+def enqueue_account_erasure(user_id, *, now=None):
+    """Inside the account purge transaction (no commit), BEFORE the row goes
+    with the account: queue vendor erasure of a live Model L subject. A
+    retired subject already has its job. Takes the preference row lock first
+    (preference -> Model C consent -> outbox, the dispatch order)."""
+    row = current(user_id, lock=True)
+    if row is not None:
+        retire_subject(row, "account_deleted", now or _now())
+
+
+def rotate_due(now, *, max_age=None, limit=100):
+    """Retention bound (caller commits): retire live L subjects issued more
+    than ``min(max_age, L_SUBJECT_MAX_AGE)`` ago. Busy rows are skipped
+    (``SKIP LOCKED``) and rotate on a later pass. No new subject is minted
+    here; the next eligible emission mints one after the erasure settles."""
+    age = L_SUBJECT_MAX_AGE if max_age is None else min(max_age, L_SUBJECT_MAX_AGE)
+    due = (ProductAnalyticsPreference.query
+           .filter(ProductAnalyticsPreference.subject.isnot(None),
+                   ProductAnalyticsPreference.subject_issued_at.isnot(None),
+                   ProductAnalyticsPreference.subject_issued_at < now - age)
+           .order_by(ProductAnalyticsPreference.user_id).limit(limit)
+           .populate_existing().with_for_update(skip_locked=True).all())
+    for row in due:
+        retire_subject(row, "rotated", now)
+    return len(due)
