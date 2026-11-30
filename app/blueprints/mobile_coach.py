@@ -66,10 +66,138 @@ def _check_rate_limits():
 
     Checked in the view rather than as decorators so a rejection is a typed
     Coach 429 and not the blueprint's auth-flavoured `AUTH_RATE_LIMITED`.
+    This is the ONE counting path: each window is hit atomically, so the
+    admitted caps and their concurrency guarantee are unchanged.
     """
     with limiter.limit(AI_RATELIMIT, key_func=_owner_key):
         with limiter.limit(AI_BURST_RATELIMIT, key_func=_owner_key):
             return
+
+
+#: ``_peek_route_limits`` found room (or could not look): count as before.
+_ROOM = object()
+
+
+def _seconds_left(strategy, items, args):
+    """Exact seconds until the LATEST of ``items``' windows rolls over, or None.
+
+    Read from the limiter's own window state (the reset instant it will
+    actually apply). Unknowable -> None: no fabricated countdown.
+    """
+    import math
+    import time
+    try:
+        now = time.time()
+        reset = max(float(strategy.get_window_stats(item, *args)[0]) for item in items)
+    except Exception:
+        return None
+    if not math.isfinite(reset):
+        return None
+    return max(1, math.ceil(reset - now))
+
+
+def _limit_args():
+    # Exactly the identifiers Flask-Limiter builds for the `with` limits
+    # above (`__evaluate_limits`): [key_prefix?] + owner key + endpoint scope.
+    prefix = getattr(limiter, "_key_prefix", "") or ""
+    return [*([prefix] if prefix else []), _owner_key(), limiter.identify_request()]
+
+
+def _peek_route_limits():
+    """Read-only check of both route windows BEFORE counting (#547 O-FSRQ-02).
+
+    A request either window would refuse is refused WITHOUT a hit, so a
+    refused retry never consumes the hourly admission budget (the burst
+    window used to burn it) and the wait is the real remaining time. The
+    counting path still decides every admission atomically; this check is
+    advisory only: when it cannot run it returns ``_ROOM`` and the request
+    goes through ``_check_rate_limits`` exactly as before.
+    """
+    if not (limiter.enabled and limiter.initialized):
+        return _ROOM
+    from limits import parse
+    try:
+        strategy, args = limiter.limiter, _limit_args()
+        if not all(args):
+            return _ROOM
+        blocked = [item for item in (parse(AI_RATELIMIT), parse(AI_BURST_RATELIMIT))
+                   if not strategy.test(item, *args)]
+    except Exception:
+        return _ROOM
+    if not blocked:
+        return _ROOM
+    return _seconds_left(strategy, blocked, args)
+
+
+def _breached_wait():
+    """Remaining time of the window the counting path just breached, or None."""
+    try:
+        breached = limiter.current_limit
+        if breached is None or not breached.breached:
+            return None
+        return _seconds_left(limiter.limiter, [breached.limit], breached.request_args)
+    except Exception:
+        return None
+
+
+def _route_limit_refusal():
+    """None = admitted (and counted); else the 429's Retry-After (int or None)."""
+    wait = _peek_route_limits()
+    if wait is not _ROOM:
+        return ("refused", wait)
+    try:
+        _check_rate_limits()
+    except RateLimitExceeded:
+        # A concurrent request took the last unit between the check and the
+        # hit; the atomic hit refused this one.
+        return ("refused", _breached_wait())
+    return None
+
+
+def _parse_turn(data):
+    """The validated ``(question, handoff)`` of a send body, or a 400 response."""
+    if (not isinstance(data, dict) or not _REQUEST_KEYS <= set(data)
+            or set(data) - _REQUEST_KEYS - _OPTIONAL_KEYS
+            or not isinstance(data["message"], str)):
+        return None, mobile_error(
+            "COACH_INVALID_REQUEST", "Invalid request.", 400, False)
+    handoff = None
+    if "handoff" in data:
+        # Refused, not ignored: an unknown/forged marker never reaches the model.
+        handoff = handoff_marker(data["handoff"])
+        if handoff not in NATIVE_HANDOFF_KINDS:
+            return None, mobile_error(
+                "COACH_INVALID_REQUEST", "Invalid request.", 400, False)
+    # Same normalisation and the same gate (moderation.validate_question) as
+    # web `/ask`, so both surfaces accept exactly the same messages.
+    question = data["message"].strip()
+    err_key = validate_question(question)
+    if err_key == "coach.ask_something":
+        return None, mobile_error(
+            "COACH_MESSAGE_EMPTY", "Message is empty.", 400, False)
+    if err_key is not None:
+        return None, mobile_error(
+            "COACH_MESSAGE_TOO_LONG", "Message is too long.", 400, False)
+    return (question, handoff), None
+
+
+def _record_pre_reservation_refusal(user, turn):
+    """Durable TERMINAL receipt for THIS definitely refused send (#547 F-FSRQ-01).
+
+    Only for a refusal answered before ``_send_authorized_turn`` (route
+    limiter, failure cooldown): no D1 operation, quota, reservation, provider
+    attempt, tool, proposal or plan write has run for this request. Records
+    nothing for an invalid body/key or an owner who already has a row for the
+    key; never changes the answer. A client then sees TERMINAL for that key
+    and may release it; a replay of the key is refused, never dispatched.
+    """
+    if turn is None:
+        return
+    from app.services.ai_allowances import execution as allowance_execution
+    from app.services.ai_pipeline import coach_command
+    question, handoff = turn
+    allowance_execution.record_refused_before_reservation(
+        user.id, "coach", coach_command(question, [], user.language, handoff))
 
 
 def _discard_cookie_session_writes(response):
@@ -115,40 +243,25 @@ def send_coach_message():
     user = g.mobile_user
     user_id = user.id
 
-    try:
-        _check_rate_limits()
-    except RateLimitExceeded as error:
+    limited = _route_limit_refusal()
+    if limited is not None:
+        # Still answered before the body is validated (unchanged order); a
+        # valid body also gets its terminal receipt.
+        _record_pre_reservation_refusal(
+            user, _parse_turn(request.get_json(silent=True))[0])
         return mobile_error(
             "COACH_RATE_LIMITED", "Too many Coach messages.", 429, True,
-            retry_after=error.limit.limit.get_expiry())
+            retry_after=limited[1])
 
-    data = request.get_json(silent=True)
-    if (not isinstance(data, dict) or not _REQUEST_KEYS <= set(data)
-            or set(data) - _REQUEST_KEYS - _OPTIONAL_KEYS
-            or not isinstance(data["message"], str)):
-        return mobile_error(
-            "COACH_INVALID_REQUEST", "Invalid request.", 400, False)
-    handoff = None
-    if "handoff" in data:
-        # Refused, not ignored: an unknown/forged marker never reaches the model.
-        handoff = handoff_marker(data["handoff"])
-        if handoff not in NATIVE_HANDOFF_KINDS:
-            return mobile_error(
-                "COACH_INVALID_REQUEST", "Invalid request.", 400, False)
-    # Same normalisation and the same gate (moderation.validate_question) as
-    # web `/ask`, so both surfaces accept exactly the same messages.
-    question = data["message"].strip()
-    err_key = validate_question(question)
-    if err_key == "coach.ask_something":
-        return mobile_error(
-            "COACH_MESSAGE_EMPTY", "Message is empty.", 400, False)
-    if err_key is not None:
-        return mobile_error(
-            "COACH_MESSAGE_TOO_LONG", "Message is too long.", 400, False)
+    turn, invalid = _parse_turn(request.get_json(silent=True))
+    if invalid is not None:
+        return invalid
+    question, handoff = turn
 
     # Cooldown BEFORE the quota, as on web: a cooling user spends nothing.
     remaining = ai_recovery.ai_cooldown_remaining(user_id)
     if remaining:
+        _record_pre_reservation_refusal(user, turn)
         return mobile_error(
             "COACH_COOLING_DOWN",
             "The Coach is recovering from repeated failures.", 429, True,

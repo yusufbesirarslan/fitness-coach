@@ -14,6 +14,8 @@ import re
 from dataclasses import dataclass
 from datetime import timedelta
 
+from app.services.product_analytics import longitudinal
+
 REGION = "PRODUCT_ANALYTICS_POSTHOG_REGION"
 PROJECT_TOKEN = "PRODUCT_ANALYTICS_POSTHOG_PROJECT_TOKEN"
 PROJECT_ID = "PRODUCT_ANALYTICS_POSTHOG_PROJECT_ID"
@@ -136,8 +138,15 @@ def retention_bounded(policy):
 
 
 #: Founder FD-7(a): Model L subjects rotate at most this long after issue,
-#: whatever the (Model C) rotation configuration says.
+#: whatever the (Model C) rotation configuration says. EFFECTIVE until an
+#: accepted longitudinal budget exists (``longitudinal.ACCEPTED``, None).
 L_SUBJECT_CEILING = timedelta(days=60)
+
+
+def l_subject_ceiling():
+    """The effective Model L subject ceiling (``L_SUBJECT_CEILING`` while no
+    longitudinal budget is accepted; #547 c7275400046)."""
+    return longitudinal.subject_ceiling(L_SUBJECT_CEILING)
 
 
 def l_raw_retention_days(policy):
@@ -148,7 +157,8 @@ def l_raw_retention_days(policy):
     ``model_l.decide`` refuses) without an overdue alarm."""
     if policy.erasure_overdue is None:
         return None
-    rotation = (L_SUBJECT_CEILING if policy.subject_max_age is None
-                else min(policy.subject_max_age, L_SUBJECT_CEILING))
+    ceiling = l_subject_ceiling()
+    rotation = (ceiling if policy.subject_max_age is None
+                else min(policy.subject_max_age, ceiling))
     total = rotation + CLIENT_BACKDATE + policy.erasure_overdue + ESCALATION_MARGIN
     return -(-total // timedelta(days=1))   # ceiling in whole days

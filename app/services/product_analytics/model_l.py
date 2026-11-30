@@ -45,6 +45,7 @@ from datetime import datetime
 from types import MappingProxyType
 
 from .catalog import SERVER_EVENTS
+from .longitudinal import raw_ceiling_days
 
 MODEL_L_AVAILABLE = False
 # Exact future allowlist (server events only), approval-bound. EMPTY.
@@ -59,6 +60,8 @@ ORDINARY = MappingProxyType({})
 # The exact approved bilingual Model L notice version. NONE.
 MODEL_L_NOTICE_VERSION = None
 # Founder: raw analytics data at most 90 days, including copies and deletion lag.
+# EFFECTIVE while no longitudinal budget is accepted (``longitudinal.ACCEPTED``
+# is None; #547 c7275400046 superseded the target, not this guard).
 MAX_RAW_RETENTION_DAYS = 90
 
 ELIGIBLE = "eligible"
@@ -139,6 +142,6 @@ def decide(event, owner, *, occurred_at, source, raw_retention_days, properties=
     if owner.erasure_pending is not False:
         return ERASURE_PENDING
     if (type(raw_retention_days) is not int or raw_retention_days <= 0
-            or raw_retention_days > MAX_RAW_RETENTION_DAYS):
+            or raw_retention_days > raw_ceiling_days(MAX_RAW_RETENTION_DAYS)):
         return RETENTION_UNBOUNDED
     return ELIGIBLE

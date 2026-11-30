@@ -488,6 +488,69 @@ def reserve_dispatch_within(user_id, feature, idempotency_key, fingerprint,
         raise AllowanceError("AI_ALLOWANCE_TEMPORARILY_UNAVAILABLE") from None
 
 
+#: The only outcome a pre-reservation terminal receipt may carry (#547 F-FSRQ-01).
+PRE_RESERVATION_REFUSAL = "refused_before_provider"
+
+
+def record_refused_before_reservation(user_id, feature, idempotency_key, fingerprint,
+                                      attempt_limit, *, now=None):
+    """Durable TERMINAL receipt for a request DEFINITELY refused before any
+    reservation or dispatch (#547 F-FSRQ-01, founder Option B).
+
+    The caller is the route that refused THIS request itself, before it
+    reached ``reserve_dispatch_within`` (no hold, no provider door, no tool).
+    Under the same owner lock and ``uq_ai_usage_reservation_key`` that fence
+    admission, it inserts ONE settled row only while the owner has NO row for
+    this key: ``RELEASED`` / ``refused_before_provider`` /
+    ``CONFIRMED_NOT_BILLED`` with zero attempts and the canonical fingerprint.
+    No bucket unit is held, used or released (no ``_move``), and no physical
+    budget is initialized, so the row can never authorize a provider entry.
+
+    Any existing row (PENDING, SUCCEEDED or TERMINAL, the same or another
+    feature or fingerprint, a lost race) is never read as permission and never
+    rewritten: the call returns False and the existing receipt answers. Once
+    the row exists, ``reserve_dispatch_within`` refuses this key exactly like
+    any other retained terminal key, which also fences an admission of the
+    same key still racing towards its reservation. Returns True only when
+    this call committed the receipt.
+    """
+    _require_enabled()
+    feature, digest = _feature(feature), _digest(idempotency_key)
+    if (not isinstance(fingerprint, str) or re.fullmatch(r"[0-9a-f]{64}", fingerprint) is None
+            or type(attempt_limit) is not int or not 1 <= attempt_limit <= 100):
+        raise AllowanceError("AI_ALLOWANCE_INVALID_REQUEST")
+    policy, now = _policy(), _now(now)
+    try:
+        owner = _lock_owner(user_id)
+        subscription = _dispatch_subscription(owner.id, policy)
+        if _by_digest(user_id, digest) is not None:
+            db.session.rollback()
+            return False
+        # The bucket the same request's admission would have used; the row
+        # only references it. Nothing is reserved or consumed from it.
+        bucket, _scope = _authorize(owner, policy, subscription, feature, now)
+        db.session.add(AiUsageReservation(
+            public_id=secrets.token_hex(16), user_id=owner.id, bucket_id=bucket.id,
+            feature=feature, key_digest=digest, state=RELEASED,
+            outcome=PRE_RESERVATION_REFUSAL, provider_billed=False,
+            billing_evidence=BILLING_CONFIRMED_NOT_BILLED, request_fingerprint=fingerprint,
+            physical_attempts=0, physical_attempt_limit=attempt_limit,
+            canonical_committed=False, created_at=now, expires_at=now, finalized_at=now))
+        db.session.flush()
+        db.session.commit()
+        return True
+    except IntegrityError:
+        # A concurrent admission or receipt won the key: its row answers.
+        db.session.rollback()
+        return False
+    except AllowanceError:
+        db.session.rollback()
+        raise
+    except SQLAlchemyError:
+        db.session.rollback()
+        raise AllowanceError("AI_ALLOWANCE_TEMPORARILY_UNAVAILABLE") from None
+
+
 def record_dispatch_attempt(user_id, reference, *, now=None):
     """Committed evidence BEFORE each SDK entry, inside the existing D1 fence.
 

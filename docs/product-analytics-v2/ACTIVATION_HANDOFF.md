@@ -27,6 +27,22 @@ counsel disposition (COUNSEL_DECISION_PACKET.md) → G2 → G3 → G5 → G6 →
 
   Until all five resolve, `MODEL_L_AVAILABLE` stays False and the notice and allowlist stay closed: no capture, no provider call. Candidate Privacy/Terms text: [`MODEL_L_PRIVACY_TERMS_CANDIDATE.md`](MODEL_L_PRIVACY_TERMS_CANDIDATE.md).
 
+## Ledger update, 30 Nov 2026 (consolidated final delta, #547 c7277073946 F4/F5)
+
+This supersedes items 3 and 4 above; items 1, 2 and 5 are unchanged.
+
+- **G2-1 evidenced:** PostHog's standard DPA is **executed** (document-verified by the founder, c7275012779) with processor **PostHog Inc.** This is documentary evidence, not a vendor-portal or certificate-chain attestation. The contract, address, signatures and recipient details stay off GitHub. The DPA is **not** a KVKK Art. 9 mechanism (item 1 stays UNRESOLVED; SS-2 declined), and it establishes neither D4 nor the Apple sharing basis. Its broad service scope never authorizes more than the candidate 7 events / 10 variants: no device, health-adjacent, raw-content or replay scope and no SDK.
+- **G2-2 open:** the actual project region and dated onward locations.
+- **Retention target revised (c7275400046):** PostHog's one-year setting is the Model L target, and user-level longitudinal journeys stay mandatory. The previous 90-day internal policy is superseded for the Model L scope only. The setting is founder-reported, not read back, and it is not a 12-month deletion guarantee. **B-8 revised** replaces item 3: an evidenced, accepted effective live/backup/restore age including deletion lag. Source alignment is prepared and inert (`longitudinal.ACCEPTED = None`, [`RETENTION.md`](RETENTION.md) §4b), so the effective 60-day subject / 90-day raw Model L ceilings and every Model C control are unchanged.
+- **Product behavior (unchanged intent):** default ON with an account-level objection. It is not effective: `MODEL_L_AVAILABLE=False`, effective notice absent, effective allowlist empty, capture OFF, S6 and the operative Settings composition HOLD.
+- **Exact remaining Model L / PostHog activation blockers:**
+  1. the Art. 9 transfer mechanism;
+  2. D4 (processing/sharing basis, including Apple);
+  3. G2-2 (actual region and onward locations);
+  4. B-8 revised (setting readback plus an accepted finite subject age and raw budget);
+  5. exact approval of the filled notice;
+  6. a separate effective-binding GO (S6).
+
 ## G2: contract and transfer (founder + counsel)
 
 | # | Item | Done when |

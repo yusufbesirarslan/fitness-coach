@@ -56,8 +56,13 @@ def test_runtime_importers_are_exactly_the_closed_wiring():
 def test_model_l_has_no_runtime_channel():
     tree = ast.parse((ROOT / "app/services/product_analytics/model_l.py").read_text("utf-8"))
     imported = {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
-    assert imported <= {"dataclasses", "datetime", "types", "catalog"}
+    # #547 c7277073946 F4: ``longitudinal`` (pure, inert) is the one added seam.
+    assert imported <= {"dataclasses", "datetime", "types", "catalog", "longitudinal"}
     assert not any(isinstance(node, ast.Import) for node in ast.walk(tree))
+    seam = ast.parse((ROOT / "app/services/product_analytics/longitudinal.py").read_text("utf-8"))
+    assert {node.module for node in ast.walk(seam) if isinstance(node, ast.ImportFrom)} == {
+        "dataclasses", "datetime"}
+    assert not any(isinstance(node, ast.Import) for node in ast.walk(seam))
 
 
 def test_capture_stays_off_by_default(app):

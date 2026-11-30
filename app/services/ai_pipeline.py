@@ -172,6 +172,17 @@ def _record(conversation, question, answer, usage=None, interrupted=False,
         return None
 
 
+def coach_command(question, client_history, language, handoff):
+    """The ONE canonical Coach logical command (allowance fingerprint input).
+
+    Shared by both Coach entry points and by the native route's
+    pre-reservation terminal receipt (#547 F-FSRQ-01), so a receipt and an
+    admission of the same request always carry the same fingerprint.
+    """
+    return {"question": question, "history": client_history, "language": language,
+            "handoff": handoff}
+
+
 def generate_answer(user_id, question, client_history=None, language="tr", handoff=None):
     from app.services.ai_allowances import execution as meter
     if not meter.enabled():
@@ -179,7 +190,7 @@ def generate_answer(user_id, question, client_history=None, language="tr", hando
     err_key = moderation.validate_question(question)
     if err_key:
         raise ValueError(err_key)
-    command = {"question": question, "history": client_history, "language": language, "handoff": handoff}
+    command = coach_command(question, client_history, language, handoff)
     with meter.logical_action(user_id, "coach", command) as action:
         try:
             result = _generate_answer(user_id, question, client_history, language, handoff)
@@ -257,7 +268,7 @@ def stream_answer(user_id, question, client_history=None, language="tr", handoff
     err_key = moderation.validate_question(question)
     if err_key:
         raise ValueError(err_key)
-    command = {"question": question, "history": client_history, "language": language, "handoff": handoff}
+    command = coach_command(question, client_history, language, handoff)
     with meter.logical_action(user_id, "coach", command) as action:
         try:
             for event in _stream_answer(user_id, question, client_history, language, handoff):
