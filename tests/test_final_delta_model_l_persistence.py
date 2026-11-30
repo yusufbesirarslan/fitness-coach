@@ -86,7 +86,7 @@ def test_revision_identity_and_single_head():
     assert migration.expand_contract == "expand"
     from alembic.script import ScriptDirectory
     # The single head is now the subject lifecycle child (final authority binding S2).
-    assert ScriptDirectory(str(ROOT / "migrations")).get_heads() == ["c4f8a2d61e93"]
+    assert ScriptDirectory(str(ROOT / "migrations")).get_heads() == ["d879a3276c53"]
 
 
 def test_migration_matches_the_model_and_writes_no_row():
@@ -415,7 +415,7 @@ def test_runtime_importers_of_the_store_are_exactly_the_closed_wiring():
     assert sorted(set(importers)) == [
         "app/blueprints/mobile_analytics_preference.py", "app/cli.py",
         "app/services/product_analytics/dispatch.py", "app/services/product_analytics/emit.py",
-        "app/services/product_analytics/retention.py"]
+        "app/services/product_analytics/restore.py", "app/services/product_analytics/retention.py"]
 
 
 def test_store_has_no_network_flag_or_request_channel():

@@ -297,9 +297,9 @@ def test_real_receipt_survives_new_engine_and_rejects_unsafe_file(tmp_path):
 
 # The source graph's single head. It is the adult migration's descendant once
 # later migrations land (owner-private exercises, the re-landed C1, G4,
-# PD1, PD2, PD5, PD6, analytics, retention, Model L state and subject lifecycle). Each ancestor is behind head and must fail --require-at-head.
+# PD1, PD2, PD5, PD6, analytics, retention, Model L state and subject lifecycle, first-party event store). Each ancestor is behind head and must fail --require-at-head.
 # Retired C1 stamp c1a9b7e5d301 is absent from the graph.
-SOURCE_HEAD = 'c4f8a2d61e93'
+SOURCE_HEAD = 'd879a3276c53'
 
 
 @pytest.mark.parametrize('current, success', [(None, False), ([], False),

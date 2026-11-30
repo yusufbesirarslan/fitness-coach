@@ -155,3 +155,36 @@ under this task.
 3. Snapshot maximum age and the 11-17 / 11-19 review outcomes.
 4. Whether the media bucket keeps non-current object versions.
 5. Live log-group retention readback.
+
+## 9. First-party product analytics after a restore (#547 c7284587020 F4)
+
+Status: **prepared and tested on disposable local databases only.** Nothing has been executed on any AWS database or backup.
+
+A restored database can hold analytics history, unsent outbox rows, live pseudonyms, Model L notice records and Model C grants that a later objection, withdrawal or account deletion had removed. Nothing restored is trusted.
+
+1. Set `FITX_PRODUCT_ANALYTICS_ENABLED=0` in **both** web and worker (and keep any later reporting surface closed), then **stop the worker**.
+   - The quarantine's own "refused while ON" check reads only the CLI process's configuration, so the operator must verify the web and worker settings.
+   - Nothing durable marks the database as awaiting reconciliation. Running the quarantine at all is part of this procedure: an accepted P3 residual from the Phase 1 review.
+   - The quarantine locks every preference and consent row in one transaction. Run it in the maintenance window, before users return. It can safely be rerun.
+2. Run `flask product-analytics-restore-quarantine --confirm restored-database` **once**, before step 3 of section 3 reopens anything. In one transaction it:
+   - retires every live Model L subject (history deleted, terminal receipt, generation + 1);
+   - clears every restored Model L notice record;
+   - withdraws every restored Model C grant;
+   - deletes every outbox and stored event row.
+
+   Existing receipts, including any owed pre-pivot vendor erasure, are kept. It prints counts only.
+3. Run the account re-deletion procedure (section 3). A re-deleted account's retired subjects already have receipts.
+4. **Reopening is a separate GO.** A lost post-snapshot objection or withdrawal cannot be recovered from the restored rows. After the quarantine:
+   - Model L refuses until a notice is recorded again after the restore;
+   - Model C refuses until the owner grants again.
+
+   Whether a re-displayed notice is enough, or an out-of-database objection ledger is required, is the counsel residual (FD-6). Where reconciliation is impossible, capture stays closed.
+
+**Backup-policy dependency (not decided, no AWS change made):** a finite all-copy retention bound for analytics, which is what `settings.BACKUP_EXPIRY` would carry, needs all of the following:
+- (a) a human read-back of the actual RDS automated-backup / PITR retention and any replicas, since the 7 days in section 1 was not re-read;
+- (b) a written maximum age for every manual RDS and EBS snapshot, since today they have no automatic deletion (section 7);
+- (c) the WAL/PITR window, which is covered by (a);
+- (d) this restore behaviour.
+
+Until all four exist, `BACKUP_EXPIRY` stays None and every first-party capture refuses. Deleting live rows never deletes a backup copy. No snapshot is deleted or modified under this item.
+

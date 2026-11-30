@@ -32,10 +32,10 @@ RETENTION_INTERVAL_SECONDS = 300
 # hourly pass keeps the 30-day bound with no dependence on user traffic.
 HEALTH_ERASURE_INTERVAL_SECONDS = 3600
 WEEKLY_REVIEW_INTERVAL_SECONDS = 15
-# Product analytics v2 (app/services/product_analytics/pipeline.py): cleanup,
-# consent-fenced dispatch and vendor erasure. Enqueued only while the flag is
-# ON or vendor-erasure configuration exists (erasure must survive a rollback);
-# neither exists in this source, so the tick enqueues nothing by default.
+# Product analytics v2 (app/services/product_analytics/pipeline.py): retention
+# cleanup (rotation + synchronous local erasure, outbox expiry, event-age
+# backstop), then first-party capture only while the flag is ON. Enqueued every
+# interval, flag ON or OFF (first-party pivot, #547 c7284587020 F3).
 PRODUCT_ANALYTICS_INTERVAL_SECONDS = 60
 
 
@@ -147,14 +147,13 @@ def _weekly_review_tick(last_review, now):
 
 
 def _product_analytics_wanted(environ=os.environ):
-    from app.feature_flags import parse_bool_flag
-    key = "FITX_PRODUCT_ANALYTICS_ENABLED"
-    try:
-        enabled = parse_bool_flag(key, environ.get(key), default=False)
-    except ValueError:
-        enabled = False
-    erasure = bool((environ.get("PRODUCT_ANALYTICS_POSTHOG_PERSONAL_API_KEY") or "").strip())
-    return enabled or erasure
+    """Always: the first-party store's retention and erasure obligations
+    (subject rotation with synchronous local deletion, the 48 h outbox expiry
+    and the event-age backstop) must keep running whether capture is ON or OFF
+    (#547 c7284587020 F3), so the flag alone never stretches retention. The
+    pass is a cheap no-op on empty tables and reads no vendor configuration."""
+    del environ
+    return True
 
 
 def _product_analytics_tick(last_pass, now):

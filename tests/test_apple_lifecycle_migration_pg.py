@@ -212,7 +212,7 @@ def test_full_alembic_chain_and_adoption(migrate_engine, existing):
                 # upgrade() reaches the complete current graph, including the
                 # later allowance dispatch-evidence expansion; the lifecycle
                 # migration's own revision/parent assertions remain separate.
-                assert conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "c4f8a2d61e93"
+                assert conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "d879a3276c53"
                 for table, rows in before.items():
                     assert _snapshot(conn)[table] == rows
         finally:

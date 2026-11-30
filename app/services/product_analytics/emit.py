@@ -113,7 +113,7 @@ def _emit_model_l(user_id, name, canonical_ref, properties):
             db.session.rollback()
             return
         state = preference.state_of(row)
-        days = settings.l_raw_retention_days(
+        days = settings.l_capture_retention_days(
             settings.retention_policy(ChainMap(current_app.config, os.environ)))
         if (model_l.decide(name, state, occurred_at=now, source="server",
                            raw_retention_days=days, properties=properties or {})

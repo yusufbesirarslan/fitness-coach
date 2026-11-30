@@ -1,7 +1,27 @@
-"""One worker-side analytics pass: retention cleanup, dispatch, vendor erasure.
+"""One worker-side analytics pass: retention cleanup, then first-party capture.
 
 Scheduled by the worker heartbeat (``worker.py``) as a single unique RQ job,
 also runnable as ``flask product-analytics-run``. Never runs in a request.
+
+ACTIVE destination: ``settings.DESTINATION`` = ``first_party`` (#547
+c7284587020 F1), a code constant. ``run_pass()`` without an injected
+transport (the worker and the CLI) runs ``_first_party_pass`` ONLY:
+
+* Cleanup always runs (rotation + synchronous local erasure, outbox expiry,
+  receipt purge, event-age backstop), also while the flag is OFF.
+* Capture (dispatch into the first-party event store) runs only while
+  ``FITX_PRODUCT_ANALYTICS_ENABLED`` is ON AND no pre-pivot vendor erasure is
+  still owed (``store.owed_vendor_erasures``; preserved, never settled here)
+  AND ``settings.first_party_bounded`` (rotation + backdate + cleanup margin +
+  VERIFIED backup expiry <= 90 d; ``BACKUP_EXPIRY`` is None, so capture is
+  halted). Model L rows are re-decided with
+  ``settings.l_raw_retention_days_first_party`` (None today: refused).
+* Nothing here builds a vendor transport or opens a socket: the PostHog
+  configuration is never read.
+
+INACTIVE vendor adapter (kept, unreachable at runtime): only an explicitly
+injected ``transport`` (tests) runs the original vendor pass below, which is
+otherwise unchanged:
 
 * Cleanup always runs (AxisAI-side retention only; no vendor call).
 * Dispatch runs only while ``FITX_PRODUCT_ANALYTICS_ENABLED`` is ON and a
@@ -24,7 +44,7 @@ from flask import current_app
 from sqlalchemy.exc import OperationalError
 
 from app.services import product_analytics
-from app.services.product_analytics import dispatch, posthog_transport, retention, settings
+from app.services.product_analytics import dispatch, posthog_transport, retention, settings, store
 
 import time
 
@@ -38,7 +58,12 @@ def configured_transport(config):
     return posthog_transport.build(settings.vendor_settings(config))
 
 
-def _dispatch(transport, now, policy, clock):
+#: Counts that are progress (the batch consumed outbox rows); a batch with
+#: none of them ends the loop.
+_PROGRESS = ("sent", "fenced", "dropped", "duplicate", "conflict", "refused_retired", "rejected")
+
+
+def _dispatch(transport, now, policy, clock, l_raw_retention_days):
     totals = {"sent": 0, "fenced": 0, "retry": 0, "dropped": 0, "skipped": 0}
     stop_at = clock() + DISPATCH_BUDGET_SECONDS
     for _ in range(MAX_DISPATCH_BATCHES):
@@ -47,7 +72,7 @@ def _dispatch(transport, now, policy, clock):
         try:
             step = dispatch.dispatch_once(
                 transport, now=now, max_age=policy.outbox_max_age,
-                l_raw_retention_days=settings.l_raw_retention_days(policy))
+                l_raw_retention_days=l_raw_retention_days)
         except dispatch.DispatchAborted as aborted:
             # Typically the lock-hold cap ended a send that outlived it (B-3):
             # locks released, nothing committed. Count the attempt anyway so
@@ -65,10 +90,26 @@ def _dispatch(transport, now, policy, clock):
             totals["aborted_before_send"] = totals.get("aborted_before_send", 0) + 1
             break
         for key in step:
-            totals[key] += step[key]
-        if step["sent"] + step["fenced"] + step["dropped"] == 0:
+            totals[key] = totals.get(key, 0) + step[key]
+        if sum(step.get(key, 0) for key in _PROGRESS) == 0:
             break
     return totals
+
+
+def _first_party_pass(policy, now, clock, stats):
+    """Capture into the AxisAI-owned store (cleanup already ran)."""
+    owed = store.owed_vendor_erasures()
+    stats["vendor_erasure_owed"] = owed
+    if product_analytics.enabled():
+        if owed:
+            stats["capture"] = "halted_vendor_erasure_owed"
+        elif not settings.first_party_bounded(policy):
+            stats["capture"] = "halted_retention_unbounded"
+        else:
+            stats["capture"] = "running"
+            stats.update(_dispatch(store.FirstPartySink(), now, policy, clock,
+                                   settings.l_raw_retention_days_first_party(policy)))
+    return stats
 
 
 def run_pass(*, transport=None, now=None, config=None, clock=time.monotonic):
@@ -76,6 +117,11 @@ def run_pass(*, transport=None, now=None, config=None, clock=time.monotonic):
     config = config if config is not None else ChainMap(current_app.config, os.environ)
     now = now or datetime.utcnow()
     policy = settings.retention_policy(config)
+    if transport is None and settings.DESTINATION == settings.FIRST_PARTY:
+        stats = _first_party_pass(
+            policy, now, clock,
+            {"destination": settings.FIRST_PARTY, **retention.cleanup(policy, now=now)})
+        return _log(stats)
     stats = {"vendor": "unconfigured", **retention.cleanup(policy, now=now)}
     transport = transport if transport is not None else configured_transport(config)
     if transport is not None:
@@ -92,7 +138,12 @@ def run_pass(*, transport=None, now=None, config=None, clock=time.monotonic):
                 stats["capture"] = "halted_erasure_overdue"
             else:
                 stats["capture"] = "running"
-                stats.update(_dispatch(transport, now, policy, clock))
+                stats.update(_dispatch(transport, now, policy, clock,
+                                       settings.l_raw_retention_days(policy)))
+    return _log(stats)
+
+
+def _log(stats):
     current_app.logger.info(
         "product_analytics event=pass %s",
         " ".join(f"{key}={stats[key]}" for key in sorted(stats)))
@@ -103,6 +154,9 @@ def run_pass(*, transport=None, now=None, config=None, clock=time.monotonic):
         if stats.get(f"aborted_{stage}"):
             current_app.logger.error("product_analytics event=dispatch_aborted stage=%s count=%d",
                                      stage, stats[f"aborted_{stage}"])
+    if stats.get("vendor_erasure_owed"):
+        current_app.logger.error("product_analytics event=vendor_erasure_owed count=%d",
+                                 stats["vendor_erasure_owed"])
     if stats.get("capture") == "halted_retention_unbounded":
         # Also stops rotation of already-sent subjects if the rotation key was
         # removed or made invalid: an operator must see it (review P3-1).

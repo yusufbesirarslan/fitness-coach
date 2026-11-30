@@ -775,9 +775,25 @@ def health_erasure_run_cmd(limit):
 
 
 def product_analytics_run_cmd():
-    """Run ONE product analytics v2 pass (cleanup, dispatch, vendor erasure); prints counts."""
+    """Run ONE product analytics pass (cleanup, first-party capture); prints counts."""
     from app.services.product_analytics.pipeline import run_pass
     click.echo(json.dumps(run_pass(), sort_keys=True))
+
+
+@click.option("--confirm", required=True,
+              help="Must be exactly 'restored-database' (this database was restored).")
+def product_analytics_restore_quarantine_cmd(confirm):
+    """RESTORED database only: fail-closed analytics quarantine (retire every
+    restored pseudonym, clear restored Model L notices, withdraw restored
+    Model C grants, delete all outbox and stored event rows). Refused while
+    capture is ON. Prints counts. See docs/BACKUP_RESTORE_REDELETION_RUNBOOK.md."""
+    from app.services.product_analytics import restore
+    try:
+        stats = restore.quarantine_restored_database(confirm=confirm)
+    except restore.RestoreQuarantineRefused as refused:
+        click.echo(json.dumps({"refused": str(refused)}))
+        raise SystemExit(2)
+    click.echo(json.dumps(stats, sort_keys=True))
 
 
 @click.option("--user-id", required=True, type=int)
@@ -862,6 +878,8 @@ def register_cli(app):
     app.cli.command("account-deletion-reconcile")(account_deletion_reconcile_cmd)
     app.cli.command("health-erasure-run")(health_erasure_run_cmd)
     app.cli.command("product-analytics-run")(product_analytics_run_cmd)
+    app.cli.command("product-analytics-restore-quarantine")(
+        product_analytics_restore_quarantine_cmd)
     app.cli.command("health-legal-hold-add")(health_legal_hold_add_cmd)
     app.cli.command("health-legal-hold-release")(health_legal_hold_release_cmd)
     app.cli.command("health-legal-hold-list")(health_legal_hold_list_cmd)

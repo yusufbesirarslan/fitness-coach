@@ -37,6 +37,15 @@ EVENT = "axis_v2_training_plan_created"
 VARIANT = {"path": "ai_direct"}
 L_DAYS = 60 + 1 + 14 + 7                         # rotation + backdate + overdue + margin
 
+@pytest.fixture(autouse=True)
+def inactive_vendor_adapter(monkeypatch):
+    """First-party pivot (#547 c7284587020): the ACTIVE destination is the
+    AxisAI-owned store (``tests/test_first_party_analytics_phase1*.py``). This
+    suite qualifies the INACTIVE PostHog adapter and its vendor-erasure
+    lifecycle, so it selects that adapter explicitly (test-only)."""
+    from app.services.product_analytics import settings as _destination
+    monkeypatch.setattr(_destination, "DESTINATION", _destination.POSTHOG)
+
 
 def _load(path, name):
     spec = importlib.util.spec_from_file_location(name, path)
@@ -122,7 +131,7 @@ def test_revision_is_expand_only_single_head_and_writes_no_row():
     assert (migration.revision, migration.down_revision) == ("c4f8a2d61e93", "47742cf2ff11")
     assert migration.expand_contract == "expand"
     from alembic.script import ScriptDirectory
-    assert ScriptDirectory(str(ROOT / "migrations")).get_heads() == ["c4f8a2d61e93"]
+    assert ScriptDirectory(str(ROOT / "migrations")).get_heads() == ["d879a3276c53"]
     source = MIGRATION.read_text(encoding="utf-8")
     upgrade = source[source.index("def upgrade"):source.index("def downgrade")]
     assert "INSERT" not in upgrade.upper() and "UPDATE " not in upgrade.upper()

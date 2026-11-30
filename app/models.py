@@ -1589,6 +1589,82 @@ class ProductAnalyticsErasure(db.Model):
     )
 
 
+class ProductAnalyticsEvent(db.Model):
+    """AxisAI-owned first-party analytics event store (#547 c7284587020 F1/F2).
+
+    Written ONLY by ``app.services.product_analytics.store`` inside the fenced
+    dispatch transaction (atomically with the outbox delete) and deleted by
+    subject on retirement (objection, withdrawal, rotation, account deletion),
+    by the event-age backstop and by the restore quarantine. INACTIVE while
+    capture is OFF (``FITX_PRODUCT_ANALYTICS_ENABLED`` default 0).
+
+    No user FK, account id or other direct identifier on purpose: ``subject``
+    is the random analytics pseudonym; the account-to-subject mapping lives only
+    in ``product_analytics_consent`` / ``product_analytics_preference`` and goes
+    with the account. ``variant`` is the canonical ``k=v;k=v`` of the closed
+    catalog enum properties (``''`` when none); no JSON, no free text.
+    ``(subject, event_id)`` is the event identity (never replaced).
+    """
+    __tablename__ = "product_analytics_event"
+
+    id = db.Column(db.BigInteger().with_variant(db.Integer(), "sqlite"), primary_key=True)
+    subject = db.Column(db.String(36), nullable=False)
+    event_id = db.Column(db.String(36), nullable=False)
+    model = db.Column(db.String(1), nullable=False)
+    generation = db.Column(db.Integer, nullable=False)
+    name = db.Column(db.String(64), nullable=False)
+    variant = db.Column(db.String(96), nullable=False)
+    source = db.Column(db.String(8), nullable=False)
+    occurred_at = db.Column(db.DateTime, nullable=False)
+    persisted_at = db.Column(db.DateTime, nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint("subject", "event_id", name="uq_product_analytics_event_identity"),
+        db.CheckConstraint("model IN ('c', 'l')", name="ck_product_analytics_event_model"),
+        db.CheckConstraint("source IN ('server', 'client')",
+                           name="ck_product_analytics_event_source"),
+        db.CheckConstraint("model <> 'l' OR source = 'server'",
+                           name="ck_product_analytics_event_l_server"),
+        db.CheckConstraint("generation >= 0", name="ck_product_analytics_event_generation"),
+        db.Index("ix_product_analytics_event_time", "occurred_at"),
+        db.Index("ix_product_analytics_event_name_time", "name", "occurred_at"),
+    )
+
+
+class ProductAnalyticsAdminAccess(db.Model):
+    """Durable internal analytics access audit (#547 c7284587020 F5). INERT in
+    Phase 1: the contract and writer (``store.record_admin_access``) exist, but
+    no reporting surface reads the event store yet.
+
+    One row per audited internal read, written BEFORE the read is served (a
+    failed write refuses the read). No account id, e-mail, IP or free text:
+    ``admin_label`` is a fixed operator label, ``session_ref`` a truncated
+    hash of the session token, ``subject_ref`` a keyed truncated hash of the
+    analytics pseudonym (only for a single-journey view).
+    """
+    __tablename__ = "product_analytics_admin_access"
+
+    id = db.Column(db.BigInteger().with_variant(db.Integer(), "sqlite"), primary_key=True)
+    at = db.Column(db.DateTime, nullable=False)
+    admin_label = db.Column(db.String(40), nullable=False)
+    session_ref = db.Column(db.String(16), nullable=False)
+    action = db.Column(db.String(24), nullable=False)
+    subject_ref = db.Column(db.String(16))
+    range_days = db.Column(db.SmallInteger)
+
+    __table_args__ = (
+        db.CheckConstraint(
+            "action IN ('overview', 'journeys_list', 'journey_view', 'funnels', 'retention', "
+            "'adoption', 'session_start', 'session_end')",
+            name="ck_product_analytics_admin_access_action"),
+        db.CheckConstraint("(action = 'journey_view') = (subject_ref IS NOT NULL)",
+                           name="ck_product_analytics_admin_access_subject"),
+        db.CheckConstraint("range_days IS NULL OR (range_days >= 1 AND range_days <= 400)",
+                           name="ck_product_analytics_admin_access_range"),
+        db.Index("ix_product_analytics_admin_access_at", "at"),
+    )
+
+
 class CompletionCapabilityFloor(db.Model):
     """The durable, monotonic completion capability floor (PRIV-K6 rollback gate).
 

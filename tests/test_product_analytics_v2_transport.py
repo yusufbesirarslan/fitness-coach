@@ -34,6 +34,15 @@ FULL = {settings.REGION: "eu", settings.PROJECT_TOKEN: TOKEN, settings.PROJECT_I
 #: Synthetic retention values that fit the 90-day ceiling (60 + 1 + 14 + 7 = 82).
 BOUNDED = {settings.SUBJECT_MAX_AGE: "60", settings.ERASURE_OVERDUE: "14"}
 
+@pytest.fixture(autouse=True)
+def inactive_vendor_adapter(monkeypatch):
+    """First-party pivot (#547 c7284587020): the ACTIVE destination is the
+    AxisAI-owned store (``tests/test_first_party_analytics_phase1*.py``). This
+    suite qualifies the INACTIVE PostHog adapter and its vendor-erasure
+    lifecycle, so it selects that adapter explicitly (test-only)."""
+    from app.services.product_analytics import settings as _destination
+    monkeypatch.setattr(_destination, "DESTINATION", _destination.POSTHOG)
+
 
 class FakeVendor(HTTPAdapter):
     """In-process HTTPS endpoint: records every request, answers from a script."""
@@ -327,11 +336,11 @@ def test_cleanup_expires_outbox_rows_by_configured_age_and_purges_only_terminal_
     db.session.commit()
     assert retention.cleanup(settings.retention_policy({}), now=now) == {
         "outbox_expired": 0, "receipts_purged": 0, "subjects_rotated": 0,
-        "l_subjects_rotated": 0}
+        "l_subjects_rotated": 0, "events_expired": 0}
     policy = settings.retention_policy({settings.OUTBOX_MAX_AGE: "6", settings.RECEIPT_RETENTION: "90"})
     assert retention.cleanup(policy, now=now) == {
         "outbox_expired": 1, "receipts_purged": 2, "subjects_rotated": 0,
-        "l_subjects_rotated": 0}
+        "l_subjects_rotated": 0, "events_expired": 0}
     assert {j.subject for j in ProductAnalyticsErasure.query.all()} == {"s-open", "s-recent"}
 
 
@@ -380,7 +389,7 @@ def test_erasure_pass_budget_stops_vendor_calls(on, make_user):
 
 # ── Worker scheduling ─────────────────────────────────────────────────────
 
-def test_worker_tick_enqueues_nothing_by_default_and_one_unique_job_when_wanted(monkeypatch):
+def test_worker_tick_always_enqueues_one_unique_job(monkeypatch):
     import worker
     from app import jobs
     enqueued = []
@@ -395,14 +404,15 @@ def test_worker_tick_enqueues_nothing_by_default_and_one_unique_job_when_wanted(
     monkeypatch.setattr(jobs, "get_queue", lambda: Queue())
     for key in ("FITX_PRODUCT_ANALYTICS_ENABLED", "PRODUCT_ANALYTICS_POSTHOG_PERSONAL_API_KEY"):
         monkeypatch.delenv(key, raising=False)
-    assert worker._product_analytics_tick(-1000.0, 0.0) == 0.0 and enqueued == []
-    monkeypatch.setenv("FITX_PRODUCT_ANALYTICS_ENABLED", "true")    # invalid -> not wanted
+    # First-party pivot (#547 c7284587020 F3): the pass is ALWAYS enqueued
+    # (retention cleanup and the event-age backstop run with capture OFF too).
+    assert worker._product_analytics_tick(-1000.0, 0.0) == 0.0
+    monkeypatch.setenv("FITX_PRODUCT_ANALYTICS_ENABLED", "true")    # invalid flag: cleanup anyway
     worker._product_analytics_tick(-1000.0, 0.0)
-    assert enqueued == []
     monkeypatch.setenv("FITX_PRODUCT_ANALYTICS_ENABLED", "1")
     worker._product_analytics_tick(-1000.0, 0.0)
     worker._product_analytics_tick(-1000.0, 0.0)                    # duplicate wakeup
-    assert [name for name, _ in enqueued] == ["run_product_analytics_pass"] * 2
+    assert [name for name, _ in enqueued] == ["run_product_analytics_pass"] * 4
     assert {kw["job_id"] for _, kw in enqueued} == {"axisai-product-analytics-pass-v2"}
     assert all(kw["unique"] is True and "args" not in kw and "kwargs" not in kw
                for _, kw in enqueued)

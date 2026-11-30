@@ -139,6 +139,24 @@ Every other guarantee is untouched: the 48 h outbox ceiling, objection and accou
 
 The accepted budget then fills ⟦SUBJECT AGE⟧ and ⟦RETENTION⟧ in `MODEL_L_PRIVACY_TERMS_CANDIDATE.md`.
 
+## 4c. First-party store (#547 c7284587020 F1/F3/F4): Phase 1, INACTIVE
+
+PostHog is superseded as the intended destination. Raw analytics events would live in AxisAI's own PostgreSQL (`product_analytics_event`, FIRST_PARTY_STORE.md). For that store:
+
+- **Deletion:**
+  - Every retirement deletes the subject's stored history **synchronously** and writes a terminal receipt. Retirements are objection, withdrawal, rotation, account deletion and restore quarantine.
+  - The event-age backstop (`settings.event_age_limits`) runs every pass, flag ON or OFF: 63 d for L today, ≤ 90 d for C.
+- **Capture bound:**
+  - Rotation + 1 d backdate + 2 d cleanup margin + **verified** `settings.BACKUP_EXPIRY` must fit the effective ceiling.
+  - `BACKUP_EXPIRY` is None because the RDS automated-backup/PITR window was not read back and manual snapshots have no expiry rule. So capture refuses.
+  - There is no vendor overdue/escalation term: erasure is local and immediate.
+- **Not claimed:**
+  - Deleting live rows does not delete backup copies (RDS PITR/automated backups, manual RDS/EBS snapshots, WAL).
+  - No finite all-copy bound exists until FD-5 (backup read-back plus a written manual-snapshot expiry rule) is accepted. The dependency is in BACKUP_RESTORE_REDELETION_RUNBOOK.md §9.
+  - D365 is not guaranteed.
+
+The 370-day subject window remains a **candidate only** (not approved). `longitudinal.ACCEPTED` stays None and the effective 60-day L subject ceiling and 90-day raw ceiling are unchanged. Model C limits are unchanged.
+
 ## 5. Monitoring
 
 * Each pass logs counts and fixed codes: `capture=…`, `erasure_overdue=…`,
