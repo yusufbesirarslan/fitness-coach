@@ -25,7 +25,7 @@ def test_upgrade_rerun_and_model_shape():
         assert m.expand_contract=='expand'
         with pytest.raises(RuntimeError):m.downgrade()
     cfg=Config();cfg.set_main_option('script_location',str(ROOT/'migrations'))
-    assert ScriptDirectory.from_config(cfg).get_heads()==['47742cf2ff11']
+    assert ScriptDirectory.from_config(cfg).get_heads()==['c4f8a2d61e93']
 
 
 @pytest.mark.parametrize('damage',['column','unique','check','predicate','fk'])

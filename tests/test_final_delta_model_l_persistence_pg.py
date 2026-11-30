@@ -193,6 +193,14 @@ def _migration():
     return module
 
 
+def _child():
+    path = ROOT / "migrations" / "versions" / "c4f8a2d61e93_model_l_subject_lifecycle.py"
+    spec = importlib.util.spec_from_file_location("model_l_subject_migration_pg", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def _run(connection, fn):
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
@@ -213,6 +221,7 @@ def test_migration_on_a_populated_postgresql_database(pg_app):
             conn.execute(sa.text(f"DROP TABLE {TABLE}"))
             _run(conn, migration.upgrade)                 # fresh create on populated tables
             _run(conn, migration.upgrade)                 # re-runnable
+            _run(conn, _child().upgrade)                  # final binding S2 child (current model)
             assert conn.execute(sa.text(f"SELECT count(*) FROM {TABLE}")).scalar_one() == 0
             fks = sa.inspect(conn).get_foreign_keys(TABLE)
             assert [(f["referred_table"], f["options"].get("ondelete")) for f in fks] == [

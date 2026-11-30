@@ -1485,7 +1485,7 @@ class ProductAnalyticsPreference(db.Model):
     ``revision`` increases on every write (compare-and-set for concurrent
     Settings updates). Separate from ``ProductAnalyticsConsent`` (Model C's
     opt-in authority, ``status`` granted|withdrawn): an objection is not a
-    withdrawal and never touches generation, subject or erasure state.
+    withdrawal and never touches Model C generation, subject or erasure state.
     """
     __tablename__ = "product_analytics_preference"
 
@@ -1497,11 +1497,24 @@ class ProductAnalyticsPreference(db.Model):
     notice_effective_at = db.Column(db.DateTime)
     revision = db.Column(db.Integer, nullable=False)
     updated_at = db.Column(db.DateTime, nullable=False)
+    # Model L subject lifecycle (founder FD-7(a), c7271303104 F5; migration
+    # ``c4f8a2d61e93``). ``subject`` is the owner's random Model L pseudonym:
+    # LIVE while ``subject_issued_at`` is set, RETIRED (vendor erasure queued,
+    # owner association kept until that erasure is terminal) while it is NULL.
+    # ``vendor_exposed_at`` is committed before any send under a live subject;
+    # ``generation`` fences staged/in-flight rows of a retired subject. Code
+    # invariants (no DB constraint: the expand gate admits none here):
+    # issued -> subject; exposed -> issued; generation >= 0.
+    subject = db.Column(db.String(36))
+    subject_issued_at = db.Column(db.DateTime)
+    vendor_exposed_at = db.Column(db.DateTime)
+    generation = db.Column(db.Integer, nullable=False, default=0, server_default="0")
 
     __table_args__ = (
         db.CheckConstraint("revision >= 1", name="ck_product_analytics_preference_revision"),
         db.CheckConstraint("(notice_version IS NULL) = (notice_effective_at IS NULL)",
                            name="ck_product_analytics_preference_notice"),
+        db.Index("ix_product_analytics_preference_subject", "subject"),
     )
 
 

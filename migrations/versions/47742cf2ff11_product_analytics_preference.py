@@ -36,6 +36,11 @@ _COLUMNS = {"user_id", "objected_at", "objection_cleared_at", "notice_version",
 _NOT_NULL = {"user_id", "revision", "updated_at"}
 _CHECKS = {"ck_product_analytics_preference_revision",
            "ck_product_analytics_preference_notice"}
+# A create_all-first boot builds the CURRENT model, which also carries the
+# columns added by the later expand revision ``c4f8a2d61e93`` (Model L subject
+# lifecycle). Accept exactly that delta by name; ``c4f8a2d61e93`` is the
+# authority for its definition and verifies it.
+_LATER = {"subject", "subject_issued_at", "vendor_exposed_at", "generation"}
 
 
 def _create():
@@ -69,8 +74,9 @@ def upgrade():
     foreign = [(item["referred_table"], item["constrained_columns"],
                 (item.get("options") or {}).get("ondelete"))
                for item in inspector.get_foreign_keys(TABLE)]
-    if (columns != _COLUMNS or primary != ["user_id"] or not _CHECKS <= checks
-            or any(reflected[name]["nullable"] != (name not in _NOT_NULL) for name in columns)
+    if (columns not in (_COLUMNS, _COLUMNS | _LATER) or primary != ["user_id"]
+            or not _CHECKS <= checks
+            or any(reflected[name]["nullable"] != (name not in _NOT_NULL) for name in _COLUMNS)
             or reflected["notice_version"]["type"].length != 40
             or [(table, cols, (ondelete or "").upper()) for table, cols, ondelete in foreign]
             != [("user", ["user_id"], "CASCADE")]):
