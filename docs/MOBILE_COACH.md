@@ -264,3 +264,15 @@ proposal-row lock). Same outcomes and errors as B2: a repeated confirm replays
 foreign or tampered id is 409; a withdrawn permission is the D1 envelope and
 retires the quote (a regrant never revives it). No model, turn or allowance.
 See docs/ADAPTIVE_COACH_NUTRITION_C2.md.
+
+
+## Spend refusal under ledger + premium enforcement (#547 F-TCQA-01)
+
+With `AI_ALLOWANCE_LEDGER_ENABLED` and `AI_PREMIUM_ALLOWANCE_ENFORCEMENT_ENABLED` both ON, a spend-guard refusal of a Coach turn is still answered with the F-CQA-05 contract: 503 `COACH_UNAVAILABLE`, `retryable: true`, and `Retry-After` only for the account's own windows (exact seconds to the bucket rollover). Global, feature, backend and unknown-timing refusals send no header.
+
+- `ai_provider_call.admit` still hands the swallowed refusal to `execution.provider_refused`, which records `AI_ALLOWANCE_TEMPORARILY_UNAVAILABLE` on the logical action with `spend_scope` set (only for the exact `AISpendLimitExceeded` from `charge()`).
+- `_coach_unavailable` marks its answer with `execution.answer_spend_refusal`, unless a plan tool committed or staged a proposal this turn.
+- `typed_refusal` keeps a marked, non-streamed 503 only when every refusal in the request is a spend-window refusal, no allowance refusal exists, and no action succeeded or marked a canonical write. Everything else (allowance exhaustion 402, consent, physical/input budget, model policy, a committed plan tool) is replaced exactly as before.
+- The refusal is never cleared. The reservation is released with zero attempts, the key's receipt is `TERMINAL`, a same-key replay is a 409 with no dispatch, and a new explicit key is one new unit.
+
+Tests: `tests/test_final_delta_f_tcqa_01_spend_refusal.py`.

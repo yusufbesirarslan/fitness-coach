@@ -177,9 +177,19 @@ def _coach_unavailable():
     global/backend refusal or anything unknown sends no header (never a guess).
     """
     from app.services.ai_spend_guard import user_retry_after
-    return mobile_error(
+    from app.services.ai_allowances import execution as allowance_execution
+    response = mobile_error(
         "COACH_UNAVAILABLE", "The Coach is temporarily unavailable.",
         503, True, retry_after=user_retry_after())
+    if (coach_plan_tools.plan_changed_this_turn()
+            or coach_plan_tools.proposal_created_this_turn()):
+        # Unmarked after a committed plan tool or staged proposal: the
+        # allowance layer's typed refusal replaces this answer exactly as on
+        # the #577 base (F-TCQA-01 does not change that path).
+        return response
+    # With ledger + premium enforcement ON this keeps the same answer when the
+    # turn's only refusal was a spend-guard window (#547 F-TCQA-01).
+    return allowance_execution.answer_spend_refusal(response)
 
 
 def _send_authorized_turn(user, question, handoff):

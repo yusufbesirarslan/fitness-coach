@@ -216,6 +216,10 @@ def food_servings(food_id):
         return jsonify({"servings": [], "debug": "no_servings_returned"})
 
 
+def _id_state(food_id):
+    return "canonical" if canonical_food_id(food_id) is not None else "non_canonical"
+
+
 @bp.route("/api/food/servings-by-name")
 @require_auth
 @limiter.limit(FOOD_SEARCH_RATELIMIT, key_func=_user_or_ip_key)
@@ -227,7 +231,10 @@ def food_servings_by_name():
     # Check food_id cache first (populated by previous FatSecret searches)
     cached_fid = _get_cached_food_id(name) or None
     if cached_fid:
-        current_app.logger.info("servings-by-name: cache hit food_id=%s for '%s'", cached_fid, name)
+        # Closed legacy route (#575 residual): diagnostics carry no caller text
+        # and no provider ID, only a closed event and the ID's canonical state.
+        current_app.logger.info("servings_by_name event=cache_hit id_state=%s",
+                                _id_state(cached_fid))
         try:
             with blocking_concurrency_slot():
                 servings = _food_get_servings(cached_fid)
@@ -267,19 +274,22 @@ def food_servings_by_name():
             candidates = _fs_relevant_candidates(name, english, token)
             if candidates:
                 fid = candidates[0].get("food_id", "")
-                current_app.logger.info("servings-by-name: relevant food_id=%s for '%s'", fid, name)
+                current_app.logger.info("servings_by_name event=relevant_match id_state=%s",
+                                        _id_state(fid))
                 if fid:
                     servings = _food_get_servings(fid)
                     if servings:
                         _cache_food_id(name, fid)  # yalnızca porsiyonlar da geldiyse önbelleğe al
                         return jsonify({"servings": servings, "food_id": fid})
-                    current_app.logger.warning("servings-by-name: food.get returned no servings for id=%s", fid)
+                    current_app.logger.warning("servings_by_name event=no_servings id_state=%s",
+                                               _id_state(fid))
             else:
-                current_app.logger.info("servings-by-name: no relevant match for '%s'", name)
+                current_app.logger.info("servings_by_name event=no_match")
     except BlockingConcurrencyLimit:
         # Aşağıdaki geniş `except Exception` bunu sessizce boş sonuca çevirirdi;
         # kapasite reddi bir "besin bulunamadı" DEĞİLDİR → açık 503 + Retry-After.
         return _fatsecret_busy_response("food_servings_by_name")
     except Exception as e:
-        current_app.logger.warning("servings-by-name failed for '%s': %s", name, type(e).__name__)
+        current_app.logger.warning("servings_by_name event=failed error_type=%s",
+                                   type(e).__name__)
     return jsonify({"servings": [], "food_id": ""})

@@ -15,6 +15,7 @@ retired, see app/retired_revisions.py):
         -> e6a4b91d702c (PD6 weekly review)
         -> 6e25ecb68c09 (product analytics v2 consent/outbox/erasure)
         -> f14209ba73c6 (retention and PD6 allowance)
+        -> 47742cf2ff11 (Model L owner objection/notice state)
 
 Each migration has its own isolated test on synthetic tables. This module is
 the CHAIN qualification on a database built only by the real Alembic history:
@@ -82,7 +83,7 @@ LIVE_HEAD = "c6f8b0d2e4a1"
 R6_CHAIN = ("d8f1a3c5e7b9", "f01c0a1e0001", "e1a5f0c3d2b4", "f01e2a5e0002")
 CHAIN = R6_CHAIN + ("f01a4e000003", "ad17de1e0001", "e5b27aa4101c", "19cb998acd2f",
                     "5cc5aa7e47ba", "a7d3c9e1f2b4", "b7d2e9f4a1c3", "c8e1f3a5b702", "e6a4b91d702c",
-                    "6e25ecb68c09", "f14209ba73c6")
+                    "6e25ecb68c09", "f14209ba73c6", "47742cf2ff11")
 HEAD = CHAIN[-1]
 FLOOR_REVISION = "e" * 40
 PREV_SHA = "a" * 40
@@ -99,7 +100,8 @@ NEW_TABLES = ("health_consent_state", "health_consent_event", "meal_log_retained
               "training_session_outcome", "training_start_decision",
               "product_analytics_consent", "product_analytics_outbox",
               "product_analytics_erasure",
-              "workout_schedule_coverage", "weekly_review_admission")
+              "workout_schedule_coverage", "weekly_review_admission",
+              "product_analytics_preference")
 PROVIDER_COLUMNS = {"meal_log": ("provider_items", "provider_acquired_at", "provider_expired_at"),
                     "custom_meal_item": ("provider_acquired_at", "provider_expired_at")}
 
@@ -508,7 +510,8 @@ def test_populated_live_head_reaches_head_without_touching_existing_rows(chain_u
                   "training_session_outcome", "training_start_decision",
                   "product_analytics_consent", "product_analytics_outbox",
                   "product_analytics_erasure",
-                  "workout_schedule_coverage", "weekly_review_admission"):
+                  "workout_schedule_coverage", "weekly_review_admission",
+              "product_analytics_preference"):
         assert _sql(chain_url, f"SELECT count(*) FROM {table}")[0][0] == 0, table
     definition, valid = _bucket_scope(chain_url)
     assert valid is True and "'LAUNCH_FREE'" in definition and "'STARTER'" in definition

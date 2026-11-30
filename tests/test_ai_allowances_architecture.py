@@ -19,6 +19,9 @@ ALLOWED_IMPORTERS = {
     "app/services/training_generation/service.py", "app/services/training_plan_replacement/generation.py",
     "app/services/training_plan_replacement/service.py", "app/services/plan_mutation/service.py",
     "app/services/workout_completion/service.py",
+    # #547 F-TCQA-01: the native Coach route marks its own spend-refusal
+    # answer; it may use ONLY ``execution.answer_spend_refusal`` (pinned below).
+    "app/blueprints/mobile_coach.py",
 }
 
 
@@ -46,6 +49,16 @@ def test_only_qualified_domain_seams_import_allowance_execution():
                     module == "app.services" and "ai_allowances" in names):
                 importers.add(rel)
     assert importers == ALLOWED_IMPORTERS
+
+
+def test_native_coach_route_uses_only_the_spend_answer_marker():
+    source = (ROOT / "app/blueprints/mobile_coach.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    imported = [(m, n) for m, n in _imports(tree) if "ai_allowances" in m or "ai_allowances" in n]
+    assert imported == [("app.services.ai_allowances", ["execution"])]
+    used = {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name) and node.value.id == "allowance_execution"}
+    assert used == {"answer_spend_refusal"}
 
 
 def test_legacy_quota_shim_uses_execution_readiness_and_never_writes_ledger():

@@ -115,7 +115,10 @@ def test_diary_qualified_amounts_do_not_turn_partial_data_into_totals(make_user)
 
 
 def test_loaded_r1_guard_keeps_plan_writes_closed_even_when_read_authorized(
-        app, planned_user, turn, coach_read_scope, monkeypatch):
+        app, planned_user, turn, coach_read_scope, monkeypatch, synthetic_capability_authority):
+    # "Read authorized" now means the r2 grant AND the coach.training_plan_edit
+    # capability (B1 READ fence); the synthetic seam supplies the latter. R1
+    # containment must still keep every write closed.
     monkeypatch.setitem(app.extensions, "r6_coach_containment", True)
     monkeypatch.setitem(app.config, coach_plan_tools.FLAG_KEY, True)
     user_id = planned_user.id

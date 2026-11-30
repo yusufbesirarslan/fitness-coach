@@ -466,8 +466,8 @@ def _assert_chain_head_and_parity():
     from alembic.migration import MigrationContext
     from alembic.autogenerate import compare_metadata
     scripts = ScriptDirectory(str(Path(__file__).parents[1] / 'migrations'))
-    assert scripts.get_heads() == ['f14209ba73c6']
-    assert len(list(scripts.walk_revisions())) == 75
+    assert scripts.get_heads() == ['47742cf2ff11']
+    assert len(list(scripts.walk_revisions())) == 76
     assert scripts.get_revision('a4d6f8b0c2e1').down_revision == 'd7e3a9c1f5b8'
     assert scripts.get_revision('d7e3a9c1f5b8').down_revision == 'f9c6d0a1b2e3'
     assert scripts.get_revision('f9c6d0a1b2e3').down_revision == 'f8b2d4e6a0c3'
@@ -480,7 +480,7 @@ def _assert_chain_head_and_parity():
     assert scripts.get_revision('c2b9d0e1f2a3').down_revision == 'b1a8c9d0e1f2'
     with db.engine.connect() as conn:
         context = MigrationContext.configure(conn, opts={'compare_type': True})
-        assert context.get_current_heads() == ('f14209ba73c6',)
+        assert context.get_current_heads() == ('47742cf2ff11',)
         assert compare_metadata(context, db.metadata) == []
         checks = conn.execute(sa.text(
             "SELECT conname, convalidated FROM pg_constraint WHERE conrelid IN "
@@ -667,9 +667,11 @@ def test_phase2_purposes_are_independent_and_original_generation_is_fenced(pg_ap
 
 
 @pytest.mark.parametrize("recipient", ["openai", "bedrock"])
-def test_coach_plan_read_is_fenced_at_execution_and_provider_dispatch(pg_app, recipient):
+def test_coach_plan_read_is_fenced_at_execution_and_provider_dispatch(pg_app, recipient, monkeypatch):
+    from flask import g
     from app.models import TrainingPlan
     from app.services import ai_coach, coach_plan_tools, coach_privacy, private_exercises
+    from app.services.coach_plan_tools import executor
 
     owner = 1
     model = ai.OPENAI_MODEL if recipient == "openai" else app_config.BEDROCK_MODEL
@@ -694,9 +696,24 @@ def test_coach_plan_read_is_fenced_at_execution_and_provider_dispatch(pg_app, re
 
         authority = consent.begin_operation(owner, "coach", recipient, model)
         with consent.operation_scope(authority):
-            definitions = ai_coach._coach_tool_defs_for_call(owner)
-            names = {tool["name"] for tool in definitions}
-            assert read in names and not names.intersection(coach_plan_tools.PLAN_WRITE_TOOL_NAMES)
+            # Final legal delta F2: the saved-plan READ needs the turn's
+            # coach.training_plan_edit capability; the r2 Coach grant alone
+            # (real, closed capability source) publishes neither READ nor WRITE.
+            names = {tool["name"] for tool in ai_coach._coach_tool_defs_for_call(owner)}
+            assert read not in names
+            assert not names.intersection(coach_plan_tools.PLAN_WRITE_TOOL_NAMES)
+            result = coach_plan_tools.execute_plan_read(owner)
+            assert result["status"] == "error" and result["error"] == "CAPABILITY_DISABLED"
+            refused = json.dumps(result)
+            assert "Machine Shoulder Press" not in refused and "plan" not in result
+            assert "Local private press" not in refused
+            # Synthetic capability (real capture/fencing: test_coach_capability_authority_pg):
+            # READ is published with the Training family; D1 fences below stay real.
+            from consent_projection_support import allow_capability_authority
+            allow_capability_authority(monkeypatch)
+            g.pop(executor._CAPABILITY_ATTR, None)       # a new turn
+            names = {tool["name"] for tool in ai_coach._coach_tool_defs_for_call(owner)}
+            assert read in names
             raw = ai_coach._dispatch_coach_tool(owner, read, "{}")
             projected = coach_privacy.tool_result(read, raw, user_id=owner)
             curated, private = json.loads(projected)["plan"]["days"][0]["exercises"]
