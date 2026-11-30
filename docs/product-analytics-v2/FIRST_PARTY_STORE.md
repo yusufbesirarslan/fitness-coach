@@ -52,7 +52,7 @@ The only new step is the hand-off. `FirstPartySink.deliver` runs **inside transa
 | Catalog or invariant violation | `rejected` (error log) | nothing |
 
 Failure handling:
-- A database error inside B rolls back both tables. `DispatchAborted` then records one attempt with backoff in a fresh transaction, so the outbox row is kept and retried within `MAX_ATTEMPTS` and 48 h.
+- A database error inside B rolls back both tables. The pass stops with `aborted_before_send`, and the outbox row is kept unchanged with **no attempt counted** (review P3-1). Nothing left the database, so the row is retried on the next pass, bounded by the 48 h outbox ceiling.
 - Any other error propagates with the same rollback.
 - The sink does no network I/O and takes no parent lock (no FK).
 
@@ -94,7 +94,7 @@ Everything else is unchanged:
 | Model C capture gate | `first_party_bounded`: rotation + 1 d backdate + 2 d cleanup margin + **verified** `BACKUP_EXPIRY` ≤ 90 d | `settings` |
 | Model L capture | `l_raw_retention_days_first_party`: effective L subject ceiling (60 d until `ACCEPTED`) + 1 d + 2 d + `BACKUP_EXPIRY` | emit and dispatch both use `l_capture_retention_days` |
 | `BACKUP_EXPIRY` | **None**: unverified, so every capture refuses | code constant, bound only with read-back evidence |
-| Event-age backstop | L: effective L ceiling + 3 d (63 d today). C: min(rotation + 3 d, 90 d), or 90 d without a rotation | `settings.event_age_limits` → `store.expire_events` (batches of 5,000, own commits, ≤ 20 batches per model per pass) |
+| Event-age backstop | L: effective L ceiling + 3 d (63 d today). C: min(rotation + 3 d, 90 d), or 90 d without a rotation | `settings.event_age_limits` → `store.expire_events` (batches of 5,000, own commits, ≤ 20 batches per model per pass). On PostgreSQL it uses `FOR UPDATE SKIP LOCKED`, so it never waits on or deadlocks with a retirement (P3-2). It also runs when another cleanup step failed (P3-5). |
 | Rotation | deletes the retired subject's history (F3) | `preference.rotate_due`, Model C rotation |
 
 `worker._product_analytics_wanted` is now always True. The pass is enqueued every 60 s, flag ON or OFF, so the flag never stretches retention.

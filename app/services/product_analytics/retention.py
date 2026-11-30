@@ -79,6 +79,9 @@ def cleanup(policy, *, now=None):
         db.session.commit()
     except Exception:
         db.session.rollback()
+        # The event-age backstop never depends on the steps above (review
+        # P3-5): it still runs, then the original fault propagates.
+        store.expire_events(now, settings.event_age_limits(policy))
         raise
     stats["events_expired"] = store.expire_events(now, settings.event_age_limits(policy))
     return stats

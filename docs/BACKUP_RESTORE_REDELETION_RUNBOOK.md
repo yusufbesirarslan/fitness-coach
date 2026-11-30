@@ -162,7 +162,10 @@ Status: **prepared and tested on disposable local databases only.** Nothing has 
 
 A restored database can hold analytics history, unsent outbox rows, live pseudonyms, Model L notice records and Model C grants that a later objection, withdrawal or account deletion had removed. Nothing restored is trusted.
 
-1. Keep `FITX_PRODUCT_ANALYTICS_ENABLED=0` (and any later reporting surface closed) in web and worker. The quarantine refuses to run while it is ON.
+1. Set `FITX_PRODUCT_ANALYTICS_ENABLED=0` in **both** web and worker (and keep any later reporting surface closed), then **stop the worker**.
+   - The quarantine's own "refused while ON" check reads only the CLI process's configuration, so the operator must verify the web and worker settings.
+   - Nothing durable marks the database as awaiting reconciliation. Running the quarantine at all is part of this procedure: an accepted P3 residual from the Phase 1 review.
+   - The quarantine locks every preference and consent row in one transaction. Run it in the maintenance window, before users return. It can safely be rerun.
 2. Run `flask product-analytics-restore-quarantine --confirm restored-database` **once**, before step 3 of section 3 reopens anything. In one transaction it:
    - retires every live Model L subject (history deleted, terminal receipt, generation + 1);
    - clears every restored Model L notice record;

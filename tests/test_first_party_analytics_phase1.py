@@ -252,12 +252,17 @@ def test_a_failure_between_insert_and_outbox_delete_leaves_both_unchanged(on, bo
     monkeypatch.setattr(store.FirstPartySink, "deliver", deliver_then_fail)
     now = datetime.utcnow() + timedelta(seconds=1)
     stats = _pass(now=now)
-    assert stats["aborted_after_send"] == 1 and stats["retry"] == 1
+    # Nothing left the database: a clean rollback, NOT a counted attempt
+    # (review P3-1), so a transient fault never burns MAX_ATTEMPTS.
+    assert stats["aborted_before_send"] == 1 and "aborted_after_send" not in stats
     assert _events() == []                                   # nothing partially persisted
     [kept] = _outbox()
-    assert kept.attempts == 1 and kept.next_attempt_at > now  # outbox row kept, backoff
+    assert kept.attempts == 0                                # outbox row kept unchanged
+    for _ in range(dispatch.MAX_ATTEMPTS + 1):
+        _pass(now=now)
+    assert len(_outbox()) == 1 and _events() == []           # never dropped by transient faults
     monkeypatch.setattr(store.FirstPartySink, "deliver", original)
-    stats = _pass(now=kept.next_attempt_at + timedelta(seconds=1))
+    stats = _pass(now=now)
     assert stats["sent"] == 1 and len(_events()) == 1 and _outbox() == []   # recovered once
 
 
@@ -618,6 +623,20 @@ def test_event_age_backstop_deletes_only_rows_past_their_model_limit(app):
         timedelta(days=63)
 
 
+def test_the_backstop_still_runs_when_another_cleanup_step_fails(app, monkeypatch):
+    now = datetime.utcnow()
+    _stored("old", "l", timedelta(days=100), now)
+    db.session.commit()
+
+    def broken(*args, **kwargs):
+        raise OperationalError("SELECT 1", {}, Exception("synthetic"))
+
+    monkeypatch.setattr(P, "rotate_due", broken)
+    with pytest.raises(OperationalError):
+        retention.cleanup(settings.retention_policy({}), now=now)
+    assert _events() == []                                    # review P3-5
+
+
 def test_the_backstop_runs_while_capture_is_off(app):
     now = datetime.utcnow()
     _stored("old", "l", timedelta(days=100), now)
@@ -824,6 +843,12 @@ def test_access_audit_records_only_the_closed_contract(app):
         with pytest.raises(store.AccessAuditRefused):
             store.record_admin_access(*args, **kwargs)
     assert ProductAnalyticsAdminAccess.query.count() == 2
+
+
+def test_access_audit_refuses_an_unkeyed_subject_reference(app, monkeypatch):
+    monkeypatch.setitem(app.config, "SECRET_KEY", "")
+    with pytest.raises(store.AccessAuditRefused, match="secret_key"):
+        store.record_admin_access("founder", "0" * 16, "journey_view", subject="s")
 
 
 def test_access_audit_checks_hold_in_the_database(app):

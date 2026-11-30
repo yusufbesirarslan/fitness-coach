@@ -322,7 +322,9 @@ def dispatch_once(transport, *, limit=50, now=None, max_age=MAX_AGE, l_raw_reten
                 deliver.append((row, "c"))
         if deliver and first_party:
             # Atomic outbox -> store: insert + outbox delete in THIS transaction.
-            attempted = tuple(row.id for row, _model in deliver)
+            # Nothing leaves the database, so a fault here rolls back cleanly
+            # and is NOT an attempt (``attempted`` stays empty): the rows retry
+            # unchanged, bounded by the 48 h outbox ceiling (review P3-1).
             stats.update(transport.deliver(deliver, now))
         elif deliver:
             # Inactive vendor adapter (unchanged encode-and-send).

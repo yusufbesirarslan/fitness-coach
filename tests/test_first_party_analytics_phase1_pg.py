@@ -408,6 +408,42 @@ def test_the_backstop_and_a_persist_never_block_each_other(pg_app):
         assert "old-subject" not in {e.subject for e in _events()} and len(_events()) == 2
 
 
+def test_the_backstop_skips_rows_an_in_flight_retirement_holds(pg_app, paused_erasure):
+    """Review P3-2: an in-flight erase holds some expired rows; the backstop
+    skips them (never waits), so the two can never deadlock."""
+    with pg_app.app_context():
+        subject = _c_staged()
+        for index in range(3):
+            db.session.add(ProductAnalyticsEvent(
+                subject=subject, event_id=f"expired-{index}", model="c", generation=1,
+                name="axis_v2_analytics_enabled", variant="", source="server",
+                occurred_at=datetime.utcnow() - timedelta(days=100),
+                persisted_at=datetime.utcnow()))
+        _old_row()
+    original = paused_erasure
+    withdrawing = background(pg_app, consent.withdraw, 2)
+    assert original["entered"].wait(WAIT)
+    # The pause is BEFORE erase_subject's DELETE: lock the subject's rows the
+    # way an in-flight erase does, from a separate connection.
+    engine = sa.create_engine(os.environ["PG_TEST_DATABASE_URL"])
+    try:
+        with engine.connect() as held:
+            transaction = held.begin()
+            assert held.execute(sa.text(
+                "SELECT count(*) FROM (SELECT id FROM product_analytics_event WHERE subject = "
+                ":s FOR UPDATE) locked"), {"s": subject}).scalar() == 3
+            with pg_app.app_context():
+                started = time.monotonic()
+                assert _expire() == 1 and time.monotonic() - started < 2   # skipped the 3
+            transaction.rollback()
+    finally:
+        engine.dispose()
+    original["release"].set()
+    join(withdrawing)
+    with pg_app.app_context():
+        assert _events(subject) == [] and _receipt(subject).status == "verified"
+
+
 def test_a_concurrent_duplicate_pass_never_persists_twice(pg_app):
     with pg_app.app_context():
         _l_staged()

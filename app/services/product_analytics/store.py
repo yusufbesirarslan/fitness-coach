@@ -60,11 +60,17 @@ _EXISTING = text(
     "SELECT model, name, variant, source FROM product_analytics_event "
     "WHERE subject = :subject AND event_id = :event_id")
 _ERASE = text("DELETE FROM product_analytics_event WHERE subject = :subject")
-_EXPIRE = text(
+_EXPIRE_SQL = (
     "DELETE FROM product_analytics_event WHERE id IN ("
     "SELECT id FROM product_analytics_event WHERE model = :model AND occurred_at < :cutoff "
-    "ORDER BY id LIMIT :batch)"
-).bindparams(bindparam("cutoff", type_=db.DateTime()))
+    "ORDER BY id LIMIT :batch{lock})")
+#: PostgreSQL: the backstop never waits on a row a retirement (or anything
+#: else) holds; it skips it (the retirement deletes it anyway), so it can never
+#: form a lock cycle with ``erase_subject`` (review P3-2). SQLite has no row locks.
+_EXPIRE = {
+    "postgresql": text(_EXPIRE_SQL.format(lock=" FOR UPDATE SKIP LOCKED")),
+    "default": text(_EXPIRE_SQL.format(lock="")),
+}
 
 
 def variant_of(properties):
@@ -148,12 +154,15 @@ def expire_events(now, limits, *, batch=EXPIRE_BATCH, max_batches=EXPIRE_MAX_BAT
     (``settings.event_age_limits``), in batches, each its own short committed
     transaction. Returns the number of rows deleted."""
     total = 0
+    dialect = db.session.get_bind().dialect.name
+    statement = _EXPIRE.get(dialect, _EXPIRE["default"]).bindparams(
+        bindparam("cutoff", type_=db.DateTime()))
     for model in sorted(limits):
         cutoff = now - limits[model]
         for _ in range(max_batches):
             try:
                 deleted = db.session.execute(
-                    _EXPIRE, {"model": model, "cutoff": cutoff, "batch": batch}).rowcount or 0
+                    statement, {"model": model, "cutoff": cutoff, "batch": batch}).rowcount or 0
                 db.session.commit()
             except Exception:
                 db.session.rollback()
@@ -190,7 +199,9 @@ class AccessAuditRefused(ValueError):
 def subject_ref(subject):
     """Keyed, truncated reference to an analytics pseudonym for the audit
     (never the pseudonym itself)."""
-    secret = current_app.config.get("SECRET_KEY") or ""
+    secret = current_app.config.get("SECRET_KEY")
+    if not secret:
+        raise AccessAuditRefused("secret_key")      # never an unkeyed reference (P3-6)
     key = hmac.new(secret.encode("utf-8") if isinstance(secret, str) else secret,
                    _SUBJECT_KEY_LABEL, hashlib.sha256).digest()
     return hmac.new(key, subject.encode("utf-8"), hashlib.sha256).hexdigest()[:16]
