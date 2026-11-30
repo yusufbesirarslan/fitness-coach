@@ -104,6 +104,16 @@ the 90/91-day boundary), `test_an_overdue_erasure_halts_capture_but_erasure_keep
     retention or a manual vendor purge can close. Counsel must accept it or
     require a backstop (Q-8).
 
+## 4a. Vendor-reported retention (PostHog, 30 Nov 2026): evidence, NOT a verified bound
+
+This is the founder-supplied PostHog reply (#547 c7272436751). It is recorded as the vendor's own statement, not as an independently verified hard deletion bound.
+
+- **One-month event retention setting:** whole months are deleted monthly. The oldest events are about two months old when deleted, and backup copies expire about two weeks after that, so roughly 2.5 months in all.
+- **Three-month setting:** up to about four months. That exceeds the founder's 90-day ceiling and must not be selected.
+- **Person profiles** persist until deleted. Under Model L no profile exists for a live subject (`$process_person_profile: false`). A retired subject gets a profile marker only so that the vendor bulk delete can remove it (`wire.erasure_profile_batch`), and the erasure job keeps it until the vendor reports the deletion verified.
+- **Preferred:** the one-month setting for a later authorized G3 configuration. It is not applied, and no vendor setting was changed.
+- **Still open:** neither B-8/G2-5 nor the effective 90-day maximum including lag (G5-8) has passed. Capture stays refused unless the AxisAI-side bound (`settings.retention_bounded` / `l_raw_retention_days`) fits and the activation gates close.
+
 ## 5. Monitoring
 
 * Each pass logs counts and fixed codes: `capture=…`, `erasure_overdue=…`,

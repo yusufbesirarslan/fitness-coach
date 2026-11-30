@@ -111,6 +111,6 @@ Done in source, all unreachable while `model_l.MODEL_L_AVAILABLE` is False:
 ## Activation (not done; each step is approval-bound)
 
 1. **S6, HOLD:** bind the exact notice version and digest, `MODEL_L_EVENTS`, `MODEL_L_VARIANTS` and `ORDINARY` (B-5, B-6). This needs D4 per variant (including Apple), the E1/G2 facts that fill the notice, B-8 hard ≤ 90-day deletion including copies and lag, and filled notice/event approval. `MODEL_L_AVAILABLE` stays False even then.
-2. Close the vendor and retention evidence (B-8, G2/G3/G5/G7).
+2. Close the vendor and retention evidence (B-8, G2/G3/G5/G7). By founder order c7272436751: PostHog is retained and the standard DPA is selected (execution not evidenced). PostHog **declined the KVKK SS-2**, so the Art. 9 transfer mechanism is **unresolved** and is the exact remaining activation blocker, together with D4 and a verified B-8 bound. Vendor-reported retention is evidence only. See `ACTIVATION_HANDOFF.md` and `MODEL_L_PRIVACY_TERMS_CANDIDATE.md`.
 3. Run the production migrations (`47742cf2ff11`, `c4f8a2d61e93`) in an authorized window.
 4. Flip `MODEL_L_AVAILABLE` and the capture flag only under the separate activation GO.

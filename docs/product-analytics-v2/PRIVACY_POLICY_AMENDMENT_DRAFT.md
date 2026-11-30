@@ -1,5 +1,7 @@
 # Privacy Policy amendment: product analytics (CONDITIONAL DRAFT, NOT FOR PUBLICATION)
 
+> **Superseded transfer wording (founder order #547 c7272436751, 30 Nov 2026).** PostHog declined the KVKK standard contract (SS-2). Every sentence below that names a signed or notified "standard contract" is therefore **not available as written** and must not be published. The Model L candidate with truthful, open transfer and retention slots is [`MODEL_L_PRIVACY_TERMS_CANDIDATE.md`](MODEL_L_PRIVACY_TERMS_CANDIDATE.md). The text below stays only as the Model C fallback (B-9) reference.
+
 Status: draft text for counsel. **Do not publish, link or ship.** Publication
 needs counsel approval, the executed PostHog DPA + standard contract (KVKK
 Art. 9(4)(c), notified within 5 business days), the final retention values and
