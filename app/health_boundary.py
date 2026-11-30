@@ -21,6 +21,10 @@ SAFE_ENDPOINTS = frozenset({
     # Product analytics v2: an independent purpose; withdrawal must never be
     # blocked by another consent. Event ingress stays health-gated (below).
     "mobile_api.analytics_consent_read", "mobile_api.analytics_consent_write",
+    # Model L owner Settings (closed; 404 before auth): an objection must
+    # never be blocked by another consent.
+    "mobile_api.analytics_preference_read", "mobile_api.analytics_preference_objection",
+    "mobile_api.analytics_preference_notice",
 })
 
 _TRAINING_START_ENDPOINTS = frozenset({

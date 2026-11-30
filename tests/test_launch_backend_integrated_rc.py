@@ -12,10 +12,10 @@ from test_mobile_log_food_api import as_mobile, manual_command, provider_command
 def test_f01_expansion_follows_the_existing_launch_free_revision():
     from pathlib import Path
     scripts = ScriptDirectory(str(Path(__file__).parents[1] / "migrations"))
-    assert scripts.get_heads() == ["47742cf2ff11"]  # G4, PD1, PD2, PD5, PD6, analytics v2, retention and Model L state
+    assert scripts.get_heads() == ["c4f8a2d61e93"]  # G4, PD1, PD2, PD5, PD6, analytics v2, retention, Model L state and subject lifecycle
     assert scripts.get_revision("f01c0a1e0001").down_revision == "d8f1a3c5e7b9"
     assert scripts.get_revision("d8f1a3c5e7b9").down_revision == "c6f8b0d2e4a1"
-    assert len(list(scripts.walk_revisions())) == 76
+    assert len(list(scripts.walk_revisions())) == 77
 
 
 @pytest.mark.parametrize("eligibility", [False, True])

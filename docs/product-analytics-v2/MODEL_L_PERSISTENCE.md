@@ -81,11 +81,36 @@ It does not reuse `product_analytics_consent`. That table is Model C's opt-in au
   - populated upgrade, constraint check, lossy-downgrade refusal and round trip.
 - Mutation-checked (M12–M21).
 
+## Final authority binding S2–S5 (source only, CLOSED; #547 c7271303104 F5/F6)
+
+Done in source, all unreachable while `model_l.MODEL_L_AVAILABLE` is False:
+
+- **S2 subject lifecycle:** migration `c4f8a2d61e93` (child of `47742cf2ff11`, expand-only, single head, 77 revisions). It adds `subject` (random UUIDv4), `subject_issued_at`, `vendor_exposed_at` and `generation` (NOT NULL, server default 0), plus a non-unique `subject` index. No backfill. The downgrade refuses any lifecycle state. The expand gate admits no unique or CHECK constraint, so the invariants are code-owned by `preference`: issued implies subject, exposed implies issued, generation ≥ 0. `47742cf2ff11`'s create_all-first verifier accepts exactly this delta by name.
+- **S3 erasure:** a live subject has `subject_issued_at` set. A retired one keeps `subject` with `subject_issued_at` NULL.
+  - `retire_subject` purges the owner's unsent L rows, records the vendor-erasure job through Model C's own `consent._retire_subject` (`pending` if exposed, otherwise settled `not_required`) and bumps `generation`.
+  - It runs on objection (reason `withdrawn`, Model C's closed vocabulary; an `objected` label would widen the erasure CHECK and is NOT done), on rotation at ≤ 60 days (`preference.L_SUBJECT_MAX_AGE`, enforced even over a longer Model C setting and while L is closed again) and on account deletion (`_purge_user`, preference before consent).
+  - `subject_erasure_pending` is the store's fact. A retired subject whose job is non-terminal or missing is pending, and a read failure makes `owner_state` return None (fail closed).
+  - A new subject is minted only by an ELIGIBLE emission after that erasure is terminal. At most one owner erasure is outstanding, and every earlier one (including earlier rotations) is terminal.
+  - Receipts whose subject a preference row still holds are never purged.
+  - A lift is forward-only: `objection_cleared_at` bounds `notice_effective_at`, and the old subject is never reused.
+  - F01 withdrawal has no Model L effect (not declared cleared; L stays closed pending D4).
+- **S4 owner Settings:** `app/blueprints/mobile_analytics_preference.py`.
+  - `GET /api/v1/settings/product-analytics`.
+  - `PUT …/objection` `{objected, expected_revision}`; a stale revision answers 409 `ANALYTICS_PREFERENCE_CONFLICT` with `error.current_revision`.
+  - `POST …/notice-displayed` `{notice_version}`; anything but the exact approved version answers 422.
+  - All routes 404 before auth unless L is available with an approved notice. They are health-boundary safe, owner-scoped, and never expose a subject or erasure state.
+- **S5 wiring:**
+  - `emit.emit_authoritative` keeps Model C unchanged. It calls `model_l.source_open` (pure; no DB read while closed), then under the preference row lock `decide(…, properties=)` before staging. The allowlist is per exact enum variant (`MODEL_L_VARIANTS`, empty).
+  - `dispatch.dispatch_once` locks preference → consent → outbox while L is available. It re-decides each L row at send time (objection, notice, erasure-pending, variant, retention) with a generation fence and committed L exposure. It skips owners whose preference row is busy, and while L is closed it issues no preference SQL.
+  - `pipeline` passes `settings.l_raw_retention_days`: the 60-day L rotation + 1-day backdate + overdue alarm + 7-day margin.
+  - Ingress stays Model C only: device variants never qualify.
+- **Tests:**
+  - `tests/test_final_binding_model_l_wiring.py`: migration, the closed source, and synthetic open precedence/erasure/rotation/dispatch/API.
+  - `tests/test_final_binding_model_l_wiring_pg.py` (in both CI PG lists): the real lock order, a populated/zero-row migration, lossy-downgrade refusal and a round trip.
+
 ## Activation (not done; each step is approval-bound)
 
-1. Bind the exact notice, event allowlist and ordinary classification (B-5, B-6).
-2. Settle the Model L subject design and the erasure-pending source.
-3. Wire `decide` and `owner_state` into emit, ingress and dispatch.
-4. Add a Settings objection API and mobile control.
-5. Close the vendor and retention evidence (B-8).
-6. Run the production migration in an authorized window.
+1. **S6, HOLD:** bind the exact notice version and digest, `MODEL_L_EVENTS`, `MODEL_L_VARIANTS` and `ORDINARY` (B-5, B-6). This needs D4 per variant (including Apple), the E1/G2 facts that fill the notice, B-8 hard ≤ 90-day deletion including copies and lag, and filled notice/event approval. `MODEL_L_AVAILABLE` stays False even then.
+2. Close the vendor and retention evidence (B-8, G2/G3/G5/G7). By founder order c7272436751: PostHog is retained and the standard DPA is selected (execution not evidenced). PostHog **declined the KVKK SS-2**, so the Art. 9 transfer mechanism is **unresolved** and is the exact remaining activation blocker, together with D4 and a verified B-8 bound. Vendor-reported retention is evidence only. See `ACTIVATION_HANDOFF.md` and `MODEL_L_PRIVACY_TERMS_CANDIDATE.md`.
+3. Run the production migrations (`47742cf2ff11`, `c4f8a2d61e93`) in an authorized window.
+4. Flip `MODEL_L_AVAILABLE` and the capture flag only under the separate activation GO.

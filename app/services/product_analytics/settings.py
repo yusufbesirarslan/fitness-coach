@@ -133,3 +133,22 @@ def retention_bounded(policy):
         return False
     return (policy.subject_max_age + CLIENT_BACKDATE + policy.erasure_overdue
             + ESCALATION_MARGIN) <= RAW_RETENTION_CEILING
+
+
+#: Founder FD-7(a): Model L subjects rotate at most this long after issue,
+#: whatever the (Model C) rotation configuration says.
+L_SUBJECT_CEILING = timedelta(days=60)
+
+
+def l_raw_retention_days(policy):
+    """Whole days of raw vendor retention AxisAI bounds for Model L, or None.
+
+    Same composition as ``retention_bounded`` with the L rotation ceiling:
+    rotation + backdate + overdue alarm + escalation margin. None (unbounded,
+    ``model_l.decide`` refuses) without an overdue alarm."""
+    if policy.erasure_overdue is None:
+        return None
+    rotation = (L_SUBJECT_CEILING if policy.subject_max_age is None
+                else min(policy.subject_max_age, L_SUBJECT_CEILING))
+    total = rotation + CLIENT_BACKDATE + policy.erasure_overdue + ESCALATION_MARGIN
+    return -(-total // timedelta(days=1))   # ceiling in whole days

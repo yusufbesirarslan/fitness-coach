@@ -109,6 +109,21 @@ Tests:
 - `tests/test_coach_capability_request.py`: predicate, D-2, publication, execution, effect, wire, and the native route end to end.
 - `tests/test_coach_capability_request_pg.py`: real grant/revoke/regrant, Nutrition's two grants and the cohort, on the owner lock; in the CI PG list.
 
+## Exact candidate content (final authority binding S7, INERT)
+
+Founder #547 c7271303104 F2 approved the exact Coach capability content as a DRAFT only (`EXACT_COACH_CONTENT=APPROVED_DRAFT_ONLY`). `app/services/coach_capability_candidates.py` holds the exact bytes (`coach_capability_candidate_texts/`, `.gitattributes -text`) and the pins:
+
+| Candidate | Purpose | EN SHA-256 | TR SHA-256 | Contract digest |
+|---|---|---|---|---|
+| B-1 `d1-closure03-coach-training-plan-candidate-r3` | `coach.training_plan_edit` | `f261be13…2f06` | `b3d478a9…fe90` | `9c348a85…3f0a` |
+| B-2 `d1-closure03-coach-nutrition-plan-candidate-r2` | `coach.nutrition_plan_access` | `87b73a70…d9a8` | `cc876cce…ee19` | `4c156b43…1436` |
+
+- **Fail closed:** `verified()` reproduces every hash and the `ai_consent.contract_digest` with the actual package method. A mismatch raises `CandidateMismatch` and is never repaired.
+- **Description only:** `activation_bindings()` describes the exact entries a separate activation GO would add (`POLICIES`, `PUBLISHED_TEXTS`, `LAUNCH_VERSIONS`, `APPROVED_VERSIONS`, the Nutrition read/edit pairs and `NUTRITION_EDITS_ENABLED`). It is never applied: `ACTIVATION_AUTHORIZED = False`, and no runtime module imports the candidates (AST gate).
+- **Effective registries unchanged:** every effective registry stays empty or False, and the five core D1 contracts are byte-identical.
+- **Confirm-all:** `CONFIRM_ALL_PLAN_MUTATIONS` stays True, so the r3 Training text has no direct-apply version.
+- **Tests:** `tests/test_final_binding_coach_capability_candidates.py`. The synthetic seam applies the bindings for one test only.
+
 ## Opening it later (separate reviewed PR, after counsel + founder approval)
 
 1. Register the approved contracts: `POLICIES`, `PUBLISHED_TEXTS` generated from the approved files, and `LAUNCH_VERSIONS`.

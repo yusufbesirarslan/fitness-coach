@@ -1,6 +1,7 @@
 """Model L inactive scaffolding (#547 c7255836571 F5, c7258476396 F6).
 
-Pure rule only. Nothing bound, nothing wired, capture OFF, no vendor call.
+Pure rule. Nothing bound; wired closed by final authority binding S5
+(importer set pinned below); capture OFF, no vendor call.
 """
 import ast
 from datetime import datetime, timedelta
@@ -21,6 +22,7 @@ def test_source_is_closed_and_binds_nothing():
     assert L.MODEL_L_AVAILABLE is False
     assert L.MODEL_L_EVENTS == frozenset()
     assert dict(L.ORDINARY) == {}
+    assert dict(L.MODEL_L_VARIANTS) == {}
     assert L.MODEL_L_NOTICE_VERSION is None
     assert L.MAX_RAW_RETENTION_DAYS == 90
     owner = L.OwnerState(False, NOTICE, T0, False)
@@ -28,13 +30,13 @@ def test_source_is_closed_and_binds_nothing():
                     raw_retention_days=60) == L.CLOSED
 
 
-def test_no_runtime_module_imports_the_scaffolding():
-    importers = []
+def test_runtime_importers_are_exactly_the_closed_wiring():
+    """Superseded by final authority binding S5: the rule is wired, closed.
+    The exact importer set lives in tests/test_final_binding_model_l_wiring.py."""
+    importers = set()
     for path in (ROOT / "app").rglob("*.py"):
         if path.name == "model_l.py" or "__pycache__" in path.parts:
             continue
-        if path.relative_to(ROOT).as_posix() == "app/services/product_analytics/preference.py":
-            continue  # the durable owner-state store; itself unimported (persistence gate)
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             names = []
             if isinstance(node, ast.ImportFrom):
@@ -42,8 +44,13 @@ def test_no_runtime_module_imports_the_scaffolding():
             elif isinstance(node, ast.Import):
                 names = [a.name for a in node.names]
             if any(n == "model_l" or n.endswith(".model_l") for n in names):
-                importers.append(path.relative_to(ROOT).as_posix())
-    assert importers == []
+                importers.add(path.relative_to(ROOT).as_posix())
+    assert importers == {
+        "app/services/product_analytics/preference.py",
+        "app/services/product_analytics/emit.py",
+        "app/services/product_analytics/dispatch.py",
+        "app/blueprints/mobile_analytics_preference.py",
+    }
 
 
 def test_model_l_has_no_runtime_channel():
@@ -63,6 +70,7 @@ def bound(monkeypatch):
     monkeypatch.setattr(L, "MODEL_L_AVAILABLE", True)
     monkeypatch.setattr(L, "MODEL_L_EVENTS", frozenset({EVENT}))
     monkeypatch.setattr(L, "ORDINARY", MappingProxyType({EVENT: "ordinary"}))
+    monkeypatch.setattr(L, "MODEL_L_VARIANTS", MappingProxyType({EVENT: frozenset({frozenset()})}))
     monkeypatch.setattr(L, "MODEL_L_NOTICE_VERSION", NOTICE)
 
 
@@ -123,6 +131,28 @@ def test_only_exact_allowlisted_ordinary_server_events(monkeypatch):
     assert _decide(OK, event=client) == L.NOT_ALLOWLISTED          # not a server event
     monkeypatch.setattr(L, "ORDINARY", MappingProxyType({EVENT: "health_adjacent"}))
     assert _decide(OK) == L.NOT_ORDINARY
+
+
+@pytest.mark.usefixtures("bound")
+def test_only_exact_allowlisted_property_variants(monkeypatch):
+    variant = frozenset({("path", "ai_direct")})
+    monkeypatch.setattr(L, "MODEL_L_VARIANTS", MappingProxyType({EVENT: frozenset({variant})}))
+    assert L.decide(EVENT, OK, occurred_at=T0 + timedelta(minutes=1), source="server",
+                    raw_retention_days=60, properties={"path": "ai_direct"}) == L.ELIGIBLE
+    for other in ({}, None, {"path": "general"}, {"path": "ai_direct", "x": "y"},
+                  {"path": 1}, ["path"], "ai_direct"):
+        assert L.decide(EVENT, OK, occurred_at=T0 + timedelta(minutes=1), source="server",
+                        raw_retention_days=60, properties=other) == L.NOT_ALLOWLISTED
+
+
+def test_source_open_is_pure_and_closed(monkeypatch):
+    assert L.source_open(EVENT) is False
+    monkeypatch.setattr(L, "MODEL_L_AVAILABLE", True)
+    monkeypatch.setattr(L, "MODEL_L_EVENTS", frozenset({EVENT}))
+    assert L.source_open(EVENT) is False                  # no approved notice -> closed
+    monkeypatch.setattr(L, "MODEL_L_NOTICE_VERSION", NOTICE)
+    assert L.source_open(EVENT) is True
+    assert L.source_open(sorted(catalog.CLIENT_EVENTS)[0]) is False
 
 
 @pytest.mark.usefixtures("bound")

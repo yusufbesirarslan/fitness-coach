@@ -210,6 +210,10 @@ def test_enabled_startup_exposes_only_approved_mobile_routes(monkeypatch):
         ("/api/v1/analytics/consent", ("GET",)),
         ("/api/v1/analytics/consent", ("PUT",)),
         ("/api/v1/analytics/events", ("POST",)),
+        # Model L owner Settings (closed -> 404 before auth; health-safe).
+        ("/api/v1/settings/product-analytics", ("GET",)),
+        ("/api/v1/settings/product-analytics/objection", ("PUT",)),
+        ("/api/v1/settings/product-analytics/notice-displayed", ("POST",)),
             # Sprint 9 backend prerequisite. Product routes live on this blueprint
             # too, so the allow-list keeps covering every /api/v1 route there is.
             ("/api/v1/nutrition/diary/today", ("GET",)),

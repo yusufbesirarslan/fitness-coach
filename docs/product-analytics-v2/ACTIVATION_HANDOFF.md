@@ -8,15 +8,34 @@ needs its own founder approval. The order is fixed:
 counsel disposition (COUNSEL_DECISION_PACKET.md) → G2 → G3 → G5 → G6 → G7
 ```
 
+## Founder order, 30 Nov 2026 (#547 c7272436751): PostHog retained, standard DPA, SS-2 declined
+
+- **Provider:** PostHog remains the selected provider, and user-level pseudonymous journey analytics (the candidate 7 server events / 10 enum variants under Model L) remains mandatory product scope. There is no aggregate-only pivot, provider search or self-hosting.
+- **Contract:** the founder selects **PostHog's standard DPA**, offered in the PostHog organization legal settings. **Its execution is not evidenced.** PostHog has **declined to sign the KVKK standard contract (SS-2)**. Nothing in this repository may state or imply that an SS-2 was signed or filed with the Authority, or that any transfer route is verified.
+- **Vendor-reported retention** (PostHog reply of 30 Nov, supplied by the founder). This is a vendor statement, not a verified hard deletion bound.
+  - **One-month event retention setting:** events are deleted in whole months, monthly. The oldest events are about two months old when deleted, and backups expire about two weeks later.
+  - **Three-month setting:** up to about four months.
+  - **Person profiles** persist until deleted.
+  - **Preference:** the one-month setting, for a later authorized configuration (G3-3). It is not applied.
+  - **Not passed:** neither G2-5/B-8 nor the effective 90-day maximum (G5-8).
+- **Exact remaining activation blocker (source is complete and closed):**
+  1. **KVKK Art. 9 transfer mechanism for PostHog: UNRESOLVED.** The SS-2 route is declined, and selecting the standard DPA does not establish an Art. 9 mechanism.
+  2. **D4:** a per-variant processing/sharing basis (including Apple 5.1.2) for the candidate allowlist.
+  3. **B-8 / G2-5:** a verified hard deletion bound of 90 days or less, including copies, backups and lag.
+  4. **G2-1:** an executed standard DPA, plus its entity, subprocessors and every location (G2-2).
+  5. **The filled notice and the effective binding (S6).** It stays HOLD until 1–4 resolve.
+
+  Until all five resolve, `MODEL_L_AVAILABLE` stays False and the notice and allowlist stay closed: no capture, no provider call. Candidate Privacy/Terms text: [`MODEL_L_PRIVACY_TERMS_CANDIDATE.md`](MODEL_L_PRIVACY_TERMS_CANDIDATE.md).
+
 ## G2: contract and transfer (founder + counsel)
 
 | # | Item | Done when |
 |---|---|---|
-| G2-1 | PostHog DPA executed | signed copy filed; EU (Frankfurt) data location stated |
+| G2-1 | PostHog DPA executed | founder selected the **standard PostHog DPA** (30 Nov); execution NOT evidenced. Done when the executed copy (entity, date) is filed and the data location is stated in it |
 | G2-2 | Subprocessor list reviewed | list version and date recorded; onward-transfer paths (group, support access) answered (Q-5) |
-| G2-3 | KVKK Art. 9 transfer | Board standard contract signed with the right PostHog entity, **and** notified to the Authority within 5 business days of signing (Art. 9(5)); notification receipt filed |
+| G2-3 | KVKK Art. 9 transfer | **UNRESOLVED.** The SS-2 route is **declined by PostHog** (30 Nov), and the standard DPA does not establish an Art. 9 mechanism. Done only when an applicable Art. 9 mechanism is documented and, where required, notified. Until then no transfer basis may be asserted in any notice |
 | G2-4 | VERBİS / records of processing | entry updated for the analytics purpose, data category and recipient group (counsel to confirm the obligation) |
-| G2-5 | Backups | written answer: do deleted events persist in vendor backups, and for how long (RETENTION.md §4) |
+| G2-5 | Backups | vendor-REPORTED (30 Nov): one-month setting, so oldest events are about 2 months old at deletion and backups expire about 2 weeks later; person profiles persist until deleted. Not yet a verified hard bound (RETENTION.md §4a) |
 | G2-6 | Breach notification and staff access | DPA terms recorded |
 
 ## G3: vendor provisioning (founder, separate approval)

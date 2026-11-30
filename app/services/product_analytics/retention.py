@@ -9,7 +9,13 @@
 * Erasure receipts: terminal receipts (``verified`` / ``not_required``) are
   purged after the configured receipt retention; without that value nothing is
   purged (the receipt is the only evidence the vendor deletion happened).
-  Unfinished jobs are never purged.
+  Unfinished jobs are never purged, and neither is a receipt whose subject a
+  Model L preference row still holds as its retired subject (the owner's link
+  to that erasure stays provable until a new subject replaces it).
+* Model L subjects (final authority binding S3) are always rotated at most
+  ``preference.L_SUBJECT_MAX_AGE`` (60 days) after issue, whatever the Model C
+  rotation setting, and also while Model L is closed again (a rollback must
+  not stretch retention of subjects already issued).
 
 Vendor-side raw event retention is a PostHog project setting (gate G3), not
 code; see docs/product-analytics-v2/RETENTION.md. Each statement touches only
@@ -18,8 +24,9 @@ analytics tables and locks only the rows it deletes.
 from datetime import datetime
 
 from app.extensions import db
-from app.models import ProductAnalyticsConsent, ProductAnalyticsErasure, ProductAnalyticsOutbox
-from app.services.product_analytics import consent
+from app.models import (ProductAnalyticsConsent, ProductAnalyticsErasure, ProductAnalyticsOutbox,
+                        ProductAnalyticsPreference)
+from app.services.product_analytics import consent, preference
 from app.services.product_analytics.settings import OUTBOX_HARD_CEILING
 
 ROTATION_BATCH = 100
@@ -27,8 +34,12 @@ ROTATION_BATCH = 100
 
 def cleanup(policy, *, now=None):
     now = now or datetime.utcnow()
-    stats = {"outbox_expired": 0, "receipts_purged": 0, "subjects_rotated": 0}
+    stats = {"outbox_expired": 0, "receipts_purged": 0, "subjects_rotated": 0,
+             "l_subjects_rotated": 0}
     try:
+        # Model L first: preference row locks precede any consent row lock.
+        stats["l_subjects_rotated"] = preference.rotate_due(
+            now, max_age=policy.subject_max_age, limit=ROTATION_BATCH)
         if policy.subject_max_age is not None:
             # Same lock as withdrawal/dispatch (consent row); busy rows are
             # skipped and rotate on a later pass.
@@ -51,7 +62,11 @@ def cleanup(policy, *, now=None):
                                             ("verified", "not_required")),
                                             ProductAnalyticsErasure.completed_at.isnot(None),
                                             ProductAnalyticsErasure.completed_at
-                                            < now - policy.receipt_retention)
+                                            < now - policy.receipt_retention,
+                                            ~ProductAnalyticsErasure.subject.in_(
+                                                db.session.query(ProductAnalyticsPreference.subject)
+                                                .filter(ProductAnalyticsPreference.subject
+                                                        .isnot(None))))
                                         .delete(synchronize_session=False))
         db.session.commit()
         return stats

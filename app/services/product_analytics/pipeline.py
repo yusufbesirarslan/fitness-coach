@@ -45,7 +45,9 @@ def _dispatch(transport, now, policy, clock):
         if clock() >= stop_at:
             break
         try:
-            step = dispatch.dispatch_once(transport, now=now, max_age=policy.outbox_max_age)
+            step = dispatch.dispatch_once(
+                transport, now=now, max_age=policy.outbox_max_age,
+                l_raw_retention_days=settings.l_raw_retention_days(policy))
         except dispatch.DispatchAborted as aborted:
             # Typically the lock-hold cap ended a send that outlived it (B-3):
             # locks released, nothing committed. Count the attempt anyway so

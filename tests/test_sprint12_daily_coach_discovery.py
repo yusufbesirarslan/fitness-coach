@@ -153,6 +153,10 @@ def test_mobile_api_publishes_only_approved_domain_contracts(
         # Product analytics v2 (default OFF; independent optional consent).
         "/api/v1/analytics/consent",
         "/api/v1/analytics/events",
+        # Model L owner Settings (closed: 404 before auth while Model L is closed).
+        "/api/v1/settings/product-analytics",
+        "/api/v1/settings/product-analytics/objection",
+        "/api/v1/settings/product-analytics/notice-displayed",
         # LP-09 native Coach (owner = bearer principal; web Coach pipeline).
         "/api/v1/coach/messages",
         "/api/v1/coach/history",

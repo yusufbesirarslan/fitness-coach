@@ -49,7 +49,10 @@ def food_search():
     cached = hits.get(q)
     if cached:
         cached_fid = _get_cached_food_id(q)
-        current_app.logger.debug("food_search cache hit for '%s', food_id=%s", q, cached_fid or "(none)")
+        # Approved narrow cleanup (#547 c7267123752 F3): no query text and no
+        # provider ID at any level, only a closed event and the ID's state.
+        current_app.logger.debug("food_search event=cache_hit id_state=%s",
+                                 _id_state(cached_fid) if cached_fid else "none")
         return jsonify({"results": [{
             "name": q, "brand": "",
             "food_id": cached_fid,

@@ -63,6 +63,7 @@ def model_l_open(monkeypatch, notice_open):
     monkeypatch.setattr(L, "MODEL_L_AVAILABLE", True)
     monkeypatch.setattr(L, "MODEL_L_EVENTS", frozenset({EVENT}))
     monkeypatch.setattr(L, "ORDINARY", {EVENT: "ordinary"})
+    monkeypatch.setattr(L, "MODEL_L_VARIANTS", {EVENT: frozenset({frozenset()})})
 
 
 def _decide(owner_id, occurred_at, erasure_pending=False):
@@ -84,7 +85,8 @@ def test_revision_identity_and_single_head():
     assert migration.down_revision == "f14209ba73c6"
     assert migration.expand_contract == "expand"
     from alembic.script import ScriptDirectory
-    assert ScriptDirectory(str(ROOT / "migrations")).get_heads() == ["47742cf2ff11"]
+    # The single head is now the subject lifecycle child (final authority binding S2).
+    assert ScriptDirectory(str(ROOT / "migrations")).get_heads() == ["c4f8a2d61e93"]
 
 
 def test_migration_matches_the_model_and_writes_no_row():
@@ -95,7 +97,9 @@ def test_migration_matches_the_model_and_writes_no_row():
     assert not calls & {"bulk_insert", "add_column", "alter_column", "drop_column",
                         "create_check_constraint", "drop_constraint"}
     assert "INSERT" not in source.upper() and "UPDATE " not in source.upper()
-    assert _migration()._COLUMNS == {c.name for c in ProductAnalyticsPreference.__table__.columns}
+    model = {c.name for c in ProductAnalyticsPreference.__table__.columns}
+    assert _migration()._COLUMNS | _migration()._LATER == model     # later delta accepted by name
+    assert _migration()._COLUMNS.isdisjoint(_migration()._LATER)
 
 
 def _existing(connection):
@@ -214,12 +218,15 @@ def test_unreadable_state_fails_closed(app, owner, monkeypatch, model_l_open):
     assert _decide(owner.id, T0) == L.STATE_UNKNOWN
 
 
-def test_erasure_pending_is_the_callers_fact_and_refuses(app, owner, model_l_open):
+def test_erasure_pending_is_the_stores_fact_and_a_caller_can_only_add_to_it(app, owner,
+                                                                            model_l_open):
+    # Final authority binding S3: erasure-pending is derived from the store (a
+    # retired subject whose vendor erasure is not terminal); a caller may add a
+    # fact of its own but can never clear the store's.
     P.record_notice(owner.id, NOTICE, now=T0)
     assert _decide(owner.id, T0 + timedelta(hours=1), erasure_pending=True) == L.ERASURE_PENDING
     assert _decide(owner.id, T0 + timedelta(hours=1)) == L.ELIGIBLE  # synthetic-open only
-    with pytest.raises(TypeError):
-        P.owner_state(owner.id)                                    # no default
+    assert P.owner_state(owner.id) == P.owner_state(owner.id, erasure_pending=False)
 
 
 def test_source_notice_is_unapproved_so_every_notice_write_refuses(app, owner):
@@ -242,7 +249,8 @@ def test_objection_persists_across_sessions_and_devices(app, owner):
     assert row.objected_at == T0 and row.revision == 1
     assert set(ProductAnalyticsPreference.__table__.columns.keys()) == {
         "user_id", "objected_at", "objection_cleared_at", "notice_version",
-        "notice_effective_at", "revision", "updated_at"}            # account-keyed, no device key
+        "notice_effective_at", "revision", "updated_at",
+        "subject", "subject_issued_at", "vendor_exposed_at", "generation"}  # account-keyed, no device key
 
 
 def test_objection_is_idempotent_and_keeps_the_first_instant(app, owner):
@@ -388,7 +396,9 @@ def test_model_c_withdrawal_and_grant_never_touch_the_preference(app, client, ow
 # --- activation boundary ------------------------------------------------------------------
 
 
-def test_nothing_at_runtime_imports_the_store():
+def test_runtime_importers_of_the_store_are_exactly_the_closed_wiring():
+    # Final authority binding S3-S5: the store is wired, closed. Only these
+    # modules may import it (owner purge, emit, dispatch, retention, Settings).
     importers = []
     for path in (ROOT / "app").rglob("*.py"):
         if path.name == "preference.py" or "__pycache__" in path.parts:
@@ -402,7 +412,10 @@ def test_nothing_at_runtime_imports_the_store():
             if any(n == "preference" or n.endswith("product_analytics.preference")
                    for n in names):
                 importers.append(path.relative_to(ROOT).as_posix())
-    assert importers == []
+    assert sorted(set(importers)) == [
+        "app/blueprints/mobile_analytics_preference.py", "app/cli.py",
+        "app/services/product_analytics/dispatch.py", "app/services/product_analytics/emit.py",
+        "app/services/product_analytics/retention.py"]
 
 
 def test_store_has_no_network_flag_or_request_channel():
@@ -410,7 +423,7 @@ def test_store_has_no_network_flag_or_request_channel():
     imported = {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
     imported |= {a.name for node in ast.walk(tree) if isinstance(node, ast.Import)
                  for a in node.names}
-    assert imported <= {"datetime", "sqlalchemy.exc", "app.extensions", "app.models",
+    assert imported <= {"datetime", "uuid", "sqlalchemy.exc", "app.extensions", "app.models",
                         "app.services.product_analytics"}
     names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
     assert not names & {"request", "current_app", "os", "environ", "g"}

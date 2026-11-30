@@ -4,3 +4,6 @@ deploy/nginx/** text eol=lf
 scripts/axisai_switch_web_slot.py text eol=lf
 scripts/axisai_nginx_bootstrap.py text eol=lf
 tests/fixtures/r6_nginx/** -text
+# Final authority binding S7: exact candidate disclosure bytes are hash-pinned
+# (founder c7271303104 F2); never newline-convert them.
+app/services/coach_capability_candidate_texts/** -text
