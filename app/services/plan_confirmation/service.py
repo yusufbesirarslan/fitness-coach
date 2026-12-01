@@ -135,8 +135,29 @@ def create_or_reuse_pending(
             # ... and the capability authorities it was proposed under (#533).
             command_payload[ai_consent.PAYLOAD_CAPABILITY_KEY] = [
                 authority.to_context() for authority in capabilities]
+    from app.services import coach_conversation_scope
+    binding = coach_conversation_scope.stamp()
+    if binding is not None:
+        # Coach conversations Phase 1: the conversation that proposed it.
+        command_payload[coach_conversation_scope.PAYLOAD_KEY] = binding
 
     existing = get_pending(user_id)
+    if existing is not None:
+        verdict = binding_verdict(user_id, existing)
+        if verdict == coach_conversation_scope.STALE:
+            # Never actionable (deleted origin, older D1 generation, unbound
+            # while enforced): retired in this transaction, then replaced.
+            existing.status = STATUS_STALE
+            existing.resolved_at = datetime.utcnow()
+            db.session.flush()
+            existing = None
+        elif verdict == coach_conversation_scope.OTHER:
+            coach_conversation_scope.elsewhere(
+                user_id, (existing.command_payload or {}).get(
+                    coach_conversation_scope.PAYLOAD_KEY), pending_domain(existing))
+            if operation is not None:
+                db.session.rollback()
+            raise PendingConfirmationConflict("a pending plan confirmation exists")
     if existing is not None:
         if _same_intent(existing, lineage_id, mutation_version,
                         snapshot_fingerprint, command_fingerprint):
@@ -189,6 +210,33 @@ def _analytics_training_proposal(user_id, name, row):
         return
     from app.services.product_analytics.emit import emit_authoritative
     emit_authoritative(user_id, name, f"plan_confirmation:{row.public_id}", {"domain": "training"})
+
+
+def stored_generation(row):
+    """The proposing operation's D1 generation (``None`` when absent)."""
+    from app.services import ai_consent
+    payload = row.command_payload if isinstance(row.command_payload, dict) else {}
+    authority = payload.get(ai_consent.PAYLOAD_AUTHORITY_KEY)
+    generation = authority.get("generation") if isinstance(authority, dict) else None
+    return generation if type(generation) is int else None
+
+
+def binding_verdict(user_id, row):
+    """Coach conversations Phase 1 verdict (current/other/stale) for ``row``."""
+    from app.services import coach_conversation_scope
+    payload = row.command_payload if isinstance(row.command_payload, dict) else {}
+    return coach_conversation_scope.verdict(
+        user_id, payload.get(coach_conversation_scope.PAYLOAD_KEY),
+        stored_generation=stored_generation(row))
+
+
+#: ``nutrition_plan_mutation.service.COMMAND`` (kept literal: this package
+#: never imports a plan domain; pinned by the conversation tests).
+NUTRITION_COMMAND = "nutrition_plan_edit"
+
+
+def pending_domain(row):
+    return "nutrition_plan" if row.command_type == NUTRITION_COMMAND else "training_plan"
 
 
 def cancel_pending(user_id):

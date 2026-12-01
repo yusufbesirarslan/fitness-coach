@@ -34,6 +34,12 @@ _TRAINING_START_ENDPOINTS = frozenset({
 })
 
 
+_COACH_CONVERSATION_ENDPOINTS = frozenset({
+    "mobile_api.list_coach_conversations", "mobile_api.create_coach_conversation",
+    "mobile_api.open_coach_conversation", "mobile_api.delete_coach_conversation",
+})
+
+
 def needs_health():
     endpoint = request.endpoint or ""
     if endpoint == "mobile_api.today_guidance":
@@ -43,6 +49,14 @@ def needs_health():
     if endpoint in _TRAINING_START_ENDPOINTS:
         # PD2: flag OFF answers 404 before auth (the routes are absent).
         if not current_app.config.get("FITX_TRAINING_START_PREVIEW_ENABLED", False):
+            return False
+    if endpoint in _COACH_CONVERSATION_ENDPOINTS:
+        # Coach conversations Phase 1: flag OFF answers 404 before auth.
+        if not current_app.config.get("FITX_COACH_CONVERSATIONS_ENABLED", False):
+            return False
+        if endpoint == "mobile_api.delete_coach_conversation":
+            # Deleting one's own data is never blocked by a missing consent
+            # (the route authenticates itself).
             return False
     if endpoint == "mobile_api.analytics_events":
         # Flag OFF answers 404 before auth (the route is absent).

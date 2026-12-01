@@ -726,8 +726,31 @@ def capture_capability(owner, capability):
         state = _state(conn, owner)
         _check_operation(state, operation, conn)
         version = _capability_version(state, capability)
-        return CapabilityAuthority(owner, capability, coach_capabilities.SPECS[capability].purpose,
-                                   version, state["generation"])
+        authority = CapabilityAuthority(owner, capability, coach_capabilities.SPECS[capability].purpose,
+                                        version, state["generation"])
+    _note_capability_use(capability)
+    return authority
+
+
+_CAPABILITY_USE_ATTR = "_ai_consent_turn_capabilities"
+
+
+def _note_capability_use(capability):
+    """Coach conversations Phase 1: which capabilities THIS request's turn
+    captured, so its persisted rows carry the domain authority they relied on
+    (conversation-context replay requires it to still be granted)."""
+    from flask import g, has_request_context
+    if has_request_context():
+        used = set(getattr(g, _CAPABILITY_USE_ATTR, ()) or ())
+        used.add(capability)
+        setattr(g, _CAPABILITY_USE_ATTR, frozenset(used))
+
+
+def turn_capabilities_used():
+    from flask import g, has_request_context
+    if not has_request_context():
+        return frozenset()
+    return frozenset(getattr(g, _CAPABILITY_USE_ATTR, ()) or ())
 
 
 @contextmanager
@@ -958,3 +981,45 @@ def stream_dispatch(*args, **kwargs):
     # No bounded total-duration transport handoff has been qualified. This
     # remains closed even if ordinary blocking sharing permission exists.
     raise ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
+
+
+# ── Coach conversations Phase 1: conversation-context replay authority ──────
+#: Any revoke (of any purpose) or any change of the Coach purpose itself ends
+#: the replay epoch: rows recorded at an earlier generation are never sent to
+#: a provider again. Granting an additional capability does not.
+@dataclass(frozen=True)
+class ReplayAuthority:
+    cutoff_generation: int
+    granted_capabilities: frozenset
+
+
+def conversation_replay_authority(owner):
+    """Current epoch cutoff + currently granted capabilities, for the ACTIVE
+    Coach operation of ``owner`` (re-checked under the account lock).
+
+    Refuses (``ConsentDenied``) outside a valid Coach operation; the caller
+    then replays nothing. Never grants, writes or widens anything.
+    """
+    operation = current_operation()
+    if (not isinstance(operation, OperationAuthority) or operation.feature != "coach"
+            or type(owner) is not int or operation.owner != owner):
+        raise ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
+    _operation_binding(operation, owner)
+    from sqlalchemy import func, or_
+    from app.services import coach_capabilities
+    _, events, _ = _tables()
+    with _transaction(owner) as conn:
+        state = _state(conn, owner)
+        _check_operation(state, operation, conn)
+        cutoff = conn.execute(select(func.max(events.c.generation)).where(
+            events.c.owner_id == owner,
+            or_(events.c.action == "revoke",
+                events.c.purpose == BINDINGS["coach"][0]))).scalar_one_or_none()
+        granted = set()
+        for capability in coach_capabilities.SPECS:
+            try:
+                _capability_version(state, capability)
+            except ConsentDenied:
+                continue
+            granted.add(capability)
+        return ReplayAuthority(int(cutoff or 0), frozenset(granted))

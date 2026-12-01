@@ -111,8 +111,11 @@ zero model calls, no allowance, no D1 operation, health-boundary safe)
 * `?include_conversation=1` (no id) ⇒ open conversation page with
   `conversation` (null when none exists yet) and `next_cursor` added. Mobile
   uses this at launch.
-* Flag OFF + any query ⇒ 404 `COACH_CONVERSATIONS_UNAVAILABLE`. Other unknown
-  query keys/values ⇒ 400 `COACH_INVALID_REQUEST`.
+* Flag OFF + any of the three keys above ⇒ 404 `COACH_CONVERSATIONS_UNAVAILABLE`.
+  Invalid combinations/values of those keys (e.g. `before` without
+  `conversation_id`, `include_conversation` ≠ `1`, a repeated key) ⇒ 400
+  `COACH_INVALID_REQUEST`. Any OTHER query key is ignored, as today (legacy
+  clients unaffected).
 
 ### `POST /api/v1/coach/messages`
 Body keys: `message` (required), `handoff` (optional, unchanged),
@@ -206,6 +209,16 @@ request):
    `OTHER`.
 5. No `current()` (direct confirm without `conversation_id`) ⇒ `CURRENT` if the
    stamped conversation exists (rule 3 still applies).
+
+Pinned with WS-B (additive clarification, no rule change):
+* `stamp()` returns `{"owner","conversation","generation"}` whenever a D1
+  operation is active OR `current()` is set, regardless of the flag;
+  `conversation` is `null` without `current()`, `generation` is `null` without
+  an operation; neither ⇒ `None`. Rule 3 treats `conversation: null` as a
+  missing stamp (only while `enforced()`).
+* Nutrition quotes: the stamp read by `coach_confirmation` is the one on the
+  `TrainingPlanConfirmationProposal` row (`command_type` = Nutrition). The
+  `NutritionPlanEditOperation` stamp exists only for delete-time cancellation.
 
 Caller duties: `STALE` ⇒ never execute/publish/prompt; invalidate
 (`plan_confirmation.mark_stale`, PendingAction delete, clarification drop) and

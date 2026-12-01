@@ -82,8 +82,14 @@ def unsaved_message(role, text):
             "interrupted": False}
 
 
+_ABSENT = object()
+
+
 def turn_payload(recorded_turn, question, answer, user_id, secret,
-                 plan_effects=None):
+                 plan_effects=None, conversation=_ABSENT, pending_elsewhere=_ABSENT):
+    """``conversation`` / ``pending_elsewhere`` (Coach conversations Phase 1)
+    are added only for a request that named a conversation; a legacy request
+    gets exactly the pre-Phase-1 body."""
     if recorded_turn is None:
         messages = [unsaved_message("user", question),
                     unsaved_message("assistant", answer)]
@@ -91,11 +97,14 @@ def turn_payload(recorded_turn, question, answer, user_id, secret,
         messages = [project_message(row, user_id, secret) for row in recorded_turn]
     payload = {"contract_version": CONTRACT_VERSION, "messages": messages}
     if plan_effects is not None:
-        payload["plan_effects"] = project_plan_effects(plan_effects)
+        payload["plan_effects"] = project_plan_effects(
+            plan_effects, pending_elsewhere=pending_elsewhere)
+    if conversation is not _ABSENT:
+        payload["conversation"] = conversation
     return payload
 
 
-def project_plan_effects(plan_effects):
+def project_plan_effects(plan_effects, pending_elsewhere=_ABSENT):
     """The additive native plan fact (Adaptive Coach Foundation V1).
 
     v1 clients ignore unknown keys. Bounded booleans/null plus, only while a
@@ -132,6 +141,8 @@ def project_plan_effects(plan_effects):
     capability = _capability_request(plan_effects.get("capability_request"))
     if capability is not None:
         projected["capability_request"] = capability
+    if pending_elsewhere is not _ABSENT:
+        projected["pending_elsewhere"] = pending_elsewhere
     return projected
 
 

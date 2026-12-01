@@ -12,6 +12,7 @@ from .service import (
     STATUS_STALE,
     STATUS_SUPERSEDED,
     PendingConfirmationConflict,
+    binding_verdict,
     cancel_pending,
     create_or_reuse_pending,
     get_pending,
@@ -20,6 +21,8 @@ from .service import (
     lock_latest_proposal,
     mark_applied,
     mark_stale,
+    pending_domain,
+    stored_generation,
 )
 
 __all__ = [
@@ -29,6 +32,7 @@ __all__ = [
     "STATUS_STALE",
     "STATUS_SUPERSEDED",
     "PendingConfirmationConflict",
+    "binding_verdict",
     "cancel_pending",
     "create_or_reuse_pending",
     "get_pending",
@@ -37,4 +41,6 @@ __all__ = [
     "lock_latest_proposal",
     "mark_applied",
     "mark_stale",
+    "pending_domain",
+    "stored_generation",
 ]

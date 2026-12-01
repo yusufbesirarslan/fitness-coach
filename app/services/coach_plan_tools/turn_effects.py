@@ -7,7 +7,8 @@ pending-confirmation hint without parsing model prose. Kept out of
 vocabulary the model sees.
 """
 from app.extensions import db
-from app.services.plan_confirmation import get_pending
+from app.services import coach_conversation_scope
+from app.services.plan_confirmation import binding_verdict, get_pending
 
 from .proposals import is_training_proposal
 
@@ -36,6 +37,15 @@ def turn_plan_effects(user_id, language=None):
     try:
         row = get_pending(user_id)
         pending = is_training_proposal(row)
+        if pending:
+            # Coach conversations Phase 1 (contract §7): only a proposal bound
+            # to THIS conversation (and current D1 generation) is pending here.
+            verdict = binding_verdict(user_id, row)
+            if verdict == coach_conversation_scope.OTHER:
+                coach_conversation_scope.elsewhere(
+                    user_id, (row.command_payload or {}).get(
+                        coach_conversation_scope.PAYLOAD_KEY), "training_plan")
+            pending = verdict == coach_conversation_scope.CURRENT
         proposal_id = row.public_id if pending else None
     except Exception:
         try:

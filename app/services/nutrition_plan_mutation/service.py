@@ -138,6 +138,18 @@ def _replay(owner, op):
     return _result(op, True)
 
 
+def _bound(payload):
+    """Coach conversations Phase 1: record the conversation (and D1
+    generation) of the Coach turn that staged this quote (contract §7).
+    Readers use the proposal row's stamp; the operation's lets a
+    conversation delete cancel an in-flight estimate."""
+    from app.services import coach_conversation_scope
+    binding = coach_conversation_scope.stamp()
+    if binding is not None:
+        payload[coach_conversation_scope.PAYLOAD_KEY] = binding
+    return payload
+
+
 def prepare_edit(owner, edit, context, *, authorities):
     """Read canonical state, claim key, estimate outside tx, persist one quote.
 
@@ -168,9 +180,9 @@ def prepare_edit(owner, edit, context, *, authorities):
         target = target_edit(parse_snapshot(plan.plan_data), edit)
         op = Operation(user_id=owner, idempotency_key=context.idempotency_key,
             command_fingerprint=fingerprint,
-            command_payload={"edit": asdict(edit), "authorities": authorities.to_context(),
-                             "actor": context.actor, "reason": context.reason,
-                             "plan_id": plan.id, "base_lineage_id": plan.lineage_id},
+            command_payload=_bound({"edit": asdict(edit), "authorities": authorities.to_context(),
+                                    "actor": context.actor, "reason": context.reason,
+                                    "plan_id": plan.id, "base_lineage_id": plan.lineage_id}),
             plan_lineage_id=plan.lineage_id or secrets.token_urlsafe(32), base_version=plan.mutation_version,
             before_snapshot=plan.plan_data, after_snapshot=plan.plan_data if not target.changed else None,
             status="estimating" if target.changed else "no_op")
@@ -227,7 +239,7 @@ def _publish(owner, public_id, prepared):
         proposal = Proposal(user_id=owner, plan_lineage_id=op.plan_lineage_id,
             base_mutation_version=op.base_version,
             base_snapshot_fingerprint=prepared.before.digest, command_type=COMMAND,
-            command_payload={"operation_id": op.public_id},
+            command_payload=_bound({"operation_id": op.public_id}),
             command_fingerprint=op.command_fingerprint,
             reason_codes=["whole_meal_reestimated", "unchanged_food_estimates_may_change"],
             summary=ESTIMATE_NOTICE, status="pending")

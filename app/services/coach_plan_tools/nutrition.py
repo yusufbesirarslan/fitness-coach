@@ -788,6 +788,8 @@ def turn_effects(user_id, language=None):
     changed = changed_this_turn()
     try:
         quote, _denied = service.check_pending_quote(user_id)
+        if quote is not None and not _bound_here(user_id):
+            quote = None  # Coach conversations Phase 1: another chat's quote
         pending = quote is not None
         proposal = native_proposal(quote, language) if quote is not None else None
     except Exception:
@@ -798,6 +800,20 @@ def turn_effects(user_id, language=None):
     return {"changed": changed, "pending_confirmation": pending,
             "proposal_id": proposal["proposal_id"] if proposal else None,
             "proposal": proposal}
+
+
+def _bound_here(user_id):
+    """Whether the owner's pending quote belongs to THIS conversation."""
+    from app.services import coach_conversation_scope, plan_confirmation
+    row = plan_confirmation.get_pending(user_id)
+    if row is None or row.command_type != COMMAND:
+        return False
+    verdict = plan_confirmation.binding_verdict(user_id, row)
+    if verdict == coach_conversation_scope.OTHER:
+        coach_conversation_scope.elsewhere(
+            user_id, (row.command_payload or {}).get(coach_conversation_scope.PAYLOAD_KEY),
+            "nutrition_plan")
+    return verdict == coach_conversation_scope.CURRENT
 
 
 def _native_meal(document, slot):

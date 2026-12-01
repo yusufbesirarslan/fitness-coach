@@ -110,7 +110,7 @@ def recent_messages(user_id, limit=50):
 
 
 def record_turn(conversation, question, answer, usage=None, interrupted=False,
-                *, assistant_memory_eligible=False):
+                *, assistant_memory_eligible=False, display_kind=None):
     """Bir user+assistant turunu kalıcılaştır. usage: sağlayıcı yanıtındaki
     gerçek token sayıları ({'prompt_tokens': .., 'completion_tokens': ..}).
 
@@ -149,6 +149,10 @@ def record_turn(conversation, question, answer, usage=None, interrupted=False,
     if assistant_memory_eligible is True:
         eligible_rows.append(assistant_message)
     mark_turn(conversation, eligible_rows)
+    _mark_conversation_context(conversation, user_message, assistant_message,
+                               interrupted=interrupted,
+                               assistant_memory_eligible=assistant_memory_eligible,
+                               display_kind=display_kind)
     owner_id, reply_id = conversation.user_id, assistant_message.id
     db.session.commit()
     if not interrupted:
@@ -160,7 +164,34 @@ def record_turn(conversation, question, answer, usage=None, interrupted=False,
 
 
 
-def record_resolution_note(user_id, text):
+def _mark_conversation_context(conversation, user_message, assistant_message, *,
+                               interrupted, assistant_memory_eligible, display_kind):
+    """Coach conversations Phase 1: sign this turn for conversation-context
+    replay. Only while AI_COACH_CONVERSATION_CONTEXT is ON and only inside a
+    D1 Coach operation for this owner (its generation and the capabilities
+    the turn captured are bound into the signature). An interrupted reply is
+    never signed; display-only copy is signed as its marker kind, never as
+    replayable text."""
+    from flask import current_app
+    if not current_app.config.get("AI_COACH_CONVERSATION_CONTEXT", False):
+        return
+    from app.services import ai_consent
+    operation = ai_consent.current_operation()
+    if (operation is None or operation.feature != "coach"
+            or operation.owner != conversation.user_id):
+        return
+    from app.services.coach_memory_provenance import MARKER_KINDS, mark_context
+    entries = [(user_message, "user")]
+    if not interrupted:
+        if assistant_memory_eligible is True:
+            entries.append((assistant_message, "reply"))
+        elif display_kind in MARKER_KINDS:
+            entries.append((assistant_message, display_kind))
+    mark_context(conversation, entries, operation.generation,
+                 ai_consent.turn_capabilities_used())
+
+
+def record_resolution_note(user_id, text, conversation_id=None):
     """Persist a direct Confirm/Cancel's terminal answer as ONE assistant row.
 
     #547 F-FQA-10. The button resolves a pending change without a Coach turn,
@@ -180,9 +211,15 @@ def record_resolution_note(user_id, text):
         return None
     from app.services import ai_consent
     ai_consent.fence_active(user_id)
-    conversation = (CoachConversation.query
-                    .filter_by(user_id=user_id, archived_at=None)
-                    .order_by(CoachConversation.id.asc()).first())
+    if conversation_id is not None:
+        # Coach conversations Phase 1: the note belongs to the conversation
+        # the proposal was made in (it may not be the open one any more).
+        conversation = (CoachConversation.query
+                        .filter_by(user_id=user_id, id=conversation_id).first())
+    else:
+        conversation = (CoachConversation.query
+                        .filter_by(user_id=user_id, archived_at=None)
+                        .order_by(CoachConversation.id.asc()).first())
     if conversation is None:
         db.session.rollback()
         return None

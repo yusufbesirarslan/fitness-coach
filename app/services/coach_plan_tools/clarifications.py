@@ -72,6 +72,10 @@ _LIFECYCLE_REASONS = frozenset({
     "record_missing",
     "ttl_expired",
     "invalid_lifecycle_reason",
+    # Coach conversations Phase 1: bound to a deleted / other-generation /
+    # unbound conversation (never actionable, contract §7).
+    "conversation_binding_stale",
+    "conversation_deleted",
 })
 
 
@@ -135,8 +139,19 @@ def remember(user_id, payload):
         "reason": reason,
         "created_at": time.time(),
     }
+    from app.services import coach_conversation_scope
+    binding = coach_conversation_scope.stamp()
+    if binding is not None:
+        # The conversation (and D1 generation) this question was asked in.
+        record[coach_conversation_scope.PAYLOAD_KEY] = binding
     _write(int(user_id), record)
     return record
+
+
+def _binding_verdict(user_id, record):
+    from app.services import coach_conversation_scope
+    return coach_conversation_scope.verdict(
+        int(user_id), record.get(coach_conversation_scope.PAYLOAD_KEY))
 
 
 def load(user_id):
@@ -152,7 +167,43 @@ def load(user_id):
             record=record, backend=_backend_name(),
             record_present_before=True, record_present_after=True)
         return None
+    verdict = _binding_verdict(user_id, record)
+    if verdict == "stale":
+        # Deleted conversation, older D1 generation or (while enforced) an
+        # unbound legacy record: never actionable, retired now.
+        clear(int(user_id), reason="conversation_binding_stale", event="rejected")
+        return None
+    if verdict != "current":
+        return None  # waits in another conversation; untouched
     return record
+
+
+def structured_marker(user_id):
+    """Minimum structured continuation of the LIVE clarification bound to this
+    turn's conversation: domain, operation and missing field names only."""
+    record = load(user_id)
+    if record is None:
+        return None
+    operation = _OPERATION_LABELS.get(record.get("operation"), "change")
+    missing = _MISSING_FIELDS.get(record.get("reason"))
+    if not missing:
+        return None
+    return f"(domain=training_plan; operation={operation}; missing={missing})"
+
+
+def drop_if_bound(user_id, conversation_id):
+    """Conversation delete: drop the record only if it belongs to that chat."""
+    if not _valid_user(user_id):
+        return False
+    from app.services import coach_conversation_scope
+    record = _read(int(user_id))
+    stamped = coach_conversation_scope.parse(
+        (record or {}).get(coach_conversation_scope.PAYLOAD_KEY))
+    if stamped is None or stamped["conversation"] != conversation_id:
+        return False
+    _drop_session(int(user_id))
+    _drop(int(user_id), reason="conversation_deleted", event="deleted")
+    return True
 
 
 def load_current():
@@ -168,10 +219,20 @@ def load_current():
 
 
 def consume(user_id):
-    """Atomically take the record so a second continuation cannot execute it."""
+    """Atomically take the record so a second continuation cannot execute it.
+
+    Coach conversations Phase 1: only a record bound to THIS turn's
+    conversation (and D1 generation) is taken; one waiting in another
+    conversation is left untouched, a stale one is retired.
+    """
     if not _valid_user(user_id):
         return None
-    return _take(int(user_id))
+    if load(int(user_id)) is None:
+        return None
+    taken = _take(int(user_id))
+    if taken is not None and _binding_verdict(user_id, taken) != "current":
+        return None
+    return taken
 
 
 def reject(record, reason):
