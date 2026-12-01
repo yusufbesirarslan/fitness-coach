@@ -238,7 +238,7 @@ re-count) → capacity permit → spend-guard charge → provider attempt
 
 | Feature | Provider | Input budget | Output cap | Images |
 |---|---|---|---|---|
-| coach (tool loop, stream, feedback) | Bedrock → OpenAI | 64,000 | 700 | 0 |
+| coach (tool loop, stream, feedback) | Bedrock → OpenAI | 64,000 | 2,048 | 0 |
 | training_plan (generate + repair) | Bedrock → OpenAI | 32,000 | 7,000 | 0 |
 | nutrition_plan | Bedrock → OpenAI | 32,000 | 2,000 | 0 |
 | nutrition (estimates, macro batches, meal review) | both | 16,000 | 4,000 | 0 |
@@ -248,6 +248,22 @@ re-count) → capacity permit → spend-guard charge → provider attempt
 | summary | OpenAI | 16,000 | 500 | 0 |
 | health_probe (uncharged) | Bedrock | 2,048 | 1 | 0 |
 | other | both | 16,000 | 2,000 | 0 |
+
+Coach 2,048 (#547 FD-4 / F-RB-01, was 700) is a per-round CEILING that
+includes thinking, not a target length: the Coach prompt asks for concise
+answers, the tool loops request exactly this budget (capped by
+`BEDROCK_MAX_TOKENS`; `AI_OUTPUT_BUDGET_COACH=700` restores the old ceiling
+without a code change), and a round that still stops at `max_tokens` is
+never continued or retried: it is published shortened to its last complete
+sentence with a localized marker only when that text is coherent, most of
+the answer and passes the reply guard; otherwise the turn ends in the
+existing soft error (503 `COACH_UNAVAILABLE`, or `COACH_REPLY_INCOMPLETE`
+after a committed change), allowance released. A cut tool call is never
+dispatched. The one-shot Coach plan comment (700) and check-in feedback (400)
+keep their own requests. The premium physical Coach vector
+(`ai_allowances/physical.py`) moves its OUTPUT component 7,000 → 16,384
+(8 attempts × 2,048) so it cannot silently cap a turn at three rounds; its
+dollar component (873,000,000 nUSD) is unchanged.
 
 Scanned-PDF OCR is capped at `AI_MENU_OCR_MAX_PAGES` (5) pages per upload.
 Budgets are env-overridable (`AI_INPUT_BUDGET_<FEATURE>`,
@@ -276,7 +292,7 @@ price (cache writes, coach only, stay below the menu_extract figure).
 5,000 → $63.00/day. Per account: 100 → $1.26/day, was 400 → $5.04.)
 Before the input budget the heavy absolute was $0.72/call and $1,080/day at
 the 1,500/day default. Per-attempt maxima for the other features: coach
-$0.2025, training_plan $0.201, nutrition_plan $0.126, nutrition $0.108,
+$0.2227 (64K in + 2,048 out; $0.2025 at the former 700), training_plan $0.201, nutrition_plan $0.126, nutrition $0.108,
 vision $0.054. Bedrock spend draws on AWS credits; OpenAI spend does not.
 
 ## Usage telemetry

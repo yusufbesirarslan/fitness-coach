@@ -42,8 +42,18 @@ CACHE_PRICES = MappingProxyType({
 })
 # Engineering envelopes only. Customer weekly quantities are deliberately absent.
 # All nested tools, fallback, repairs and transport retries share these vectors.
+#
+# coach output 16384 = 8 attempts x the 2048 Coach output ceiling (#547 FD-4 /
+# F-RB-01, was 7000 = sized for 700-token rounds). Each attempt reserves its
+# full max_tokens, so 7000 would have refused a turn's 4th 2048-token round at
+# this door: a hidden limiter defeating the ceiling. The dollar vector is NOT
+# raised (873000000 = 256000 x 3000 + 7000 x 15000, unchanged). Under claude55
+# routing it never binds before the token vectors (pinned in
+# tests/test_coach_phase1_ws_b_corrections.py). Under legacy Sonnet 4.5
+# routing it binds first only beyond ~209K input-bound tokens over 8 full
+# attempts (a founder-visible bound, stated in the WS-B handoff).
 LIMITS = MappingProxyType({
-    "coach": (256000, 7000, 8, 2, 873000000),
+    "coach": (256000, 16384, 8, 2, 873000000),
     "training_generation": (64000, 22000, 4, 0, 522000000),
     "nutrition_generation": (32000, 4000, 2, 0, 156000000),
     "pump_check": (24000, 2400, 2, 2, 108000000),

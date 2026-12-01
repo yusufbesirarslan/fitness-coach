@@ -51,9 +51,15 @@ def strict_response(raw, items):
 
 # Deliberately bounded initial grammar, not a portion guesser. Legacy strings
 # without one explicit measured quantity must be clarified before an AI call.
+# F-RB-05 (#547 FD-7): "dilim"/"slice(s)" is its own COUNT unit, never folded
+# into "adet" (in Turkish "2 adet ekmek" reads as two loaves) and never turned
+# into grams here — the estimator sees the user's own "2 dilim" and no gram
+# figure is fabricated for it.
+_COUNT_UNITS = frozenset({"adet", "piece", "pieces", "dilim", "slice", "slices"})
 _QUANTITY = re.compile(
     r"(?P<food>[^\d\n\r]+?)\s+-\s+(?P<amount>[0-9]{1,4}(?:[.,][0-9]{1,2})?)\s*"
-    r"(?P<unit>g|gr|gram|grams|kg|ml|l|adet|piece|pieces)\Z", re.IGNORECASE)
+    r"(?P<unit>g|gr|gram|grams|kg|ml|l|adet|pieces|piece|dilim|slices|slice)\Z",
+    re.IGNORECASE)
 
 
 def validate_quantity(item):
@@ -62,7 +68,7 @@ def validate_quantity(item):
         raise EditError("item_quantity_unavailable")
     amount = Decimal(match["amount"].replace(",", "."))
     unit = match["unit"].casefold()
-    ceiling = Decimal(30 if unit in {"adet", "piece", "pieces"} else
+    ceiling = Decimal(30 if unit in _COUNT_UNITS else
                       5 if unit in {"kg", "l"} else 5000)
     if amount <= 0 or amount > ceiling:
         raise EditError("item_quantity_unavailable")
