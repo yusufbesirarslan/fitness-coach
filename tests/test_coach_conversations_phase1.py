@@ -742,3 +742,24 @@ def test_other_chat_cannot_publish_an_unstored_clarification(
     with app.test_request_context(), _turn(user.id), scope.scope(
             scope.ConversationBinding(user.id, a.id)):
         assert clarifications.consume(user.id)["request_id"] == "first"
+
+
+def test_structured_training_marker_requires_current_training_authority(
+        app, make_user, context_on, conversations_on, monkeypatch):
+    from app.services.coach_capabilities import TRAINING_PLAN_WRITE
+
+    user = make_user("training-marker")
+    conversation = coach_conversations.new_conversation(user.id)
+    db.session.commit()
+    monkeypatch.setattr(coach_conversation_context, "_clarification_detail",
+                        lambda _owner: "(domain=training_plan; operation=add; missing=sets)")
+    with app.test_request_context(), _turn(user.id), scope.scope(
+            scope.ConversationBinding(user.id, conversation.id)):
+        memory_manager.record_turn(conversation, "Add bench", "How many sets?",
+                                   display_kind="clarification")
+        without = coach_conversation_context.build_window(conversation)
+        assert without[-1]["content"] == coach_conversation_context.MARKERS["clarification"]
+        context_on["granted"] = frozenset({TRAINING_PLAN_WRITE})
+        with_authority = coach_conversation_context.build_window(conversation)
+        assert "missing=sets" in with_authority[-1]["content"]
+        assert TRAINING_PLAN_WRITE in ai_consent.turn_capabilities_used()

@@ -98,6 +98,7 @@ def build_window(conversation):
         return []
     from app.models import CoachMessage
     from app.services import ai_consent
+    from app.services.coach_capabilities import TRAINING_PLAN_WRITE
     from app.services.coach_memory_provenance import context_rows
     owner_id = conversation.user_id
     try:
@@ -129,11 +130,12 @@ def build_window(conversation):
         exchanges.append((reply_item.kind, list(rendered), dependencies))
     if not exchanges:
         return []
-    kind, newest, _dependencies = exchanges[-1]
-    if kind == "clarification":
+    kind, newest, dependencies = exchanges[-1]
+    if kind == "clarification" and TRAINING_PLAN_WRITE in authority.granted_capabilities:
         detail = _clarification_detail(owner_id)
         if detail:
             newest[1] = dict(newest[1], content=f"{newest[1]['content']} {detail}")
+            dependencies.add(TRAINING_PLAN_WRITE)
     selected, used = [], 0
     for _kind, pair, dependencies in reversed(exchanges):
         cost = sum(_estimate(message["content"]) for message in pair)
