@@ -107,6 +107,52 @@ def _nutrition_context(user_id, question, language, handoff, expanded):
     return parts
 
 
+APP_CLOCK_HEADER = "[GÜNCEL UYGULAMA TARİHİ — SUNUCU]"
+
+
+def app_clock_context(language="tr"):
+    """Authoritative app day for the Coach (F-RB-04, #547 FD-7).
+
+    Server fact, not user data and not model knowledge: the canonical
+    Istanbul app day from ``app.timeutil`` (the same day every diary, water,
+    workout and plan reader uses), its weekday in the reply language and as
+    the plan's stored weekday key, yesterday and tomorrow. Relative days
+    ("today", "yesterday", "bugün", "dün") resolve only from this block; what
+    is scheduled on a day still comes from the canonical plan records (tools /
+    the plan context), never from this block.
+    """
+    from app.services.coach_plan_tools.weekdays import ENGLISH_WEEKDAYS, WEEKDAYS
+    from app.timeutil import APP_TZ, app_now
+
+    now = app_now()
+    today = now.date()
+
+    def day(value):
+        index = value.weekday()
+        return {
+            "date": value.isoformat(),
+            "weekday": (ENGLISH_WEEKDAYS[index] if language == "en"
+                        else WEEKDAYS[index]),
+            "plan_day": WEEKDAYS[index],
+        }
+
+    facts = {
+        "today": day(today),
+        "yesterday": day(today - timedelta(days=1)),
+        "tomorrow": day(today + timedelta(days=1)),
+        "local_time": now.strftime("%H:%M"),
+        "timezone": APP_TZ.key,
+        "week_starts_on": WEEKDAYS[0],
+    }
+    return (
+        APP_CLOCK_HEADER + "\n"
+        "Bugün/dün/yarın/bu hafta gibi göreli günleri YALNIZCA bu bloğa göre çöz; "
+        "tarihi veya haftanın gününü kendi bilginden tahmin etme. `plan_day`, "
+        "antrenman planında kayıtlı gün adıdır. O gün planda ne olduğu yalnızca "
+        "kanonik plan kayıtlarından (araçlar/plan bağlamı) gelir.\n"
+        + json.dumps(facts, ensure_ascii=False))
+
+
 def fetch_coach_context(user_id, question="", language="tr", handoff=None):
     assert_principal(user_id)
     selected = privacy.context_operations(question, handoff)
