@@ -416,6 +416,7 @@ def test_native_turn_delete_or_withdrawal_race(
 def test_native_turn_projection_keeps_auth_and_storage_failures_distinct_from_delete(
         native_turn, monkeypatch):
     from sqlalchemy.exc import OperationalError
+    from app.services import mobile_coach
 
     app, headers, calls, (origin_id, _), (origin, _) = native_turn
     client = app.test_client()
@@ -425,10 +426,10 @@ def test_native_turn_projection_keeps_auth_and_storage_failures_distinct_from_de
     assert unauthenticated["error"]["code"].startswith("AUTH_")
     assert calls == []
 
-    def storage_unavailable(*args):
-        raise OperationalError("projection", {}, RuntimeError("synthetic database failure"))
+    def message_storage_unavailable(*args):
+        raise OperationalError("message projection", {}, RuntimeError("synthetic database failure"))
 
-    monkeypatch.setattr(coach_conversations, "project", storage_unavailable)
+    monkeypatch.setattr(mobile_coach, "project_message", message_storage_unavailable)
     failure = call(client, "post", path, 503, json=body,
                    headers={**headers, "Idempotency-Key": "projection-storage-test"})
     assert failure["error"]["code"] == "AUTH_TEMPORARILY_UNAVAILABLE"
@@ -436,3 +437,31 @@ def test_native_turn_projection_keeps_auth_and_storage_failures_distinct_from_de
     with app.app_context():
         assert db.session.get(CoachConversation, origin_id) is not None
         assert CoachMessage.query.filter_by(conversation_id=origin_id).count() == 2
+
+
+@pytest.mark.parametrize("named", [False, True])
+def test_native_turn_preserves_optional_conversation_projection_failure(
+        native_turn, monkeypatch, named):
+    from sqlalchemy.exc import OperationalError
+
+    app, headers, calls, _, (origin, _) = native_turn
+    projections = []
+
+    def summary_unavailable(*args):
+        projections.append(args)
+        raise OperationalError("summary projection", {}, RuntimeError("synthetic database failure"))
+
+    monkeypatch.setattr(coach_conversations, "project", summary_unavailable)
+    body = {"message": "Synthetic native question."}
+    if named:
+        body["conversation_id"] = origin
+    reply = call(app.test_client(), "post", "/api/v1/coach/messages", headers={
+        **headers, "Idempotency-Key": "optional-projection-storage-test"}, json=body)
+    assert len(calls) == 1
+    assert len(projections) == int(named)
+    assert all(message["id"] for message in reply["messages"])
+    if named:
+        assert reply["conversation"] is None
+    else:
+        assert "conversation" not in reply
+        assert "pending_elsewhere" not in reply["plan_effects"]

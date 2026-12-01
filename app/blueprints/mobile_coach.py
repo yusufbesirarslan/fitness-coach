@@ -483,7 +483,7 @@ def _send_authorized_turn(user, question, handoff, conversation=None):
     ai_recovery.clear_ai_failures(user_id)
     effects = coach_plan_tools.turn_plan_effects(user_id, user.language)
     from app.consent_publication import protect_coach_reply, protect_response
-    from app.services import coach_conversation_scope, coach_conversations
+    from app.services import coach_conversation_scope
 
     def payload(recorded_turn, effects, extra):
         return mobile_coach.turn_payload(
@@ -501,15 +501,17 @@ def _send_authorized_turn(user, question, handoff, conversation=None):
     try:
         lock_plan_owner(user_id)
         origin = binding.conversation_id
-        projected = coach_conversations.project(user_id, origin)
-        extra = ({"conversation": projected, "pending_elsewhere": _pending_elsewhere(user_id)}
+        extra = ({"conversation": None, "pending_elsewhere": _pending_elsewhere(user_id)}
                  if conversation is not None else {})
-        unsaved = jsonify(payload(
-            None, _without_pending_proposals(effects),
-            {**extra, "conversation": None} if conversation is not None else {}))
-        if projected is None:
+        unsaved = jsonify(payload(None, _without_pending_proposals(effects), extra))
+        if not coach_conversation_scope.conversation_exists(user_id, origin):
             return protect_response(unsaved)
-        response = jsonify(payload(result.get("recorded_turn"), effects, extra))
+        saved = payload(result.get("recorded_turn"), effects, extra)
+        if conversation is not None:
+            # Optional metadata can roll the session back on a read failure.
+            # At this point all message fields are already plain values.
+            saved["conversation"] = _project_conversation(user_id, origin)
+        response = jsonify(saved)
     finally:
         db.session.rollback()
     return protect_coach_reply(
@@ -539,16 +541,20 @@ def _pending_elsewhere(user_id):
     return pending_elsewhere
 
 
-def _conversation_extras(user_id, conversation):
-    """Additive response facts for a request that named a conversation."""
+def _project_conversation(user_id, conversation):
     from app.services import coach_conversations
-    pending_elsewhere = _pending_elsewhere(user_id)
     try:
-        projected = coach_conversations.project(user_id, conversation)
+        return coach_conversations.project(user_id, conversation)
     except Exception:
         db.session.rollback()
-        projected = None
-    return {"conversation": projected, "pending_elsewhere": pending_elsewhere}
+        return None
+
+
+def _conversation_extras(user_id, conversation):
+    """Additive response facts for a request that named a conversation."""
+    pending_elsewhere = _pending_elsewhere(user_id)
+    return {"conversation": _project_conversation(user_id, conversation),
+            "pending_elsewhere": pending_elsewhere}
 
 
 _CONFIRMATION_KEYS = frozenset({"proposal_id", "decision"})
