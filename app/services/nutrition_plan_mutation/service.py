@@ -23,7 +23,7 @@ from app.models import NutritionPlanEditOperation as Operation, NutritionPlanMut
 from app.services import ai_consent, coach_conversation_scope as conversation_scope, nutrition_plan_store as store
 from app.services.plan_owner_lock import lock_plan_owner
 from app.services.plan_mutation.context import validate_context
-from app.services.plan_confirmation import get_pending, has_pending, lock_proposal
+from app.services.plan_confirmation import has_pending, lock_proposal, pending_public_id
 from . import access, estimation
 from .access import Authorities
 from .document import Edit, EditError, finish_edit, parse_snapshot, target_edit
@@ -174,10 +174,8 @@ def retire_locked_quote(owner, proposal):
     proposal.status, proposal.resolved_at = "stale", datetime.utcnow()
 
 
-def _retire_unusable_quote(owner, proposal):
-    if proposal.command_type != COMMAND:
-        return
-    proposal = lock_proposal(owner, proposal.public_id)
+def _retire_unusable_quote(owner, public_id):
+    proposal = lock_proposal(owner, public_id)
     if proposal is None or proposal.status != "pending":
         return
     verdict = _quote_binding(owner, proposal.command_payload)
@@ -224,9 +222,9 @@ def prepare_edit(owner, edit, context, *, authorities):
                 raise EditError("proposal_unavailable")
         if _record(owner, context.idempotency_key) is not None:
             raise EditError("idempotency_conflict")
-        pending = get_pending(owner)
-        if pending is not None:
-            _retire_unusable_quote(owner, pending)
+        pending_quote = pending_public_id(owner, COMMAND)
+        if pending_quote is not None:
+            _retire_unusable_quote(owner, pending_quote)
         # Recover rows left by earlier proposal-only retirement, under the
         # same owner lock as normal pair transitions.
         stranded = _operation(owner, status="prepared")

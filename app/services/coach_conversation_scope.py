@@ -106,6 +106,12 @@ def parse(stored):
     return stored
 
 
+def bound_conversation(stored):
+    """The origin conversation row id of a well-formed stamp, else ``None``."""
+    parsed = parse(stored)
+    return None if parsed is None else parsed["conversation"]
+
+
 def require_live_origin(conn, owner):
     """Check the active turn under an owner lock already held on this connection."""
     binding = current()

@@ -21,7 +21,9 @@ from .service import (
     lock_latest_proposal,
     mark_applied,
     mark_stale,
+    pending_binding,
     pending_domain,
+    pending_public_id,
     stored_generation,
 )
 
@@ -41,6 +43,8 @@ __all__ = [
     "lock_latest_proposal",
     "mark_applied",
     "mark_stale",
+    "pending_binding",
     "pending_domain",
+    "pending_public_id",
     "stored_generation",
 ]

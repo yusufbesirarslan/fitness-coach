@@ -816,14 +816,12 @@ def turn_effects(user_id, language=None):
 def _bound_here(user_id):
     """Whether the owner's pending quote belongs to THIS conversation."""
     from app.services import coach_conversation_scope, plan_confirmation
-    row = plan_confirmation.get_pending(user_id)
-    if row is None or row.command_type != COMMAND:
+    binding = plan_confirmation.pending_binding(user_id, COMMAND)
+    if binding is None:
         return False
-    verdict = plan_confirmation.binding_verdict(user_id, row)
+    verdict, stamp = binding
     if verdict == coach_conversation_scope.OTHER:
-        coach_conversation_scope.elsewhere(
-            user_id, (row.command_payload or {}).get(coach_conversation_scope.PAYLOAD_KEY),
-            "nutrition_plan")
+        coach_conversation_scope.elsewhere(user_id, stamp, "nutrition_plan")
     return verdict == coach_conversation_scope.CURRENT
 
 

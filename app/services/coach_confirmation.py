@@ -340,13 +340,18 @@ def ground_provider_reply(user_id, language, text):
     kept = []
     removed_domains = set()
     removed_offer = False
+    # A reply that asks the user to SUPPLY a missing value ("Which day? Shall I
+    # add it 3x10?") keeps its offer: the offer only frames the question, and a
+    # bare "yes" still executes nothing (``should_block_plan_mutation``). Reply
+    # level, as before Phase 1; a pending-proposal CLAIM is never exempt.
+    asks_for_value = _matches(_INFORMATION_REQUEST_PATTERNS, _normalized(reply))
     for sentence in sentences:
         normalized = _normalized(sentence)
         pending_claim = _claims_pending_proposal(sentence)
         offer = _matches(_OFFER_PATTERNS, normalized)
         domains = reply_domains(sentence)
         if (not (plan_topic or (domains and pending_claim)) or not (pending_claim or offer)
-                or (not pending_claim and _matches(_INFORMATION_REQUEST_PATTERNS, normalized))):
+                or (not pending_claim and asks_for_value)):
             kept.append(sentence)
             continue
         if len(domains) == 1 and _pending_in(user_id, domains):

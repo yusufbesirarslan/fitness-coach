@@ -744,6 +744,7 @@ def test_other_chat_cannot_publish_an_unstored_clarification(
         assert clarifications.consume(user.id)["request_id"] == "first"
 
 
+@pytest.mark.usefixtures("synthetic_ai_layer")
 def test_structured_training_marker_requires_current_training_authority(
         app, make_user, context_on, conversations_on, monkeypatch):
     from app.services.coach_capabilities import TRAINING_PLAN_WRITE

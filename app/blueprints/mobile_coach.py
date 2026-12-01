@@ -27,6 +27,8 @@ the provider. What this module adds is only what a Bearer client needs:
 
 See docs/MOBILE_COACH.md.
 """
+from functools import wraps
+
 from flask import after_this_request, current_app, g, jsonify, request, session
 from flask_limiter.errors import RateLimitExceeded
 
@@ -159,6 +161,18 @@ def _route_limit_refusal():
 
 def _conversations_enabled():
     return bool(current_app.config.get("FITX_COACH_CONVERSATIONS_ENABLED", False))
+
+
+def _conversations_gated(view):
+    """404 ``COACH_CONVERSATIONS_UNAVAILABLE`` while the flag is OFF, BEFORE
+    authentication. ``wraps`` copies the inner ``_require_mobile_auth`` marker
+    so the auth coverage audit still sees the registered view."""
+    @wraps(view)
+    def wrapper(*args, **kwargs):
+        if not _conversations_enabled():
+            return _conversations_unavailable()
+        return view(*args, **kwargs)
+    return wrapper
 
 
 def _conversations_unavailable():
@@ -762,14 +776,9 @@ def _empty_body():
 
 
 @bp.get("/coach/conversations")
-def list_coach_conversations():
-    if not _conversations_enabled():
-        return _conversations_unavailable()
-    return _list_conversations()
-
-
+@_conversations_gated
 @require_mobile_auth
-def _list_conversations():
+def list_coach_conversations():
     from app.services import coach_conversations
     limited = _conversation_route_limit()
     if limited is not None:
@@ -791,14 +800,9 @@ def _list_conversations():
 
 
 @bp.post("/coach/conversations")
-def create_coach_conversation():
-    if not _conversations_enabled():
-        return _conversations_unavailable()
-    return _create_conversation()
-
-
+@_conversations_gated
 @require_mobile_auth
-def _create_conversation():
+def create_coach_conversation():
     from app.services import coach_conversations
     limited = _conversation_route_limit()
     if limited is not None:
@@ -817,14 +821,9 @@ def _create_conversation():
 
 
 @bp.post("/coach/conversations/<conversation_id>/open")
-def open_coach_conversation(conversation_id):
-    if not _conversations_enabled():
-        return _conversations_unavailable()
-    return _open_conversation(conversation_id)
-
-
+@_conversations_gated
 @require_mobile_auth
-def _open_conversation(conversation_id):
+def open_coach_conversation(conversation_id):
     from app.services import coach_conversations
     limited = _conversation_route_limit()
     if limited is not None:
@@ -843,14 +842,9 @@ def _open_conversation(conversation_id):
 
 
 @bp.delete("/coach/conversations/<conversation_id>")
-def delete_coach_conversation(conversation_id):
-    if not _conversations_enabled():
-        return _conversations_unavailable()
-    return _delete_conversation(conversation_id)
-
-
+@_conversations_gated
 @require_mobile_auth
-def _delete_conversation(conversation_id):
+def delete_coach_conversation(conversation_id):
     from app.services import coach_conversations
     limited = _conversation_route_limit()
     if limited is not None:

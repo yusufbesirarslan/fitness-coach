@@ -1146,7 +1146,8 @@ def _cancel_pending(user_id):
 def _check_resolution_origin(user_id, row):
     """The locked resolution may act only on its original, authorized chat."""
     payload = row.command_payload or {}
-    stamp = coach_conversation_scope.parse(payload.get(coach_conversation_scope.PAYLOAD_KEY))
+    origin = coach_conversation_scope.bound_conversation(
+        payload.get(coach_conversation_scope.PAYLOAD_KEY))
     verdict = binding_verdict(user_id, row)
     if verdict == coach_conversation_scope.OTHER:
         db.session.rollback()
@@ -1157,7 +1158,7 @@ def _check_resolution_origin(user_id, row):
         else:
             db.session.rollback()
         return results.error_result(results.ERROR_PENDING_CONFIRMATION_STALE)
-    if stamp is not None and stamp["conversation"] is not None:
+    if origin is not None:
         try:
             authority = ai_consent.OperationAuthority.from_context(
                 user_id, payload.get(ai_consent.PAYLOAD_AUTHORITY_KEY))

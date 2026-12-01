@@ -60,6 +60,17 @@ def has_pending(user_id):
         user_id=user_id, status=STATUS_PENDING).first() is not None
 
 
+def pending_public_id(user_id, command_type):
+    """The public id of the owner's PENDING proposal of ``command_type``, else
+    ``None``. Narrow like ``has_pending``: a plan domain may find ITS OWN
+    pending quote to retire it, never read another domain's proposal."""
+    if type(user_id) is not int or user_id <= 0 or not isinstance(command_type, str):
+        return None
+    row = db.session.query(TrainingPlanConfirmationProposal.public_id).filter_by(
+        user_id=user_id, status=STATUS_PENDING, command_type=command_type).first()
+    return None if row is None else row[0]
+
+
 def lock_proposal(user_id, public_id):
     """Owner-scoped ``SELECT … FOR UPDATE`` of one proposal by public id.
 
@@ -241,6 +252,21 @@ def binding_verdict(user_id, row):
         from app.services.nutrition_plan_mutation import service
         generation = service.legacy_quote_generation(user_id, row)
     return coach_conversation_scope.verdict(user_id, stamp, stored_generation=generation)
+
+
+def pending_binding(user_id, command_type):
+    """``(verdict, stored stamp)`` of the owner's PENDING proposal of
+    ``command_type``, else ``None``. A binding fact only: never the row or its
+    content (the proposal stays readable only inside the Coach turn)."""
+    if type(user_id) is not int or user_id <= 0 or not isinstance(command_type, str):
+        return None
+    from app.services import coach_conversation_scope
+    row = TrainingPlanConfirmationProposal.query.filter_by(
+        user_id=user_id, status=STATUS_PENDING, command_type=command_type).first()
+    if row is None:
+        return None
+    payload = row.command_payload if isinstance(row.command_payload, dict) else {}
+    return binding_verdict(user_id, row), payload.get(coach_conversation_scope.PAYLOAD_KEY)
 
 
 #: ``nutrition_plan_mutation.service.COMMAND`` (kept literal: this package
