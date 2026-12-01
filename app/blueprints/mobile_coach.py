@@ -196,7 +196,9 @@ def _parse_turn(data):
     conversation = None
     if "conversation_id" in data:
         if not _conversations_enabled():
-            return None, _conversations_unavailable()
+            # Flag OFF: the legacy closed key set, byte-identical (400).
+            return None, mobile_error(
+                "COACH_INVALID_REQUEST", "Invalid request.", 400, False)
         conversation = data["conversation_id"]
         if not isinstance(conversation, str) or not conversation:
             return None, mobile_error(

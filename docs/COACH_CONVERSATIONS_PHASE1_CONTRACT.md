@@ -13,7 +13,7 @@ version of the file, a new SHA and a note on #547.
 
 | Flag | OFF (default) | ON |
 |---|---|---|
-| `FITX_COACH_CONVERSATIONS_ENABLED` | Every new route answers **404 `COACH_CONVERSATIONS_UNAVAILABLE`** (JSON envelope, before auth, same for everyone). `conversation_id` / `before` / `include_conversation` on existing routes → the same 404. Existing #240/web wire byte-identical. Pending state is NOT conversation-checked (legacy semantics; only the N-FTPC-02 generation fence applies). | Routes below. Conversation-bound pending enforcement (§7). |
+| `FITX_COACH_CONVERSATIONS_ENABLED` | Every new route answers **404 `COACH_CONVERSATIONS_UNAVAILABLE`** (JSON envelope, before auth, same for everyone). On existing routes, the new parameters return the same 404, except `conversation_id` in a send body returns the legacy 400 `COACH_INVALID_REQUEST`. Existing #240/web wire byte-identical when those parameters are absent. | Routes below. Conversation-bound pending enforcement (§7). |
 | `AI_COACH_CONVERSATION_CONTEXT` | No conversation history reaches the provider (today's behaviour). | Bounded window of the turn's conversation is replayed to the model (§6). Source/QA only; effective activation needs counsel + founder. |
 
 `AI_MEMORY_ENABLED` stays 0, summary dispatch stays unbound, prompt cache OFF.
