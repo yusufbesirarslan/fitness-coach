@@ -13,6 +13,7 @@ from flask import current_app, request
 from app.services import ai_consent
 
 MARKER = "axisai.consent_publication"
+COACH_ORIGIN = "axisai.coach_publication_origin"
 SEND_SECONDS = 0.75  # below the existing 2s consent mutation lock timeout
 MAX_BODY_BYTES = 1024 * 1024
 
@@ -26,6 +27,28 @@ def protect_response(response):
         raise ai_consent.ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
     request.environ[MARKER] = (current_app._get_current_object(), authority)
     return response
+
+
+def protect_coach_reply(response, origin, unsaved):
+    """Provide a second, complete response for a delete ahead of publication."""
+    response = protect_response(response)
+    body = unsaved.get_data()
+    if len(body) > MAX_BODY_BYTES:
+        raise ai_consent.ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
+    request.environ[COACH_ORIGIN] = (origin, body)
+    return response
+
+
+def _coach_reply_body(conn, owner, origin, body):
+    """Decide existence under the same owner lock that protects socket writes."""
+    from sqlalchemy import select
+    from app.models import CoachConversation
+
+    row_id, unsaved = origin
+    exists = conn.execute(select(CoachConversation.id).where(
+        CoachConversation.user_id == owner, CoachConversation.id == row_id,
+    )).scalar_one_or_none()
+    return unsaved if exists is None else body
 
 
 def _close(sock):
@@ -98,13 +121,16 @@ class ConsentPublication:
                 body.extend(part)
             headers = [(k, v) for k, v in captured["headers"]
                        if k.lower() not in {"content-length", "transfer-encoding"}]
-            headers.append(("Content-Length", str(len(body))))
+            origin = environ.get(COACH_ORIGIN)
             transport.force_close()
             with app.app_context():
                 ai_consent._operation_binding(authority)
                 with ai_consent._transaction(authority.owner) as conn:
                     try:
                         ai_consent._check_operation(ai_consent._state(conn, authority.owner), authority, conn)
+                        if origin is not None:
+                            body = _coach_reply_body(conn, authority.owner, origin, body)
+                        headers.append(("Content-Length", str(len(body))))
                         deadline = time.monotonic() + SEND_SECONDS
                         sock.setblocking(False)
                         transport.sock = _DeadlineSocket(sock, deadline)

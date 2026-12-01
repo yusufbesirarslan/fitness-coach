@@ -482,20 +482,51 @@ def _send_authorized_turn(user, question, handoff, conversation=None):
 
     ai_recovery.clear_ai_failures(user_id)
     effects = coach_plan_tools.turn_plan_effects(user_id, user.language)
-    extra = {}
-    if conversation is not None:
-        extra = _conversation_extras(user_id, conversation)
-    payload = mobile_coach.turn_payload(
-        result.get("recorded_turn"), question, result["answer"], user_id,
-        current_app.config["SECRET_KEY"],
-        plan_effects=effects,
-        **extra)
-    from app.consent_publication import protect_response
-    return protect_response(_with_deferred_summary(jsonify(payload), result))
+    from app.consent_publication import protect_coach_reply, protect_response
+    from app.services import coach_conversation_scope, coach_conversations
+
+    def payload(recorded_turn, effects, extra):
+        return mobile_coach.turn_payload(
+            recorded_turn, question, result["answer"], user_id,
+            current_app.config["SECRET_KEY"], plan_effects=effects, **extra)
+
+    binding = coach_conversation_scope.current()
+    if binding is None:
+        response = jsonify(payload(result.get("recorded_turn"), effects, {}))
+        return protect_response(_with_deferred_summary(response, result))
+
+    # Settlement expires the recorded ORM rows. Read them only while deletion
+    # is excluded, and pass plain response bytes to the socket boundary.
+    from app.services.plan_owner_lock import lock_plan_owner
+    try:
+        lock_plan_owner(user_id)
+        origin = binding.conversation_id
+        projected = coach_conversations.project(user_id, origin)
+        extra = ({"conversation": projected, "pending_elsewhere": _pending_elsewhere(user_id)}
+                 if conversation is not None else {})
+        unsaved = jsonify(payload(
+            None, _without_pending_proposals(effects),
+            {**extra, "conversation": None} if conversation is not None else {}))
+        if projected is None:
+            return protect_response(unsaved)
+        response = jsonify(payload(result.get("recorded_turn"), effects, extra))
+    finally:
+        db.session.rollback()
+    return protect_coach_reply(
+        _with_deferred_summary(response, result), origin, unsaved)
 
 
-def _conversation_extras(user_id, conversation):
-    """Additive response facts for a request that named a conversation."""
+def _without_pending_proposals(effects):
+    """Retain durable plan changes even when the origin's proposals are gone."""
+    without_pending = dict(effects, pending_confirmation=False, proposal_id=None)
+    nutrition = effects.get("nutrition_plan")
+    if nutrition is not None:
+        without_pending["nutrition_plan"] = dict(
+            nutrition, pending_confirmation=False, proposal=None)
+    return without_pending
+
+
+def _pending_elsewhere(user_id):
     from app.services import coach_conversation_scope, coach_conversations
     secret = current_app.config["SECRET_KEY"]
     elsewhere = coach_conversation_scope.pending_elsewhere(user_id)
@@ -505,6 +536,13 @@ def _conversation_extras(user_id, conversation):
             "conversation_id": coach_conversations.conversation_token(
                 secret, user_id, elsewhere[0]),
             "domain": elsewhere[1]}
+    return pending_elsewhere
+
+
+def _conversation_extras(user_id, conversation):
+    """Additive response facts for a request that named a conversation."""
+    from app.services import coach_conversations
+    pending_elsewhere = _pending_elsewhere(user_id)
     try:
         projected = coach_conversations.project(user_id, conversation)
     except Exception:
