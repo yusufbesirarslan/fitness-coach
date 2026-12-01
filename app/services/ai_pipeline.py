@@ -79,6 +79,53 @@ def _deferred_summarize(conversation_id):
     return run
 
 
+def _selected_conversation(user_id):
+    """The conversation the request selected (Coach conversations Phase 1).
+
+    ``None`` when no selection is in scope (legacy callers). Fenced like
+    ``get_or_create_active_conversation``. A conversation deleted since the
+    selection is ``False``: the reply is then returned but never persisted
+    anywhere (no misdirected write).
+    """
+    from app.services import coach_conversation_scope
+    binding = coach_conversation_scope.current()
+    if binding is None or binding.owner != user_id:
+        return None
+    from app.extensions import db
+    from app.models import CoachConversation
+    ai_consent.fence_active(user_id)
+    conversation = (CoachConversation.query
+                    .filter_by(id=binding.conversation_id, user_id=user_id).first())
+    db.session.commit()  # release the fence's owner lock
+    return conversation if conversation is not None else False
+
+
+def _conversation_context(conversation):
+    """AI_COACH_CONVERSATION_CONTEXT window; any fault replays nothing."""
+    if conversation is None:
+        return []
+    from app.services import coach_conversation_context
+    if not coach_conversation_context.enabled():
+        return []
+    try:
+        with _turn_binding(conversation.user_id, conversation):
+            return coach_conversation_context.build_window(conversation)
+    except ai_consent.ConsentDenied:
+        raise
+    except Exception:
+        from app.extensions import db
+        db.session.rollback()
+        current_app.logger.warning("[PIPELINE] conversation context unavailable")
+        return []
+
+
+def _open_conversation(user_id):
+    selected = _selected_conversation(user_id)
+    if selected is None:
+        return memory_manager.get_or_create_active_conversation(user_id)
+    return selected or None
+
+
 def _memory_stage(user_id):
     """WS1 kalıcı hafıza: aktif konuşma + bağlam penceresi (+ ertelenmiş özetleme).
 
@@ -89,8 +136,11 @@ def _memory_stage(user_id):
     from app.services.ai_consent import memory_available
     if not current_app.config.get("AI_MEMORY_ENABLED", False) or not memory_available(user_id):
         # Displayable history remains separate from optional AI personalization.
+        # Conversation context (Phase 1) is NOT optional memory: the turn's own
+        # conversation only, under the turn's own Coach authority.
         try:
-            return memory_manager.get_or_create_active_conversation(user_id), [], None
+            conversation = _open_conversation(user_id)
+            return conversation, _conversation_context(conversation), None
         except ai_consent.ConsentDenied:
             from app.extensions import db
             db.session.rollback()
@@ -100,7 +150,9 @@ def _memory_stage(user_id):
             db.session.rollback()
             return None, [], None
     try:
-        conversation = memory_manager.get_or_create_active_conversation(user_id)
+        conversation = _open_conversation(user_id)
+        if conversation is None:
+            return None, [], None
         deferred_summarize = _maybe_enqueue_summarize(conversation)
         return (conversation, memory_manager.build_context_window(conversation),
                 deferred_summarize)
@@ -150,47 +202,59 @@ def _emit_metrics(mode, is_error=False, usage=None):
 
 
 def _record(conversation, question, answer, usage=None, interrupted=False,
-            *, assistant_memory_eligible=False):
+            *, assistant_memory_eligible=False, display_kind=None):
     """Turu kalıcılaştır — hata sohbeti/akışı BOZMAZ (yalnızca loglanır).
     Yazılan (user, assistant) satırlarını, yazılamadıysa None döndürür."""
     if conversation is None:
         return None
     try:
+        extra = {"display_kind": display_kind} if display_kind is not None else {}
         return memory_manager.record_turn(conversation, question, answer,
                                           usage=usage, interrupted=interrupted,
-                                          assistant_memory_eligible=assistant_memory_eligible)
+                                          assistant_memory_eligible=assistant_memory_eligible,
+                                          **extra)
+    except ai_consent.CoachConversationDeleted:
+        return None
     except ai_consent.ConsentDenied:
         # A fence refusal is a decision, not a persistence fault: never
         # swallowed, so the reply is not published (LP21).
         from app.extensions import db
         db.session.rollback()
         raise
-    except Exception:
+    except Exception as error:
         from app.extensions import db
         db.session.rollback()
-        current_app.logger.warning("[PIPELINE] tur kalıcılaştırılamadı", exc_info=True)
+        current_app.logger.warning("[PIPELINE] event=turn_not_stored error_type=%s",
+                                   type(error).__name__)
         return None
 
 
-def coach_command(question, client_history, language, handoff):
+def coach_command(question, client_history, language, handoff, conversation=None):
     """The ONE canonical Coach logical command (allowance fingerprint input).
 
     Shared by both Coach entry points and by the native route's
     pre-reservation terminal receipt (#547 F-FSRQ-01), so a receipt and an
     admission of the same request always carry the same fingerprint.
+    ``conversation`` (Coach conversations Phase 1) is added ONLY when the
+    request named one, so every legacy command is byte-identical and the same
+    key reused in another conversation is a conflict, never a replay.
     """
-    return {"question": question, "history": client_history, "language": language,
-            "handoff": handoff}
+    command = {"question": question, "history": client_history, "language": language,
+               "handoff": handoff}
+    if conversation is not None:
+        command["conversation"] = conversation
+    return command
 
 
-def generate_answer(user_id, question, client_history=None, language="tr", handoff=None):
+def generate_answer(user_id, question, client_history=None, language="tr", handoff=None,
+                    conversation=None):
     from app.services.ai_allowances import execution as meter
     if not meter.enabled():
         return _generate_answer(user_id, question, client_history, language, handoff)
     err_key = moderation.validate_question(question)
     if err_key:
         raise ValueError(err_key)
-    command = coach_command(question, client_history, language, handoff)
+    command = coach_command(question, client_history, language, handoff, conversation)
     with meter.logical_action(user_id, "coach", command) as action:
         try:
             result = _generate_answer(user_id, question, client_history, language, handoff)
@@ -219,18 +283,52 @@ def _generate_answer(user_id, question, client_history=None, language="tr", hand
         raise ValueError(err_key)
 
     conversation, prepared_history, deferred_summarize = _memory_stage(user_id)
+    with _turn_binding(user_id, conversation):
+        return _generate_in_conversation(
+            user_id, question, client_history, language, handoff,
+            conversation, prepared_history, deferred_summarize)
+
+
+def _turn_binding(user_id, conversation):
+    """Keep the turn's conversation in scope for every pending-state writer.
+
+    The native route already entered one; a legacy caller (web) gets the
+    conversation the memory stage resolved.
+    """
+    from contextlib import nullcontext
+    from app.services import coach_conversation_scope as scope
+    from app.services import coach_conversation_context
+    managed = scope.enforced()
+    if (scope.current() is not None or conversation is None
+            or not (managed or coach_conversation_context.enabled())):
+        return nullcontext()
+    operation = ai_consent.current_operation()
+    generation = operation.generation if (
+        operation is not None and operation.owner == user_id) else None
+    return scope.scope(scope.ConversationBinding(user_id, conversation.id, generation, managed=managed))
+
+
+def _generate_in_conversation(user_id, question, client_history, language, handoff,
+                              conversation, prepared_history, deferred_summarize):
+    conversation_id = conversation.id if conversation is not None else None
     context = (_context_stage(user_id, question, language) if handoff is None
                else _context_stage(user_id, question, language, handoff))
 
     # Çağrı-anı çözümleme (modül attribute'u üzerinden): testler ve gelecekteki
     # sağlayıcı değişimleri ai_coach._run_coach_conversation'ı patch'leyebilsin.
     from app.services import ai_coach
+    from app.services.coach_memory_provenance import display_kind as _display_kind
     try:
         answer = ai_coach._run_coach_conversation(
             user_id, question, context, client_history,
             language=language, prepared_history=prepared_history)
 
         assistant_memory_eligible = not isinstance(answer, DisplayOnlyReply)
+        marker_kind = _display_kind(answer)
+        if marker_kind is None and current_app.config.get("AI_COACH_CONVERSATION_CONTEXT", False):
+            from app.services.coach_plan_tools.nutrition import clarification_context_kind
+            marker_kind = clarification_context_kind()
+            assistant_memory_eligible = marker_kind is None
         answer, is_fallback = response_formatter.finalize_reply(answer, language)
         if (current_app.config.get("AI_ADAPTIVE_PLAN_CONTEXT", False)
                 and moderation.leaks_internal_coach_term(answer)):
@@ -246,7 +344,8 @@ def _generate_answer(user_id, question, client_history=None, language="tr", hand
     recorded_turn = None
     if not is_fallback:
         recorded_turn = _record(conversation, question, answer,
-                                assistant_memory_eligible=assistant_memory_eligible)
+                                assistant_memory_eligible=assistant_memory_eligible,
+                                display_kind=marker_kind)
         if recorded_turn is None:
             # Not persisted (memory off/unavailable): the publication decision
             # itself is fenced for an operation's reply (LP21).
@@ -255,7 +354,7 @@ def _generate_answer(user_id, question, client_history=None, language="tr", hand
 
     return {"answer": answer,
             "is_error_fallback": is_fallback,
-            "conversation_id": conversation.id if conversation is not None else None,
+            "conversation_id": conversation_id,
             "deferred_summarize": deferred_summarize,
             "recorded_turn": recorded_turn}
 

@@ -240,3 +240,65 @@ def test_chat_retires_quote_after_revoke_and_regrant_without_editing(rig):
         resolve(r, "confirm", proposal_id)
     assert state(r)[1:] == (0, 0, ["stale"])
     assert len(r.calls) == 1
+
+
+@pytest.mark.parametrize("transition", ["legacy", "regrant", "delete", "rollback"])
+def test_conversation_transition_keeps_nutrition_pair_consistent(rig, transition):
+    from app.models import CoachConversation, NutritionPlanEditOperation
+    from app.services import coach_confirmation, coach_conversation_scope as scope
+    from app.services import coach_conversations, plan_confirmation
+
+    r = rig
+    with r.app.app_context():
+        a = CoachConversation(user_id=r.owner)
+        b = CoachConversation(user_id=r.owner)
+        db.session.add_all([a, b])
+        db.session.commit()
+        a_id, b_id = a.id, b.id
+        token = coach_conversations.conversation_token(r.app.config["SECRET_KEY"], r.owner, a_id)
+
+    def stage_in(conversation_id):
+        with scope.scope(scope.ConversationBinding(r.owner, conversation_id)):
+            return stage(r)
+
+    r.app.config[scope.FLAG_KEY] = transition != "legacy"
+    old_id = stage(r) if transition == "legacy" else stage_in(a_id)
+    r.app.config[scope.FLAG_KEY] = transition != "rollback"
+    if transition == "regrant":
+        with r.app.app_context():
+            regrant(r.owner, r.policies["coach"], "c2-conversation-regrant")
+    elif transition == "delete":
+        with r.app.app_context():
+            coach_conversations.delete(r.owner, token)
+    if transition == "rollback":
+        blocked = resolve(r, "confirm", old_id)
+        assert blocked["error"] == "NO_PENDING_CONFIRMATION"
+        assert in_turn(r, lambda: nutrition.turn_effects(r.owner, "en"))["pending_confirmation"] is False
+        with r.app.app_context():
+            assert Proposal.query.filter_by(public_id=old_id).one().status == "pending"
+            assert NutritionPlanEditOperation.query.filter_by(
+                proposal_public_id=old_id).one().status == "prepared"
+        r.app.config[scope.FLAG_KEY] = True
+        with scope.scope(scope.ConversationBinding(r.owner, a_id)):
+            assert resolve(r, "cancel", old_id)["status"] == "cancelled"
+    elif transition == "regrant":
+        with scope.scope(scope.ConversationBinding(r.owner, b_id)):
+            assert in_turn(r, lambda: coach_confirmation.resolve_pending_turn(r.owner, "en")) is None
+    elif transition == "legacy":
+        with scope.scope(scope.ConversationBinding(r.owner, b_id)):
+            in_turn(r, lambda: plan_confirmation.create_or_reuse_pending(
+                r.owner, lineage_id="L", mutation_version=0, snapshot_fingerprint="f",
+                command_type="add_exercise", command_payload={}, command_fingerprint="f",
+                reason_codes=[], summary="s"))
+    expected = "cancelled" if transition in ("delete", "rollback") else "stale"
+    with r.app.app_context():
+        assert Proposal.query.filter_by(public_id=old_id).one().status == expected
+        assert NutritionPlanEditOperation.query.filter_by(
+            proposal_public_id=old_id).one().status == expected
+        assert Record.query.count() == 0
+    if transition != "legacy":
+        next_quote = {"meal": "kahvalti", "item": "Eggs - 2 adet", "replacement": "Toast - 2 slices"}
+        with scope.scope(scope.ConversationBinding(r.owner, b_id)):
+            prepared = in_turn(r, lambda: nutrition.execute(r.owner, nutrition.REPLACE_TOOL, next_quote))
+        assert prepared["status"] == "confirmation_required", prepared
+        assert len(r.calls) == 2

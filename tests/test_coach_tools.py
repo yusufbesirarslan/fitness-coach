@@ -57,8 +57,12 @@ def test_build_bedrock_system_keeps_context_outside_cached_block(monkeypatch):
     assert blocks[0]["cache_control"] == {"type": "ephemeral"}
     # Değişken bağlam önbelleğe-alınan bloğun İÇİNE gömülmemeli.
     assert "KULLANICI BAĞLAMI" not in blocks[0]["text"]
-    assert "KULLANICI BAĞLAMI" in blocks[1]["text"]
+    # #547 F-RB-01/04: the per-day server section is an uncached block
+    # between the static prompt and the user data.
+    assert "KULLANICI BAĞLAMI" not in blocks[1]["text"]
     assert "cache_control" not in blocks[1]
+    assert "KULLANICI BAĞLAMI" in blocks[2]["text"]
+    assert "cache_control" not in blocks[2]
     # Caching kapalıyken düz string.
     monkeypatch.setattr(ai_coach, "BEDROCK_PROMPT_CACHE", False)
     assert isinstance(ai_coach._build_bedrock_system("X"), str)

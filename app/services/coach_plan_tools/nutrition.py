@@ -26,7 +26,7 @@ No storage query, logging or provider call lives in this module.
 from datetime import datetime, timedelta
 import json
 
-from flask import g
+from flask import g, has_request_context
 
 from app.services import ai_consent
 from app.services.nutrition_plan_mutation import access, service
@@ -96,7 +96,7 @@ ERRORS = {
     "ITEM_ALREADY_PRESENT": "That food is already in the meal. Nothing was changed.",
     "EMPTY_MEAL": "A meal cannot be left empty. Nothing was changed.",
     "TOO_MANY_ITEMS": "The meal already has the maximum number of items. Nothing was changed.",
-    "QUANTITY_REQUIRED": "Every food in the affected meal needs an explicit amount in the form 'Food - 150 g' (g, kg, ml, l or adet/pieces). Ask the user for the exact amount; never guess a portion. Nothing was changed.",
+    "QUANTITY_REQUIRED": "Every food in the affected meal needs an explicit amount in the form 'Food - 150 g' (g, kg, ml, l, adet/pieces or dilim/slice/slices). Ask the user for the exact amount; never guess a portion. Nothing was changed.",
     "ESTIMATE_UNAVAILABLE": "The meal could not be re-estimated reliably, so nothing was changed. Do not state nutrient values.",
     "PENDING_CONFIRMATION_EXISTS": "Another plan change is already waiting for confirmation. It must be confirmed or cancelled first. Nothing was changed.",
     "PREPARATION_IN_PROGRESS": "This change is still being prepared. Nothing was changed yet.",
@@ -163,7 +163,7 @@ def _edit_def(name, description, fields):
     if "replacement" in fields:
         properties["replacement"] = dict(_ITEM_SCHEMA, description=(
             "The new food with an explicit amount, e.g. 'Salmon - 120 g' "
-            "(units: g, kg, ml, l, adet/piece)."))
+            "(units: g, kg, ml, l, adet/piece, dilim/slice/slices)."))
     return {"name": name, "description": description, "parameters": {
         "type": "object", "properties": properties, "required": list(fields),
         "additionalProperties": False}}
@@ -177,7 +177,8 @@ _CONFIRM_NOTE = (
 
 EDIT_TOOL_DEFS = (
     _edit_def(REPLACE_TOOL, "Propose replacing one existing food item in one meal of the "
-              "user's saved Nutrition Plan." + _CONFIRM_NOTE, _FIELDS[REPLACE_TOOL]),
+              "user's saved Nutrition Plan. Use an explicit quantity, including dilim/slice/slices where applicable."
+              + _CONFIRM_NOTE, _FIELDS[REPLACE_TOOL]),
     _edit_def(ADD_TOOL, "Propose adding one food item to one meal of the user's saved "
               "Nutrition Plan." + _CONFIRM_NOTE, _FIELDS[ADD_TOOL]),
     _edit_def(REMOVE_TOOL, "Propose removing one existing food item from one meal of the "
@@ -195,6 +196,7 @@ UNDO_TOOL_DEF = {
 _AUTH_ATTR = "_coach_nutrition_authorities"
 _CHANGED_ATTR = "_coach_nutrition_changed"
 _PROPOSAL_ATTR = "_coach_nutrition_proposal_created"
+_CLARIFICATION_ATTR = "_coach_nutrition_clarification"
 _UNSET = object()
 
 
@@ -207,7 +209,7 @@ class _Refusal(Exception):
 # ── Turn state ────────────────────────────────────────────────────────────────
 
 def reset_turn():
-    for attr in (_AUTH_ATTR, _CHANGED_ATTR, _PROPOSAL_ATTR):
+    for attr in (_AUTH_ATTR, _CHANGED_ATTR, _PROPOSAL_ATTR, _CLARIFICATION_ATTR):
         try:
             if hasattr(g, attr):
                 delattr(g, attr)
@@ -383,8 +385,17 @@ def execute(user_id, name, arguments):
     elif status == STATUS_CONFIRMATION_REQUIRED and name in EDIT_TOOL_NAMES:
         _mark(_PROPOSAL_ATTR)
         executor._mark_shared_proposal()
+    if name in EDIT_TOOL_NAMES:
+        from app.services.coach_memory_provenance import NUTRITION_CLARIFICATION_FIELDS
+        field = NUTRITION_CLARIFICATION_FIELDS.get(payload.get("error"))
+        if has_request_context():
+            setattr(g, _CLARIFICATION_ATTR, f"nutrition_{_KINDS[name]}_{field}" if field else None)
     executor._log(name, payload.get("error") or status or STATUS_ERROR)
     return payload
+
+
+def clarification_context_kind():
+    return getattr(g, _CLARIFICATION_ATTR, None) if has_request_context() else None
 
 
 def _execute(user_id, name, arguments):
@@ -788,6 +799,8 @@ def turn_effects(user_id, language=None):
     changed = changed_this_turn()
     try:
         quote, _denied = service.check_pending_quote(user_id)
+        if quote is not None and not _bound_here(user_id):
+            quote = None  # Coach conversations Phase 1: another chat's quote
         pending = quote is not None
         proposal = native_proposal(quote, language) if quote is not None else None
     except Exception:
@@ -798,6 +811,18 @@ def turn_effects(user_id, language=None):
     return {"changed": changed, "pending_confirmation": pending,
             "proposal_id": proposal["proposal_id"] if proposal else None,
             "proposal": proposal}
+
+
+def _bound_here(user_id):
+    """Whether the owner's pending quote belongs to THIS conversation."""
+    from app.services import coach_conversation_scope, plan_confirmation
+    binding = plan_confirmation.pending_binding(user_id, COMMAND)
+    if binding is None:
+        return False
+    verdict, stamp = binding
+    if verdict == coach_conversation_scope.OTHER:
+        coach_conversation_scope.elsewhere(user_id, stamp, "nutrition_plan")
+    return verdict == coach_conversation_scope.CURRENT
 
 
 def _native_meal(document, slot):

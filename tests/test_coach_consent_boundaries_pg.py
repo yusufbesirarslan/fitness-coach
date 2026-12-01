@@ -62,10 +62,12 @@ def test_original_pending_operation_stays_revoked_after_regrant(server_rig, kind
         with consent.operation_scope(authority(r)):
             tool = (ai_coach._tool_confirm_and_commit_meal_log if kind == "meal"
                     else ai_coach._tool_confirm_and_commit_workout_log)
-            with pytest.raises(consent.ConsentDenied):
-                tool(r.owners[0])
+            # Coach conversations Phase 1 / N-FTPC-02 (contract §7 rule 1): a
+            # staged log from an older authority generation is STALE on read
+            # and retired; it is never confirmed under the regrant.
+            assert json.loads(tool(r.owners[0]))["status"] == "no_pending"
             db.session.rollback()
-        assert PendingAction.query.count() == 1
+        assert PendingAction.query.count() == 0
         assert MealLog.query.count() == WorkoutLog.query.count() == 0
 
 

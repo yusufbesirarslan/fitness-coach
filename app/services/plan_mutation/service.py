@@ -115,8 +115,12 @@ class PlanMutationResult:
 
 
 def _fence_active_operation(user_id):
-    from app.services import ai_consent
-    ai_consent.fence_active(user_id)
+    from app.services import ai_consent, coach_conversation_scope
+    operation = ai_consent.fence_active(user_id)
+    if coach_conversation_scope.current() is not None:
+        if operation is None:
+            lock_plan_owner(user_id)
+        coach_conversation_scope.require_live_origin(db.session.connection(), user_id)
 
 
 def _locked_active_plan(user_id):

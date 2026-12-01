@@ -35,7 +35,6 @@ from app.services import (ai_input_budget, ai_model_policy, ai_provider_call,
 CHUNK_CHARS = 48
 
 # Bedrock akışında ilk token'dan önce hata olursa OpenAI'ya düşülür.
-_COACH_MAX_TOKENS = 700
 
 
 def _usage_of(message):
@@ -235,7 +234,7 @@ def _stream_bedrock(user_id, question, context, history, language,
     system = ai_coach._build_bedrock_system(context, language)
     tools = ai_coach._anthropic_tools_for_call(user_id)
     convo = prompt_builder.build_anthropic_messages(history, question)
-    max_tokens = min(_COACH_MAX_TOKENS, BEDROCK_MAX_TOKENS)
+    max_tokens = ai_coach.coach_output_tokens(BEDROCK_MAX_TOKENS)
     history_len = max(0, len(convo) - 1)
     request_id = ai_usage.current_request_id()
 
@@ -315,6 +314,27 @@ def _stream_bedrock(user_id, question, context, history, language,
                 # A decline is an answer: never a fallback to another model.
                 current_app.logger.warning("[COACH][stream] model refusal")
                 yield _bedrock_work_error(parts, tools_ran)
+                return
+            if getattr(final, "stop_reason", None) in ai_coach.MAX_TOKENS_STOPS:
+                # Output ceiling (F-RB-01): the buffered round is settled like
+                # the blocking path — shortened with a truthful marker or the
+                # existing error frame. Never a fallback model, never a
+                # continuation, and a cut tool_use block is never dispatched.
+                bounded = ai_coach.bounded_coach_reply(
+                    user_id, language, "".join(buffered),
+                    tool_call_cut=bool(_tool_use_names(final)),
+                    tool_round=tool_round)
+                if bounded is None:
+                    yield _bedrock_work_error(parts, tools_ran)
+                    return
+                if not parts or isinstance(bounded, DisplayOnlyReply):
+                    yield from _emit_text(bounded, provider="bedrock", usage=usage)
+                    return
+                # Earlier rounds already streamed text: append, so the
+                # persisted reply is everything the user saw.
+                yield from _flush_buffered(_chunks(bounded), parts)
+                yield {"type": "done", "text": "".join(parts), "usage": usage,
+                       "provider": "bedrock"}
                 return
             if getattr(final, "stop_reason", None) != "tool_use":
                 provider_text = "".join(buffered)

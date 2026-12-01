@@ -194,6 +194,7 @@ def _today_workout_totals(user_id):
 
 def _begin_coach_turn(user_message="", history=None, user_id=None):
     g._coach_staged_ids = set()
+    coach_confirmation.reset_turn_evidence()
     # PR3: the plan-mutation budget is per turn, and "a turn" is defined here so
     # the blocking and streaming paths cannot drift into two different answers.
     # PR4: confirmation intent is derived from the raw current user turn.
@@ -282,9 +283,14 @@ def _tool_fetch_nutrition_and_stage_log(user_id, food_query):
     _cleanup_stale_pending(user_id)
     # Cleanup can roll back on a storage failure; reacquire the original fence.
     authority = ai_consent.fence_active(user_id)
+    if coach_confirmation.bound_log_blocks_staging(user_id):
+        db.session.rollback()
+        return json.dumps(coach_confirmation.staging_refusal_payload(), ensure_ascii=False)
     stored_payload = fatsecret_boundary.attest("pending-meal", user_id, payload)
     if authority is not None:
         stored_payload[ai_consent.PAYLOAD_AUTHORITY_KEY] = authority.to_context()
+    if not _stage_in_live_conversation(user_id, stored_payload):
+        return json.dumps(coach_confirmation.staging_refusal_payload(), ensure_ascii=False)
     PendingAction.query.filter_by(user_id=user_id, action_type="log_meal").delete()
     staged_row = PendingAction(user_id=user_id, action_type="log_meal", payload=stored_payload)
     db.session.add(staged_row)
@@ -302,8 +308,33 @@ def _tool_fetch_nutrition_and_stage_log(user_id, food_query):
     }), ensure_ascii=False)
 
 
+def _stamp_conversation(stored_payload):
+    """Bind a staged log to its origin conversation + authority generation
+    (#547 FD-5, contract §7). Readers drop the key (``_fence_pending_log``)."""
+    from app.services import coach_conversation_scope
+    stamp = coach_conversation_scope.stamp()
+    if stamp is not None:
+        stored_payload[coach_conversation_scope.PAYLOAD_KEY] = stamp
+
+
+def _stage_in_live_conversation(user_id, payload):
+    """Publish staged work only while its origin still exists."""
+    from app.services import coach_conversation_scope
+    from app.services.plan_owner_lock import lock_plan_owner
+    binding = coach_conversation_scope.current()
+    if binding is not None:
+        lock_plan_owner(user_id)
+        if not coach_conversation_scope.conversation_exists(user_id, binding.conversation_id):
+            db.session.rollback()
+            return False
+    _stamp_conversation(payload)
+    return True
+
+
 def _fence_pending_log(user_id, payload):
+    from app.services import coach_conversation_scope
     data = dict(payload or {})
+    data.pop(coach_conversation_scope.PAYLOAD_KEY, None)
     context = data.pop(ai_consent.PAYLOAD_AUTHORITY_KEY, None)
     if context is not None:
         authority = ai_consent.OperationAuthority.from_context(user_id, context)
@@ -324,6 +355,8 @@ def _tool_confirm_and_commit_meal_log(user_id):
                .filter_by(user_id=user_id, action_type="log_meal")
                .order_by(PendingAction.created_at.desc())
                .first())
+    if pending is not None and not coach_confirmation.log_pending_actionable(user_id, pending):
+        pending = None  # bound to another conversation or stale (#547 FD-5)
     if not pending:
         # 'evet' dendi ama ortada bekleyen yemek yok → güvenli hata yönetimi.
         return json.dumps({
@@ -452,9 +485,14 @@ def _tool_stage_workout_log(user_id, exercise_name, sets, reps, weight_kg):
     _cleanup_stale_pending(user_id)
     # Cleanup can roll back on a storage failure; reacquire the original fence.
     authority = ai_consent.fence_active(user_id)
+    if coach_confirmation.bound_log_blocks_staging(user_id):
+        db.session.rollback()
+        return json.dumps(coach_confirmation.staging_refusal_payload(), ensure_ascii=False)
     stored_payload = dict(payload)
     if authority is not None:
         stored_payload[ai_consent.PAYLOAD_AUTHORITY_KEY] = authority.to_context()
+    if not _stage_in_live_conversation(user_id, stored_payload):
+        return json.dumps(coach_confirmation.staging_refusal_payload(), ensure_ascii=False)
     PendingAction.query.filter_by(user_id=user_id, action_type="log_workout").delete()
     staged_row = PendingAction(user_id=user_id, action_type="log_workout", payload=stored_payload)
     db.session.add(staged_row)
@@ -474,6 +512,8 @@ def _tool_confirm_and_commit_workout_log(user_id):
                .filter_by(user_id=user_id, action_type="log_workout")
                .order_by(PendingAction.created_at.desc())
                .first())
+    if pending is not None and not coach_confirmation.log_pending_actionable(user_id, pending):
+        pending = None  # bound to another conversation or stale (#547 FD-5)
     if not pending:
         return json.dumps({
             "status": "no_pending",
@@ -535,6 +575,10 @@ def _tool_cancel_pending_log(user_id):
                .filter_by(user_id=user_id)
                .order_by(PendingAction.created_at.desc(), PendingAction.id.desc())
                .first())
+    if pending is not None and not coach_confirmation.log_pending_actionable(user_id, pending):
+        # Another conversation's staged log is never cancelled from here; a
+        # stale one was already deleted by the fence.
+        return json.dumps({"status": "cancelled", "removed": 0}, ensure_ascii=False)
     if not pending:
         return json.dumps({"status": "cancelled", "removed": 0}, ensure_ascii=False)
     ai_consent.fence_active(user_id)
@@ -1047,6 +1091,15 @@ def _openai_tools_for_call(user_id=None):
 
 
 def _dispatch_coach_tool(user_id, name, arguments_json):
+    """Dispatch one tool and record its structured outcome for this turn's
+    reply guard (domain + status only; F-RB-02). Exceptions propagate
+    unrecorded, exactly as before."""
+    out = _dispatch_coach_tool_unrecorded(user_id, name, arguments_json)
+    coach_confirmation.note_tool_outcome(name, _tool_payload(out))
+    return out
+
+
+def _dispatch_coach_tool_unrecorded(user_id, name, arguments_json):
     """LLM'in istediği aracı sunucu tarafında çalıştır. user_id ASLA LLM'den
     gelmez — güvenlik için current_user'dan enjekte edilir. JSON string döndürür."""
     _assert_principal(user_id)
@@ -1374,6 +1427,8 @@ def _run_coach_conversation_openai(user_id, question, context, history,
         language, context, history, question,
         adaptive_plan_context=_adaptive_plan_context_enabled(),
         plan_mutation_tools=coach_plan_tools.plan_mutation_tools_enabled())
+    # Server-owned turn facts right after the static prompt (F-RB-01/04).
+    messages.insert(1, {"role": "system", "content": _coach_server_section(language)})
 
     # History sits between the leading system message(s) and the question; it
     # is the only part the input budget may drop (oldest first).
@@ -1392,7 +1447,7 @@ def _run_coach_conversation_openai(user_id, question, context, history,
                 messages=messages,
                 tools=_openai_tools_for_call(user_id),
                 tool_choice="auto",
-                max_tokens=700,
+                max_tokens=coach_output_tokens(),
                 temperature=0.6,
             )
             with ai_provider_call.admit(
@@ -1426,6 +1481,13 @@ def _run_coach_conversation_openai(user_id, question, context, history,
             break
         msg = resp.choices[0].message
         tool_calls = msg.tool_calls or []
+
+        if getattr(resp.choices[0], "finish_reason", None) in MAX_TOKENS_STOPS:
+            # Output ceiling: settle truthfully; a cut tool call never runs.
+            bounded = bounded_coach_reply(
+                user_id, language, msg.content or "",
+                tool_call_cut=bool(tool_calls), tool_round=tool_round)
+            return bounded if bounded is not None else _coach_tool_fallback(language)
 
         if not tool_calls:
             final_text = coach_confirmation.grounded_provider_reply(
@@ -1468,13 +1530,120 @@ def _adaptive_plan_context_enabled():
                 and current_app.config.get("AI_ADAPTIVE_PLAN_CONTEXT", False))
 
 
+def _coach_server_section(language="tr"):
+    """Server-owned turn facts placed BETWEEN the static Coach prompt and the
+    [KULLANICI VERİSİ] block: reply-length guidance (F-RB-01) and the
+    authoritative app day (F-RB-04). Neither is user data, so neither sits
+    inside the user-data fence; both are built per call (no model call)."""
+    from app.prompts.coach_output import coach_output_guidance
+    from app.services.context_builder import app_clock_context
+    return coach_output_guidance() + "\n\n" + app_clock_context(language)
+
+
+def _with_server_section(system, language):
+    section = _coach_server_section(language)
+    if isinstance(system, list):
+        # Prompt cache ON: the static prompt keeps its breakpoint; the
+        # per-day section goes right after it, before the user-data block.
+        return [system[0], {"type": "text", "text": section}, *system[1:]]
+    marker = "\n\n[KULLANICI VERİSİ]\n"
+    head, found, tail = system.partition(marker)
+    return head + "\n\n" + section + (found + tail if found else "")
+
+
 def _build_bedrock_system(context, language="tr"):
     """Bedrock `system` parametresi (mantık: prompt_builder.build_bedrock_system).
     Modül-global BEDROCK_PROMPT_CACHE çağrı anında okunur — testler patch'ler."""
-    return prompt_builder.build_bedrock_system(
+    system = prompt_builder.build_bedrock_system(
         context, language, prompt_cache=BEDROCK_PROMPT_CACHE,
         adaptive_plan_context=_adaptive_plan_context_enabled(),
         plan_mutation_tools=coach_plan_tools.plan_mutation_tools_enabled())
+    return _with_server_section(system, language)
+
+
+def coach_output_tokens(cap=None):
+    """The Coach tool-loop max_tokens: the feature's output budget (2048,
+    thinking included), capped by the transport's own limit when given. The
+    call sites never request more than the budget, so an env-lowered budget
+    lowers the request instead of being refused at admission."""
+    budget = ai_input_budget.OUTPUT_BUDGETS["coach"]
+    return budget if cap is None else min(budget, cap)
+
+
+# ── Truthful max_tokens handling (F-RB-01, #547 FD-4) ────────────────────────
+#
+# A round that stops at the output ceiling is never continued, retried or sent
+# to another model (it was billed; a second call is a new uncontrolled
+# attempt). It ends the turn in exactly one of two ways:
+#   * SHORTENED — the text cut back to its last complete sentence/line is
+#     coherent and still most of the answer, passes the same grounding guard
+#     as any reply, and is published with a localized truthful marker;
+#   * INCOMPLETE — anything else (a cut tool call, no usable text, an open
+#     code fence, too little left): the existing soft-error fallback, which
+#     keeps committed-mutation / pending-proposal truth and the allowance
+#     release unchanged.
+# Partial tool JSON is never dispatched or published.
+
+MAX_TOKENS_STOPS = frozenset({"max_tokens", "length"})
+_SHORTENED_MIN_LETTERS = 40
+_SHORTENED_MIN_SHARE = 0.5
+_SENTENCE_END_RE = re.compile(r"[.!?…][\"')\]*_]*(?=\s|$)")
+
+
+def complete_prefix(text):
+    """The longest prefix of ``text`` that ends at a complete sentence or line.
+
+    Trailing lead-ins that announce content which was cut (a line ending in a
+    colon, a heading, an empty bullet) are dropped too; an unbalanced code
+    fence makes the whole text unusable.
+    """
+    stripped = (text or "").rstrip()
+    cut = 0
+    for match in _SENTENCE_END_RE.finditer(stripped):
+        cut = match.end()
+    newline = stripped.rfind("\n")
+    if newline > cut:
+        cut = newline
+    lines = stripped[:cut].rstrip().split("\n")
+    while lines and (lines[-1].rstrip().endswith(":")
+                     or lines[-1].lstrip().startswith("#")
+                     or lines[-1].strip() in ("", "-", "*", "•")
+                     or re.fullmatch(r"\s*(?:[-*•]|\d+[.)])\s*", lines[-1])):
+        lines.pop()
+    kept = "\n".join(lines).rstrip()
+    if kept.count("```") % 2:
+        return ""
+    return kept
+
+
+def _letters(text):
+    return sum(1 for char in text or "" if char.isalpha())
+
+
+def bounded_coach_reply(user_id, language, text, *, tool_call_cut=False,
+                        tool_round=None):
+    """Settle a round that hit the output ceiling. ``None`` = INCOMPLETE."""
+    kept = "" if tool_call_cut else complete_prefix(text)
+    letters = _letters(kept)
+    useful = (letters >= _SHORTENED_MIN_LETTERS
+              and letters >= _SHORTENED_MIN_SHARE * max(1, _letters(text)))
+    outcome = "incomplete"
+    reply = None
+    if useful:
+        grounded, kind = coach_confirmation.ground_provider_reply(
+            user_id, language, kept)
+        if kind == coach_confirmation.REPLY_SERVER:
+            # The guard replaced the text with server-owned copy: that copy
+            # is complete on its own and carries no shortening marker.
+            outcome, reply = "server_copy", grounded
+        elif kind != coach_confirmation.REPLY_REJECTED:
+            from app.i18n import t
+            outcome = "shortened"
+            reply = grounded + "\n\n" + t("coach.reply_shortened", locale=language)
+    current_app.logger.warning(
+        "[COACH] output ceiling reached outcome=%s tool_round=%s tool_call_cut=%s",
+        outcome, tool_round, bool(tool_call_cut))
+    return reply
 
 
 def _anthropic_tools_for_call(user_id=None):
@@ -1496,6 +1665,11 @@ def _tool_payload(raw):
     except (TypeError, ValueError):
         return None
     return payload if isinstance(payload, dict) else None
+
+
+def _has_tool_use(resp):
+    return any(getattr(block, "type", None) == "tool_use"
+               for block in getattr(resp, "content", None) or [])
 
 
 def _first_text_block(resp):
@@ -1520,7 +1694,7 @@ def _run_coach_conversation_bedrock(user_id, question, context, history,
     system = _build_bedrock_system(context, language)
     tools = _anthropic_tools_for_call(user_id)
     convo = prompt_builder.build_anthropic_messages(history, question)
-    max_tokens = min(700, BEDROCK_MAX_TOKENS)
+    max_tokens = coach_output_tokens(BEDROCK_MAX_TOKENS)
     model = model or ai_model_policy.heavy_model()
     # Everything before the current question is droppable history.
     history_len = max(0, len(convo) - 1)
@@ -1556,6 +1730,13 @@ def _run_coach_conversation_bedrock(user_id, question, context, history,
                 # A decline is an answer: no other model is asked the same turn.
                 current_app.logger.warning("[COACH][Bedrock] model refusal")
                 return _coach_tool_fallback(language, "error")
+            if getattr(resp, "stop_reason", None) in MAX_TOKENS_STOPS:
+                # Output ceiling (billed): never a fallback model, never a
+                # continuation; a cut tool_use block is never dispatched.
+                bounded = bounded_coach_reply(
+                    user_id, language, _first_text_block(resp),
+                    tool_call_cut=_has_tool_use(resp), tool_round=tool_round)
+                return bounded if bounded is not None else _coach_tool_fallback(language)
             if getattr(resp, "stop_reason", None) != "tool_use":
                 text = _first_text_block(resp)
                 if text:

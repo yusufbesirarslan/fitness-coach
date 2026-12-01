@@ -263,6 +263,13 @@ def test_enabled_startup_exposes_only_approved_mobile_routes(monkeypatch):
             # Adaptive Coach B2: deterministic Confirm/Cancel of the one
             # pending plan change. No model, no allowance; same gate/envelope.
             ("/api/v1/coach/plan-confirmation", ("POST",)),
+            # Coach conversations Phase 1: list/new/open/delete of the owner's
+            # own conversations; default-OFF FITX_COACH_CONVERSATIONS_ENABLED
+            # (404 before auth while OFF), registered unconditionally.
+            ("/api/v1/coach/conversations", ("GET",)),
+            ("/api/v1/coach/conversations", ("POST",)),
+            ("/api/v1/coach/conversations/<conversation_id>/open", ("POST",)),
+            ("/api/v1/coach/conversations/<conversation_id>", ("DELETE",)),
             # Sprint 12 PR3. Canonical Today read; on this blueprint so it cannot
             # become an ungated parallel mobile surface.
             ("/api/v1/today", ("GET",)),

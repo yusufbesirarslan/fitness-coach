@@ -124,8 +124,20 @@ _INPUT_DEFAULTS = {
 # Output (max_tokens) ceiling per call, the largest value any call site of the
 # feature requests today. A call asking for more is refused, not clamped: that
 # is a code change that must also move the documented dollar bound.
+#
+# coach: 2048 (#547 FD-4 / F-RB-01, was 700). It is a CEILING for one Coach
+# tool-loop round, thinking included (Sonnet 5.5 "between_tools" thinking
+# tokens count against max_tokens), never a target length: the prompt asks for
+# concise answers and a reply that still reaches the ceiling is handled
+# truthfully by ai_coach.bounded_coach_reply (no continuation, no retry). 700
+# made grounded answers stop mid-answer in the round after a plan-read tool.
+# The Coach tool loops request exactly OUTPUT_BUDGETS["coach"] (capped by
+# BEDROCK_MAX_TOKENS), so AI_OUTPUT_BUDGET_COACH=700 restores the old ceiling
+# without a code change. The one-shot Coach plan comment (700) and check-in
+# feedback (400) keep their own smaller requests.
+COACH_OUTPUT_HARD_CAP = 2048
 _OUTPUT_DEFAULTS = {
-    "coach": 700,
+    "coach": COACH_OUTPUT_HARD_CAP,
     "coach_weekly_review": 520,
     "training_plan": 7000,
     "nutrition_plan": 2000,
@@ -147,6 +159,7 @@ INPUT_BUDGETS = {
 OUTPUT_BUDGETS = {
     f: _env_positive(f"AI_OUTPUT_BUDGET_{f.upper()}", d) for f, d in _OUTPUT_DEFAULTS.items()
 }
+OUTPUT_BUDGETS["coach"] = min(OUTPUT_BUDGETS["coach"], COACH_OUTPUT_HARD_CAP)
 IMAGE_LIMITS = {f: _IMAGE_LIMITS.get(f, 0) for f in FEATURES}
 # Scanned-PDF pages sent to OCR per menu upload (each page is one menu_ocr call).
 MENU_OCR_MAX_PAGES = _env_positive("AI_MENU_OCR_MAX_PAGES", 5)

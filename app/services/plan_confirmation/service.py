@@ -60,6 +60,17 @@ def has_pending(user_id):
         user_id=user_id, status=STATUS_PENDING).first() is not None
 
 
+def pending_public_id(user_id, command_type):
+    """The public id of the owner's PENDING proposal of ``command_type``, else
+    ``None``. Narrow like ``has_pending``: a plan domain may find ITS OWN
+    pending quote to retire it, never read another domain's proposal."""
+    if type(user_id) is not int or user_id <= 0 or not isinstance(command_type, str):
+        return None
+    row = db.session.query(TrainingPlanConfirmationProposal.public_id).filter_by(
+        user_id=user_id, status=STATUS_PENDING, command_type=command_type).first()
+    return None if row is None else row[0]
+
+
 def lock_proposal(user_id, public_id):
     """Owner-scoped ``SELECT … FOR UPDATE`` of one proposal by public id.
 
@@ -135,16 +146,43 @@ def create_or_reuse_pending(
             # ... and the capability authorities it was proposed under (#533).
             command_payload[ai_consent.PAYLOAD_CAPABILITY_KEY] = [
                 authority.to_context() for authority in capabilities]
+    from app.services import coach_conversation_scope
+    from app.services.plan_owner_lock import lock_plan_owner
+    lock_plan_owner(user_id)
+    binding = coach_conversation_scope.stamp()
+    if binding is not None:
+        if binding["conversation"] is not None:
+            if not coach_conversation_scope.conversation_exists(user_id, binding["conversation"]):
+                db.session.rollback()
+                raise PendingConfirmationConflict("the origin conversation was deleted")
+        # Coach conversations Phase 1: the conversation that proposed it.
+        command_payload[coach_conversation_scope.PAYLOAD_KEY] = binding
 
+    reconciled = None
     existing = get_pending(user_id)
+    if existing is not None:
+        verdict = binding_verdict(user_id, existing)
+        if verdict == coach_conversation_scope.STALE:
+            # Never actionable (deleted origin, older D1 generation, unbound
+            # while enforced): retired in this transaction, then replaced.
+            existing = lock_proposal(user_id, existing.public_id)
+            if existing is not None and existing.status == STATUS_PENDING:
+                if _retire_locked(user_id, existing):
+                    reconciled = existing
+                db.session.flush()
+            existing = None
+        elif verdict == coach_conversation_scope.OTHER:
+            coach_conversation_scope.elsewhere(
+                user_id, (existing.command_payload or {}).get(
+                    coach_conversation_scope.PAYLOAD_KEY), pending_domain(existing))
+            db.session.rollback()
+            raise PendingConfirmationConflict("a pending plan confirmation exists")
     if existing is not None:
         if _same_intent(existing, lineage_id, mutation_version,
                         snapshot_fingerprint, command_fingerprint):
-            if operation is not None:
-                db.session.rollback()  # release the fence's owner lock
+            db.session.rollback()  # release the fence's owner lock
             return existing, True
-        if operation is not None:
-            db.session.rollback()
+        db.session.rollback()
         raise PendingConfirmationConflict("a pending plan confirmation exists")
 
     row = TrainingPlanConfirmationProposal(
@@ -166,14 +204,17 @@ def create_or_reuse_pending(
     except IntegrityError:
         db.session.rollback()
         raced = get_pending(user_id)
-        if raced is not None and _same_intent(
+        if (raced is not None and binding_verdict(user_id, raced) == coach_conversation_scope.CURRENT
+                and _same_intent(
                 raced, lineage_id, mutation_version, snapshot_fingerprint,
-                command_fingerprint):
+                command_fingerprint)):
             return raced, True
         if raced is not None:
             raise PendingConfirmationConflict(
                 "a pending plan confirmation exists") from None
         raise
+    if reconciled is not None:
+        emit_training_confirmation(user_id, reconciled)
     _analytics_training_proposal(user_id, "axis_v2_coach_change_proposed", row)
     return row, False
 
@@ -189,6 +230,52 @@ def _analytics_training_proposal(user_id, name, row):
         return
     from app.services.product_analytics.emit import emit_authoritative
     emit_authoritative(user_id, name, f"plan_confirmation:{row.public_id}", {"domain": "training"})
+
+
+def stored_generation(row):
+    """The proposing operation's D1 generation (``None`` when absent)."""
+    from app.services import ai_consent
+    payload = row.command_payload if isinstance(row.command_payload, dict) else {}
+    authority = payload.get(ai_consent.PAYLOAD_AUTHORITY_KEY)
+    generation = authority.get("generation") if isinstance(authority, dict) else None
+    return generation if type(generation) is int else None
+
+
+def binding_verdict(user_id, row):
+    """Coach conversations Phase 1 verdict (current/other/stale) for ``row``."""
+    from app.services import coach_conversation_scope
+    payload = row.command_payload if isinstance(row.command_payload, dict) else {}
+    stamp = payload.get(coach_conversation_scope.PAYLOAD_KEY)
+    generation = stored_generation(row)
+    if (stamp is None and row.command_type == NUTRITION_COMMAND
+            and not coach_conversation_scope.enforced()):
+        from app.services.nutrition_plan_mutation import service
+        generation = service.legacy_quote_generation(user_id, row)
+    return coach_conversation_scope.verdict(user_id, stamp, stored_generation=generation)
+
+
+def pending_binding(user_id, command_type):
+    """``(verdict, stored stamp)`` of the owner's PENDING proposal of
+    ``command_type``, else ``None``. A binding fact only: never the row or its
+    content (the proposal stays readable only inside the Coach turn)."""
+    if type(user_id) is not int or user_id <= 0 or not isinstance(command_type, str):
+        return None
+    from app.services import coach_conversation_scope
+    row = TrainingPlanConfirmationProposal.query.filter_by(
+        user_id=user_id, status=STATUS_PENDING, command_type=command_type).first()
+    if row is None:
+        return None
+    payload = row.command_payload if isinstance(row.command_payload, dict) else {}
+    return binding_verdict(user_id, row), payload.get(coach_conversation_scope.PAYLOAD_KEY)
+
+
+#: ``nutrition_plan_mutation.service.COMMAND`` (kept literal: this package
+#: never imports a plan domain; pinned by the conversation tests).
+NUTRITION_COMMAND = "nutrition_plan_edit"
+
+
+def pending_domain(row):
+    return "nutrition_plan" if row.command_type == NUTRITION_COMMAND else "training_plan"
 
 
 def cancel_pending(user_id):
@@ -243,19 +330,39 @@ def mark_applied(user_id, public_id):
         .filter_by(user_id=user_id, public_id=public_id)
         .one_or_none()
     )
-    _analytics_training_proposal(user_id, "axis_v2_coach_change_confirmed", row)
+    emit_training_confirmation(user_id, row)
     return row
 
 
+def emit_training_confirmation(user_id, row):
+    _analytics_training_proposal(user_id, "axis_v2_coach_change_confirmed", row)
+
+
+def _retire_locked(user_id, row):
+    if row.command_type == NUTRITION_COMMAND:
+        from app.services.nutrition_plan_mutation import service
+        service.retire_locked_quote(user_id, row)
+        return False
+    from app.services.coach_plan_tools.executor import committed_training_confirmation
+    committed = committed_training_confirmation(user_id, row)
+    row.status = STATUS_APPLIED if committed else STATUS_STALE
+    row.resolved_at = datetime.utcnow()
+    return committed
+
+
 def mark_stale(user_id, public_id):
-    """The stored proposal no longer matches canonical plan state."""
-    pending = get_pending(user_id)
-    if pending is None or pending.public_id != public_id:
+    """Retire the exact pending proposal and any paired Nutrition operation."""
+    from app.services.plan_owner_lock import lock_plan_owner
+    lock_plan_owner(user_id)
+    pending = lock_proposal(user_id, public_id)
+    if pending is None or pending.status != STATUS_PENDING:
+        db.session.rollback()
         return None
-    pending.status = STATUS_STALE
-    pending.resolved_at = datetime.utcnow()
+    reconciled = _retire_locked(user_id, pending)
     db.session.commit()
     _settle()
+    if reconciled:
+        emit_training_confirmation(user_id, pending)
     return pending
 
 

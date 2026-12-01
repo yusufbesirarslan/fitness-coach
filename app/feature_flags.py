@@ -752,6 +752,86 @@ ROLLOUT_FLAGS = (
         decision=DECISION_ENABLE,
     ),
     FeatureFlag(
+        key="FITX_COACH_CONVERSATIONS_ENABLED",
+        capability=(
+            "Coach conversations Phase 1 (#547 c7303802308): native "
+            "list/new/open/delete of the owner's Coach conversations "
+            "(GET/POST /api/v1/coach/conversations, POST .../<id>/open, "
+            "DELETE .../<id>), optional conversation_id on send/history/"
+            "plan-confirmation, and conversation-bound pending changes "
+            "(a change proposed in one chat never executes or prompts in "
+            "another; unbound legacy pending is retired). Zero model calls. "
+            "OFF: management routes answer 404 COACH_CONVERSATIONS_UNAVAILABLE. "
+            "A send with conversation_id returns legacy 400 COACH_INVALID_REQUEST. "
+            "Grants no AI authority."),
+        owner=_OWNER,
+        default=False,
+        depends_on=("MOBILE_AUTH_ENABLED",),
+        observability=(
+            "mobile_coach event=conversations_* error_type=... request_id=... "
+            "(PII-free; never titles, text or ids) plus mobile_api SLIs."),
+        prerequisites=(
+            "MOBILE_AUTH_ENABLED=1",
+            "a reviewed native client of contract "
+            "docs/COACH_CONVERSATIONS_PHASE1_CONTRACT.md",
+            "synthetic qualification of isolation, delete and pending binding",
+        ),
+        success_signals=(
+            "no cross-account or cross-conversation pending execution",
+            "COACH_CONVERSATION_NOT_FOUND only for deleted/foreign ids",
+        ),
+        abort_signals=(
+            "a pending change executed or prompted in another conversation",
+            "any cross-account conversation fact",
+        ),
+        rollback=(
+            "Set FITX_COACH_CONVERSATIONS_ENABLED=0: routes answer 404, the "
+            "open conversation keeps working for every client. No schema or "
+            "data change; conversations stay stored."),
+        lifecycle=LIFECYCLE_SHIPPED_DARK,
+        review_by="2027-01-15",
+        decision=DECISION_ENABLE,
+    ),
+    FeatureFlag(
+        key="AI_COACH_CONVERSATION_CONTEXT",
+        capability=(
+            "Coach conversations Phase 1 (#547 FD-2/FD-3): replays a bounded "
+            "window (2000 estimated tokens, <=8 messages, whole exchanges) of "
+            "the turn's OWN conversation to the provider, only rows signed "
+            "for conversation context, recorded since the account's last "
+            "revoke/Coach-purpose change and whose capabilities are still "
+            "granted; display-only server copy becomes fixed markers. "
+            "Independent of AI_MEMORY_ENABLED (no summary, no ai.memory). "
+            "INACTIVE SOURCE ONLY: effective activation needs counsel "
+            "confirmation of the existing recent-conversation disclosure."),
+        owner=_OWNER,
+        default=False,
+        depends_on=(),
+        observability=(
+            "Existing [AI-USAGE] prompt token telemetry; the window adds no "
+            "log line with content."),
+        prerequisites=(
+            "counsel confirmation of the Coach r2 'recent conversation' "
+            "disclosure scope and D1/C8/D2 (founder FD-2)",
+            "real-provider retest (FD-10)",
+        ),
+        success_signals=(
+            "clarification follow-ups answered in the same conversation",
+            "prompt token growth within the 2000-token history budget",
+        ),
+        abort_signals=(
+            "any replay across conversations or accounts",
+            "replay of content recorded before a revoke",
+        ),
+        rollback=(
+            "Set AI_COACH_CONVERSATION_CONTEXT=0: turns run with no history "
+            "(the pre-Phase-1 behaviour). Signed context index entries stay "
+            "inert in user metadata."),
+        lifecycle=LIFECYCLE_BLOCKED,
+        review_by="2027-01-15",
+        decision=DECISION_RETAIN_EXPERIMENTAL,
+    ),
+    FeatureFlag(
         key="MOBILE_AUTH_ENABLED",
         capability=(
             "Registers the /api/v1 mobile blueprint and the opaque "

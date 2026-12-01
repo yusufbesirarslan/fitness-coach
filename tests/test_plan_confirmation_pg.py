@@ -260,19 +260,20 @@ def test_cancel_winning_the_proposal_lock_blocks_later_mutation(
     from app.services.coach_plan_tools import executor
 
     cancel_holds_lock = threading.Event()
-    original_confirm_lock = executor.lock_proposal
+    original_owner_lock = executor.lock_plan_owner
     original_cancel_lock = executor.lock_latest_proposal
 
-    def gated_confirm_lock(locked_user_id, public_id):
-        assert cancel_holds_lock.wait(timeout=10)
-        return original_confirm_lock(locked_user_id, public_id)
+    def gated_owner_lock(locked_user_id):
+        if executor.current_confirmation_intent() == executor.CONFIRM:
+            assert cancel_holds_lock.wait(timeout=10)
+        return original_owner_lock(locked_user_id)
 
     def gated_cancel_lock(locked_user_id):
         row = original_cancel_lock(locked_user_id)
         cancel_holds_lock.set()
         return row
 
-    monkeypatch.setattr(executor, "lock_proposal", gated_confirm_lock)
+    monkeypatch.setattr(executor, "lock_plan_owner", gated_owner_lock)
     monkeypatch.setattr(
         executor, "lock_latest_proposal", gated_cancel_lock)
 
@@ -292,20 +293,21 @@ def test_confirm_winning_then_cancel_does_not_claim_plan_unchanged(
 
     confirm_holds_lock = threading.Event()
     original_confirm_lock = executor.lock_proposal
-    original_cancel_lock = executor.lock_latest_proposal
+    original_owner_lock = executor.lock_plan_owner
 
     def gated_confirm_lock(locked_user_id, public_id):
         row = original_confirm_lock(locked_user_id, public_id)
         confirm_holds_lock.set()
         return row
 
-    def gated_cancel_lock(locked_user_id):
-        assert confirm_holds_lock.wait(timeout=10)
-        return original_cancel_lock(locked_user_id)
+    def gated_owner_lock(locked_user_id):
+        if executor.current_confirmation_intent() == executor.CANCEL:
+            assert confirm_holds_lock.wait(timeout=10)
+        return original_owner_lock(locked_user_id)
 
     monkeypatch.setattr(executor, "lock_proposal", gated_confirm_lock)
     monkeypatch.setattr(
-        executor, "lock_latest_proposal", gated_cancel_lock)
+        executor, "lock_plan_owner", gated_owner_lock)
 
     payloads = _confirm_cancel_workers(app, user_id)
     _assert_linearizable_confirm_cancel(app, user_id, payloads)
@@ -340,3 +342,50 @@ def test_cancel_started_after_confirm_completed_reports_applied(pg_confirm_app):
     assert "ayn\u0131 kald\u0131" not in cancel.get("summary", "").lower()
     with app.app_context():
         assert PlanMutationRecord.query.filter_by(user_id=user_id).count() == 1
+
+
+def test_delete_after_canonical_confirm_preserves_applied_proposal_and_event(
+        pg_confirm_app, monkeypatch):
+    from app.extensions import db
+    from app.models import CoachConversation, PlanMutationRecord, TrainingPlanConfirmationProposal
+    from app.observability import assign_request_id
+    from app.services import coach_conversation_scope as scope, coach_conversations, coach_plan_tools
+    from app.services.coach_plan_tools import executor
+    from app.services.plan_confirmation import service as confirmations
+
+    app, owner = pg_confirm_app
+    app.config[scope.FLAG_KEY] = True
+    with app.app_context():
+        conversation = CoachConversation(user_id=owner)
+        db.session.add(conversation)
+        db.session.commit()
+        conversation_id = conversation.id
+        token = coach_conversations.conversation_token(app.config["SECRET_KEY"], owner, conversation_id)
+
+    real_mark_applied = executor.mark_applied
+    events = []
+    monkeypatch.setattr(confirmations, "emit_training_confirmation",
+                        lambda user_id, row: events.append((user_id, row.public_id)))
+
+    def delete_before_bookkeeping(user_id, public_id):
+        with app.app_context():
+            assert PlanMutationRecord.query.filter_by(user_id=owner).count() == 1
+            assert confirmations.get_pending(owner).public_id == public_id
+            coach_conversations.delete(owner, token)
+        return real_mark_applied(user_id, public_id)
+
+    monkeypatch.setattr(executor, "mark_applied", delete_before_bookkeeping)
+    # Exercise canonical ordering independently of the separate D1 fixture.
+    monkeypatch.setattr(executor, "_check_resolution_origin", lambda *_args: None)
+    with scope.scope(scope.ConversationBinding(owner, conversation_id)):
+        _stage_remove(app, owner)
+        with app.test_request_context("/ask", method="POST"):
+            assign_request_id()
+            coach_plan_tools.begin_turn("evet")
+            outcome = coach_plan_tools.execute_plan_tool(owner, coach_plan_tools.CONFIRM_TOOL, {})
+    assert outcome["status"] == "applied"
+    with app.app_context():
+        assert CoachConversation.query.filter_by(id=conversation_id).count() == 0
+        row = TrainingPlanConfirmationProposal.query.filter_by(user_id=owner).one()
+        assert row.status == confirmations.STATUS_APPLIED
+        assert events == [(owner, row.public_id)]

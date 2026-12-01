@@ -316,3 +316,35 @@ In all of these the client keeps its key, as before. Like an admission at that i
 **`Retry-After`.** It is the limiter's own remaining time for the latest exceeded window (`get_window_stats`). If that cannot be read, no header is sent, never the window length.
 
 **Fallback and limits of the change.** The read-only check is advisory: if it cannot run (storage error, limiter disabled), the old counting path answers exactly as before. Under a race, the atomic hit can still refuse after the check passed, and such an attempt is counted. No limit value, key, scope or the global limiter policy changed.
+
+## Coach conversations Phase 1 (#547 c7303802308)
+
+Authoritative contract: [COACH_CONVERSATIONS_PHASE1_CONTRACT.md](COACH_CONVERSATIONS_PHASE1_CONTRACT.md)
+(fixture `tests/fixtures/coach_conversations_phase1_contract.json`). No
+migration: `CoachConversation`/`CoachMessage` reused, one open conversation per
+owner under the owner-row lock.
+
+* **Routes** (`FITX_COACH_CONVERSATIONS_ENABLED`, default OFF → 404
+  `COACH_CONVERSATIONS_UNAVAILABLE` before auth): list / new / open / delete
+  (`app/services/coach_conversations.py`), plus optional `conversation_id` on
+  send, history and plan-confirmation. OFF keeps every legacy answer
+  byte-identical.
+* **Identity**: `conversation_token` = owner-bound keyed digest of the row id
+  (`axisai/mobile-coach/conversation-id/v1`), resolved by owner-scoped lookup;
+  unknown/foreign/deleted = one 404.
+* **Selection**: a named send, and `POST …/<id>/open`, make that conversation
+  the open one before any D1 operation, allowance or model call. The turn's
+  conversation is held in `coach_conversation_scope` for every writer; the
+  reply is written only there (a delete in flight leaves it unsaved, `id: null`).
+* **Pending binding**: proposals (Training + Nutrition), the Nutrition edit
+  operation, `PendingAction` and the clarification record store
+  `_coach_conversation` (`stamp()`); readers apply `verdict()` (generation
+  fence always = N-FTPC-02; conversation check while enforced; legacy unbound
+  → stale). Delete cancels bound durable pending in the same transaction.
+* **Context** (`AI_COACH_CONVERSATION_CONTEXT`, default OFF,
+  `app/services/coach_conversation_context.py`): signed (separate provenance
+  index `_coach_conversation_context_v1`), epoch-checked
+  (`ai_consent.conversation_replay_authority`), capability-checked window of
+  the turn's own conversation; display-only copy replaced by markers.
+* **Fingerprint**: `coach_command(..., conversation)` adds the key only when
+  the request named a conversation.

@@ -439,3 +439,10 @@ See [PD6 API, rollout and rollback](PD6_WEEKLY_CHECKIN_EVALUATION.md).
 [the privacy review packet](product-analytics-v2/PRIVACY_REVIEW_PACKET.md) §8 (counsel, DPA,
 vendor project, network transport, qualification, App Store answers, founder GO).
 Rollback: set it to 0; routes 404 and emitters stop; tables are retained (expand-only).
+
+### Coach conversations Phase 1
+
+`FITX_COACH_CONVERSATIONS_ENABLED=0` and `AI_COACH_CONVERSATION_CONTEXT=0` are
+the defaults. Source-only and synthetic-qualified (#547 c7303802308); no
+production activation is authorized. Rollback = set back to 0 (no schema,
+conversations stay stored). See docs/COACH_CONVERSATIONS_PHASE1_CONTRACT.md.

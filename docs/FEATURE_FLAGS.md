@@ -513,3 +513,21 @@ erasure also runs while OFF when erasure credentials exist.
 Requires `MOBILE_AUTH_ENABLED` and migration `6e25ecb68c09`. See
 [product analytics v2](product-analytics-v2/README.md).
 Owner: @yusufbesirarslan; review by 2026-12-31. Rollback: set the flag to 0.
+
+## Coach conversations Phase 1 (#547 c7303802308)
+
+`FITX_COACH_CONVERSATIONS_ENABLED` defaults OFF and depends on
+`MOBILE_AUTH_ENABLED`. OFF: `GET|POST /api/v1/coach/conversations`,
+`POST .../<id>/open` and `DELETE .../<id>` answer 404
+`COACH_CONVERSATIONS_UNAVAILABLE` before auth; send/history/plan-confirmation
+keep legacy behaviour without Phase 1 parameters. A send with an explicit
+`conversation_id` returns the legacy 400 `COACH_INVALID_REQUEST`. Remembered
+conversation-bound state is unavailable through the legacy paths during
+rollback. ON: conversation list/new/open/delete and conversation-bound pending
+changes (zero model calls).
+
+`AI_COACH_CONVERSATION_CONTEXT` defaults OFF (lifecycle `blocked`): when ON,
+the turn's own conversation is replayed to the provider within the bounded,
+provenance- and consent-epoch-checked window (2000 estimated tokens, ≤8
+messages). Independent of `AI_MEMORY_ENABLED`. Effective activation needs
+counsel confirmation (FD-2). Contract: docs/COACH_CONVERSATIONS_PHASE1_CONTRACT.md.

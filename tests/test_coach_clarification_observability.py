@@ -266,6 +266,13 @@ class _Redis:
         self.ttls.pop(key, None)
         return int(existed)
 
+    def eval(self, script, numkeys, key, expected, *write):
+        if (self.get(key) or "") != expected:
+            return 0
+        if write:
+            return self.setex(key, *write)
+        return self.delete(key)
+
     def getdel(self, key):
         value = self.store.pop(key, None)
         self.ttls.pop(key, None)

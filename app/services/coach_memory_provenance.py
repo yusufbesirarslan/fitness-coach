@@ -8,6 +8,7 @@ Summary envelopes are signed independently and never rendered as client history.
 import hashlib
 import hmac
 import json
+from dataclasses import dataclass
 from functools import wraps
 from flask import current_app
 from app.extensions import db
@@ -29,9 +30,16 @@ class DisplayOnlyReply(str):
 
 def display_only_reply(formatter):
     """Classify raw confirmation copy at its source, including tool followups."""
+    kind = _DISPLAY_KINDS.get(formatter.__name__, "other")
+
     @wraps(formatter)
     def wrapped(*args, **kwargs):
-        return DisplayOnlyReply(formatter(*args, **kwargs))
+        value = formatter(*args, **kwargs)
+        if isinstance(value, DisplayOnlyReply):
+            return value
+        value = DisplayOnlyReply(value)
+        value.display_kind = kind  # conversation-context marker kind only
+        return value
     return wrapped
 
 
@@ -114,3 +122,145 @@ def signed_summary(conversation, text, upto_id):
     if legacy is not None:
         envelope['legacy'] = legacy
     return json.dumps(envelope, ensure_ascii=False)
+
+
+# ── Coach conversations Phase 1: conversation-context provenance ────────────
+# A SEPARATE index from PA06 v2 (left byte-identical for optional memory).
+# Written only while AI_COACH_CONVERSATION_CONTEXT is ON and only for a turn
+# recorded inside a D1 Coach operation. Each entry binds the exact text to its
+# owner, conversation, row, role, kind (user / eligible assistant reply /
+# display-only marker kind), the operation generation and the capabilities the
+# turn used, so replay can enforce the consent epoch and current domain
+# authority. Same bounded size as PA06; an evicted row stays displayable but is
+# never replayed (fails closed).
+CONTEXT_INDEX_KEY = '_coach_conversation_context_v1'
+CONTEXT_INDEX_LIMIT = 200
+_CONTEXT_LABEL = 'axisai/coach-conversation-context/v1'
+
+#: Display-only formatter -> marker kind. Unknown display-only copy is "other".
+_DISPLAY_KINDS = {
+    "_format_plan_proposal": "proposal",
+    "_format_workout_proposal": "proposal",
+    "_format_nutrition_proposal": "proposal",
+    "_format_plan_applied": "applied",
+    "_format_nutrition_applied": "applied",
+    "_confirm_log": "applied",
+    "_format_plan_clarification": "clarification",
+}
+NUTRITION_CLARIFICATION_FIELDS = {
+    "MEAL_NOT_FOUND": "meal",
+    "ITEM_NOT_FOUND": "item",
+    "AMBIGUOUS_ITEM": "item",
+    "QUANTITY_REQUIRED": "quantity",
+}
+NUTRITION_CLARIFICATION_KINDS = {
+    f"nutrition_{operation}_{field}": (operation, field)
+    for operation in ("add", "remove", "replace")
+    for field in set(NUTRITION_CLARIFICATION_FIELDS.values())
+}
+MARKER_KINDS = frozenset({"proposal", "applied", "clarification", "other",
+                          *NUTRITION_CLARIFICATION_KINDS})
+
+
+def display_kind(value):
+    """The marker kind of display-only copy, or ``None`` for ordinary text."""
+    if not isinstance(value, DisplayOnlyReply):
+        return None
+    kind = getattr(value, "display_kind", None)
+    return kind if kind in MARKER_KINDS else "other"
+
+
+def _context_signature(conversation, row_id, role, kind, generation, capabilities, text):
+    secret = current_app.config['SECRET_KEY']
+    if not secret:
+        raise RuntimeError('Coach provenance requires application signing key')
+    if isinstance(secret, str):
+        secret = secret.encode()
+    data = json.dumps([_CONTEXT_LABEL, conversation.user_id, conversation.id, row_id, role,
+                       kind, generation, list(capabilities), text],
+                      ensure_ascii=False, separators=(',', ':')).encode()
+    return hmac.new(secret, data, hashlib.sha256).hexdigest()
+
+
+def _context_index(owner_id):
+    user = db.session.get(User, owner_id)
+    meta = user.user_metadata if user and isinstance(user.user_metadata, dict) else {}
+    index = meta.get(CONTEXT_INDEX_KEY)
+    return dict(index) if isinstance(index, dict) else {}
+
+
+def _bounded(index, limit):
+    return {key: index[key] for key in sorted(
+        (key for key in index if isinstance(key, str) and key.isascii() and key.isdigit() and len(key) <= 20),
+        key=int)[-limit:]}
+
+
+def mark_context(conversation, entries, generation, capabilities):
+    """``entries``: ``[(row, kind)]`` with kind ``user|reply|<marker kind>``.
+
+    Called by ``record_turn`` in its transaction after ids are allocated.
+    """
+    if type(generation) is not int or generation <= 0:
+        return
+    capabilities = sorted({c for c in capabilities if isinstance(c, str) and c})
+    user = db.session.execute(db.select(User).where(User.id == conversation.user_id)
+        .with_for_update().execution_options(populate_existing=True)).scalar_one()
+    index = _context_index(conversation.user_id)
+    for row, kind in entries:
+        index[str(row.id)] = json.dumps([generation, capabilities, kind, _context_signature(
+            conversation, row.id, row.role, kind, generation, capabilities, row.content)],
+            ensure_ascii=True, separators=(',', ':'))
+    meta = dict(user.user_metadata or {})
+    meta[CONTEXT_INDEX_KEY] = _bounded(index, CONTEXT_INDEX_LIMIT)
+    user.user_metadata = meta
+
+
+@dataclass(frozen=True)
+class ContextRow:
+    row: object
+    kind: str
+    generation: int
+    capabilities: tuple
+
+
+def context_rows(conversation, rows):
+    """Rows of ``conversation`` with a valid context signature (others dropped)."""
+    index = _context_index(conversation.user_id)
+    verified = []
+    for row in rows:
+        raw = index.get(str(row.id))
+        try:
+            generation, capabilities, kind, signature = json.loads(raw)
+        except (TypeError, ValueError):
+            continue
+        if (type(generation) is not int or not isinstance(capabilities, list)
+                or not all(isinstance(c, str) for c in capabilities)
+                or not isinstance(kind, str) or not isinstance(signature, str)
+                or not signature.isascii()
+                or row.conversation_id != conversation.id):
+            continue
+        if not hmac.compare_digest(signature, _context_signature(
+                conversation, row.id, row.role, kind, generation, capabilities, row.content)):
+            continue
+        verified.append(ContextRow(row, kind, generation, tuple(capabilities)))
+    return verified
+
+
+def forget_rows(owner_id, row_ids):
+    """Drop both provenance entries of deleted rows (caller holds the owner lock)."""
+    keys = {str(int(row_id)) for row_id in row_ids}
+    if not keys:
+        return
+    user = db.session.execute(db.select(User).where(User.id == owner_id)
+        .with_for_update().execution_options(populate_existing=True)).scalar_one_or_none()
+    if user is None or not isinstance(user.user_metadata, dict):
+        return
+    meta = dict(user.user_metadata)
+    changed = False
+    for key in (INDEX_KEY, CONTEXT_INDEX_KEY):
+        index = meta.get(key)
+        if isinstance(index, dict) and keys & set(index):
+            meta[key] = {k: v for k, v in index.items() if k not in keys}
+            changed = True
+    if changed:
+        user.user_metadata = meta

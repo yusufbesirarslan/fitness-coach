@@ -7,7 +7,7 @@ ambiguous/crashed dispatch is never automatically retried. Cancel preparation
 explicitly to release an interrupted claim. Failed estimation never writes a
 plan, proposal or mutation journal (only bounded operation failure bookkeeping).
 
-Lock order: proposal (resolutions only) -> owner -> operation -> canonical plan.
+Lock order: owner -> proposal -> operation -> canonical plan.
 All full Nutrition replacements already share this owner lock. Prepared and
 training confirmations share the EXISTING one-pending-per-owner table/index.
 """
@@ -20,10 +20,10 @@ import secrets
 
 from app.extensions import db
 from app.models import NutritionPlanEditOperation as Operation, NutritionPlanMutationRecord as Record, TrainingPlanConfirmationProposal as Proposal
-from app.services import ai_consent, nutrition_plan_store as store
+from app.services import ai_consent, coach_conversation_scope as conversation_scope, nutrition_plan_store as store
 from app.services.plan_owner_lock import lock_plan_owner
 from app.services.plan_mutation.context import validate_context
-from app.services.plan_confirmation import has_pending, lock_proposal
+from app.services.plan_confirmation import has_pending, lock_proposal, pending_public_id
 from . import access, estimation
 from .access import Authorities
 from .document import Edit, EditError, finish_edit, parse_snapshot, target_edit
@@ -138,6 +138,62 @@ def _replay(owner, op):
     return _result(op, True)
 
 
+def _stamp_conversation(payload):
+    """Coach conversations Phase 1: record the conversation (and D1
+    generation) of the Coach turn that staged this quote (contract §7).
+    Readers use the proposal row's stamp; the operation's lets a
+    conversation delete cancel an in-flight estimate."""
+    binding = conversation_scope.stamp()
+    if binding is not None:
+        payload[conversation_scope.PAYLOAD_KEY] = binding
+    return payload
+
+
+def _quote_binding(owner, payload):
+    stamped = payload.get(conversation_scope.PAYLOAD_KEY)
+    if stamped is None and not conversation_scope.enforced():
+        # Pre-Phase-1 C1 quotes store their original authority on the operation.
+        return conversation_scope.CURRENT
+    return conversation_scope.verdict(owner, stamped)
+
+
+def legacy_quote_generation(owner, proposal):
+    op = _operation(owner, proposal_public_id=proposal.public_id)
+    if op is None or proposal.command_payload.get("operation_id") != op.public_id:
+        return None
+    context = op.command_payload.get("authorities") or {}
+    coach = context.get("coach") if isinstance(context, dict) else None
+    return coach.get("generation") if isinstance(coach, dict) else None
+
+
+def retire_locked_quote(owner, proposal):
+    """Retire both records while the caller holds the owner and proposal locks."""
+    op = _operation(owner, proposal_public_id=proposal.public_id)
+    if op is not None and op.status == "prepared":
+        op.status = "stale"
+    proposal.status, proposal.resolved_at = "stale", datetime.utcnow()
+
+
+def _retire_unusable_quote(owner, public_id):
+    proposal = lock_proposal(owner, public_id)
+    if proposal is None or proposal.status != "pending":
+        return
+    verdict = _quote_binding(owner, proposal.command_payload)
+    if verdict == conversation_scope.OTHER:
+        return
+    if verdict == conversation_scope.CURRENT:
+        op = _operation(owner, proposal_public_id=proposal.public_id)
+        if op is not None and op.status == "prepared":
+            try:
+                _fence(owner, op)
+                return
+            except ai_consent.ConsentDenied as denied:
+                if denied.status >= 500:
+                    raise
+    retire_locked_quote(owner, proposal)
+    db.session.flush()
+
+
 def prepare_edit(owner, edit, context, *, authorities):
     """Read canonical state, claim key, estimate outside tx, persist one quote.
 
@@ -153,14 +209,30 @@ def prepare_edit(owner, edit, context, *, authorities):
         lock_plan_owner(owner)
         op = _operation(owner, idempotency_key=context.idempotency_key)
         if op is not None:
-            if op.command_fingerprint != fingerprint:
+            if (_quote_binding(owner, op.command_payload) != conversation_scope.CURRENT
+                    or op.command_fingerprint != fingerprint):
                 raise EditError("idempotency_conflict")
             result = _replay(owner, op)
             db.session.rollback()
             return result
         access.fence(owner, authorities)
+        binding = conversation_scope.current()
+        if binding is not None:
+            if not conversation_scope.conversation_exists(owner, binding.conversation_id):
+                raise EditError("proposal_unavailable")
         if _record(owner, context.idempotency_key) is not None:
             raise EditError("idempotency_conflict")
+        pending_quote = pending_public_id(owner, COMMAND)
+        if pending_quote is not None:
+            _retire_unusable_quote(owner, pending_quote)
+        # Recover rows left by earlier proposal-only retirement, under the
+        # same owner lock as normal pair transitions.
+        stranded = _operation(owner, status="prepared")
+        if stranded is not None:
+            paired = lock_proposal(owner, stranded.proposal_public_id)
+            if paired is None or paired.status != "pending":
+                stranded.status = "stale"
+                db.session.flush()
         if has_pending(owner) or Operation.query.filter(
                 Operation.user_id == owner, Operation.status.in_(("estimating", "prepared"))).first():
             raise EditError("pending_change_exists")
@@ -168,9 +240,9 @@ def prepare_edit(owner, edit, context, *, authorities):
         target = target_edit(parse_snapshot(plan.plan_data), edit)
         op = Operation(user_id=owner, idempotency_key=context.idempotency_key,
             command_fingerprint=fingerprint,
-            command_payload={"edit": asdict(edit), "authorities": authorities.to_context(),
-                             "actor": context.actor, "reason": context.reason,
-                             "plan_id": plan.id, "base_lineage_id": plan.lineage_id},
+            command_payload=_stamp_conversation({"edit": asdict(edit), "authorities": authorities.to_context(),
+                                    "actor": context.actor, "reason": context.reason,
+                                    "plan_id": plan.id, "base_lineage_id": plan.lineage_id}),
             plan_lineage_id=plan.lineage_id or secrets.token_urlsafe(32), base_version=plan.mutation_version,
             before_snapshot=plan.plan_data, after_snapshot=plan.plan_data if not target.changed else None,
             status="estimating" if target.changed else "no_op")
@@ -218,6 +290,8 @@ def _publish(owner, public_id, prepared):
         op = _operation(owner, public_id=public_id)
         if op is None or op.status != "estimating":
             raise EditError("proposal_unavailable")
+        if _quote_binding(owner, op.command_payload) != conversation_scope.CURRENT:
+            raise EditError("proposal_unavailable")
         _fence(owner, op)
         plan = _plan(owner)
         if not _bound(plan, op) or prepared.before.raw != op.before_snapshot:
@@ -227,7 +301,7 @@ def _publish(owner, public_id, prepared):
         proposal = Proposal(user_id=owner, plan_lineage_id=op.plan_lineage_id,
             base_mutation_version=op.base_version,
             base_snapshot_fingerprint=prepared.before.digest, command_type=COMMAND,
-            command_payload={"operation_id": op.public_id},
+            command_payload=_stamp_conversation({"operation_id": op.public_id}),
             command_fingerprint=op.command_fingerprint,
             reason_codes=["whole_meal_reestimated", "unchanged_food_estimates_may_change"],
             summary=ESTIMATE_NOTICE, status="pending")
@@ -323,6 +397,7 @@ def check_pending_quote(owner, proposal_id=None):
             return None, False
     operation_id = None
     try:
+        lock_plan_owner(owner)
         proposal = lock_proposal(owner, proposal_id)
         if (proposal is None or proposal.command_type != COMMAND
                 or proposal.status != "pending"):
@@ -334,6 +409,14 @@ def check_pending_quote(owner, proposal_id=None):
                 or proposal.command_payload.get("operation_id") != op.public_id):
             return None, True
         operation_id = op.public_id
+        verdict = _quote_binding(owner, proposal.command_payload)
+        if verdict == conversation_scope.OTHER:
+            return None, True
+        if verdict == conversation_scope.STALE:
+            if proposal.status == "pending":
+                retire_locked_quote(owner, proposal)
+                db.session.commit()
+            return None, True
         _fence(owner, op)
         quote = find_quote(owner, proposal_id)
         return quote, quote is None
@@ -364,10 +447,18 @@ def release_unavailable(owner, proposal_id):
     if db.session.new or db.session.dirty or db.session.deleted:
         raise EditError("transaction_busy")
     try:
+        lock_plan_owner(owner)
         proposal = lock_proposal(owner, proposal_id)
         if proposal is None or proposal.command_type != COMMAND:
             raise EditError("proposal_unavailable")
-        lock_plan_owner(owner)
+        verdict = _quote_binding(owner, proposal.command_payload)
+        if verdict == conversation_scope.OTHER:
+            raise EditError("proposal_unavailable")
+        if verdict == conversation_scope.STALE:
+            if proposal.status == "pending":
+                retire_locked_quote(owner, proposal)
+                db.session.commit()
+            raise EditError("plan_stale")
         op = _operation(owner, public_id=proposal.command_payload.get("operation_id"))
         if op is None or op.proposal_public_id != proposal.public_id:
             raise EditError("proposal_unavailable")
@@ -406,6 +497,7 @@ def resolve_edit(owner, proposal_id, decision):
         raise EditError("invalid_decision")
     operation_id = None
     try:
+        lock_plan_owner(owner)
         proposal = lock_proposal(owner, proposal_id)
         if proposal is None or proposal.command_type != COMMAND:
             raise EditError("proposal_unavailable")
@@ -413,7 +505,15 @@ def resolve_edit(owner, proposal_id, decision):
         if op is None or op.proposal_public_id != proposal.public_id:
             raise EditError("proposal_unavailable")
         operation_id = op.public_id
-        _fence(owner, op)  # locks owner after proposal, before the plan
+        verdict = _quote_binding(owner, proposal.command_payload)
+        if verdict == conversation_scope.OTHER:
+            raise EditError("proposal_unavailable")
+        if verdict == conversation_scope.STALE:
+            if proposal.status == "pending":
+                retire_locked_quote(owner, proposal)
+                db.session.commit()
+            raise EditError("plan_stale")
+        _fence(owner, op)
         if op.status == "applied":
             result = _record_result(_record(owner, op.idempotency_key), _plan(owner), True, op.public_id, proposal.public_id)
             if not result.is_current:
@@ -470,13 +570,12 @@ def _retire_denied(owner, operation_id, proposal_id):
     if ai_consent.current_subject() not in (None, owner):
         return
     try:
-        proposal = lock_proposal(owner, proposal_id)
         lock_plan_owner(owner)
-        op = _operation(owner, public_id=operation_id)
+        proposal = lock_proposal(owner, proposal_id)
         if (proposal is not None and proposal.command_type == COMMAND
-                and op is not None and op.proposal_public_id == proposal.public_id
-                and op.status == "prepared" and proposal.status == "pending"):
-            op.status, proposal.status, proposal.resolved_at = "stale", "stale", datetime.utcnow()
+                and proposal.status == "pending"
+                and proposal.command_payload.get("operation_id") == operation_id):
+            retire_locked_quote(owner, proposal)
         db.session.commit()
     except Exception:
         db.session.rollback()
@@ -491,6 +590,7 @@ def undo_last_change(owner, context, *, authorities):
     try:
         lock_plan_owner(owner)
         access.fence(owner, authorities)
+        conversation_scope.require_live_origin(db.session.connection(), owner)
         prior = _record(owner, context.idempotency_key)
         plan = _plan(owner)
         if prior is not None:

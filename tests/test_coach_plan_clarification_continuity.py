@@ -959,6 +959,13 @@ class _ClarificationRedis:
         self.store.pop(key, None)
         return 1
 
+    def eval(self, script, numkeys, key, expected, *write):
+        if (self.get(key) or "") != expected:
+            return 0
+        if write:
+            return self.setex(key, *write)
+        return self.delete(key)
+
     def getdel(self, key):
         if self.fail:
             raise RuntimeError("redis down")

@@ -163,6 +163,10 @@ def test_mobile_api_publishes_only_approved_domain_contracts(
         # Adaptive Coach B2: deterministic Confirm/Cancel of the one pending
         # plan change the owner's own Coach turn staged (no model/allowance).
         "/api/v1/coach/plan-confirmation",
+        # Coach conversations Phase 1 (default OFF; 404 before auth).
+        "/api/v1/coach/conversations",
+        "/api/v1/coach/conversations/<conversation_id>/open",
+        "/api/v1/coach/conversations/<conversation_id>",
         # LP-11 native account deletion (owner = bearer principal).
         "/api/v1/account",
         "/api/v1/nutrition/diary/today",
@@ -277,6 +281,12 @@ _APPROVED_COACH_PATHS = {
     # typed "yes" runs, under the proposing D1 authority; it composes no
     # Daily-Coach aggregate and has no plan authority of its own.
     "/api/v1/coach/plan-confirmation",
+    # Coach conversations Phase 1 (#547 c7303802308): list/new/open/delete of
+    # the owner's OWN persisted conversations (same CoachConversation memory),
+    # zero model calls, default-OFF flag; not a Daily-Coach aggregate.
+    "/api/v1/coach/conversations",
+    "/api/v1/coach/conversations/<conversation_id>/open",
+    "/api/v1/coach/conversations/<conversation_id>",
 }
 
 # NUTR-PR7: the native Nutrition Plan transport. It projects the saved
