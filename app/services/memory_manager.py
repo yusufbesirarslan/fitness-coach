@@ -71,8 +71,8 @@ def get_or_create_active_conversation(user_id):
             .order_by(CoachConversation.id.asc())
             .first())
     if conv is None:
-        conv = CoachConversation(user_id=user_id)
-        db.session.add(conv)
+        from app.services.coach_conversations import new_conversation
+        conv = new_conversation(user_id)
     db.session.commit()  # kilidi bırak (conv varsa da yeni yaratıldıysa da)
     return conv
 
@@ -125,9 +125,17 @@ def record_turn(conversation, question, answer, usage=None, interrupted=False,
     # D1 (LP21): a turn persisted inside an AI operation is its published
     # result; fenced FIRST (owner lock before any conversation row), so a
     # revoke acknowledged earlier keeps the reply out of the conversation.
-    from app.services import ai_consent
+    from app.services import ai_consent, coach_conversation_scope
+    from app.services.plan_owner_lock import lock_plan_owner
+
+    binding = coach_conversation_scope.current()
+    owner_id = binding.owner if binding is not None else conversation.user_id
     try:
-        ai_consent.fence_active(conversation.user_id)
+        operation = ai_consent.fence_active(owner_id)
+        if binding is not None:
+            if operation is None:
+                lock_plan_owner(owner_id)
+            coach_conversation_scope.require_live_origin(db.session.connection(), owner_id)
     except ai_consent.ConsentDenied:
         db.session.rollback()
         raise
@@ -210,8 +218,11 @@ def record_resolution_note(user_id, text, conversation_id=None):
     if not isinstance(text, str) or not text.strip():
         return None
     from app.services import ai_consent
-    ai_consent.fence_active(user_id)
+    operation = ai_consent.fence_active(user_id)
     if conversation_id is not None:
+        if operation is None:
+            from app.services.plan_owner_lock import lock_plan_owner
+            lock_plan_owner(user_id)
         # Coach conversations Phase 1: the note belongs to the conversation
         # the proposal was made in (it may not be the open one any more).
         conversation = (CoachConversation.query

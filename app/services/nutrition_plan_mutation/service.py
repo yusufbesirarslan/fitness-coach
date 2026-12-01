@@ -592,6 +592,7 @@ def undo_last_change(owner, context, *, authorities):
     try:
         lock_plan_owner(owner)
         access.fence(owner, authorities)
+        conversation_scope.require_live_origin(db.session.connection(), owner)
         prior = _record(owner, context.idempotency_key)
         plan = _plan(owner)
         if prior is not None:

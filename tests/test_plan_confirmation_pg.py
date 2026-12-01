@@ -342,3 +342,50 @@ def test_cancel_started_after_confirm_completed_reports_applied(pg_confirm_app):
     assert "ayn\u0131 kald\u0131" not in cancel.get("summary", "").lower()
     with app.app_context():
         assert PlanMutationRecord.query.filter_by(user_id=user_id).count() == 1
+
+
+def test_delete_after_canonical_confirm_preserves_applied_proposal_and_event(
+        pg_confirm_app, monkeypatch):
+    from app.extensions import db
+    from app.models import CoachConversation, PlanMutationRecord, TrainingPlanConfirmationProposal
+    from app.observability import assign_request_id
+    from app.services import coach_conversation_scope as scope, coach_conversations, coach_plan_tools
+    from app.services.coach_plan_tools import executor
+    from app.services.plan_confirmation import service as confirmations
+
+    app, owner = pg_confirm_app
+    app.config[scope.FLAG_KEY] = True
+    with app.app_context():
+        conversation = CoachConversation(user_id=owner)
+        db.session.add(conversation)
+        db.session.commit()
+        conversation_id = conversation.id
+        token = coach_conversations.conversation_token(app.config["SECRET_KEY"], owner, conversation_id)
+
+    real_mark_applied = executor.mark_applied
+    events = []
+    monkeypatch.setattr(confirmations, "emit_training_confirmation",
+                        lambda user_id, row: events.append((user_id, row.public_id)))
+
+    def delete_before_bookkeeping(user_id, public_id):
+        with app.app_context():
+            assert PlanMutationRecord.query.filter_by(user_id=owner).count() == 1
+            assert confirmations.get_pending(owner).public_id == public_id
+            coach_conversations.delete(owner, token)
+        return real_mark_applied(user_id, public_id)
+
+    monkeypatch.setattr(executor, "mark_applied", delete_before_bookkeeping)
+    # Exercise canonical ordering independently of the separate D1 fixture.
+    monkeypatch.setattr(executor, "_check_resolution_origin", lambda *_args: None)
+    with scope.scope(scope.ConversationBinding(owner, conversation_id)):
+        _stage_remove(app, owner)
+        with app.test_request_context("/ask", method="POST"):
+            assign_request_id()
+            coach_plan_tools.begin_turn("evet")
+            outcome = coach_plan_tools.execute_plan_tool(owner, coach_plan_tools.CONFIRM_TOOL, {})
+    assert outcome["status"] == "applied"
+    with app.app_context():
+        assert CoachConversation.query.filter_by(id=conversation_id).count() == 0
+        row = TrainingPlanConfirmationProposal.query.filter_by(user_id=owner).one()
+        assert row.status == confirmations.STATUS_APPLIED
+        assert events == [(owner, row.public_id)]

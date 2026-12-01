@@ -797,3 +797,16 @@ def test_new_copy_exists_in_both_locales(key):
     for lang in ("en", "tr"):
         with open(f"locales/{lang}.json", encoding="utf-8") as handle:
             assert json.load(handle)[key].strip()
+
+
+@pytest.mark.parametrize(("language", "claim"), [
+    ("en", "I updated your breakfast."),
+    ("tr", "Kahvaltını güncelledim."),
+    ("en", "Your dinner is ready; confirm."),
+    ("tr", "Akşam yemeğini hazırladım, onayla."),
+])
+def test_nutrition_claim_requires_evidence_without_the_word_plan(user, coach_turn, language, claim):
+    coach_turn("How is the meal?")
+    answer, decision = coach_confirmation.ground_provider_reply(user.id, language, claim)
+    assert decision == coach_confirmation.REPLY_REJECTED
+    assert answer != claim

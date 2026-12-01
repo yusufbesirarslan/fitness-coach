@@ -353,6 +353,9 @@ def send_coach_message():
             return _send_authorized_turn(
                 user, question, handoff,
                 conversation=conversation if token is not None else None)
+    except ai_consent.CoachConversationDeleted:
+        db.session.rollback()
+        return _conversation_not_found()
     except ai_consent.ConsentDenied as error:
         db.session.rollback()
         return consent_error_response(error)

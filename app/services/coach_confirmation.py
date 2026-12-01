@@ -328,9 +328,9 @@ def ground_provider_reply(user_id, language, text):
     context = reply_domains(reply)
     plan_topic = _matches(_PLAN_CHANGE_PATTERNS, _normalized(reply))
     for sentence in sentences:
-        if not plan_topic or not _claims_completed_plan_change(sentence):
-            continue
         domains = reply_domains(sentence)
+        if not (plan_topic or domains) or not _claims_completed_plan_change(sentence):
+            continue
         if not domains and len(evidence) == 1 and (not context or context == evidence):
             domains = evidence
         unsupported = _unsupported_completion_domains(domains)
@@ -344,11 +344,11 @@ def ground_provider_reply(user_id, language, text):
         normalized = _normalized(sentence)
         pending_claim = _claims_pending_proposal(sentence)
         offer = _matches(_OFFER_PATTERNS, normalized)
-        if (not plan_topic or not (pending_claim or offer)
+        domains = reply_domains(sentence)
+        if (not (plan_topic or (domains and pending_claim)) or not (pending_claim or offer)
                 or (not pending_claim and _matches(_INFORMATION_REQUEST_PATTERNS, normalized))):
             kept.append(sentence)
             continue
-        domains = reply_domains(sentence)
         if len(domains) == 1 and _pending_in(user_id, domains):
             kept.append(sentence)
             continue
@@ -1233,6 +1233,27 @@ def _authority_holds(user_id, field, claimed):
     return str(stored.get(field) or "") == str(claimed)
 
 
+def _clarification_record_matches(user_id, payload):
+    try:
+        stored = clar_mod.load(user_id)
+    except clar_mod.ClarificationAuthorityUnavailable:
+        return False
+    if not stored or stored.get("reason") != payload.get("reason"):
+        return False
+    change = payload.get("change") or {}
+    if stored["reason"] == "ambiguous_workout":
+        candidates = ", ".join(stored.get("candidate_days") or ())
+        return candidates == payload.get("detail") and (
+            not change.get("exercise") or
+            _normalized(change["exercise"]) == _normalized(stored.get("exercise") or ""))
+    if payload.get("operation") and payload["operation"] != stored.get("operation"):
+        return False
+    if stored["reason"] == "exercise_suggest" and payload.get("detail") != stored.get("suggestion"):
+        return False
+    return all(not change.get(field) or _normalized(str(change[field])) ==
+               _normalized(str(stored.get(field) or "")) for field in ("day", "exercise"))
+
+
 @display_only_reply
 def _format_plan_clarification(payload, language, user_id):
     reason = payload.get("reason") or ""
@@ -1240,6 +1261,9 @@ def _format_plan_clarification(payload, language, user_id):
     day = _day_for_copy(change.get("day") or "", language)
     exercise = change.get("exercise") or ""
     detail = localize_weekday_text(payload.get("detail") or "", language)
+    if (reason in ("missing_prescription", "exercise_suggest", "ambiguous_workout")
+            and not _clarification_record_matches(user_id, payload)):
+        return DisplayOnlyReply(t("coach.plan.clarification_unavailable", locale=language))
     if reason == "missing_prescription":
         label = detail if detail and detail != reason else day
         label = localize_weekday_text(label, language)

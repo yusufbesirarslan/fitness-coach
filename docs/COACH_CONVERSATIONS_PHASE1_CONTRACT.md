@@ -129,8 +129,9 @@ Body keys: `message` (required), `handoff` (optional, unchanged),
   model call.
 * The reply always belongs to the conversation the request named (or the one
   that was open when it started). A switch or a new chat during flight never
-  redirects it. A delete during flight ⇒ reply returned with `id: null`
-  messages (not persisted), never written elsewhere.
+  redirects it. A delete that wins before a physical dispatch refuses that
+  attempt. If a reply is already complete, deletion leaves it unsaved with
+  `id: null` messages and it is never written elsewhere.
 * Error codes unchanged otherwise (`COACH_RATE_LIMITED`, `COACH_COOLING_DOWN`,
   `COACH_QUOTA_EXCEEDED`, `COACH_UNAVAILABLE`, `COACH_REPLY_INCOMPLETE`,
   `COACH_BUSY`, D1 consent envelopes…).

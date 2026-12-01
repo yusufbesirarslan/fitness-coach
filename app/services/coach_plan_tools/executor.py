@@ -1067,6 +1067,12 @@ def _record_matches_proposal(proposal, record):
     )
 
 
+def committed_training_confirmation(user_id, proposal):
+    """Check the immutable canonical journal even if the active plan moved."""
+    record = find_by_key(user_id, confirmation_operation_key(proposal.public_id))
+    return record is not None and _record_matches_proposal(proposal, record)
+
+
 def _resolved_replay_result(proposal, record):
     """Build a replay response from journal evidence without mutation calls."""
     command = decode_command(proposal.command_type, proposal.command_payload)

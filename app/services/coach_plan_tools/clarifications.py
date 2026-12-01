@@ -146,8 +146,7 @@ def remember(user_id, payload):
     if binding is not None:
         # The conversation (and D1 generation) this question was asked in.
         record[coach_conversation_scope.PAYLOAD_KEY] = binding
-    _write(int(user_id), record)
-    return record
+    return record if _write(int(user_id), record) else None
 
 
 def _binding_verdict(user_id, record):
@@ -281,21 +280,21 @@ def _write(user_id, record):
             ttl_before = _redis_ttl(redis_client, user_id)
         except Exception:
             # A failed read cannot establish that this slot is available.
-            return
+            return False
         if previous is not None and _binding_verdict(user_id, previous) == "other":
-            return
+            return False
         try:
             if not redis_client.eval(
                     _COMPARE_AND_WRITE, 1, key, raw or "", _TTL_SECONDS,
                     json.dumps(record, ensure_ascii=False)):
-                return
+                return False
         except Exception:
             _emit_lifecycle(
                 event="rejected", reason="redis_unavailable", record=record,
                 backend="redis", record_present_before=None,
                 record_present_after=None,
                 ttl_before=ttl_before, ttl_after=ttl_before)
-            return
+            return False
         _drop_memory(user_id)
         _mirror_session(record)
         same_lineage = bool(
@@ -310,12 +309,12 @@ def _write(user_id, record):
             record_present_before=previous is not None,
             record_present_after=True, ttl_before=ttl_before,
             ttl_after=_redis_ttl(redis_client, user_id, default=_TTL_SECONDS))
-        return
+        return True
     memory = _memory()
     with _MEMORY_LOCK:
         previous = _fresh(memory.get(user_id)) if memory is not None else None
         if previous is not None and _binding_verdict(user_id, previous) == "other":
-            return
+            return False
         if memory is not None:
             memory[user_id] = record
     _mirror_session(record)
@@ -333,6 +332,7 @@ def _write(user_id, record):
         ttl_after=_TTL_SECONDS,
     )
 
+    return True
 
 def _remaining_ttl(record):
     if not isinstance(record, dict):

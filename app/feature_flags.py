@@ -761,9 +761,9 @@ ROLLOUT_FLAGS = (
             "plan-confirmation, and conversation-bound pending changes "
             "(a change proposed in one chat never executes or prompts in "
             "another; unbound legacy pending is retired). Zero model calls. "
-            "OFF: every new route/parameter answers 404 "
-            "COACH_CONVERSATIONS_UNAVAILABLE and the legacy wire is "
-            "byte-identical. Grants no AI authority."),
+            "OFF: management routes answer 404 COACH_CONVERSATIONS_UNAVAILABLE. "
+            "A send with conversation_id returns legacy 400 COACH_INVALID_REQUEST. "
+            "Grants no AI authority."),
         owner=_OWNER,
         default=False,
         depends_on=("MOBILE_AUTH_ENABLED",),

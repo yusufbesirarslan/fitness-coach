@@ -147,3 +147,37 @@ def test_turn_write_into_a_deleted_conversation_fails_and_writes_nowhere(candida
         db.session.rollback()
         assert CoachMessage.query.filter_by(conversation_id=b_id).count() == 0
         assert CoachMessage.query.filter_by(conversation_id=a_id).count() == 0
+
+
+def test_delete_after_history_snapshot_refuses_at_the_physical_dispatch_fence(candidate):
+    from app.services import coach_conversation_scope as scope
+
+    app, client, calls = candidate
+    headers = _adult(client)
+    owner = _owner(app)
+    _act(client, headers, "coach.conversation", "affirmative_grant", "conv-door-grant")
+    with app.app_context():
+        conversation = CoachConversation(user_id=owner)
+        db.session.add(conversation)
+        db.session.commit()
+        conversation_id = conversation.id
+        token = coach_conversations.conversation_token(app.config["SECRET_KEY"], owner, conversation_id)
+    _record(app, owner, conversation_id, "Prior message", "Prior answer")
+    with app.test_request_context():
+        app.config[scope.FLAG_KEY] = True
+        provider, model = ai.heavy_primary_route()
+        authority = ai_consent.begin_operation(owner, "coach", provider, model)
+        with ai_consent.operation_scope(authority), scope.scope(
+                scope.ConversationBinding(owner, conversation_id, authority.generation)):
+            conversation = db.session.get(CoachConversation, conversation_id)
+            history = coach_conversation_context.build_window(conversation)
+            assert [message["content"] for message in history] == ["Prior message", "Prior answer"]
+            db.session.rollback()
+            payload = {"model": model, "messages": history}
+            with ai_consent.dispatch(owner, "coach", provider, payload, authority.generation):
+                calls.append("synthetic dispatch before delete")
+            coach_conversations.delete(owner, token)
+            with pytest.raises(ai_consent.CoachConversationDeleted):
+                with ai_consent.dispatch(owner, "coach", provider, payload, authority.generation):
+                    calls.append("synthetic dispatch after delete")
+    assert calls == ["synthetic dispatch before delete"]

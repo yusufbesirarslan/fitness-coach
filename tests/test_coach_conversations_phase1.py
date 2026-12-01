@@ -325,7 +325,7 @@ def test_nutrition_clarification_replays_only_bounded_domain_fields(
     a = _new(mobile, headers).get_json()["conversation"]["id"]
 
     def ask_for_quantity(user_id, question):
-        ai_consent._note_capability_use(NUTRITION_PLAN_ACCESS)
+        ai_consent.note_coach_capability_use(NUTRITION_PLAN_ACCESS)
         nutrition.execute(user_id, nutrition.REPLACE_TOOL, {})
         return "The saved meal contains a private item. How much replacement?"
 
@@ -680,3 +680,65 @@ def test_contract_fixture_matches_server_constants():
     from app import feature_flags
     for key in CONTRACT["flags"]["defaults"]:
         assert feature_flags.FLAGS_BY_KEY[key].default is False
+
+
+@pytest.mark.usefixtures("synthetic_ai_layer", "conversations_on")
+def test_delete_then_recreate_cannot_reuse_a_retained_clarification(
+        app, mobile, bearer, provider, alice, monkeypatch):
+    from app.services.coach_plan_tools import clarifications
+
+    headers = bearer(alice)
+    old = _new(mobile, headers).get_json()["conversation"]["id"]
+    old_row = coach_conversations.resolve_id(alice.id, old)
+    monkeypatch.setattr(clarifications, "_redis", lambda: None)
+
+    def cleanup_failed(*_args):
+        raise RuntimeError("synthetic clarification cleanup failure")
+
+    monkeypatch.setattr(clarifications, "drop_if_bound", cleanup_failed)
+    with app.test_request_context(), _turn(alice.id), scope.scope(
+            scope.ConversationBinding(alice.id, old_row, 1)):
+        clarifications.remember(alice.id, {
+            "reason": "missing_sets", "operation": "add_exercise", "request_id": "deleted-origin",
+        })
+    assert mobile.delete(f"{LIST}/{old}", headers=headers).status_code == 204
+    assert clarifications._MEMORY[alice.id]["request_id"] == "deleted-origin"
+    new = _new(mobile, headers).get_json()["conversation"]["id"]
+    assert new != old
+    assert mobile.get(HISTORY + "?conversation_id=" + old, headers=headers).status_code == 404
+    new_row = coach_conversations.resolve_id(alice.id, new)
+    with app.test_request_context(), _turn(alice.id), scope.scope(
+            scope.ConversationBinding(alice.id, new_row, 1)):
+        assert clarifications.consume(alice.id) is None
+    assert alice.id not in clarifications._MEMORY
+
+
+@pytest.mark.parametrize("language", ["en", "tr"])
+def test_other_chat_cannot_publish_an_unstored_clarification(
+        app, make_user, monkeypatch, language):
+    from app.i18n import t
+    from app.services import coach_confirmation
+    from app.services.coach_plan_tools import clarifications
+
+    user = make_user("clarification-slot")
+    a = coach_conversations.new_conversation(user.id)
+    b = coach_conversations.new_conversation(user.id)
+    db.session.commit()
+    monkeypatch.setitem(app.config, scope.FLAG_KEY, True)
+    monkeypatch.setattr(clarifications, "_redis", lambda: None)
+    payload = {"reason": "missing_prescription", "operation": "add_exercise",
+               "day": "Pazartesi", "exercise": "Bench Press"}
+    result = {**payload, "change": {"day": payload["day"], "exercise": payload["exercise"]}}
+    with app.test_request_context(), _turn(user.id), scope.scope(
+            scope.ConversationBinding(user.id, a.id)):
+        assert clarifications.remember(user.id, {**payload, "request_id": "first"}) is not None
+        shown = coach_confirmation._format_plan_clarification(result, language, user.id)
+        assert shown != t("coach.plan.clarification_unavailable", locale=language)
+    with app.test_request_context(), _turn(user.id), scope.scope(
+            scope.ConversationBinding(user.id, b.id)):
+        assert clarifications.remember(user.id, {**payload, "request_id": "second"}) is None
+        refused = coach_confirmation._format_plan_clarification(result, language, user.id)
+        assert refused == t("coach.plan.clarification_unavailable", locale=language)
+    with app.test_request_context(), _turn(user.id), scope.scope(
+            scope.ConversationBinding(user.id, a.id)):
+        assert clarifications.consume(user.id)["request_id"] == "first"

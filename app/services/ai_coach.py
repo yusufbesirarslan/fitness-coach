@@ -324,8 +324,7 @@ def _stage_in_live_conversation(user_id, payload):
     binding = coach_conversation_scope.current()
     if binding is not None:
         lock_plan_owner(user_id)
-        if (not coach_conversation_scope.enforced()
-                or not coach_conversation_scope.conversation_exists(user_id, binding.conversation_id)):
+        if not coach_conversation_scope.conversation_exists(user_id, binding.conversation_id):
             db.session.rollback()
             return False
     _stamp_conversation(payload)

@@ -20,6 +20,7 @@ import base64
 import hashlib
 import hmac
 import re
+import secrets
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -219,13 +220,14 @@ def messages_page(owner_id, conversation_id, before=None, limit=HISTORY_PAGE_SIZ
     """``(rows oldest-first, next_cursor)`` for one owned conversation."""
     from app.services.mobile_coach import message_id
     secret = _secret()
-    query = CoachMessage.query.filter(CoachMessage.conversation_id == conversation_id)
+    query = (CoachMessage.query.join(CoachConversation)
+             .filter(CoachConversation.user_id == owner_id,
+                     CoachMessage.conversation_id == conversation_id))
     if before is not None:
         if not _well_formed(before):
             raise InvalidCursor
         anchor = None
-        for (row_id,) in (db.session.query(CoachMessage.id)
-                          .filter(CoachMessage.conversation_id == conversation_id).all()):
+        for (row_id,) in query.with_entities(CoachMessage.id).all():
             if hmac.compare_digest(message_id(secret, owner_id, row_id), before):
                 anchor = row_id
                 break
@@ -266,6 +268,18 @@ def _set_open(owner_id, conversation_id):
      .update({"archived_at": None}, synchronize_session=False))
 
 
+def new_conversation(owner_id):
+    """Allocate distinct local SQLite identities without altering its schema."""
+    row = CoachConversation(user_id=owner_id)
+    if db.session.get_bind().dialect.name == "sqlite":
+        # SQLite's implicit ROWID can resurrect the last deleted id. Keep
+        # local ids in the positive range that clients can represent exactly.
+        # PostgreSQL continues to use its existing non-reusing sequence.
+        row.id = (1 << 51) | secrets.randbits(51)
+    db.session.add(row)
+    return row
+
+
 def create(owner_id):
     """New chat. ``(conversation_row_id, created)``; reuses an empty open one."""
     try:
@@ -275,8 +289,7 @@ def create(owner_id):
                 conversation_id=current).first():
             db.session.commit()
             return current, False
-        conversation = CoachConversation(user_id=owner_id)
-        db.session.add(conversation)
+        conversation = new_conversation(owner_id)
         db.session.flush()
         _set_open(owner_id, conversation.id)
         row_id = conversation.id
@@ -311,8 +324,7 @@ def open_or_create(owner_id):
         _lock_owner(owner_id)
         current = open_conversation_id(owner_id)
         if current is None:
-            conversation = CoachConversation(user_id=owner_id)
-            db.session.add(conversation)
+            conversation = new_conversation(owner_id)
             db.session.flush()
             current = conversation.id
         db.session.commit()
@@ -333,25 +345,33 @@ def _cancel_bound_pending(owner_id, conversation_id, now):
     """Inside the delete transaction (owner row already locked)."""
     from app.models import (NutritionPlanEditOperation, PendingAction,
                             TrainingPlanConfirmationProposal)
-    cancelled = 0
+    from app.services.plan_confirmation import service as confirmations
+    from app.services.coach_plan_tools.executor import committed_training_confirmation
+
+    reconciled = []
     for row in (TrainingPlanConfirmationProposal.query
                 .filter_by(user_id=owner_id, status="pending")
                 .populate_existing().with_for_update().all()):
         if _bound_to(owner_id, row.command_payload, conversation_id):
-            row.status, row.resolved_at = "cancelled", now
-            cancelled += 1
+            # The canonical journal commits before proposal bookkeeping.
+            # A delete in that gap must retain the already-applied outcome.
+            if (row.command_type != confirmations.NUTRITION_COMMAND
+                    and committed_training_confirmation(owner_id, row)):
+                row.status = confirmations.STATUS_APPLIED
+                reconciled.append(row)
+            else:
+                row.status = confirmations.STATUS_CANCELLED
+            row.resolved_at = now
     for row in (NutritionPlanEditOperation.query
                 .filter(NutritionPlanEditOperation.user_id == owner_id,
                         NutritionPlanEditOperation.status.in_(("estimating", "prepared")))
                 .populate_existing().with_for_update().all()):
         if _bound_to(owner_id, row.command_payload, conversation_id):
             row.status = "cancelled"
-            cancelled += 1
     for row in PendingAction.query.filter_by(user_id=owner_id).all():
         if _bound_to(owner_id, row.payload, conversation_id):
             db.session.delete(row)
-            cancelled += 1
-    return cancelled
+    return reconciled
 
 
 def delete(owner_id, token):
@@ -365,7 +385,7 @@ def delete(owner_id, token):
         row_id = resolve_id(owner_id, token)
         message_ids = [mid for (mid,) in db.session.query(CoachMessage.id)
                        .filter_by(conversation_id=row_id).all()]
-        _cancel_bound_pending(owner_id, row_id, datetime.utcnow())
+        reconciled = _cancel_bound_pending(owner_id, row_id, datetime.utcnow())
         forget_rows(owner_id, message_ids)
         CoachMessage.query.filter_by(conversation_id=row_id).delete(synchronize_session=False)
         CoachConversation.query.filter_by(id=row_id, user_id=owner_id).delete(
@@ -374,6 +394,9 @@ def delete(owner_id, token):
     except Exception:
         db.session.rollback()
         raise
+    from app.services.plan_confirmation import service as confirmations
+    for row in reconciled:
+        confirmations.emit_training_confirmation(owner_id, row)
     try:
         from app.services.coach_plan_tools import clarifications
         clarifications.drop_if_bound(owner_id, row_id)

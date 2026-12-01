@@ -28,6 +28,11 @@ class ConsentDenied(AISpendLimitExceeded):
         self.code, self.status = code, status
 
 
+class CoachConversationDeleted(ConsentDenied):
+    def __init__(self):
+        super().__init__("COACH_CONVERSATION_NOT_FOUND", 404)
+
+
 @dataclass(frozen=True)
 class Disclosure:
     version: str
@@ -390,6 +395,8 @@ def dispatch(owner, feature, recipient, payload, expected_generation):
         if state["generation"] != expected_generation:
             raise ConsentDenied("AI_CONSENT_CHANGED")
         _authorize(state, binding, recipient, payload.get("model"))
+        from app.services.coach_conversation_scope import require_live_origin
+        require_live_origin(conn, owner)
         yield
 
 
@@ -728,14 +735,14 @@ def capture_capability(owner, capability):
         version = _capability_version(state, capability)
         authority = CapabilityAuthority(owner, capability, coach_capabilities.SPECS[capability].purpose,
                                         version, state["generation"])
-    _note_capability_use(capability)
+    note_coach_capability_use(capability)
     return authority
 
 
 _CAPABILITY_USE_ATTR = "_ai_consent_turn_capabilities"
 
 
-def _note_capability_use(capability):
+def note_coach_capability_use(capability):
     """Coach conversations Phase 1: which capabilities THIS request's turn
     captured, so its persisted rows carry the domain authority they relied on
     (conversation-context replay requires it to still be granted)."""

@@ -34,7 +34,10 @@ def display_only_reply(formatter):
 
     @wraps(formatter)
     def wrapped(*args, **kwargs):
-        value = DisplayOnlyReply(formatter(*args, **kwargs))
+        value = formatter(*args, **kwargs)
+        if isinstance(value, DisplayOnlyReply):
+            return value
+        value = DisplayOnlyReply(value)
         value.display_kind = kind  # conversation-context marker kind only
         return value
     return wrapped

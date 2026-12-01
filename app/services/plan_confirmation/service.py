@@ -147,6 +147,7 @@ def create_or_reuse_pending(
         # Coach conversations Phase 1: the conversation that proposed it.
         command_payload[coach_conversation_scope.PAYLOAD_KEY] = binding
 
+    reconciled = None
     existing = get_pending(user_id)
     if existing is not None:
         verdict = binding_verdict(user_id, existing)
@@ -155,7 +156,8 @@ def create_or_reuse_pending(
             # while enforced): retired in this transaction, then replaced.
             existing = lock_proposal(user_id, existing.public_id)
             if existing is not None and existing.status == STATUS_PENDING:
-                _retire_locked(user_id, existing)
+                if _retire_locked(user_id, existing):
+                    reconciled = existing
                 db.session.flush()
             existing = None
         elif verdict == coach_conversation_scope.OTHER:
@@ -200,6 +202,8 @@ def create_or_reuse_pending(
             raise PendingConfirmationConflict(
                 "a pending plan confirmation exists") from None
         raise
+    if reconciled is not None:
+        emit_training_confirmation(user_id, reconciled)
     _analytics_training_proposal(user_id, "axis_v2_coach_change_proposed", row)
     return row, False
 
@@ -300,17 +304,24 @@ def mark_applied(user_id, public_id):
         .filter_by(user_id=user_id, public_id=public_id)
         .one_or_none()
     )
-    _analytics_training_proposal(user_id, "axis_v2_coach_change_confirmed", row)
+    emit_training_confirmation(user_id, row)
     return row
+
+
+def emit_training_confirmation(user_id, row):
+    _analytics_training_proposal(user_id, "axis_v2_coach_change_confirmed", row)
 
 
 def _retire_locked(user_id, row):
     if row.command_type == NUTRITION_COMMAND:
         from app.services.nutrition_plan_mutation import service
         service.retire_locked_quote(user_id, row)
-    else:
-        row.status = STATUS_STALE
-        row.resolved_at = datetime.utcnow()
+        return False
+    from app.services.coach_plan_tools.executor import committed_training_confirmation
+    committed = committed_training_confirmation(user_id, row)
+    row.status = STATUS_APPLIED if committed else STATUS_STALE
+    row.resolved_at = datetime.utcnow()
+    return committed
 
 
 def mark_stale(user_id, public_id):
@@ -321,9 +332,11 @@ def mark_stale(user_id, public_id):
     if pending is None or pending.status != STATUS_PENDING:
         db.session.rollback()
         return None
-    _retire_locked(user_id, pending)
+    reconciled = _retire_locked(user_id, pending)
     db.session.commit()
     _settle()
+    if reconciled:
+        emit_training_confirmation(user_id, pending)
     return pending
 
 

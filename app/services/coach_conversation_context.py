@@ -125,16 +125,17 @@ def build_window(conversation):
         rendered = (_render(user_item), _render(reply_item))
         if None in rendered:
             continue
-        exchanges.append((reply_item.kind, list(rendered)))
+        dependencies = set(user_item.capabilities) | set(reply_item.capabilities)
+        exchanges.append((reply_item.kind, list(rendered), dependencies))
     if not exchanges:
         return []
-    kind, newest = exchanges[-1]
+    kind, newest, _dependencies = exchanges[-1]
     if kind == "clarification":
         detail = _clarification_detail(owner_id)
         if detail:
             newest[1] = dict(newest[1], content=f"{newest[1]['content']} {detail}")
     selected, used = [], 0
-    for _kind, pair in reversed(exchanges):
+    for _kind, pair, dependencies in reversed(exchanges):
         cost = sum(_estimate(message["content"]) for message in pair)
         if selected and (used + cost > CONTEXT_HISTORY_ESTIMATED_TOKENS
                          or 2 * (len(selected) + 1) > MAX_HISTORY_MESSAGES):
@@ -143,4 +144,8 @@ def build_window(conversation):
             break  # unreachable with the per-row caps; fail closed regardless
         selected.append(pair)
         used += cost
+        # A subsequent model reply can reflect private facts from the
+        # replayed messages even when it makes no new domain tool calls.
+        for capability in dependencies:
+            ai_consent.note_coach_capability_use(capability)
     return [message for pair in reversed(selected) for message in pair]

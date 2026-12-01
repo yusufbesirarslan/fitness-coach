@@ -135,8 +135,9 @@ _INPUT_DEFAULTS = {
 # BEDROCK_MAX_TOKENS), so AI_OUTPUT_BUDGET_COACH=700 restores the old ceiling
 # without a code change. The one-shot Coach plan comment (700) and check-in
 # feedback (400) keep their own smaller requests.
+COACH_OUTPUT_HARD_CAP = 2048
 _OUTPUT_DEFAULTS = {
-    "coach": 2048,
+    "coach": COACH_OUTPUT_HARD_CAP,
     "coach_weekly_review": 520,
     "training_plan": 7000,
     "nutrition_plan": 2000,
@@ -158,6 +159,7 @@ INPUT_BUDGETS = {
 OUTPUT_BUDGETS = {
     f: _env_positive(f"AI_OUTPUT_BUDGET_{f.upper()}", d) for f, d in _OUTPUT_DEFAULTS.items()
 }
+OUTPUT_BUDGETS["coach"] = min(OUTPUT_BUDGETS["coach"], COACH_OUTPUT_HARD_CAP)
 IMAGE_LIMITS = {f: _IMAGE_LIMITS.get(f, 0) for f in FEATURES}
 # Scanned-PDF pages sent to OCR per menu upload (each page is one menu_ocr call).
 MENU_OCR_MAX_PAGES = _env_positive("AI_MENU_OCR_MAX_PAGES", 5)

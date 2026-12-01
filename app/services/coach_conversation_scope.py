@@ -35,6 +35,7 @@ class ConversationBinding:
     owner: int
     conversation_id: int
     generation: object = None  # int | None: the turn's D1 operation generation
+    managed: bool = True
 
 
 _CURRENT = contextvars.ContextVar("coach_conversation_binding", default=None)
@@ -83,7 +84,7 @@ def stamp():
     if operation is not None and operation.owner == owner:
         generation = operation.generation
     return {"owner": owner,
-            "conversation": binding.conversation_id if binding is not None else None,
+            "conversation": binding.conversation_id if binding is not None and binding.managed else None,
             "generation": generation}
 
 
@@ -103,6 +104,21 @@ def parse(stored):
             type(stored["generation"]) is not int or stored["generation"] < 0):
         return None
     return stored
+
+
+def require_live_origin(conn, owner):
+    """Check the active turn under an owner lock already held on this connection."""
+    binding = current()
+    if binding is None:
+        return
+    from sqlalchemy import select
+    from app.models import CoachConversation
+    from app.services.ai_consent import CoachConversationDeleted
+    row = conn.execute(select(CoachConversation.id).where(
+        CoachConversation.user_id == owner,
+        CoachConversation.id == binding.conversation_id)).scalar_one_or_none()
+    if binding.owner != owner or row is None:
+        raise CoachConversationDeleted()
 
 
 def conversation_exists(owner, conversation_id):

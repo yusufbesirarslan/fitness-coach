@@ -213,16 +213,19 @@ def _record(conversation, question, answer, usage=None, interrupted=False,
                                           usage=usage, interrupted=interrupted,
                                           assistant_memory_eligible=assistant_memory_eligible,
                                           **extra)
+    except ai_consent.CoachConversationDeleted:
+        return None
     except ai_consent.ConsentDenied:
         # A fence refusal is a decision, not a persistence fault: never
         # swallowed, so the reply is not published (LP21).
         from app.extensions import db
         db.session.rollback()
         raise
-    except Exception:
+    except Exception as error:
         from app.extensions import db
         db.session.rollback()
-        current_app.logger.warning("[PIPELINE] tur kalıcılaştırılamadı", exc_info=True)
+        current_app.logger.warning("[PIPELINE] event=turn_not_stored error_type=%s",
+                                   type(error).__name__)
         return None
 
 
@@ -294,12 +297,15 @@ def _turn_binding(user_id, conversation):
     """
     from contextlib import nullcontext
     from app.services import coach_conversation_scope as scope
-    if not scope.enforced() or scope.current() is not None or conversation is None:
+    from app.services import coach_conversation_context
+    managed = scope.enforced()
+    if (scope.current() is not None or conversation is None
+            or not (managed or coach_conversation_context.enabled())):
         return nullcontext()
     operation = ai_consent.current_operation()
     generation = operation.generation if (
         operation is not None and operation.owner == user_id) else None
-    return scope.scope(scope.ConversationBinding(user_id, conversation.id, generation))
+    return scope.scope(scope.ConversationBinding(user_id, conversation.id, generation, managed=managed))
 
 
 def _generate_in_conversation(user_id, question, client_history, language, handoff,
