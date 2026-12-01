@@ -144,7 +144,19 @@ _DISPLAY_KINDS = {
     "_confirm_log": "applied",
     "_format_plan_clarification": "clarification",
 }
-MARKER_KINDS = frozenset({"proposal", "applied", "clarification", "other"})
+NUTRITION_CLARIFICATION_FIELDS = {
+    "MEAL_NOT_FOUND": "meal",
+    "ITEM_NOT_FOUND": "item",
+    "AMBIGUOUS_ITEM": "item",
+    "QUANTITY_REQUIRED": "quantity",
+}
+NUTRITION_CLARIFICATION_KINDS = {
+    f"nutrition_{operation}_{field}": (operation, field)
+    for operation in ("add", "remove", "replace")
+    for field in set(NUTRITION_CLARIFICATION_FIELDS.values())
+}
+MARKER_KINDS = frozenset({"proposal", "applied", "clarification", "other",
+                          *NUTRITION_CLARIFICATION_KINDS})
 
 
 def display_kind(value):

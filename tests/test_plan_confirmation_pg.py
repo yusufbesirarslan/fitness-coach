@@ -260,19 +260,20 @@ def test_cancel_winning_the_proposal_lock_blocks_later_mutation(
     from app.services.coach_plan_tools import executor
 
     cancel_holds_lock = threading.Event()
-    original_confirm_lock = executor.lock_proposal
+    original_owner_lock = executor.lock_plan_owner
     original_cancel_lock = executor.lock_latest_proposal
 
-    def gated_confirm_lock(locked_user_id, public_id):
-        assert cancel_holds_lock.wait(timeout=10)
-        return original_confirm_lock(locked_user_id, public_id)
+    def gated_owner_lock(locked_user_id):
+        if executor.current_confirmation_intent() == executor.CONFIRM:
+            assert cancel_holds_lock.wait(timeout=10)
+        return original_owner_lock(locked_user_id)
 
     def gated_cancel_lock(locked_user_id):
         row = original_cancel_lock(locked_user_id)
         cancel_holds_lock.set()
         return row
 
-    monkeypatch.setattr(executor, "lock_proposal", gated_confirm_lock)
+    monkeypatch.setattr(executor, "lock_plan_owner", gated_owner_lock)
     monkeypatch.setattr(
         executor, "lock_latest_proposal", gated_cancel_lock)
 
@@ -292,20 +293,21 @@ def test_confirm_winning_then_cancel_does_not_claim_plan_unchanged(
 
     confirm_holds_lock = threading.Event()
     original_confirm_lock = executor.lock_proposal
-    original_cancel_lock = executor.lock_latest_proposal
+    original_owner_lock = executor.lock_plan_owner
 
     def gated_confirm_lock(locked_user_id, public_id):
         row = original_confirm_lock(locked_user_id, public_id)
         confirm_holds_lock.set()
         return row
 
-    def gated_cancel_lock(locked_user_id):
-        assert confirm_holds_lock.wait(timeout=10)
-        return original_cancel_lock(locked_user_id)
+    def gated_owner_lock(locked_user_id):
+        if executor.current_confirmation_intent() == executor.CANCEL:
+            assert confirm_holds_lock.wait(timeout=10)
+        return original_owner_lock(locked_user_id)
 
     monkeypatch.setattr(executor, "lock_proposal", gated_confirm_lock)
     monkeypatch.setattr(
-        executor, "lock_latest_proposal", gated_cancel_lock)
+        executor, "lock_plan_owner", gated_owner_lock)
 
     payloads = _confirm_cancel_workers(app, user_id)
     _assert_linearizable_confirm_cancel(app, user_id, payloads)

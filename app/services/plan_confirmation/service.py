@@ -136,8 +136,14 @@ def create_or_reuse_pending(
             command_payload[ai_consent.PAYLOAD_CAPABILITY_KEY] = [
                 authority.to_context() for authority in capabilities]
     from app.services import coach_conversation_scope
+    from app.services.plan_owner_lock import lock_plan_owner
+    lock_plan_owner(user_id)
     binding = coach_conversation_scope.stamp()
     if binding is not None:
+        if binding["conversation"] is not None:
+            if not coach_conversation_scope.conversation_exists(user_id, binding["conversation"]):
+                db.session.rollback()
+                raise PendingConfirmationConflict("the origin conversation was deleted")
         # Coach conversations Phase 1: the conversation that proposed it.
         command_payload[coach_conversation_scope.PAYLOAD_KEY] = binding
 
@@ -147,25 +153,23 @@ def create_or_reuse_pending(
         if verdict == coach_conversation_scope.STALE:
             # Never actionable (deleted origin, older D1 generation, unbound
             # while enforced): retired in this transaction, then replaced.
-            existing.status = STATUS_STALE
-            existing.resolved_at = datetime.utcnow()
-            db.session.flush()
+            existing = lock_proposal(user_id, existing.public_id)
+            if existing is not None and existing.status == STATUS_PENDING:
+                _retire_locked(user_id, existing)
+                db.session.flush()
             existing = None
         elif verdict == coach_conversation_scope.OTHER:
             coach_conversation_scope.elsewhere(
                 user_id, (existing.command_payload or {}).get(
                     coach_conversation_scope.PAYLOAD_KEY), pending_domain(existing))
-            if operation is not None:
-                db.session.rollback()
+            db.session.rollback()
             raise PendingConfirmationConflict("a pending plan confirmation exists")
     if existing is not None:
         if _same_intent(existing, lineage_id, mutation_version,
                         snapshot_fingerprint, command_fingerprint):
-            if operation is not None:
-                db.session.rollback()  # release the fence's owner lock
+            db.session.rollback()  # release the fence's owner lock
             return existing, True
-        if operation is not None:
-            db.session.rollback()
+        db.session.rollback()
         raise PendingConfirmationConflict("a pending plan confirmation exists")
 
     row = TrainingPlanConfirmationProposal(
@@ -187,9 +191,10 @@ def create_or_reuse_pending(
     except IntegrityError:
         db.session.rollback()
         raced = get_pending(user_id)
-        if raced is not None and _same_intent(
+        if (raced is not None and binding_verdict(user_id, raced) == coach_conversation_scope.CURRENT
+                and _same_intent(
                 raced, lineage_id, mutation_version, snapshot_fingerprint,
-                command_fingerprint):
+                command_fingerprint)):
             return raced, True
         if raced is not None:
             raise PendingConfirmationConflict(
@@ -225,9 +230,13 @@ def binding_verdict(user_id, row):
     """Coach conversations Phase 1 verdict (current/other/stale) for ``row``."""
     from app.services import coach_conversation_scope
     payload = row.command_payload if isinstance(row.command_payload, dict) else {}
-    return coach_conversation_scope.verdict(
-        user_id, payload.get(coach_conversation_scope.PAYLOAD_KEY),
-        stored_generation=stored_generation(row))
+    stamp = payload.get(coach_conversation_scope.PAYLOAD_KEY)
+    generation = stored_generation(row)
+    if (stamp is None and row.command_type == NUTRITION_COMMAND
+            and not coach_conversation_scope.enforced()):
+        from app.services.nutrition_plan_mutation import service
+        generation = service.legacy_quote_generation(user_id, row)
+    return coach_conversation_scope.verdict(user_id, stamp, stored_generation=generation)
 
 
 #: ``nutrition_plan_mutation.service.COMMAND`` (kept literal: this package
@@ -295,13 +304,24 @@ def mark_applied(user_id, public_id):
     return row
 
 
+def _retire_locked(user_id, row):
+    if row.command_type == NUTRITION_COMMAND:
+        from app.services.nutrition_plan_mutation import service
+        service.retire_locked_quote(user_id, row)
+    else:
+        row.status = STATUS_STALE
+        row.resolved_at = datetime.utcnow()
+
+
 def mark_stale(user_id, public_id):
-    """The stored proposal no longer matches canonical plan state."""
-    pending = get_pending(user_id)
-    if pending is None or pending.public_id != public_id:
+    """Retire the exact pending proposal and any paired Nutrition operation."""
+    from app.services.plan_owner_lock import lock_plan_owner
+    lock_plan_owner(user_id)
+    pending = lock_proposal(user_id, public_id)
+    if pending is None or pending.status != STATUS_PENDING:
+        db.session.rollback()
         return None
-    pending.status = STATUS_STALE
-    pending.resolved_at = datetime.utcnow()
+    _retire_locked(user_id, pending)
     db.session.commit()
     _settle()
     return pending

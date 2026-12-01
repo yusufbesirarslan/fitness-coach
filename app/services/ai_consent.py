@@ -1019,6 +1019,11 @@ def conversation_replay_authority(owner):
         for capability in coach_capabilities.SPECS:
             try:
                 _capability_version(state, capability)
+                if capability == coach_capabilities.NUTRITION_PLAN_ACCESS:
+                    purpose = BINDINGS["nutrition_plan"][0]
+                    grant = state["grants"].get(purpose) or {}
+                    _check_operation(state, OperationAuthority(
+                        owner, "nutrition_plan", state["generation"], grant.get("version")), conn)
             except ConsentDenied:
                 continue
             granted.add(capability)

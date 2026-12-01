@@ -11,10 +11,8 @@ pending state may be shown or executed.
 * ``stamp()`` is the durable form stored under ``PAYLOAD_KEY`` in a proposal
   ``command_payload``, a ``PendingAction.payload`` or a clarification record.
 * ``verdict`` decides CURRENT / OTHER / STALE. The generation fence (N-FTPC-02)
-  always applies; the conversation check only while
-  ``FITX_COACH_CONVERSATIONS_ENABLED`` is ON (legacy account-wide semantics
-  otherwise). A legacy unbound row never inherits whichever conversation is
-  open now: while enforced it is STALE, and the caller invalidates it.
+  always applies. Bound state is quarantined on flag rollback. While
+  enabled, unbound state is stale and cannot inherit the selected chat.
 """
 import contextvars
 from contextlib import contextmanager
@@ -29,7 +27,6 @@ DOMAINS = frozenset({"training_plan", "nutrition_plan", "log"})
 FLAG_KEY = "FITX_COACH_CONVERSATIONS_ENABLED"
 
 _STAMP_KEYS = frozenset({"owner", "conversation", "generation"})
-_EXISTS_CACHE = "_coach_conversation_exists_cache"
 _ELSEWHERE = "_coach_conversation_pending_elsewhere"
 
 
@@ -109,63 +106,37 @@ def parse(stored):
 
 
 def conversation_exists(owner, conversation_id):
-    """Owner-scoped existence (archived counts as existing). Request-cached."""
+    """Owner-scoped existence. Archived conversations still exist."""
     if not (_valid_int(owner) and _valid_int(conversation_id)):
         return False
-    cache = None
-    if has_request_context():
-        cache = getattr(g, _EXISTS_CACHE, None)
-        if cache is None:
-            cache = {}
-            setattr(g, _EXISTS_CACHE, cache)
-        if (owner, conversation_id) in cache:
-            return cache[(owner, conversation_id)]
     from app.extensions import db
     from app.models import CoachConversation
-    found = db.session.query(CoachConversation.id).filter_by(
+    return db.session.query(CoachConversation.id).filter_by(
         id=conversation_id, user_id=owner).first() is not None
-    if cache is not None:
-        cache[(owner, conversation_id)] = found
-    return found
-
-
-def forget_conversation(owner, conversation_id):
-    """Drop a cached existence fact (after a delete in this request)."""
-    if has_request_context():
-        cache = getattr(g, _EXISTS_CACHE, None)
-        if cache is not None:
-            cache.pop((owner, conversation_id), None)
 
 
 def verdict(owner, stored, *, stored_generation=None):
-    """CURRENT / OTHER / STALE for pending state stored with ``stored``.
-
-    1. Generation fence (always): inside an operation for ``owner``, a stored
-       generation (the stamp's, else ``stored_generation``) that is missing or
-       differs from the operation's is STALE (N-FTPC-02).
-    2. Not enforced: CURRENT (legacy account-wide pending).
-    3. Missing/malformed stamp, another owner, no conversation, or a
-       conversation that no longer exists: STALE.
-    4. Same conversation as ``current()``: CURRENT, else OTHER.
-    5. No ``current()``: CURRENT (the stamped conversation exists).
-    """
+    """Fence origin and generation without granting authority to act."""
     stamped = parse(stored)
+    if stored is not None and (stamped is None or stamped["owner"] != owner):
+        return STALE
     live = _operation_generation(owner)
     if live is not None:
         held = stamped["generation"] if (
             stamped is not None and stamped["generation"] is not None) else stored_generation
         if type(held) is not int or held != live:
             return STALE
+    origin = stamped["conversation"] if stamped is not None else None
+    if origin is None:
+        return STALE if enforced() else CURRENT
     if not enforced():
-        return CURRENT
-    if (stamped is None or stamped["owner"] != owner
-            or stamped["conversation"] is None
-            or not conversation_exists(owner, stamped["conversation"])):
+        return OTHER
+    if not conversation_exists(owner, origin):
         return STALE
     binding = current()
-    if binding is None or binding.owner != owner:
+    if binding is not None and binding.owner == owner and binding.conversation_id == origin:
         return CURRENT
-    return CURRENT if stamped["conversation"] == binding.conversation_id else OTHER
+    return OTHER
 
 
 def elsewhere(owner, stored, domain):
@@ -174,7 +145,7 @@ def elsewhere(owner, stored, domain):
     Read by the native transport as ``plan_effects.pending_elsewhere``. Only
     a well-formed stamp of an existing conversation of ``owner`` is kept.
     """
-    if domain not in DOMAINS or not has_request_context():
+    if not enforced() or domain not in DOMAINS or not has_request_context():
         return
     stamped = parse(stored)
     if (stamped is None or stamped["owner"] != owner or stamped["conversation"] is None
@@ -188,6 +159,9 @@ def pending_elsewhere(owner):
     if not has_request_context():
         return None
     value = getattr(g, _ELSEWHERE, None)
-    if not value or value[0] != owner:
+    binding = current()
+    if (not value or value[0] != owner
+            or (binding is not None and binding.owner == owner
+                and binding.conversation_id == value[1])):
         return None
     return value[1], value[2]

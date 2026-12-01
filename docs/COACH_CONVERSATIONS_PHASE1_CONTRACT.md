@@ -142,7 +142,10 @@ Body `{proposal_id, decision}` plus **optional `conversation_id`**.
   applied).
 * Proposal bound to a deleted conversation (any request) ⇒ 409
   `COACH_PLAN_CONFIRMATION_STALE`.
-* Absent ⇒ legacy behaviour (proposal id is the authority, as today).
+* Absent ⇒ legacy handling for unbound proposals while management is OFF.
+  A bound proposal requires its explicit origin. Without it, return 409
+  `COACH_PLAN_CONFIRMATION_OTHER_CONVERSATION`; never adopt the proposal by id.
+  The original Coach and domain authority still apply.
 * 200 body unchanged.
 
 ### `plan_effects` (send and confirmation responses)
@@ -173,6 +176,10 @@ Server only; no wire change. Window = the turn's conversation only:
   input reducer still drops history first;
 * no summary, no other conversation, no client transcript, no extra LLM call.
 
+A signed Nutrition needs-input turn carries only its operation and a bounded
+missing-field name (meal, item or quantity). Replay requires both the current
+Coach Nutrition capability and the separate Nutrition Plan grant.
+
 ## 7. Pending binding (server; interface for WS-B)
 
 Module `app/services/coach_conversation_scope.py` (WS-A owns; WS-B imports,
@@ -196,19 +203,17 @@ def enforced() -> bool                         # FITX_COACH_CONVERSATIONS_ENABLE
 def elsewhere(owner: int, stored: dict | None, domain: str) -> None   # records plan_effects.pending_elsewhere
 ```
 
-`verdict` rules (pure except one owner-scoped existence read, cached per
-request):
+`verdict` rules (including an owner-scoped existence read for a bound origin):
 1. Generation fence (always, N-FTPC-02): if an operation is active for `owner`
    and the stored generation (`stored["generation"]`, else `stored_generation`,
    e.g. `_d1_operation_authority.generation`) is missing or ≠ the operation's
    ⇒ `STALE`.
-2. `enforced()` False ⇒ `CURRENT` (legacy account-wide semantics).
-3. Missing/malformed stamp, other owner, or the stamped conversation no longer
-   exists ⇒ `STALE` (legacy unbound rows never inherit the open conversation).
-4. Stamped conversation == `current().conversation_id` ⇒ `CURRENT`; else
-   `OTHER`.
-5. No `current()` (direct confirm without `conversation_id`) ⇒ `CURRENT` if the
-   stamped conversation exists (rule 3 still applies).
+2. A malformed stamp or a stamp for another owner ⇒ `STALE`.
+3. Unbound state ⇒ `CURRENT` when management is OFF, `STALE` when ON.
+4. Bound state when management is OFF ⇒ `OTHER`. The origin is preserved
+   through rollback and the state is unavailable in legacy transports.
+5. Bound state when management is ON: a deleted origin ⇒ `STALE`; the
+   explicitly scoped origin ⇒ `CURRENT`; a different or absent scope ⇒ `OTHER`.
 
 Pinned with WS-B (additive clarification, no rule change):
 * `stamp()` returns `{"owner","conversation","generation"}` whenever a D1
@@ -218,10 +223,12 @@ Pinned with WS-B (additive clarification, no rule change):
   missing stamp (only while `enforced()`).
 * Nutrition quotes: the stamp read by `coach_confirmation` is the one on the
   `TrainingPlanConfirmationProposal` row (`command_type` = Nutrition). The
-  `NutritionPlanEditOperation` stamp exists only for delete-time cancellation.
+  `NutritionPlanEditOperation` stamp also fences estimation publication and
+  replay. C1 retires stale proposal/operation pairs together.
 
 Caller duties: `STALE` ⇒ never execute/publish/prompt; invalidate
-(`plan_confirmation.mark_stale`, PendingAction delete, clarification drop) and
+(`plan_confirmation.mark_stale` with C1 pair retirement, PendingAction delete,
+clarification drop) and
 continue as if nothing were pending. `OTHER` ⇒ never execute, never prompt in
 this conversation, keep the row, call `elsewhere(...)`, and refuse a new
 proposal with the existing conflict copy plus the "other chat" hint.

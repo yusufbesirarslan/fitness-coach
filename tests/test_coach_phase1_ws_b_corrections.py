@@ -618,7 +618,7 @@ def test_unknown_verdict_is_not_actionable_and_retires_nothing(
     assert pending_world["retired"] == []
 
 
-def test_stamped_stale_nutrition_quote_is_never_prompted_and_left_to_c1(
+def test_stamped_stale_nutrition_quote_is_never_prompted_and_requests_retirement(
         app, user, coach_turn, pending_world, monkeypatch):
     coach_turn("evet")
     pending_world["row"] = _row(command_type=coach_plan_tools.nutrition.COMMAND,
@@ -634,7 +634,7 @@ def test_stamped_stale_nutrition_quote_is_never_prompted_and_left_to_c1(
                         lambda *a: resolved.append(a))
     coach_confirmation.resolve_pending_turn(user.id, "tr")
     assert asked == [] and resolved == []            # never prompted or executed
-    assert pending_world["retired"] == []            # C1 owns its retirement
+    assert pending_world["retired"] == ["p1"]  # shared API delegates to C1
 
 
 def test_unstamped_nutrition_quote_defers_its_generation_fence_to_c1(

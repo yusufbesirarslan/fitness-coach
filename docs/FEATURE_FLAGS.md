@@ -520,8 +520,11 @@ Owner: @yusufbesirarslan; review by 2026-12-31. Rollback: set the flag to 0.
 `MOBILE_AUTH_ENABLED`. OFF: `GET|POST /api/v1/coach/conversations`,
 `POST .../<id>/open` and `DELETE .../<id>` answer 404
 `COACH_CONVERSATIONS_UNAVAILABLE` before auth; send/history/plan-confirmation
-keep their exact legacy behaviour. ON: conversation list/new/open/delete and
-conversation-bound pending changes (zero model calls).
+keep legacy behaviour without Phase 1 parameters. A send with an explicit
+`conversation_id` returns the legacy 400 `COACH_INVALID_REQUEST`. Remembered
+conversation-bound state is unavailable through the legacy paths during
+rollback. ON: conversation list/new/open/delete and conversation-bound pending
+changes (zero model calls).
 
 `AI_COACH_CONVERSATION_CONTEXT` defaults OFF (lifecycle `blocked`): when ON,
 the turn's own conversation is replayed to the provider within the bounded,

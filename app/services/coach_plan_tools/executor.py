@@ -29,7 +29,7 @@ from flask import current_app, g
 
 from app.extensions import db
 from app.observability import current_request_id
-from app.services import ai_consent, coach_privacy
+from app.services import ai_consent, coach_conversation_scope, coach_privacy
 from app.services.coach_plan_policy import (
     APPLY_NOW,
     CANCEL,
@@ -47,6 +47,7 @@ from app.services.plan_confirmation import (
     STATUS_PENDING,
     STATUS_STALE,
     PendingConfirmationConflict,
+    binding_verdict,
     cancel_pending,
     create_or_reuse_pending,
     get_pending,
@@ -72,6 +73,7 @@ from app.services.plan_mutation.journal import (
     OUTCOME_APPLIED,
     find_by_key,
 )
+from app.services.plan_owner_lock import lock_plan_owner
 from app.services.plan_session_transition import lock_plan_session_transition
 from app.services.today_facts import get_active_plan
 
@@ -919,6 +921,8 @@ def _apply_undo(user_id, binding):
 
 def _reuse_or_block_pending(pending, name, arguments):
     """Same still-valid command reuses the proposal; anything else is blocked."""
+    if binding_verdict(pending.user_id, pending) != coach_conversation_scope.CURRENT:
+        return results.error_result(results.ERROR_PENDING_CONFIRMATION_EXISTS)
     if name == UNDO_TOOL:
         build_undo_arguments(arguments)
         command = UNDO_LAST_CHANGE
@@ -991,10 +995,14 @@ def _confirm_pending(user_id):
         if pending is None:
             return results.error_result(results.ERROR_NO_PENDING_CONFIRMATION)
         public_id = pending.public_id
+    lock_plan_owner(user_id)
     row = lock_proposal(user_id, public_id)
     if not is_training_proposal(row):
         db.session.rollback()
         return results.error_result(results.ERROR_NO_PENDING_CONFIRMATION)
+    refusal = _check_resolution_origin(user_id, row)
+    if refusal is not None:
+        return refusal
     key = confirmation_operation_key(row.public_id)
     already = find_by_key(user_id, key)
     if row.status != STATUS_PENDING:
@@ -1086,6 +1094,7 @@ def _cancel_pending(user_id):
     if current_confirmation_intent() != CANCEL:
         return results.error_result(results.ERROR_CONFIRMATION_NOT_AUTHORIZED)
     named = _confirmation_target()
+    lock_plan_owner(user_id)
     row = (lock_latest_proposal(user_id) if named is None
            else lock_proposal(user_id, named))
     if row is None:
@@ -1095,6 +1104,9 @@ def _cancel_pending(user_id):
     if not is_training_proposal(row):
         db.session.rollback()
         return results.error_result(results.ERROR_NO_PENDING_CONFIRMATION)
+    refusal = _check_resolution_origin(user_id, row)
+    if refusal is not None:
+        return refusal
     key = confirmation_operation_key(row.public_id)
     already = find_by_key(user_id, key)
     if already is not None:
@@ -1123,6 +1135,36 @@ def _cancel_pending(user_id):
         return _resolved_cancel_result(row, named)
     cancel_pending(user_id)
     return results.cancelled_pending_result()
+
+
+def _check_resolution_origin(user_id, row):
+    """The locked resolution may act only on its original, authorized chat."""
+    payload = row.command_payload or {}
+    stamp = coach_conversation_scope.parse(payload.get(coach_conversation_scope.PAYLOAD_KEY))
+    verdict = binding_verdict(user_id, row)
+    if verdict == coach_conversation_scope.OTHER:
+        db.session.rollback()
+        return results.error_result(results.ERROR_NO_PENDING_CONFIRMATION)
+    if verdict == coach_conversation_scope.STALE:
+        if row.status == STATUS_PENDING:
+            mark_stale(user_id, row.public_id)
+        else:
+            db.session.rollback()
+        return results.error_result(results.ERROR_PENDING_CONFIRMATION_STALE)
+    if stamp is not None and stamp["conversation"] is not None:
+        try:
+            authority = ai_consent.OperationAuthority.from_context(
+                user_id, payload.get(ai_consent.PAYLOAD_AUTHORITY_KEY))
+            with ai_consent.operation_scope(authority):
+                ai_consent.fence(authority, user_id, "coach")
+                ai_consent.fence_capabilities(user_id, stored_training_capability(user_id, row))
+        except ai_consent.ConsentDenied as denied:
+            public_id = row.public_id
+            db.session.rollback()
+            if denied.status < 500:
+                mark_stale(user_id, public_id)
+            raise
+    return None
 
 
 def _resolved_cancel_result(row, named):

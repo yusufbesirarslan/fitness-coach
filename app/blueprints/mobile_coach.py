@@ -464,13 +464,14 @@ def _send_authorized_turn(user, question, handoff, conversation=None):
         return protect_response(_with_deferred_summary(response, result))
 
     ai_recovery.clear_ai_failures(user_id)
+    effects = coach_plan_tools.turn_plan_effects(user_id, user.language)
     extra = {}
     if conversation is not None:
         extra = _conversation_extras(user_id, conversation)
     payload = mobile_coach.turn_payload(
         result.get("recorded_turn"), question, result["answer"], user_id,
         current_app.config["SECRET_KEY"],
-        plan_effects=coach_plan_tools.turn_plan_effects(user_id, user.language),
+        plan_effects=effects,
         **extra)
     from app.consent_publication import protect_response
     return protect_response(_with_deferred_summary(jsonify(payload), result))
@@ -576,17 +577,10 @@ def resolve_plan_confirmation():
 
 
 def _confirmation_origin(user_id, proposal_id, token):
-    """``(origin conversation row id | None, refusal | None)`` of a direct
-    Confirm/Cancel (Coach conversations Phase 1, contract §5).
-
-    The proposal's stored binding is immutable, so this read-only check
-    before the locked execution is sufficient: a proposal whose conversation
-    was deleted was cancelled in the delete transaction (and is refused here
-    even if that raced), and a named conversation must be the proposal's own.
-    """
+    """Check the explicitly named conversation before resolving or replaying."""
     from app.models import TrainingPlanConfirmationProposal
     from app.services import coach_conversation_scope as scope, coach_conversations
-    from app.services.plan_confirmation import STATUS_PENDING, mark_stale
+    from app.services.plan_confirmation import STATUS_PENDING, binding_verdict, mark_stale
     named = None
     if token is not None:
         try:
@@ -595,28 +589,23 @@ def _confirmation_origin(user_id, proposal_id, token):
             return None, _conversation_not_found()
     row = (TrainingPlanConfirmationProposal.query
            .filter_by(user_id=user_id, public_id=proposal_id).one_or_none())
-    payload = row.command_payload if row is not None and isinstance(
-        row.command_payload, dict) else {}
-    stamped = scope.parse(payload.get(scope.PAYLOAD_KEY))
-    origin = stamped["conversation"] if (
-        stamped is not None and stamped["owner"] == user_id) else None
-    pending = row is not None and row.status == STATUS_PENDING
+    if row is None:
+        db.session.rollback()
+        return named, None  # preserve the existing unavailable-proposal response
+    pending = row.status == STATUS_PENDING
+    with _origin_binding(user_id, named):
+        verdict = binding_verdict(user_id, row)
     db.session.rollback()
-    if not pending:
-        return origin, None  # existing replay/stale handling decides
-    if origin is not None and not scope.conversation_exists(user_id, origin):
-        mark_stale(user_id, proposal_id)
+    if verdict == scope.STALE:
+        if pending:
+            mark_stale(user_id, proposal_id)
         code, text, retryable = _CONFIRMATION_ERRORS[409]
-        return origin, mobile_error(code, text, 409, retryable)
-    if named is not None and origin != named:
-        if origin is None and scope.enforced():
-            mark_stale(user_id, proposal_id)  # unbound legacy: never adopted
-            code, text, retryable = _CONFIRMATION_ERRORS[409]
-            return None, mobile_error(code, text, 409, retryable)
-        return origin, mobile_error(
+        return None, mobile_error(code, text, 409, retryable)
+    if verdict == scope.OTHER:
+        return None, mobile_error(
             "COACH_PLAN_CONFIRMATION_OTHER_CONVERSATION",
             "This change belongs to another conversation.", 409, False)
-    return origin, None
+    return named, None
 
 
 def _origin_binding(user_id, origin):

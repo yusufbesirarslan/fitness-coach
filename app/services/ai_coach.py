@@ -289,7 +289,8 @@ def _tool_fetch_nutrition_and_stage_log(user_id, food_query):
     stored_payload = fatsecret_boundary.attest("pending-meal", user_id, payload)
     if authority is not None:
         stored_payload[ai_consent.PAYLOAD_AUTHORITY_KEY] = authority.to_context()
-    _stamp_conversation(stored_payload)
+    if not _stage_in_live_conversation(user_id, stored_payload):
+        return json.dumps(coach_confirmation.staging_refusal_payload(), ensure_ascii=False)
     PendingAction.query.filter_by(user_id=user_id, action_type="log_meal").delete()
     staged_row = PendingAction(user_id=user_id, action_type="log_meal", payload=stored_payload)
     db.session.add(staged_row)
@@ -314,6 +315,21 @@ def _stamp_conversation(stored_payload):
     stamp = coach_conversation_scope.stamp()
     if stamp is not None:
         stored_payload[coach_conversation_scope.PAYLOAD_KEY] = stamp
+
+
+def _stage_in_live_conversation(user_id, payload):
+    """Publish staged work only while its origin still exists."""
+    from app.services import coach_conversation_scope
+    from app.services.plan_owner_lock import lock_plan_owner
+    binding = coach_conversation_scope.current()
+    if binding is not None:
+        lock_plan_owner(user_id)
+        if (not coach_conversation_scope.enforced()
+                or not coach_conversation_scope.conversation_exists(user_id, binding.conversation_id)):
+            db.session.rollback()
+            return False
+    _stamp_conversation(payload)
+    return True
 
 
 def _fence_pending_log(user_id, payload):
@@ -476,7 +492,8 @@ def _tool_stage_workout_log(user_id, exercise_name, sets, reps, weight_kg):
     stored_payload = dict(payload)
     if authority is not None:
         stored_payload[ai_consent.PAYLOAD_AUTHORITY_KEY] = authority.to_context()
-    _stamp_conversation(stored_payload)
+    if not _stage_in_live_conversation(user_id, stored_payload):
+        return json.dumps(coach_confirmation.staging_refusal_payload(), ensure_ascii=False)
     PendingAction.query.filter_by(user_id=user_id, action_type="log_workout").delete()
     staged_row = PendingAction(user_id=user_id, action_type="log_workout", payload=stored_payload)
     db.session.add(staged_row)

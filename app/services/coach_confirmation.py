@@ -719,9 +719,8 @@ def _any_plan_pending(user_id, *, include_elsewhere=False):
 # unbound origin) → never actionable or republished: a Training proposal is
 # retired (``plan_confirmation.mark_stale``), a log PendingAction deleted, and
 # the turn continues as if nothing were pending, so a fresh legitimate request
-# proceeds under the CURRENT authority. A Nutrition quote is left to C1, whose
-# own original-authority check retires it (marking only the proposal row
-# would strand C1's active operation). A verdict that cannot be computed is
+# proceeds under the CURRENT authority. C1 retires Nutrition pairs atomically.
+# A verdict that cannot be computed is
 # never actionable and never invalidates anything.
 
 _FILTERED_ATTR = "_coach_pending_row_filtered"
@@ -746,16 +745,7 @@ def _verdict(user_id, payload, stored_generation=None):
     scope = _scope()
     stored = payload.get(scope.PAYLOAD_KEY) if isinstance(payload, dict) else None
     try:
-        verdict = scope.verdict(user_id, stored, stored_generation=stored_generation)
-        if verdict == scope.CURRENT and stored is not None:
-            binding = scope.parse(stored)
-            if binding is None or binding["owner"] != user_id:
-                return scope.STALE
-            if not scope.enforced() and binding["conversation"] is not None:
-                # Rollback must never expose conversation-bound work through
-                # account-wide legacy confirmation. Keep the original row.
-                return scope.OTHER
-        return verdict
+        return scope.verdict(user_id, stored, stored_generation=stored_generation)
     except Exception:
         db.session.rollback()
         return _VERDICT_UNKNOWN
@@ -819,14 +809,14 @@ def _bound_row(user_id, row):
     _mark_filtered(user_id)
     if verdict == scope.OTHER:
         _note_elsewhere(user_id, payload, domain)
-    elif verdict == scope.STALE and not nutrition:
-        _retire_stale_training(user_id, row.public_id)
+    elif verdict == scope.STALE:
+        _retire_stale_proposal(user_id, row.public_id)
     current_app.logger.info(
         "coach_pending event=not_actionable domain=%s verdict=%s", domain, verdict)
     return None
 
 
-def _retire_stale_training(user_id, public_id):
+def _retire_stale_proposal(user_id, public_id):
     try:
         plan_confirmation.mark_stale(user_id, public_id)
     except Exception:

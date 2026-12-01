@@ -108,7 +108,8 @@ def _conversation_context(conversation):
     if not coach_conversation_context.enabled():
         return []
     try:
-        return coach_conversation_context.build_window(conversation)
+        with _turn_binding(conversation.user_id, conversation):
+            return coach_conversation_context.build_window(conversation)
     except ai_consent.ConsentDenied:
         raise
     except Exception:
@@ -293,7 +294,7 @@ def _turn_binding(user_id, conversation):
     """
     from contextlib import nullcontext
     from app.services import coach_conversation_scope as scope
-    if scope.current() is not None or conversation is None:
+    if not scope.enforced() or scope.current() is not None or conversation is None:
         return nullcontext()
     operation = ai_consent.current_operation()
     generation = operation.generation if (
@@ -303,6 +304,7 @@ def _turn_binding(user_id, conversation):
 
 def _generate_in_conversation(user_id, question, client_history, language, handoff,
                               conversation, prepared_history, deferred_summarize):
+    conversation_id = conversation.id if conversation is not None else None
     context = (_context_stage(user_id, question, language) if handoff is None
                else _context_stage(user_id, question, language, handoff))
 
@@ -317,6 +319,10 @@ def _generate_in_conversation(user_id, question, client_history, language, hando
 
         assistant_memory_eligible = not isinstance(answer, DisplayOnlyReply)
         marker_kind = _display_kind(answer)
+        if marker_kind is None and current_app.config.get("AI_COACH_CONVERSATION_CONTEXT", False):
+            from app.services.coach_plan_tools.nutrition import clarification_context_kind
+            marker_kind = clarification_context_kind()
+            assistant_memory_eligible = marker_kind is None
         answer, is_fallback = response_formatter.finalize_reply(answer, language)
         if (current_app.config.get("AI_ADAPTIVE_PLAN_CONTEXT", False)
                 and moderation.leaks_internal_coach_term(answer)):
@@ -342,7 +348,7 @@ def _generate_in_conversation(user_id, question, client_history, language, hando
 
     return {"answer": answer,
             "is_error_fallback": is_fallback,
-            "conversation_id": conversation.id if conversation is not None else None,
+            "conversation_id": conversation_id,
             "deferred_summarize": deferred_summarize,
             "recorded_turn": recorded_turn}
 

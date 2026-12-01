@@ -314,6 +314,41 @@ def test_context_epoch_cutoff_and_capability_authority(mobile, bearer, provider,
     assert meta  # index exists
 
 
+@pytest.mark.usefixtures("synthetic_ai_layer", "conversations_on")
+def test_nutrition_clarification_replays_only_bounded_domain_fields(
+        mobile, bearer, provider, alice, context_on, monkeypatch):
+    from app.services.coach_capabilities import NUTRITION_PLAN_ACCESS
+    from app.services.coach_plan_tools import nutrition
+
+    monkeypatch.setattr(nutrition, "_execute", lambda *_args: nutrition._error("QUANTITY_REQUIRED"))
+    headers = bearer(alice)
+    a = _new(mobile, headers).get_json()["conversation"]["id"]
+
+    def ask_for_quantity(user_id, question):
+        ai_consent._note_capability_use(NUTRITION_PLAN_ACCESS)
+        nutrition.execute(user_id, nutrition.REPLACE_TOOL, {})
+        return "The saved meal contains a private item. How much replacement?"
+
+    provider.side_effect = ask_for_quantity
+    assert _send(mobile, headers, "Ekmeği değiştir", a).status_code == 200
+    provider.side_effect = None
+    context_on["granted"] = frozenset({NUTRITION_PLAN_ACCESS})
+    _send(mobile, headers, "2 dilim", a)
+    assert provider.calls[-1]["history"] == [
+        {"role": "user", "content": "Ekmeği değiştir"},
+        {"role": "assistant", "content": (
+            "[server] Asked for missing details (domain=nutrition_plan; "
+            "operation=replace; missing=quantity).")},
+    ]
+    b = _new(mobile, headers).get_json()["conversation"]["id"]
+    _send(mobile, headers, "2 slices", b)
+    assert provider.calls[-1]["history"] == []
+    context_on["granted"] = frozenset()
+    _send(mobile, headers, "2 slices", a)
+    assert all("Ekmeği" not in message["content"] and "nutrition_plan" not in message["content"]
+               for message in provider.calls[-1]["history"])
+
+
 def _turn(owner):
     return ai_consent.operation_scope(ai_consent.OperationAuthority(owner, "coach", 1, "synthetic-layer-test"))
 
@@ -395,7 +430,7 @@ def test_verdict_rules(app, make_user, monkeypatch):
         # Not enforced: legacy account-wide, unless the generation fence trips.
         assert scope.verdict(user.id, None) == scope.CURRENT
         with _turn(user.id):
-            assert scope.verdict(user.id, stamp_a) == scope.CURRENT
+            assert scope.verdict(user.id, stamp_a) == scope.OTHER
             assert scope.verdict(user.id, dict(stamp_a, generation=0)) == scope.STALE
             assert scope.verdict(user.id, None) == scope.STALE  # N-FTPC-02 unknown generation
             assert scope.verdict(user.id, None, stored_generation=1) == scope.CURRENT
@@ -403,7 +438,7 @@ def test_verdict_rules(app, make_user, monkeypatch):
         assert scope.verdict(user.id, None) == scope.STALE  # unbound legacy never adopted
         assert scope.verdict(user.id, dict(stamp_a, conversation=None)) == scope.STALE
         assert scope.verdict(user.id, dict(stamp_a, owner=user.id + 1)) == scope.STALE
-        assert scope.verdict(user.id, stamp_a) == scope.CURRENT  # no selection: exists
+        assert scope.verdict(user.id, stamp_a) == scope.OTHER  # no explicit selection
         with scope.scope(scope.ConversationBinding(user.id, b.id, 1)):
             assert scope.verdict(user.id, stamp_a) == scope.OTHER
         with scope.scope(scope.ConversationBinding(user.id, a.id, 1)):
@@ -468,6 +503,13 @@ def test_direct_confirmation_enforces_the_origin_conversation(mobile, bearer, pr
         "proposal_id": row.public_id, "decision": "cancel", "conversation_id": a})
     assert right.status_code == 200, right.get_json()
     assert right.get_json()["plan_effects"]["pending_elsewhere"] is None
+    assert len(executed) == 1
+    for enabled in (True, False):
+        monkeypatch.setitem(mobile.application.config, scope.FLAG_KEY, enabled)
+        unscoped = mobile.post(CONFIRM, headers=headers, json={
+            "proposal_id": row.public_id, "decision": "confirm"})
+        assert unscoped.status_code == 409
+        assert _error(unscoped)["code"] == "COACH_PLAN_CONFIRMATION_OTHER_CONVERSATION"
     assert len(executed) == 1
 
 
@@ -591,9 +633,16 @@ def test_clarification_is_bound_to_its_conversation(app, make_user, monkeypatch)
             scope.ConversationBinding(user.id, b.id, 1)):
         assert clarifications.load(user.id) is None
         assert clarifications.consume(user.id) is None
+    monkeypatch.setitem(app.config, scope.FLAG_KEY, False)
+    with app.test_request_context(), _turn(user.id):
+        assert clarifications.load(user.id) is None
+        assert clarifications.consume(user.id) is None
+        clarifications.clear(user.id)
+        clarifications.remember(user.id, dict(payload, request_id="rollback"))
+    monkeypatch.setitem(app.config, scope.FLAG_KEY, True)
     with app.test_request_context(), _turn(user.id), scope.scope(
             scope.ConversationBinding(user.id, a.id, 1)):
-        assert clarifications.load(user.id)["exercise"] == "Bench Press"
+        assert clarifications.load(user.id)["request_id"] == "r1"
     with app.test_request_context(), ai_consent.operation_scope(
             ai_consent.OperationAuthority(user.id, "coach", 2, "v")), scope.scope(
             scope.ConversationBinding(user.id, a.id, 2)):

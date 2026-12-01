@@ -359,7 +359,6 @@ def delete(owner_id, token):
     same transaction; the Redis clarification is dropped after commit (best
     effort — a leftover is STALE on every later read because its conversation
     no longer exists)."""
-    from app.services import coach_conversation_scope as scope
     from app.services.coach_memory_provenance import forget_rows
     try:
         _lock_owner(owner_id)
@@ -375,7 +374,6 @@ def delete(owner_id, token):
     except Exception:
         db.session.rollback()
         raise
-    scope.forget_conversation(owner_id, row_id)
     try:
         from app.services.coach_plan_tools import clarifications
         clarifications.drop_if_bound(owner_id, row_id)

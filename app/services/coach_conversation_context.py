@@ -27,6 +27,8 @@ reducer (``ai_input_budget.history_reducer``) still drops whole pairs first.
 """
 from flask import current_app
 
+from app.services.coach_memory_provenance import NUTRITION_CLARIFICATION_KINDS
+
 FLAG_KEY = "AI_COACH_CONVERSATION_CONTEXT"
 CONTEXT_HISTORY_ESTIMATED_TOKENS = 2000
 MAX_HISTORY_MESSAGES = 8
@@ -68,6 +70,14 @@ def _render(item):
         return {"role": "user", "content": _cap(item.row.content, USER_CHAR_LIMIT)}
     if item.row.role == "assistant" and item.kind == "reply":
         return {"role": "assistant", "content": _cap(item.row.content, ASSISTANT_CHAR_LIMIT)}
+    if item.row.role == "assistant" and item.kind in NUTRITION_CLARIFICATION_KINDS:
+        from app.services.coach_capabilities import NUTRITION_PLAN_ACCESS
+        if NUTRITION_PLAN_ACCESS not in item.capabilities:
+            return None
+        operation, field = NUTRITION_CLARIFICATION_KINDS[item.kind]
+        return {"role": "assistant", "content": (
+            f"[server] Asked for missing details (domain=nutrition_plan; "
+            f"operation={operation}; missing={field}).")}
     if item.row.role == "assistant" and item.kind in MARKERS:
         return {"role": "assistant", "content": MARKERS[item.kind]}
     return None
