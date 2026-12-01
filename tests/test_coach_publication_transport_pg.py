@@ -168,7 +168,8 @@ def server_rig(pg_generation_app, request):
     patch.setattr(publication, "_close", close)
 
     @contextlib.contextmanager
-    def running(selected="normal", body_size=64, account_switch=False, proxy=False):
+    def running(selected="normal", body_size=64, account_switch=False, proxy=False,
+                conversation_id=None):
         from gunicorn.app.base import BaseApplication
         mode[0], size[0], switch[0] = selected, body_size, account_switch
         for event in (ready, release, headers, closed):
@@ -248,7 +249,10 @@ proxy_buffering off; proxy_request_buffering off; }} }} }}
             client.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
             client.settimeout(4)
             client.connect(("127.0.0.1", port))
-            body = b'{"message":"synthetic question"}'
+            command = {"message": "synthetic question"}
+            if conversation_id is not None:
+                command["conversation_id"] = conversation_id
+            body = json.dumps(command).encode()
             allowance_header = b'Idempotency-Key: synthetic-transport-action\r\n' if request.param else b''
             client.sendall(b"POST /api/v1/coach/messages HTTP/1.1\r\nHost: localhost\r\n"
                            b"Authorization: Bearer synthetic\r\nContent-Type: application/json\r\n"
@@ -436,3 +440,51 @@ def test_real_proxy_zero_reader_preserves_backend_accepted_bytes(server_rig):
         # Proxy/kernel accepted bytes can arrive after revoke ACK. If backend
         # deadline cut the body short, the response remains visibly incomplete.
         assert len(wire) > 100
+
+
+def test_delete_after_projection_publishes_unsaved_reply(server_rig):
+    from app.extensions import db
+    from app.models import AiUsageReservation, CoachConversation, CoachMessage
+    from app.services import coach_conversations, coach_plan_tools
+
+    r = server_rig
+    r.app.config["FITX_COACH_CONVERSATIONS_ENABLED"] = True
+    # Even a proposal projected before the winning delete is removed from
+    # the actual wire response. Durable plan-change evidence still survives.
+    r.patch.setattr(coach_plan_tools, "turn_plan_effects", lambda *_: {
+        "changed": True, "pending_confirmation": True, "proposal_id": "training-handle",
+        "nutrition_plan": {"changed": True, "pending_confirmation": True,
+                           "proposal": {"proposal_id": "nutrition-handle"}},
+    })
+    owner = r.owners[0]
+    with r.app.app_context():
+        origin = coach_conversations.create(owner)[0]
+        token = coach_conversations.project(owner, origin)["id"]
+
+    with r.running("before", conversation_id=token) as client:
+        assert r.ready.wait(5)
+        with r.app.app_context():
+            assert CoachMessage.query.filter_by(conversation_id=origin).count() == 2
+            sibling = coach_conversations.create(owner)[0]
+            coach_conversations.delete(owner, token)
+        r.release.set()
+        headers, body = receive(client).split(b"\r\n\r\n", 1)
+
+    assert b"200 OK" in headers
+    assert f"Content-Length: {len(body)}".encode() in headers
+    reply = json.loads(body)
+    assert reply["conversation"] is None
+    assert [(message["role"], message["id"]) for message in reply["messages"]] == [
+        ("user", None), ("assistant", None)]
+    assert reply["messages"][1]["text"].startswith("SYNTHETIC-")
+    assert reply["plan_effects"]["training_plan"] == {
+        "changed": True, "pending_confirmation": False, "proposal_id": None}
+    assert reply["plan_effects"]["nutrition_plan"] == {
+        "changed": True, "pending_confirmation": False, "proposal_id": None, "proposal": None}
+    with r.app.app_context():
+        assert db.session.get(CoachConversation, origin) is None
+        assert db.session.get(CoachConversation, sibling) is not None
+        assert CoachMessage.query.filter_by(conversation_id=sibling).count() == 0
+        if r.metered:
+            row = AiUsageReservation.query.one()
+            assert (row.state, row.outcome, row.physical_attempts) == ("COMMITTED", "success", 0)
