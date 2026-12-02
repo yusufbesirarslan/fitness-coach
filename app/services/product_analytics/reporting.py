@@ -15,8 +15,12 @@ and any failure refuses with a fixed code and NO report output:
 3. Gates: restore fence OPEN (``fence.status``) and an accepted access-audit
    retention (``settings.admin_audit_retention``). Both closed in this source.
 4. Audit FIRST: ``session_start`` and the view's own row are committed through
-   ``store.record_admin_access`` before any report data is read. A failed
-   audit write refuses.
+   ``store.record_admin_access`` before the view is read and before anything
+   is output. A failed audit write refuses. (``journey_view`` resolves its
+   handle to a pseudonym before the audit, because the audit row carries the
+   keyed subject reference; nothing is output until the audit committed.)
+   A refused attempt is logged with its fixed code only; an attempt refused
+   before authentication/authorization has no audited principal to record.
 5. Read: ``queries.run`` (read-only transaction, age fence, bounded output).
 6. Recheck immediately before output: the fence must still be OPEN and the
    session still live; otherwise the result is discarded (refused).

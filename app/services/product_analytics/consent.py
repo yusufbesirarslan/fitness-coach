@@ -105,7 +105,7 @@ def grant(user_id, notice_version, *, now=None):
     before ``subject_issued_at`` is ever captured (``fence.grant_current``)."""
     if notice_version != NOTICE_VERSION:
         raise NoticeOutdated()
-    refusal = fence.grant_refusal(user_id)
+    refusal = fence.grant_refusal(user_id, lock=True)   # fence -> consent lock order
     if refusal is not None:
         db.session.rollback()
         raise GrantUnavailable(refusal)
@@ -191,10 +191,11 @@ def withdraw(user_id, *, now=None):
     now = now or _now()
     try:
         row = _locked_row(user_id)
+        withdrawn_grant = row.grant_id if row.status == GRANTED else None
         withdraw_locked(row, now)
         # Phase 2: journaled outside the database BEFORE the commit (a restore
         # can never silently undo it); never blocks the withdrawal.
-        fence.journal_restriction("withdrawn", user_id, now)
+        fence.journal_restriction("withdrawn", user_id, now, grant_id=withdrawn_grant)
         db.session.commit()
         return view(row, now)
     except Exception:

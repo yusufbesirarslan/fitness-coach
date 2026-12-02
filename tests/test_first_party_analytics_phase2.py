@@ -368,10 +368,12 @@ def test_open_is_refused_without_an_approved_notice(app, journal, monkeypatch):
         assert fence.notice_digest() is None
 
 
-def test_a_restored_copy_with_an_older_epoch_stays_closed(opened):
+def test_a_restored_copy_with_an_older_epoch_stays_closed(opened, make_user):
     snapshot = {c.name: getattr(fence._control(), c.name)
                 for c in ProductAnalyticsFence.__table__.columns}
-    assert _pass(now=_later())["fence_epoch_advanced"] is True   # live target moves on
+    consent.withdraw(make_user("p2-epoch").id)                   # a journaled restriction
+    assert fence.status() == "restrictions_pending"
+    assert _pass(now=_later())["fence_epoch_advanced"] is True   # replayed: live target moves on
     assert fence.status() == fence.OPEN
     row = fence._control()
     for key, value in snapshot.items():                           # "restore" the old row
@@ -381,7 +383,7 @@ def test_a_restored_copy_with_an_older_epoch_stays_closed(opened):
     assert fence.capture_refusal() == "epoch_mismatch"
     stats = _pass(now=_later(2))
     assert stats["capture"] == "halted_restore_fence" and stats["fence"] == "epoch_mismatch"
-    assert fence.advance() == {"advanced": False}                # never auto-healed
+    assert fence.advance()["advanced"] is False                  # never auto-healed
     assert fence.status() == "epoch_mismatch"
 
 
@@ -414,7 +416,10 @@ def test_another_target_a_tampered_row_or_a_broken_journal_is_closed(opened, jou
     assert fence.status() == "no_control_record"
 
 
-def test_a_crash_between_the_external_append_and_the_db_write_fails_closed(opened, monkeypatch):
+def test_a_crash_between_the_external_append_and_the_db_write_fails_closed(opened, make_user,
+                                                                          monkeypatch):
+    consent.withdraw(make_user("p2-crash").id)                   # something to replay
+
     def boom(*_a, **_k):
         raise RuntimeError("crash after external append")
     monkeypatch.setattr(fence, "_write_control", boom)
@@ -507,14 +512,20 @@ def test_withdrawal_erases_journals_and_regrant_is_prospective_with_a_fresh_subj
     _pass(now=_later())
     [event] = _events(first)
     old_event_id = event.event_id
+    grant_id = _consent(user.id).grant_id
     consent.withdraw(user.id)
     assert _events(first) == []
     assert ProductAnalyticsErasure.query.filter_by(subject=first).one().status == "verified"
     restrictions = [line for line in _journal_lines(journal) if line["kind"] == "restriction"]
-    assert [(r["type"], r["account"]) for r in restrictions] == [
-        ("withdrawn", fence.account_ref(user.id))]
-    assert set(restrictions[0]) == {"seq", "kind", "type", "account", "at", "prev", "mac"}
-    assert len(restrictions[0]["account"]) == 64                 # keyed reference only
+    assert [(r["type"], r["account"], r["grant"]) for r in restrictions] == [
+        ("withdrawn", fence.account_ref(user.id), fence.grant_ref(grant_id))]
+    assert set(restrictions[0]) == {"seq", "kind", "type", "account", "grant", "at", "prev",
+                                    "mac"}
+    assert len(restrictions[0]["account"]) == 64 and grant_id not in json.dumps(restrictions)
+    # Until replayed, the restriction closes everything (review P1-1).
+    assert fence.status() == "restrictions_pending"
+    with pytest.raises(consent.GrantUnavailable, match="restrictions_pending"):
+        consent.grant(user.id, NOTICE_VERSION)
     # Replay of the old subject's event never resurrects history.
     db.session.add(ProductAnalyticsOutbox(
         user_id=user.id, generation=1, subject=first, event_id=old_event_id, name=REPLY,
@@ -560,6 +571,8 @@ def test_account_deletion_is_journaled_and_a_resurrected_account_cannot_regrant(
     consent.enqueue_account_erasure(user.id)
     db.session.commit()
     assert any(line.get("type") == "account_deleted" for line in _journal_lines(journal))
+    _pass(now=_later())                                           # replayed (deny-wins)
+    assert fence.status() == fence.OPEN
     # The purge was rolled back / the account was restored: it stays closed.
     with pytest.raises(consent.GrantUnavailable, match="account_denied"):
         consent.grant(user.id, NOTICE_VERSION)
@@ -606,11 +619,11 @@ def test_restored_database_is_closed_reconciled_with_lost_restrictions_and_reope
     assert len(_events()) == 3
     snapshot = _snapshot(tables)                       # the backup
     old_a = _consent(a.id).subject
-    _pass(now=_later(2))                               # live target advances its epoch
     consent.withdraw(a.id)                             # after the snapshot
     consent.enqueue_account_erasure(b.id)              # after the snapshot (b "deleted")
     db.session.commit()
     P.object_to_analytics(c.id)                        # Model L objection after the snapshot
+    _pass(now=_later(2))                               # live target replays: epoch moves on
     _restore(snapshot)                                 # restore: a, b granted again, history back
     assert len(_events()) == 3
     # 1. closed everywhere, before any operator action
@@ -659,6 +672,123 @@ def test_advance_replays_a_restriction_whose_db_commit_was_lost(opened, make_use
     stats = _pass(now=_later(10))
     assert stats["fence_epoch_advanced"] is True
     assert _consent(user.id).status == "withdrawn" and _events() == []
+
+
+def test_review_p1_an_in_place_restore_before_any_replay_is_never_open(opened, make_user):
+    """Review P1-1 repro: snapshot -> withdrawal (journaled, erased) -> restore
+    under the same target BEFORE any pass. The copy is closed
+    (restrictions_pending); the pass replays the lost withdrawal into it."""
+    tables = (ProductAnalyticsEvent, ProductAnalyticsOutbox, ProductAnalyticsErasure,
+              ProductAnalyticsConsent, ProductAnalyticsPreference, ProductAnalyticsFence)
+    user = make_user("p2-p1")
+    consent.grant(user.id, NOTICE_VERSION)
+    emit.emit_authoritative(user.id, REPLY, "turn:1", {})
+    _pass(now=_later())
+    snapshot = _snapshot(tables)
+    consent.withdraw(user.id)
+    _restore(snapshot)                                  # same target, same epoch
+    assert _consent(user.id).status == "granted" and len(_events()) == 1
+    assert fence.status() == "restrictions_pending"
+    emit.emit_authoritative(user.id, REPLY, "turn:2", {})
+    assert _outbox() == []                              # no capture for the withdrawn user
+    with pytest.raises(consent.GrantUnavailable, match="restrictions_pending"):
+        consent.grant(make_user("p2-p1-other").id, NOTICE_VERSION)
+    stats = _pass(now=_later(2))                        # replay into the restored copy
+    assert stats["fence_epoch_advanced"] is True
+    assert _consent(user.id).status == "withdrawn" and _events() == []
+    assert fence.status() == fence.OPEN
+
+
+def test_review_p2_1_same_second_grant_and_rotation_never_hide_a_lost_withdrawal(
+        opened, make_user):
+    """Lost withdrawals (journaled, DB commit lost) are replayed even when:
+    (a) the grant was given earlier in the SAME second (microseconds kept),
+    (b) rotation moved subject_issued_at past the withdrawal, and
+    (c) the same grant was renewed afterwards (keyed grant reference)."""
+    early, rotated, renewed = (make_user("p2-same-second"), make_user("p2-rotated"),
+                               make_user("p2-renewed"))
+    now = datetime.utcnow().replace(microsecond=900_000)
+    for user in (early, rotated, renewed):
+        consent.grant(user.id, NOTICE_VERSION, now=now)
+    at = now + timedelta(microseconds=50_000)              # same second as the grant
+    journal_ = fence.authority()
+    journal_.append_restriction("withdrawn", fence.account_ref(early.id), at)   # no grant ref
+    journal_.append_restriction("withdrawn", fence.account_ref(rotated.id), at)
+    journal_.append_restriction("withdrawn", fence.account_ref(renewed.id), at,
+                                fence.grant_ref(_consent(renewed.id).grant_id))
+    row = _consent(rotated.id)
+    row.subject_issued_at = now + timedelta(days=1)       # rotation before the replay
+    row = _consent(renewed.id)
+    row.granted_at = now + timedelta(hours=1)             # renewal: same grant id, later time
+    db.session.commit()
+    stats = _pass(now=_later(5))
+    assert stats["fence_epoch_advanced"] is True
+    for user in (early, rotated, renewed):
+        assert _consent(user.id).status == "withdrawn", user.username
+    # A fresh grant AFTER the withdrawal is never touched by a later replay.
+    consent.grant(early.id, NOTICE_VERSION)
+    fence.authority().append_restriction("objected", fence.account_ref(rotated.id),
+                                         datetime.utcnow())
+    _pass(now=_later(10))
+    assert _consent(early.id).status == "granted"
+
+
+def test_review_p2_2_the_journal_grows_with_decisions_not_time(opened, journal):
+    before = len(_journal_lines(journal))
+    for index in range(5):
+        assert _pass(now=_later(index + 1))["fence_epoch_advanced"] is False
+    assert len(_journal_lines(journal)) == before           # no checkpoint per pass
+
+
+def test_review_p2_2_the_verified_prefix_is_reused_but_tampering_is_caught(opened, journal):
+    authority = fence.authority()
+    first = authority.read()
+    cached = fence._VERIFIED[journal]
+    assert cached["seq"] == first.max_seq
+    authority.append_restriction("objected", "0" * 64, datetime.utcnow())
+    assert authority.read().max_seq == first.max_seq + 1      # suffix verified, prefix reused
+    lines = open(journal, encoding="utf-8").read().splitlines()
+    edited = json.loads(lines[0])
+    edited["epoch"] = 999
+    lines[0] = json.dumps(edited, sort_keys=True, separators=(",", ":"))
+    with open(journal, "w", encoding="utf-8") as handle:     # rewrite: new inode or size
+        handle.write("\n".join(lines) + "\n")
+    fence._VERIFIED.clear()                                   # a new process / full verify
+    with pytest.raises(fence.AuthorityUnavailable):
+        authority.read()
+    with open(journal, "a", encoding="utf-8") as handle:
+        handle.write('{"torn": ')
+    assert fence.status() == "authority_unavailable"
+
+
+def test_review_p2_3_close_with_an_unwritable_journal_still_closes_here(opened, monkeypatch):
+    def unwritable(self, **_k):
+        raise fence.AuthorityUnavailable("journal_unwritable")
+    monkeypatch.setattr(fence.FileAuthority, "append_checkpoint", unwritable)
+    with pytest.raises(fence.FenceRefused, match="closed_locally"):
+        fence.close("before_restore")
+    assert fence._control().state == "closed" and fence.status() == "closed"
+    result = opened.test_cli_runner().invoke(args=["product-analytics-fence", "close"])
+    assert result.exit_code == 2 and "closed_locally" in result.output
+
+
+def test_a_truncated_journal_below_the_watermark_is_closed(opened, journal, make_user):
+    consent.withdraw(make_user("p2-trunc").id)
+    _pass(now=_later())
+    lines = open(journal, encoding="utf-8").read().splitlines()
+    with open(journal, "w", encoding="utf-8") as handle:
+        handle.write("\n".join(lines[:-1]) + "\n")
+    fence._VERIFIED.clear()
+    assert fence.status() in ("epoch_mismatch", "journal_truncated")
+
+
+def test_review_p3_1_a_rotation_above_60_days_halts_capture(monkeypatch):
+    monkeypatch.setattr(settings, "BACKUP_EXPIRY", timedelta(days=7))
+    assert settings.C_SUBJECT_CEILING == timedelta(days=60)
+    assert settings.first_party_bounded(settings.retention_policy(
+        {settings.SUBJECT_MAX_AGE: "60"})) is True
+    assert settings.first_party_bounded(settings.retention_policy(
+        {settings.SUBJECT_MAX_AGE: "80"})) is False            # 80 + 3 + 7 <= 90, but > 60
 
 
 # ── 7. retention gates ───────────────────────────────────────────────────────
@@ -923,6 +1053,9 @@ def test_a_withdrawal_is_visible_to_the_very_next_report(reporter, make_user):
     _pass(now=_later())
     assert len(reporting.report("journeys_list", POLICY)["journeys"]) == 1
     consent.withdraw(user.id)
+    with pytest.raises(reporting.ReportingRefused, match="restrictions_pending"):
+        reporting.report("journeys_list", POLICY)                 # closed until replayed
+    _pass(now=_later(2))
     assert reporting.report("journeys_list", POLICY)["journeys"] == []
 
 

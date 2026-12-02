@@ -44,6 +44,7 @@ import hashlib
 import hmac
 import json
 import os
+import time
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -104,6 +105,12 @@ def account_ref(user_id):
                     hashlib.sha256).hexdigest()
 
 
+def grant_ref(grant_id):
+    """Keyed reference to one Model C grant for the journal (never the id)."""
+    return hmac.new(_key(_ACCOUNT_LABEL), f"grant:{grant_id}".encode(),
+                    hashlib.sha256).hexdigest()
+
+
 def target_ref():
     """Keyed reference to the CONNECTED database target, derived from the live
     engine (dialect, host, port, database), never from a stored row."""
@@ -148,6 +155,7 @@ class Restriction:
     kind: str
     account: str
     at: str
+    grant: str | None = None
 
 
 @dataclass(frozen=True)
@@ -161,25 +169,37 @@ def _canonical(entry):
     return json.dumps(entry, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
+#: Verified-prefix cache per journal path (P2-2): the full chain is verified
+#: once, then only appended bytes are verified while the file is the same
+#: inode, only grows, its last verified line is byte-identical and the last
+#: full verification is recent. Anything else re-verifies from the start.
+_VERIFIED = {}
+FULL_VERIFY_SECONDS = 600
+
+
 class FileAuthority:
     """Append-only, HMAC-chained JSON-lines journal at ``path``.
 
     Every line carries ``seq`` (strictly +1), ``prev`` (the previous line's MAC)
     and ``mac`` = HMAC(key, canonical line without ``mac``). Any gap, reorder,
-    edit, truncation of a verified prefix or foreign line makes ``read`` raise
-    (fail closed). Appends hold an exclusive ``flock`` and ``fsync``. Content is
-    keyed references, fixed codes and counters only (no personal data)."""
+    edit, foreign or torn line makes ``read`` raise (fail closed). Removing
+    trailing lines is detected once it cuts below the control row's watermark
+    (``journal_truncated``). Appends hold an exclusive ``flock`` and ``fsync``.
+    Checkpoints are appended only on transitions and when a restriction is
+    replayed (``advance``), so the journal grows with restrictive decisions,
+    not with time. Content is keyed references, fixed codes and counters only
+    (no personal data). Requires one filesystem with working ``flock`` shared
+    by every host that serves analytics."""
 
-    def __init__(self, path):
+    def __init__(self, path, clock=time.monotonic):
         self.path = path
+        self._clock = clock
 
-    def _parse(self, handle, key):
-        checkpoint, restrictions, prev, seq = None, [], "", 0
-        for line in handle.read().splitlines():
-            if not line.strip():
-                raise AuthorityUnavailable("journal_corrupt")
+    @staticmethod
+    def _apply(lines, key, checkpoint, restrictions, prev, seq):
+        for raw in lines:
             try:
-                entry = json.loads(line)
+                entry = json.loads(raw)
             except ValueError:
                 raise AuthorityUnavailable("journal_corrupt") from None
             if type(entry) is not dict or not isinstance(entry.get("mac"), str):
@@ -195,49 +215,92 @@ class FileAuthority:
                                         entry["notice"], entry["watermark"])
             elif entry.get("kind") == "restriction" and entry.get("type") in RESTRICTIONS:
                 restrictions.append(Restriction(seq, entry["type"], entry["account"],
-                                                entry["at"]))
+                                                entry["at"], entry.get("grant")))
             else:
                 raise AuthorityUnavailable("journal_corrupt")
+        return checkpoint, restrictions, prev, seq
+
+    def _load(self, handle, key):
+        """Verified state + the last MAC, reusing the verified prefix if safe."""
+        info = os.fstat(handle.fileno())
+        ident = (info.st_dev, info.st_ino, hashlib.sha256(key).hexdigest())
+        cached = _VERIFIED.get(self.path)
+        offset, base = 0, (None, [], "", 0)
+        if (cached is not None and cached["ident"] == ident and cached["size"] <= info.st_size
+                and self._clock() - cached["verified_at"] < FULL_VERIFY_SECONDS):
+            tail = cached["tail"]
+            handle.seek(cached["size"] - len(tail))
+            if handle.read(len(tail)) == tail:
+                offset = cached["size"]
+                base = (cached["checkpoint"], list(cached["restrictions"]), cached["prev"],
+                        cached["seq"])
+        handle.seek(offset)
+        data = handle.read()
+        if data and not data.endswith(b"\n"):
+            raise AuthorityUnavailable("journal_torn")
+        lines = data.decode("utf-8").split("\n")[:-1] if data else []
+        if any(not line.strip() for line in lines):
+            raise AuthorityUnavailable("journal_corrupt")
+        checkpoint, restrictions, prev, seq = self._apply(lines, key, *base)
+        size = offset + len(data)
+        if lines or offset:
+            tail = (lines[-1] + "\n").encode("utf-8") if lines else cached["tail"]
+            _VERIFIED[self.path] = {
+                "ident": ident, "size": size, "tail": tail, "checkpoint": checkpoint,
+                "restrictions": tuple(restrictions), "prev": prev, "seq": seq,
+                "verified_at": cached["verified_at"] if offset else self._clock()}
         return ExternalState(checkpoint, tuple(restrictions), seq), prev
 
     def read(self):
         key = _key(_JOURNAL_LABEL)
         try:
-            with open(self.path, "r", encoding="utf-8") as handle:
+            with open(self.path, "rb") as handle:
                 fcntl.flock(handle, fcntl.LOCK_SH)
-                state, _prev = self._parse(handle, key)
+                state, _prev = self._load(handle, key)
                 return state
         except FileNotFoundError:
             return ExternalState(None, (), 0)
-        except (OSError, KeyError, TypeError) as error:
+        except AuthorityUnavailable:
+            _VERIFIED.pop(self.path, None)
+            raise
+        except (OSError, KeyError, TypeError, UnicodeDecodeError) as error:
+            _VERIFIED.pop(self.path, None)
             raise AuthorityUnavailable("journal_unreadable") from error
 
     def _append(self, body, guard=None):
         key = _key(_JOURNAL_LABEL)
         try:
             fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
-            with os.fdopen(fd, "r+", encoding="utf-8") as handle:
+            with os.fdopen(fd, "r+b") as handle:
                 fcntl.flock(handle, fcntl.LOCK_EX)
-                state, prev = self._parse(handle, key)
+                state, prev = self._load(handle, key)
                 if guard is not None:
                     guard(state)
                 entry = {**body, "seq": state.max_seq + 1, "prev": prev}
                 entry["mac"] = hmac.new(key, _canonical(entry), hashlib.sha256).hexdigest()
                 handle.seek(0, os.SEEK_END)
-                handle.write(json.dumps(entry, sort_keys=True, separators=(",", ":")) + "\n")
+                handle.write((json.dumps(entry, sort_keys=True, separators=(",", ":"))
+                              + "\n").encode("utf-8"))
                 handle.flush()
                 os.fsync(handle.fileno())
                 return entry["seq"]
         except (FenceRefused, AuthorityUnavailable):
+            _VERIFIED.pop(self.path, None)
             raise
-        except (OSError, KeyError, TypeError) as error:
+        except (OSError, KeyError, TypeError, UnicodeDecodeError) as error:
+            _VERIFIED.pop(self.path, None)
             raise AuthorityUnavailable("journal_unwritable") from error
 
-    def append_restriction(self, kind, account, at):
+    def append_restriction(self, kind, account, at, grant=None):
+        """Microsecond precision (P2-1); ``grant`` is a keyed reference to the
+        grant being withdrawn (never the grant id itself)."""
         if kind not in RESTRICTIONS:
             raise ValueError("restriction kind")
-        return self._append({"kind": "restriction", "type": kind, "account": account,
-                             "at": at.replace(microsecond=0).isoformat() + "Z"})
+        body = {"kind": "restriction", "type": kind, "account": account,
+                "at": at.isoformat(timespec="microseconds") + "Z"}
+        if grant is not None:
+            body["grant"] = grant
+        return self._append(body)
 
     def append_checkpoint(self, *, expect_epoch, target, epoch, state, notice, watermark):
         """Compare-and-append: refused unless the latest checkpoint's epoch is
@@ -293,13 +356,28 @@ def _write_control(row, *, target, epoch, state, notice, watermark, reason, now)
 # ── the decision ────────────────────────────────────────────────────────────
 
 
-def status(*, lock=False):
-    """``OPEN`` or a fixed refusal code. Reads both records every time (no
-    cache). ``lock`` takes the control row FOR SHARE (serialises against
-    transitions for the caller's transaction). Never raises."""
+def status(*, lock=False, pending_ok=False):
+    """``OPEN`` or a fixed refusal code. Reads both records every time (the
+    journal's verified prefix is reused, never a decision). ``lock`` takes the
+    control row FOR SHARE (serialises against transitions for the caller's
+    transaction). Never raises.
+
+    Any journaled restriction after the control row's watermark closes the
+    fence (``restrictions_pending``) until ``advance`` replays it into THIS
+    database and moves both records (review P1-1): a copy restored from before
+    a withdrawal, objection or deletion can never be open with that decision
+    missing. Only ``advance`` itself evaluates with ``pending_ok``."""
     bound = authority()
     if bound is None:
         return "authority_unbound"
+    try:
+        # The control row (and its lock) FIRST, then the journal: a caller that
+        # waited on a transition reads the journal that transition wrote.
+        with db.session.begin_nested():
+            row = _control(lock="share" if lock else None)
+            here = target_ref()
+    except (SQLAlchemyError, AuthorityUnavailable):
+        return "control_unreadable"
     try:
         external = bound.read()
     except AuthorityUnavailable:
@@ -307,12 +385,6 @@ def status(*, lock=False):
     checkpoint = external.checkpoint
     if checkpoint is None:
         return "no_external_checkpoint"
-    try:
-        with db.session.begin_nested():
-            row = _control(lock="share" if lock else None)
-            here = target_ref()
-    except (SQLAlchemyError, AuthorityUnavailable):
-        return "control_unreadable"
     if row is None:
         return "no_control_record"
     try:
@@ -324,6 +396,8 @@ def status(*, lock=False):
         return "target_mismatch"
     if row.epoch != checkpoint.epoch:
         return "epoch_mismatch"
+    if external.max_seq < row.watermark or checkpoint.watermark != row.watermark:
+        return "journal_truncated"
     if row.state != OPEN or checkpoint.state != OPEN:
         return "closed"
     approved = notice_digest()
@@ -331,6 +405,8 @@ def status(*, lock=False):
         return "notice_unapproved"
     if row.notice_digest != approved or checkpoint.notice != approved:
         return "notice_mismatch"
+    if not pending_ok and any(item.seq > row.watermark for item in external.restrictions):
+        return "restrictions_pending"
     return OPEN
 
 
@@ -366,9 +442,12 @@ def account_denied(user_id):
         return True
 
 
-def grant_refusal(user_id):
-    """None when a NEW Model C grant may be recorded, else a fixed code."""
-    state = status()
+def grant_refusal(user_id, *, lock=False):
+    """None when a NEW Model C grant may be recorded, else a fixed code.
+    ``lock`` holds the control row FOR SHARE for the caller's transaction, so
+    a close/reconcile/advance cannot interleave with the grant (review P3-2;
+    lock order fence -> consent)."""
+    state = status(lock=lock)
     if state != OPEN:
         return state
     if account_denied(user_id):
@@ -379,7 +458,7 @@ def grant_refusal(user_id):
 # ── restrictive decisions: always recorded, never blocked ───────────────────
 
 
-def journal_restriction(kind, user_id, now):
+def journal_restriction(kind, user_id, now, *, grant_id=None):
     """Record a restrictive decision in the external journal BEFORE the
     caller commits it. Never raises and never blocks the restriction.
 
@@ -390,7 +469,8 @@ def journal_restriction(kind, user_id, now):
     if bound is None:
         return False
     try:
-        bound.append_restriction(kind, account_ref(user_id), now)
+        bound.append_restriction(kind, account_ref(user_id), now,
+                                 grant_ref(grant_id) if grant_id else None)
         return True
     except Exception as error:   # never block a restriction
         current_app.logger.error("product_analytics event=fence_journal_failed kind=%s "
@@ -443,7 +523,7 @@ def _replay(restrictions, now):
         user_id = users.get(item.account)
         if user_id is None:
             continue      # account absent here: nothing to restrict
-        at = datetime.fromisoformat(item.at.rstrip("Z"))
+        at = datetime.fromisoformat(item.at.rstrip("Z"))   # microseconds (P2-1)
         if item.kind in ("objected", "account_deleted"):
             pref = preference.current(user_id, lock=True)
             if pref is None:
@@ -460,8 +540,15 @@ def _replay(restrictions, now):
             row = (ProductAnalyticsConsent.query.filter_by(user_id=user_id)
                    .populate_existing().with_for_update().one_or_none())
             live = row is not None and (row.status == consent.GRANTED or row.subject is not None)
-            if live and (item.kind == "account_deleted" or row.subject_issued_at is None
-                         or row.subject_issued_at <= at):
+            # The withdrawn grant is still live if it is the SAME grant (keyed
+            # reference) or was given no later than the withdrawal; rotation
+            # moves ``subject_issued_at`` but never ``granted_at``/``grant_id``,
+            # so it can never hide a lost withdrawal (review P2-1). Only a
+            # fresh grant AFTER the withdrawal survives.
+            same_grant = (item.grant is not None and row is not None and row.grant_id
+                          and grant_ref(row.grant_id) == item.grant)
+            if live and (item.kind == "account_deleted" or same_grant
+                         or row.granted_at is None or row.granted_at <= at):
                 consent.withdraw_locked(row, now)
                 stats["withdrawals_applied" if item.kind == "withdrawn"
                       else "deleted_accounts_withdrawn"] += 1
@@ -488,17 +575,31 @@ def close(reason="operator_close", *, now=None):
     now = now or datetime.utcnow()
     try:
         row = _control(lock="update")       # serialise transitions, THEN read
-        bound, external = _require_authority()
-        current = external.checkpoint
-        epoch = (current.epoch + 1) if current is not None else 1
-        watermark = current.watermark if current is not None else 0
-        target = target_ref()
-        bound.append_checkpoint(expect_epoch=current.epoch if current else None, target=target,
-                                epoch=epoch, state=CLOSED, notice=None, watermark=watermark)
+        try:
+            bound, external = _require_authority()
+            current = external.checkpoint
+            epoch = (current.epoch + 1) if current is not None else 1
+            watermark = current.watermark if current is not None else 0
+            target = target_ref()
+            bound.append_checkpoint(expect_epoch=current.epoch if current else None,
+                                    target=target, epoch=epoch, state=CLOSED, notice=None,
+                                    watermark=watermark)
+        except (FenceRefused, AuthorityUnavailable) as failure:
+            # Review P2-3: the external record cannot move, so close THIS
+            # database at least (the records then disagree: closed), and tell
+            # the operator. Nothing is ever left open by a failed close.
+            if row is not None:
+                _write_control(row, target=row.target_ref, epoch=row.epoch, state=CLOSED,
+                               notice=None, watermark=row.watermark,
+                               reason="closed_locally", now=now)
+                db.session.commit()
+            raise FenceRefused(f"closed_locally_{failure}"[:40]) from None
         _write_control(row, target=target, epoch=epoch, state=CLOSED, notice=None,
                        watermark=watermark, reason=reason[:32], now=now)
         db.session.commit()
         return {"state": CLOSED, "epoch": epoch}
+    except FenceRefused:
+        raise
     except Exception:
         db.session.rollback()
         raise
@@ -590,20 +691,26 @@ def open_target(*, evidence_ref, policy, now=None):
 
 
 def advance(*, now=None):
-    """Worker pass on an OPEN fence: apply any restriction journaled after the
-    watermark (a decision whose DB commit failed after it was journaled), then
-    move the epoch forward on BOTH records. Returns stats; never opens. A
-    failure after the external append leaves the records disagreeing (closed)
-    until an operator reconciles: fail closed, never auto-healed."""
+    """Worker pass (and the reconcile of an in-place restore): replay every
+    restriction journaled after the watermark into THIS database (deny-wins,
+    idempotent), then move the epoch and watermark forward on BOTH records.
+    Nothing pending: no append (the journal grows with decisions, not time).
+    Runs only on an otherwise OPEN fence (target, epoch, MAC, notice all
+    agree). Returns stats; never opens a closed fence. A failure after the
+    external append leaves the records disagreeing (closed) until an
+    operator reconciles: fail closed, never auto-healed."""
     now = now or datetime.utcnow()
     try:
         row = _control(lock="update")
         bound, external = _require_authority()
-        if status() != OPEN:
+        if status(pending_ok=True) != OPEN:
             db.session.rollback()
             return {"advanced": False}
         pending = tuple(item for item in external.restrictions if item.seq > row.watermark)
-        stats = _replay(pending, now) if pending else {}
+        if not pending:
+            db.session.rollback()
+            return {"advanced": False, "pending": 0}
+        stats = _replay(pending, now)
         epoch = row.epoch + 1
         bound.append_checkpoint(expect_epoch=row.epoch, target=row.target_ref, epoch=epoch,
                                 state=OPEN, notice=row.notice_digest, watermark=external.max_seq)

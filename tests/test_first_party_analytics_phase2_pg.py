@@ -186,6 +186,7 @@ def test_a_dispatch_after_close_persists_nothing(pg_app):
 def test_withdrawal_never_waits_on_a_fence_transition_and_is_journaled(pg_app, monkeypatch):
     with pg_app.app_context():
         _granted_with_event(1)
+        consent.withdraw(2)                              # pending: advance will append
     entered, release = threading.Event(), threading.Event()
     original = fence.FileAuthority.append_checkpoint
 
@@ -204,13 +205,16 @@ def test_withdrawal_never_waits_on_a_fence_transition_and_is_journaled(pg_app, m
     with pg_app.app_context():
         assert consent.current(1).status == "withdrawn"
         kinds = [item.kind for item in fence.authority().read().restrictions]
-        assert kinds == ["withdrawn"]
+        assert kinds == ["withdrawn", "withdrawn"]
+        assert fence.status() == "restrictions_pending"        # user 1's, after the advance
+        assert fence.advance()["advanced"] is True and fence.status() == fence.OPEN
 
 
 def test_a_journal_failure_during_a_transition_never_blocks_the_withdrawal(pg_app,
                                                                          monkeypatch):
     with pg_app.app_context():
         _granted_with_event(1)
+        consent.withdraw(2)                              # pending: advance will append
     entered, release = threading.Event(), threading.Event()
     original = fence.FileAuthority.append_checkpoint
 
@@ -254,7 +258,8 @@ def test_a_restored_copy_is_closed_and_reconciles_to_an_empty_history(pg_app):
         snapshot = db.session.execute(text(
             "SELECT target_ref, epoch, state, notice_digest, watermark, reason, updated_at, mac "
             "FROM product_analytics_fence WHERE id = 1")).one()
-        fence.advance()
+        consent.withdraw(2)
+        assert fence.advance()["advanced"] is True         # live target moves on
         consent.withdraw(1)                                # lost by the restore below
         # "Restore": fence row and grant back to the snapshot.
         db.session.execute(text(
@@ -274,7 +279,7 @@ def test_a_restored_copy_is_closed_and_reconciles_to_an_empty_history(pg_app):
     with pg_app.app_context():
         receipt = fence.reconcile(confirm="restored-database")
         assert receipt["residual"] == {"events": 0, "outbox": 0, "granted": 0}
-        assert receipt["restrictions_seen"] == 1
+        assert receipt["restrictions_seen"] == 2
         assert fence.status() == "closed"                  # reconciled, not open
 
 
@@ -298,16 +303,44 @@ def test_reports_are_read_only_bounded_by_a_timeout_and_see_withdrawals(pg_app, 
     withdrawing = background(pg_app, consent.withdraw, 1)
     join(withdrawing)
     with pg_app.app_context():
+        with pytest.raises(reporting.ReportingRefused, match="restrictions_pending"):
+            reporting.report("journeys_list", POLICY)
+        assert fence.advance()["advanced"] is True
         assert reporting.report("journeys_list", POLICY)["journeys"] == []
         actions = [r[0] for r in db.session.execute(text(
             "SELECT action FROM product_analytics_admin_access ORDER BY id")).all()]
-        assert actions == ["session_start", "journeys_list", "session_end"] * 2
+        assert actions == ["session_start", "journeys_list", "session_end"] * 2   # refusal: none
 
 
 def test_concurrent_advances_serialise_without_error(pg_app):
+    with pg_app.app_context():
+        consent.withdraw(3)
     first = background(pg_app, fence.advance)
     second = background(pg_app, fence.advance)
     results = [join(first), join(second)]
-    assert all(result["advanced"] for result in results)
+    assert sorted(result["advanced"] for result in results) == [False, True]
     with pg_app.app_context():
         assert fence.status() == fence.OPEN
+
+
+def test_a_grant_waits_for_a_fence_transition_then_rechecks(pg_app, monkeypatch):
+    """Review P3-2: the grant takes the control row FOR SHARE before the
+    consent row, so it cannot interleave with close/reconcile/advance."""
+    with pg_app.app_context():
+        consent.withdraw(3)                                # pending: advance will append
+    entered, release = threading.Event(), threading.Event()
+    original = fence.FileAuthority.append_checkpoint
+
+    def slow_checkpoint(self, **kwargs):
+        entered.set()
+        assert release.wait(WAIT)
+        return original(self, **kwargs)
+    monkeypatch.setattr(fence.FileAuthority, "append_checkpoint", slow_checkpoint)
+    advancing = background(pg_app, fence.advance)
+    assert entered.wait(WAIT)
+    granting = background(pg_app, consent.grant, 1, NOTICE_VERSION)
+    granting["done"].wait(HOLD)
+    assert not granting["done"].is_set()                   # waits on the fence row lock
+    release.set()
+    join(advancing)
+    assert join(granting)["status"] == "granted"

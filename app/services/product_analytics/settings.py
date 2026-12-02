@@ -200,16 +200,26 @@ def _backup_expiry():
     return value
 
 
+#: Phase 2 (#547 c7351386168; Privacy §8A "no later than 60 days"): the
+#: longest Model C subject rotation capture accepts. A configured rotation
+#: above it (or none) halts capture, so the 63-day live window holds whatever
+#: the environment says (review P3-1). Code constant.
+C_SUBJECT_CEILING = timedelta(days=60)
+
+
 def first_party_bounded(policy):
     """True only if Model C raw retention in the first-party store, INCLUDING
     backup copies, provably fits the 90-day ceiling:
 
-    rotation + client backdate + cleanup margin + verified backup expiry <= ceiling.
+    rotation (<= 60 d) + client backdate + cleanup margin + verified backup
+    expiry <= ceiling.
 
     No vendor overdue/escalation term: erasure is synchronous and local. False
-    (capture halted) without a rotation or without a verified backup expiry."""
+    (capture halted) without a rotation, with a rotation above 60 days or
+    without a verified backup expiry."""
     backup = _backup_expiry()
-    if policy.subject_max_age is None or backup is None:
+    if (policy.subject_max_age is None or backup is None
+            or policy.subject_max_age > C_SUBJECT_CEILING):
         return False
     return (policy.subject_max_age + CLIENT_BACKDATE + LOCAL_CLEANUP_MARGIN + backup
             <= RAW_RETENTION_CEILING)

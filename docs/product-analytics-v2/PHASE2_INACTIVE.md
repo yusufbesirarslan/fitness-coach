@@ -65,11 +65,18 @@ Model L's allowlist stays empty and may only ever be a subset.
     4. verifies an empty history;
     5. records `reconciled`.
   - `open` is a separate GO. It requires a reconciled target at the current epoch, no restriction after the watermark, an approved notice digest and `first_party_bounded`.
-- **Every pass** of an open fence advances the epoch on both records. A copy restored from any earlier point is closed (`epoch_mismatch`) and is never auto-healed.
+- **Pending restrictions close the fence.** Any withdrawal, objection or account deletion journaled after the control row's watermark makes `status()` return `restrictions_pending`. This closes capture, new grants and reports on every copy, including a copy restored in place under the same name, until the next worker pass runs `advance`. The pass replays the restriction into that database (deny-wins, idempotent) and moves epoch and watermark forward on both records. Two consequences:
+  - Up to one pass interval (~60 s) after a restriction, events are not recorded, so counts are slightly low; nothing is over-recorded.
+  - If the worker is down, the fence stays closed.
+- A copy restored from before an advance carries an older epoch (`epoch_mismatch`). It is never auto-healed and needs the reconcile flow.
+- Replay identifies the withdrawn grant by a keyed grant reference and by `granted_at`, with timestamps to the microsecond. Rotation never hides a lost withdrawal.
+- **Journal growth.** Checkpoints are appended only on transitions and replays, so the journal grows with restrictive decisions, not with time. The verified prefix is reused while the file only grows; the whole file is re-verified every 10 minutes and on any other change.
+- **A failed `close`** (journal unwritable) still closes the database row (`closed_locally_*`), and the CLI exits 2.
 - **Target identity** is derived from the connected engine (dialect, host, port, database) under a keyed hash. It is never read from a stored row.
 - **Journal:** keyed account references, fixed codes and counters only. There is no personal data and no subject. Integrity comes from the chain MAC, gap/order detection and `flock` + `fsync`. Confidentiality relies on the keyed references and the encryption of the volume it is placed on.
 - **Lock order:** fence row → preference → consent → outbox → event.
-  - Dispatch takes the fence row FOR SHARE in transaction B.
+  - Dispatch takes the fence row FOR SHARE in transaction B. A new grant takes it FOR SHARE before the consent row, so it cannot interleave with a transition.
+  - `status()` reads the control row (and its lock) before the journal.
   - Transitions take it FOR UPDATE.
   - Restrictions never wait on it. After a journal failure they only use a NOWAIT savepoint.
 
@@ -93,12 +100,20 @@ Under Settings-only Model C, accounts usually opt in after onboarding, so the on
 3. **Retention (FD-5):**
    - Inventory the copies and read back their expiry.
    - Bind `settings.BACKUP_EXPIRY` (≤ 27 d with the 63 d live window).
-   - Configure the Model C subject rotation (proposed ≤ 60 d) and the `ADMIN_AUDIT_RETENTION` bound (≤ 90 d all copies).
+   - Configure the Model C subject rotation at 60 d. Capture is refused above `settings.C_SUBJECT_CEILING` (60 d), and the 63 d live window follows from it.
+   - Bind the `ADMIN_AUDIT_RETENTION` bound (≤ 90 d all copies).
    - Assign the cleanup schedule and alarm owners.
-4. **Access plane.** Bind `reporting.ACCESS_PLANE`: an approved private operator path that attests the principal, MFA and session window, and keeps report output out of logs and transcripts. Name the founder principal(s) in `AUTHORIZED_PRINCIPALS`. Provision and bind the least-privilege read-only role `queries.REPORT_DATABASE_ROLE`.
-5. **Legal.** D4 lawful basis per variant, the AWS analytics particulars (Annex correction or signed comparison), VERBİS, Apple App Privacy, and the G7 declarations. Founder-led; not counsel advice.
-6. **Rehearsal and reopening.**
+4. **Mobile consent sheet.** Build the explicit permission sheet and the withdrawn/regranted/conflict states from the final text (`ANALYTICS_ARB_FINAL.json` "new" keys). Draft #243 carries only the replaced Settings strings.
+5. **Access plane.** Bind `reporting.ACCESS_PLANE`: an approved private operator path that attests the principal, MFA and session window, and keeps report output out of logs and transcripts. Name the founder principal(s) in `AUTHORIZED_PRINCIPALS`. Provision and bind the least-privilege read-only role `queries.REPORT_DATABASE_ROLE`.
+6. **Legal.** D4 lawful basis per variant, the AWS analytics particulars (Annex correction or signed comparison), VERBİS, Apple App Privacy, and the G7 declarations. Founder-led; not counsel advice.
+7. **Rehearsal and reopening.**
    - Run one disposable populated restore rehearsal: close → restore → reconcile → verify, with no capture.
    - Then a separate reopening GO.
    - Then the final-candidate qualification (packet §2).
-7. Then flag ON under the separate activation acceptance.
+8. Then flag ON under the separate activation acceptance.
+
+**Accepted residuals (P3, documented).**
+- Replay is deny-wins. A later "clear objection" is not journaled, so a reconcile re-applies the objection. An account deletion that rolls back after being journaled leaves that account permanently unable to grant.
+- Trailing journal lines removed above the watermark are not detected.
+- A torn final line closes everything until an operator repairs the file. There is no repair tool in this source.
+- The journal needs one shared filesystem with working `flock`, used by every serving host.

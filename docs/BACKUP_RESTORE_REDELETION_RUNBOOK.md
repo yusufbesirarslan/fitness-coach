@@ -221,4 +221,6 @@ Failure handling, all fail closed:
 - If the journal fails during a withdrawal, objection or deletion, the restriction still commits and the target is closed locally (`journal_unavailable`).
 - An unreadable, edited or truncated journal is closed (`authority_unavailable`).
 
+A copy restored in place, under the same name and before the next pass, is also closed: any restriction journaled after its watermark keeps it closed (`restrictions_pending`) until the worker pass replays it into that copy. Run `close` before restoring anyway.
+
 Residual: if the journal append fails while a concurrent fence transition holds the control row, the local close is skipped (NOWAIT), so the withdrawal is not journaled. The withdrawal itself is committed. A later restore to before it is still covered by step 2, which withdraws every restored Model C grant. Model L stays closed in this source.

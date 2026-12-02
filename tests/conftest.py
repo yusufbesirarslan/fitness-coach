@@ -482,6 +482,6 @@ def analytics_phase1_seams(monkeypatch):
                         catalog.valid_properties(name, properties, source))
     monkeypatch.setattr(fence, "capture_refusal",
                         lambda **_: None if product_analytics.enabled() else "flag_off")
-    monkeypatch.setattr(fence, "grant_refusal", lambda user_id: None)
+    monkeypatch.setattr(fence, "grant_refusal", lambda user_id, **_: None)
     monkeypatch.setattr(fence, "grant_current", lambda row, at: True)
     monkeypatch.setattr(fence, "advance", lambda **_: {"advanced": False})

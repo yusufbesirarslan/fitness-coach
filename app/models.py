@@ -1645,7 +1645,7 @@ class ProductAnalyticsFence(db.Model):
     subject, no free text."""
     __tablename__ = "product_analytics_fence"
 
-    id = db.Column(db.SmallInteger, primary_key=True)
+    id = db.Column(db.SmallInteger, primary_key=True, autoincrement=False)
     target_ref = db.Column(db.String(64), nullable=False)
     epoch = db.Column(db.BigInteger, nullable=False)
     state = db.Column(db.String(10), nullable=False)
