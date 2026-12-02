@@ -102,6 +102,7 @@ _NUTRITION_TERMS = re.compile(
     r"|beslenme\w*|diyet\w*|yemeg\w*|yemek\w*|besin\w*|kalori\w*|porsiyon\w*)\b")
 
 _TOOL_EVIDENCE_ATTR = "_coach_turn_tool_evidence"
+_READ_EVIDENCE_ATTR = "_coach_turn_read_evidence"
 _ELSEWHERE_ATTR = "_coach_pending_elsewhere_seen"
 
 #: Interrogatives that ask the user to SUPPLY a value rather than to approve
@@ -375,6 +376,7 @@ def reset_turn_evidence():
     """Forget the previous turn's tool evidence (called at turn start)."""
     try:
         g.pop(_TOOL_EVIDENCE_ATTR, None)
+        g.pop(_READ_EVIDENCE_ATTR, None)
         g.pop(_ELSEWHERE_ATTR, None)
         g.pop(_FILTERED_ATTR, None)
     except RuntimeError:
@@ -397,8 +399,26 @@ def note_tool_outcome(name, payload):
             evidence = []
             setattr(g, _TOOL_EVIDENCE_ATTR, evidence)
         evidence.append((domain, status if isinstance(status, str) else None))
+        if status == "ok" and name in _READ_TOOLS():
+            # #547 F-RBR-02: a saved-plan READ that returned content to the
+            # model. Domain only; the payload itself is never kept.
+            reads = set(getattr(g, _READ_EVIDENCE_ATTR, ()) or ())
+            reads.add(domain)
+            setattr(g, _READ_EVIDENCE_ATTR, frozenset(reads))
     except RuntimeError:
         pass
+
+
+def _READ_TOOLS():
+    return frozenset({coach_plan_tools.READ_PLAN_TOOL, coach_plan_tools.nutrition.READ_TOOL})
+
+
+def turn_read_domains():
+    """Saved-plan domains successfully READ by this turn's tools (sorted)."""
+    try:
+        return sorted(getattr(g, _READ_EVIDENCE_ATTR, ()) or ())
+    except RuntimeError:
+        return []
 
 
 def turn_evidence_domains():
@@ -510,7 +530,7 @@ def canonical_pending_prompt(user_id, language="tr"):
     if coach_plan_tools.proposal_created_this_turn():
         pending = _plan_pending(user_id)
         if pending is not None:
-            return _format_plan_proposal(pending, language)
+            return bind_proposal(_format_plan_proposal(pending, language), pending.public_id)
     try:
         staged_ids = getattr(g, "_coach_staged_ids", None) or set()
     except RuntimeError:
@@ -902,7 +922,8 @@ def _nutrition_reply(tool_results, language):
             continue
         status = payload.get("status")
         if status == results.STATUS_CONFIRMATION_REQUIRED:
-            return _format_nutrition_proposal(payload, language)
+            return bind_proposal(_format_nutrition_proposal(payload, language),
+                                 coach_plan_tools.nutrition.quote_public_id_this_turn())
         if status in (results.STATUS_APPLIED, results.STATUS_REPLAYED):
             if payload.get("operation") == "undo":
                 return t("coach.nutrition.undone", locale=language)
@@ -910,6 +931,18 @@ def _nutrition_reply(tool_results, language):
         if status == results.STATUS_NO_OP:
             return t("coach.nutrition.unchanged", locale=language)
     return None
+
+
+def bind_proposal(reply, public_id):
+    """#547 F-RBR-01: the exact durable proposal this proposal copy shows.
+
+    Set only where the copy is formatted from that proposal (Training: the
+    pending row created this turn; Nutrition: the quote prepared this turn).
+    A workout-log proposal carries none and is replayed with an unknown outcome.
+    """
+    if isinstance(reply, DisplayOnlyReply) and isinstance(public_id, str) and public_id:
+        reply.proposal_public_id = public_id
+    return reply
 
 
 def _number_copy(value):

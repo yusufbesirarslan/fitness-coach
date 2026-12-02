@@ -72,6 +72,7 @@ from app.services.plan_mutation.journal import (
     KIND_UNDO,
     OUTCOME_APPLIED,
     find_by_key,
+    is_reverted,
 )
 from app.services.plan_owner_lock import lock_plan_owner
 from app.services.plan_session_transition import lock_plan_session_transition
@@ -1071,6 +1072,31 @@ def committed_training_confirmation(user_id, proposal):
     """Check the immutable canonical journal even if the active plan moved."""
     record = find_by_key(user_id, confirmation_operation_key(proposal.public_id))
     return record is not None and _record_matches_proposal(proposal, record)
+
+
+JOURNAL_APPLIED = "applied"
+JOURNAL_UNDONE = "undone"
+JOURNAL_MISMATCH = "mismatch"
+
+
+def training_confirmation_journal(user_id, proposal):
+    """Read-only durable disposition of one Training proposal (#547 F-RBR-01).
+
+    ``applied`` / ``undone`` (a later journal record reverts it) when the
+    immutable journal holds the exact record for the proposal's confirmation
+    key; ``mismatch`` when a record exists but is not exact evidence; ``None``
+    when nothing was journaled. Never writes, never locks.
+    """
+    record = find_by_key(user_id, confirmation_operation_key(proposal.public_id))
+    if record is None:
+        return None
+    if not _record_matches_proposal(proposal, record):
+        return JOURNAL_MISMATCH
+    return JOURNAL_UNDONE if is_reverted(user_id, record.id) else JOURNAL_APPLIED
+
+
+def is_undo_proposal(proposal):
+    return proposal.command_type == UNDO_COMMAND_TYPE
 
 
 def _resolved_replay_result(proposal, record):

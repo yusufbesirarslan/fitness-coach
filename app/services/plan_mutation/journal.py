@@ -35,6 +35,16 @@ def find_by_key(user_id, idempotency_key):
         user_id=user_id, idempotency_key=idempotency_key).first()
 
 
+def is_reverted(user_id, record_id):
+    """Whether a later journal record of this user reverts ``record_id``.
+
+    Read-only (#547 F-RBR-01 lifecycle outcome). ``reverts_mutation_id`` is
+    unique, so at most one record can answer.
+    """
+    return db.session.query(PlanMutationRecord.id).filter_by(
+        user_id=user_id, reverts_mutation_id=record_id).first() is not None
+
+
 def latest_reversible(user_id, lineage_id):
     """The newest still-effective reversible mutation of one plan lineage.
 

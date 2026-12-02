@@ -196,6 +196,7 @@ UNDO_TOOL_DEF = {
 _AUTH_ATTR = "_coach_nutrition_authorities"
 _CHANGED_ATTR = "_coach_nutrition_changed"
 _PROPOSAL_ATTR = "_coach_nutrition_proposal_created"
+_QUOTE_ID_ATTR = "_coach_nutrition_quote_public_id"
 _CLARIFICATION_ATTR = "_coach_nutrition_clarification"
 _UNSET = object()
 
@@ -209,7 +210,7 @@ class _Refusal(Exception):
 # ── Turn state ────────────────────────────────────────────────────────────────
 
 def reset_turn():
-    for attr in (_AUTH_ATTR, _CHANGED_ATTR, _PROPOSAL_ATTR, _CLARIFICATION_ATTR):
+    for attr in (_AUTH_ATTR, _CHANGED_ATTR, _PROPOSAL_ATTR, _CLARIFICATION_ATTR, _QUOTE_ID_ATTR):
         try:
             if hasattr(g, attr):
                 delattr(g, attr)
@@ -229,6 +230,15 @@ def proposal_created_this_turn():
         return bool(getattr(g, _PROPOSAL_ATTR, False))
     except RuntimeError:
         return False
+
+
+def quote_public_id_this_turn():
+    """Public id of the quote THIS turn prepared (#547 F-RBR-01), else None."""
+    try:
+        value = getattr(g, _QUOTE_ID_ATTR, None)
+    except RuntimeError:
+        return None
+    return value if isinstance(value, str) and value else None
 
 
 def _mark(attr):
@@ -564,6 +574,10 @@ def _prepare(user_id, edit, authorities):
         return _error("PERMISSION_UNAVAILABLE")
     if quote is None:
         return _error("PLAN_STATE_CONFLICT")
+    try:
+        setattr(g, _QUOTE_ID_ATTR, result.proposal_id)
+    except RuntimeError:
+        pass
     return dict(quote_view(quote), status=STATUS_CONFIRMATION_REQUIRED,
                 message=CONFIRMATION_INSTRUCTION)
 

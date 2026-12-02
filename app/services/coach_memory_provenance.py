@@ -170,15 +170,52 @@ def display_kind(value):
     return kind if kind in MARKER_KINDS else "other"
 
 
-def _context_signature(conversation, row_id, role, kind, generation, capabilities, text):
+#: Lifecycle-context closure (#547 F-RBR-01/02): an entry may carry ONE
+#: bounded, server-generated reference, signed together with the row under a
+#: distinct label. ``{"proposal": <proposal row id>}`` binds a proposal reply
+#: to the durable proposal it showed; ``{"reads": [<domain>, ...]}`` records
+#: which saved plans this turn successfully READ (domain only, never content).
+#: Entries without a reference keep the exact v1 signature.
+_CONTEXT_REF_LABEL = 'axisai/coach-conversation-context/v1/ref'
+READ_DOMAINS = ("nutrition_plan", "training_plan")
+
+
+def _canonical_ref(ref):
+    """The one accepted reference shape, or ``None`` (fail closed)."""
+    if not isinstance(ref, dict) or len(ref) != 1:
+        return None
+    (key, value), = ref.items()
+    if key == "proposal":
+        if type(value) is int and 0 < value < 2 ** 63:
+            return {"proposal": value}
+        return None
+    if key == "reads":
+        if (isinstance(value, list) and value and all(isinstance(d, str) for d in value)
+                and value == sorted(set(value)) and set(value) <= set(READ_DOMAINS)):
+            return {"reads": list(value)}
+        return None
+    return None
+
+
+def bound_proposal(value):
+    """Public id of the proposal a ``proposal`` display copy was formatted from."""
+    if display_kind(value) != "proposal":
+        return None
+    public_id = getattr(value, "proposal_public_id", None)
+    return public_id if isinstance(public_id, str) and public_id else None
+
+
+def _context_signature(conversation, row_id, role, kind, generation, capabilities, text, ref=None):
     secret = current_app.config['SECRET_KEY']
     if not secret:
         raise RuntimeError('Coach provenance requires application signing key')
     if isinstance(secret, str):
         secret = secret.encode()
-    data = json.dumps([_CONTEXT_LABEL, conversation.user_id, conversation.id, row_id, role,
-                       kind, generation, list(capabilities), text],
-                      ensure_ascii=False, separators=(',', ':')).encode()
+    fields = [_CONTEXT_LABEL, conversation.user_id, conversation.id, row_id, role,
+              kind, generation, list(capabilities), text]
+    if ref is not None:
+        fields = [_CONTEXT_REF_LABEL, *fields[1:], ref]
+    data = json.dumps(fields, ensure_ascii=False, separators=(',', ':'), sort_keys=True).encode()
     return hmac.new(secret, data, hashlib.sha256).hexdigest()
 
 
@@ -196,7 +233,9 @@ def _bounded(index, limit):
 
 
 def mark_context(conversation, entries, generation, capabilities):
-    """``entries``: ``[(row, kind)]`` with kind ``user|reply|<marker kind>``.
+    """``entries``: ``[(row, kind)]`` or ``[(row, kind, ref)]`` with kind
+    ``user|reply|<marker kind>`` and ``ref`` an optional bounded reference
+    (see ``_canonical_ref``; an invalid one is dropped, never signed).
 
     Called by ``record_turn`` in its transaction after ids are allocated.
     """
@@ -206,10 +245,15 @@ def mark_context(conversation, entries, generation, capabilities):
     user = db.session.execute(db.select(User).where(User.id == conversation.user_id)
         .with_for_update().execution_options(populate_existing=True)).scalar_one()
     index = _context_index(conversation.user_id)
-    for row, kind in entries:
-        index[str(row.id)] = json.dumps([generation, capabilities, kind, _context_signature(
-            conversation, row.id, row.role, kind, generation, capabilities, row.content)],
-            ensure_ascii=True, separators=(',', ':'))
+    for entry in entries:
+        row, kind = entry[0], entry[1]
+        ref = _canonical_ref(entry[2]) if len(entry) > 2 and entry[2] is not None else None
+        value = [generation, capabilities, kind, _context_signature(
+            conversation, row.id, row.role, kind, generation, capabilities, row.content, ref)]
+        if ref is not None:
+            value.append(ref)
+        index[str(row.id)] = json.dumps(value, ensure_ascii=True, separators=(',', ':'),
+                                        sort_keys=True)
     meta = dict(user.user_metadata or {})
     meta[CONTEXT_INDEX_KEY] = _bounded(index, CONTEXT_INDEX_LIMIT)
     user.user_metadata = meta
@@ -221,6 +265,7 @@ class ContextRow:
     kind: str
     generation: int
     capabilities: tuple
+    ref: object = None  # canonical reference dict, or None
 
 
 def context_rows(conversation, rows):
@@ -230,7 +275,15 @@ def context_rows(conversation, rows):
     for row in rows:
         raw = index.get(str(row.id))
         try:
-            generation, capabilities, kind, signature = json.loads(raw)
+            value = json.loads(raw)
+            if not isinstance(value, list) or len(value) not in (4, 5):
+                continue
+            generation, capabilities, kind, signature = value[:4]
+            ref = None
+            if len(value) == 5:
+                ref = _canonical_ref(value[4])
+                if ref is None or ref != value[4]:
+                    continue
         except (TypeError, ValueError):
             continue
         if (type(generation) is not int or not isinstance(capabilities, list)
@@ -240,9 +293,9 @@ def context_rows(conversation, rows):
                 or row.conversation_id != conversation.id):
             continue
         if not hmac.compare_digest(signature, _context_signature(
-                conversation, row.id, row.role, kind, generation, capabilities, row.content)):
+                conversation, row.id, row.role, kind, generation, capabilities, row.content, ref)):
             continue
-        verified.append(ContextRow(row, kind, generation, tuple(capabilities)))
+        verified.append(ContextRow(row, kind, generation, tuple(capabilities), ref))
     return verified
 
 
