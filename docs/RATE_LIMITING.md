@@ -181,16 +181,21 @@ so an empty window always admits a turn).
   again at `tool_round == 1`, so its opener applies the reserve to the light
   ceilings too (user light day 100 → 98 effective for that opener).
 - Trade-off, pinned in `tests/test_ai_spend_coach_turn_admission.py`: at
-  5/min a run of one-attempt turns gets 3 per minute (was 5); the 4th is
-  refused before any spend. Two-attempt turns: 2 per minute either way.
-  Three-attempt turns: 1 per minute either way, but the second is now
-  refused before spend instead of after two paid rounds.
+  the 10/min default (#547 F-RB-06) a run of one-attempt turns gets 8 per
+  minute; three-attempt turns get 3 per minute (the 4th opener is refused
+  before any spend). At the former 5/min, three-attempt turns got 1 per
+  minute, so a normal second message in the same clock minute was refused.
 - `AI_SPEND_COACH_TURN_RESERVE=1` restores per-attempt admission exactly.
 
-Limit policy: the source minute default (5) supports one three-attempt
-Nutrition turn per minute; the hour default (20) about six. Raising either is
-a product/cost decision for the founder — read production's effective values
-before deciding; the E2E runtime used 8/min, 30/hour, 40/day.
+Limit policy: the source minute default is 10 (#547 F-RB-06 founder source
+GO, 2026-12-02; was 5). With the unchanged reserve of 3 it admits three
+three-attempt Coach turns in one clock minute; the hour default (20) still
+bounds an account to about six such turns per hour, and the day, global,
+expensive-feature, monetary and physical budgets are unchanged. An explicit
+`AI_SPEND_USER_HEAVY_PER_MINUTE` in a deployed environment overrides this
+default (deployed values are not read or changed by this source change).
+A pre-dispatch refusal by the account's OWN windows reaches native Coach as
+429 `COACH_RATE_LIMITED` + exact `Retry-After` (docs/MOBILE_COACH.md).
 
 ## Hard input budget (Phase 2 closeout)
 
@@ -356,7 +361,7 @@ AI_SPEND_GUARD_ENABLED=1
 # production (2026-09-23): AI_SPEND_GLOBAL_HEAVY_PER_HOUR=100, ..._PER_DAY=300
 AI_SPEND_USER_HEAVY_PER_DAY=200
 AI_SPEND_USER_HEAVY_PER_HOUR=20
-AI_SPEND_USER_HEAVY_PER_MINUTE=5
+AI_SPEND_USER_HEAVY_PER_MINUTE=10   # #547 F-RB-06 (was 5)
 AI_SPEND_USER_LIGHT_PER_DAY=100
 AI_SPEND_GLOBAL_HEAVY_PER_HOUR=300
 AI_SPEND_GLOBAL_HEAVY_PER_DAY=1500

@@ -124,9 +124,10 @@ request_id}}` with `Cache-Control: no-store`. Auth failures come unchanged from
 | 402 | `COACH_QUOTA_EXCEEDED` | no | Non-premium owner has used `FREE_WEEKLY_AI_CHATS` (default 200) in the current Istanbul ISO week, shared with web; only when `AI_CHAT_QUOTA_ENABLED` (default on). Premium is never limited. Resets at the week boundary; no `Retry-After` (the existing product gives none) | no |
 | 413 | `REQUEST_TOO_LARGE` (blueprint) | no | Body over `MAX_CONTENT_LENGTH` | no |
 | 429 | `COACH_RATE_LIMITED` | yes, `Retry-After` from the limiter | `AI_RATELIMIT` (30/h) or `AI_BURST_RATELIMIT` (5/min) per owner | no |
+| 429 | `COACH_RATE_LIMITED` | yes, exact `Retry-After` (own-window rollover) | #547 F-RB-06: the account's OWN spend-guard window(s) refused the turn BEFORE any provider dispatch (typically the turn opener: minute 10 with the 3-attempt reserve, hour 20, day 200). No plan tool ran; quota refunded / D1 hold RELEASED with 0 attempts (receipt TERMINAL); failure streak NOT advanced; turn not recorded. Same envelope as the route limiter | no |
 | 429 | `COACH_COOLING_DOWN` | yes, `Retry-After` = remaining cooldown | Owner hit `AI_FAILURE_THRESHOLD` consecutive provider failures (needs Redis; otherwise never) — checked BEFORE the quota, so nothing is spent | no |
 | 503 | `COACH_BUSY` | yes, `Retry-After: 15` | AI concurrency gate full | no |
-| 503 | `COACH_UNAVAILABLE` | yes | Provider failure (the pipeline's error fallback) or any unexpected failure | yes |
+| 503 | `COACH_UNAVAILABLE` | yes | Provider failure (the pipeline's error fallback) or any unexpected failure; also a spend-guard refusal that is global/feature/backend/unknown-timing (no header) or comes AFTER a possible provider attempt (own window → exact `Retry-After`) | yes |
 | 503 | `COACH_REPLY_INCOMPLETE` | **no** | Provider failed AFTER a plan tool committed a change or staged a confirmation-required proposal in this turn. Retrying is a new turn with a new operation identity and could apply the edit twice — the reason the web fallback says "no need to ask again". The client should refresh the plan and history | yes |
 | 503 | `COACH_HISTORY_UNAVAILABLE` | yes | History read failed (GET only) | — |
 
@@ -276,6 +277,10 @@ With `AI_ALLOWANCE_LEDGER_ENABLED` and `AI_PREMIUM_ALLOWANCE_ENFORCEMENT_ENABLED
 - The refusal is never cleared. The reservation is released with zero attempts, the key's receipt is `TERMINAL`, a same-key replay is a 409 with no dispatch, and a new explicit key is one new unit.
 
 Tests: `tests/test_final_delta_f_tcqa_01_spend_refusal.py`.
+
+### Pre-dispatch own-window refusal → 429 (#547 F-RB-06 / O-RBF-01)
+
+Founder source GO 2026-12-02. `mobile_coach._pre_dispatch_rate_limit` answers 429 `COACH_RATE_LIMITED` (body = the route limiter's envelope, `Retry-After` = `ai_spend_guard.user_retry_after()`) instead of 503 `COACH_UNAVAILABLE` ONLY when the turn ended in the error fallback AND the provider door's attempt observer never fired (no physical attempt possible) AND no plan tool committed or staged a proposal AND every spend refusal in the request was one of the account's own windows. Such a refusal does not advance the failure streak (`record_ai_failure` is skipped), so it can never lead to `COACH_COOLING_DOWN`. `typed_refusal` keeps a marked 429 only when every refusal is `spend_scope == "user"` (a 503 keeps any spend window, as before). Settlement, receipt and replay are unchanged: hold RELEASED with 0 attempts, receipt TERMINAL, same-key replay 409, a new explicit key is one new unit — so a client that releases a fresh key on 429 + TERMINAL (#547 F-FSRQ-01) sends the explicit retry as a new turn. Legacy clients already map 429 `COACH_RATE_LIMITED` + `Retry-After`. The exception path and every post-dispatch refusal stay 503. Tests: `tests/test_f_rb_06_coach_rate_limit.py`.
 
 ## Pre-reservation terminal receipt (#547 F-FSRQ-01, founder Option B)
 

@@ -1,10 +1,11 @@
 """#547 F-CQA-05: an own-window spend refusal tells the client when it reopens.
 
-The Coach answer stays 503 ``COACH_UNAVAILABLE`` (code, status, body, enum
-unchanged). Only a refusal by one of the ACCOUNT's own fixed windows adds
+A refusal after a possible provider attempt stays 503 ``COACH_UNAVAILABLE``.
+Only a refusal by one of the ACCOUNT's own fixed windows adds
 ``Retry-After`` = whole seconds until that bucket rolls over. Global, feature,
 backend (Redis down) refusals and plain provider failures send no header.
-No ceiling value changes here.
+#547 F-RB-06: the same own-window refusal BEFORE any dispatch is 429
+``COACH_RATE_LIMITED`` with that exact ``Retry-After``.
 """
 import math
 from types import SimpleNamespace
@@ -122,9 +123,17 @@ def test_request_records_the_largest_own_window_only_inside_its_context(app, mon
 # ── transport ────────────────────────────────────────────────────────────────
 
 @pytest.mark.usefixtures("synthetic_ai_layer")
-@pytest.mark.parametrize("ending", ["fallback", "exception"])
-def test_coach_503_adds_retry_after_only_for_an_own_window_refusal(
-        app, client, bearer, provider, alice, monkeypatch, ending):
+@pytest.mark.parametrize("ending, dispatched, status, code", [
+    ("fallback", True, 503, "COACH_UNAVAILABLE"),
+    ("exception", True, 503, "COACH_UNAVAILABLE"),
+    ("exception", False, 503, "COACH_UNAVAILABLE"),
+    # #547 F-RB-06: nothing was dispatched -> the typed rate limit.
+    ("fallback", False, 429, "COACH_RATE_LIMITED"),
+])
+def test_coach_own_window_refusal_carries_the_exact_retry_after(
+        app, client, bearer, provider, alice, monkeypatch, ending, dispatched,
+        status, code):
+    from app.services import ai_provider_call
     app.config["AI_CHAT_QUOTA_ENABLED"] = True
     _limits(monkeypatch, {("user", "heavy", "m"): 1})
 
@@ -132,6 +141,8 @@ def test_coach_503_adds_retry_after_only_for_an_own_window_refusal(
         try:
             with ai_spend_guard.subject_scope(user_id):
                 ai_spend_guard.charge("bedrock")
+                if dispatched:
+                    ai_provider_call._before_physical_attempt()   # round 1 sent
                 ai_spend_guard.charge("bedrock")
         except AISpendLimitExceeded:
             if ending == "exception":
@@ -141,9 +152,9 @@ def test_coach_503_adds_retry_after_only_for_an_own_window_refusal(
 
     provider.side_effect = refused
     response = send(app.test_client(), bearer(alice))
-    assert response.status_code == 503
+    assert response.status_code == status
     error = _error(response)
-    assert (error["code"], error["retryable"]) == ("COACH_UNAVAILABLE", True)
+    assert (error["code"], error["retryable"]) == (code, True)
     assert response.headers["Retry-After"] == str(MINUTE_LEFT)
 
 

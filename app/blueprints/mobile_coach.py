@@ -408,6 +408,40 @@ def _coach_unavailable():
     return allowance_execution.answer_spend_refusal(response)
 
 
+def _pre_dispatch_rate_limit(attempt_possible):
+    """Retry-After of a pre-dispatch own-window refusal, else ``None`` (#547 F-RB-06).
+
+    Eligible only when no physical provider attempt was possible in this turn
+    (the provider door's observer never fired), no plan tool committed or
+    staged a proposal, and EVERY spend refusal in this request was one of the
+    account's own fixed windows (``user_retry_after``: global, feature,
+    backend and unknown-timing refusals poison it to ``None``). Anything else
+    keeps its existing answer (503 ``COACH_UNAVAILABLE`` / ``COACH_REPLY_INCOMPLETE``).
+    """
+    if (attempt_possible or coach_plan_tools.plan_changed_this_turn()
+            or coach_plan_tools.proposal_created_this_turn()):
+        return None
+    from app.services.ai_spend_guard import user_retry_after
+    return user_retry_after()
+
+
+def _coach_rate_limited(retry_after):
+    """429 ``COACH_RATE_LIMITED``: the account's own spend window refused the
+    turn before any provider dispatch (#547 F-RB-06 / O-RBF-01).
+
+    The existing route-limiter envelope (code, message, ``retryable: true``)
+    plus the guard's exact rollover seconds. Nothing ran: no provider call,
+    no allowance unit, no turn recorded; an explicit retry after
+    ``Retry-After`` is a new turn. Marked for ``typed_refusal`` exactly like
+    the 503 it replaces (kept only for a pure own-window refusal).
+    """
+    from app.services.ai_allowances import execution as allowance_execution
+    response = mobile_error(
+        "COACH_RATE_LIMITED", "Too many Coach messages.", 429, True,
+        retry_after=retry_after)
+    return allowance_execution.answer_spend_refusal(response)
+
+
 def _send_authorized_turn(user, question, handoff, conversation=None):
     user_id = user.id
     quota_enabled = current_app.config.get("AI_CHAT_QUOTA_ENABLED", True)
@@ -458,7 +492,11 @@ def _send_authorized_turn(user, question, handoff, conversation=None):
         # `is_error_fallback: true`. Native gets no fake reply: the same
         # failure streak and no persisted turn, then a typed error. Only a
         # proven zero-attempt failure returns the allowance.
-        ai_recovery.record_ai_failure(user_id)
+        rate_limited = _pre_dispatch_rate_limit(attempt_possible)
+        if rate_limited is None:
+            # A pre-dispatch own-window refusal is not a provider failure: it
+            # never advances the failure streak (no COACH_COOLING_DOWN from it).
+            ai_recovery.record_ai_failure(user_id)
         if quota_enabled and not attempt_possible:
             db.session.rollback()
             _refund_quota(user)
@@ -475,6 +513,8 @@ def _send_authorized_turn(user, question, handoff, conversation=None):
                 "COACH_REPLY_INCOMPLETE",
                 "Your plan was updated or a change is awaiting confirmation, "
                 "but the Coach reply could not be completed.", 503, False)
+        elif rate_limited is not None:
+            response = _coach_rate_limited(rate_limited)
         else:
             response = _coach_unavailable()
         from app.consent_publication import protect_response
