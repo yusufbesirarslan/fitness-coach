@@ -15,7 +15,12 @@ provider is the turn's OWN conversation only, and within it only exchanges
   Nutrition plan access).
 
 Display-only server copy (proposal / clarification / applied text) is never
-replayed: a fixed marker line stands in for it. A live Training
+replayed: a fixed marker line stands in for it. A proposal marker carries the
+authenticated outcome of the ONE durable proposal it was bound to when signed
+(``coach_conversation_lifecycle``; contract §6 lifecycle revision, #547
+F-RBR-01), else "outcome unknown". A replayed reply whose turn successfully
+READ a saved plan carries one signed domain-only provenance line (F-RBR-02);
+never the tool payload. A live Training
 clarification bound to this conversation adds only its domain, operation and
 missing field names. Anything that cannot be established is excluded; the
 turn then simply runs with less (or no) history.
@@ -36,9 +41,9 @@ ASSISTANT_CHAR_LIMIT = 1500
 USER_CHAR_LIMIT = 2000
 FETCH_LIMIT = 40
 
+#: A "proposal" reply is rendered by ``coach_conversation_lifecycle.marker``
+#: (authenticated outcome of the bound proposal, else outcome unknown).
 MARKERS = {
-    "proposal": ("[server] The app showed the user a proposed change with Confirm/Cancel "
-                 "buttons. Nothing is applied unless the user confirms it."),
     "applied": "[server] A change the user confirmed was applied.",
     "clarification": "[server] Asked the user for missing details of a plan change.",
     "other": "[server] A server message was shown to the user.",
@@ -65,11 +70,38 @@ def _allowed(item, authority):
             and set(item.capabilities) <= set(authority.granted_capabilities))
 
 
-def _render(item):
+#: #547 F-RBR-02: a signed fact that the turn READ a saved plan (domain only).
+READ_PROVENANCE = {
+    "training_plan": "the user's saved Training plan",
+    "nutrition_plan": "the user's saved Nutrition plan",
+}
+
+
+def read_marker(domains):
+    names = " and ".join(READ_PROVENANCE[d] for d in domains)
+    return (f"[server] Before this reply the server read {names}. That read is history; "
+            f"read the plan again for current details.")
+
+
+def _reply(item):
+    reads = item.ref.get("reads") if isinstance(item.ref, dict) else None
+    if not reads:
+        return _cap(item.row.content, ASSISTANT_CHAR_LIMIT)
+    line = read_marker(reads)
+    # The row (text + provenance line) stays within the assistant row limit.
+    return f"{_cap(item.row.content, ASSISTANT_CHAR_LIMIT - len(line) - 1)}\n{line}"
+
+
+def _render(item, owner_id=None, conversation=None):
     if item.row.role == "user" and item.kind == "user":
         return {"role": "user", "content": _cap(item.row.content, USER_CHAR_LIMIT)}
     if item.row.role == "assistant" and item.kind == "reply":
-        return {"role": "assistant", "content": _cap(item.row.content, ASSISTANT_CHAR_LIMIT)}
+        return {"role": "assistant", "content": _reply(item)}
+    if item.row.role == "assistant" and item.kind == "proposal":
+        # #547 F-RBR-01: the authenticated outcome of the bound proposal.
+        from app.services import coach_conversation_lifecycle
+        return {"role": "assistant", "content": coach_conversation_lifecycle.marker(
+            owner_id, conversation, item)}
     if item.row.role == "assistant" and item.kind in NUTRITION_CLARIFICATION_KINDS:
         from app.services.coach_capabilities import NUTRITION_PLAN_ACCESS
         if NUTRITION_PLAN_ACCESS not in item.capabilities:
@@ -123,21 +155,26 @@ def build_window(conversation):
             continue
         if user_item.generation != reply_item.generation:
             continue
-        rendered = (_render(user_item), _render(reply_item))
-        if None in rendered:
-            continue
         dependencies = set(user_item.capabilities) | set(reply_item.capabilities)
-        exchanges.append((reply_item.kind, list(rendered), dependencies))
+        exchanges.append((user_item, reply_item, dependencies))
     if not exchanges:
         return []
-    kind, newest, dependencies = exchanges[-1]
-    if kind == "clarification" and TRAINING_PLAN_WRITE in authority.granted_capabilities:
-        detail = _clarification_detail(owner_id)
-        if detail:
-            newest[1] = dict(newest[1], content=f"{newest[1]['content']} {detail}")
-            dependencies.add(TRAINING_PLAN_WRITE)
-    selected, used = [], 0
-    for _kind, pair, dependencies in reversed(exchanges):
+    selected, used, newest = [], 0, True
+    for user_item, reply_item, dependencies in reversed(exchanges):
+        # Rendered newest first and only while the window still has room:
+        # a lifecycle outcome is resolved only for an exchange that may ship.
+        rendered = (_render(user_item, owner_id, conversation),
+                    _render(reply_item, owner_id, conversation))
+        if None in rendered:
+            continue
+        pair = list(rendered)
+        is_newest, newest = newest, False  # newest RENDERABLE exchange
+        if (is_newest and reply_item.kind == "clarification"
+                and TRAINING_PLAN_WRITE in authority.granted_capabilities):
+            detail = _clarification_detail(owner_id)
+            if detail:
+                pair[1] = dict(pair[1], content=f"{pair[1]['content']} {detail}")
+                dependencies = dependencies | {TRAINING_PLAN_WRITE}
         cost = sum(_estimate(message["content"]) for message in pair)
         if selected and (used + cost > CONTEXT_HISTORY_ESTIMATED_TOKENS
                          or 2 * (len(selected) + 1) > MAX_HISTORY_MESSAGES):

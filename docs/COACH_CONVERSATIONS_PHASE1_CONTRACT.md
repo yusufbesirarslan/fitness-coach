@@ -181,6 +181,56 @@ A signed Nutrition needs-input turn carries only its operation and a bounded
 missing-field name (meal, item or quantity). Replay requires both the current
 Coach Nutrition capability and the separate Nutrition Plan grant.
 
+### 6.1 Lifecycle revision (#547 F-RBR-01 P1 / F-RBR-02 P2; server only)
+
+Still no wire change: no DTO, route, error code, fixture key or limit moves.
+The same budget, message count, assistant-row cap and whole-exchange rule apply,
+and each marker counts against them. Anything that does not fit drops with its
+exchange.
+
+* **Proposal outcome.** A proposal reply's signature may bind ONE durable
+  proposal: the owner's pending proposal stamped for this owner, this
+  conversation and this turn's D1 generation, read under the owner lock while
+  the turn is recorded. An unmanaged stamp is accepted only while
+  `FITX_COACH_CONVERSATIONS_ENABLED` is off.
+* **How the marker is rendered.** At replay the marker is
+  `[server] The app showed the user a proposed <Training|Nutrition> plan change`
+  (or `a proposed undo of the last Training plan change`)
+  ` with Confirm/Cancel buttons. Server record: <outcome>`.
+* **Re-derivation.** The outcome is re-derived from durable records, checking
+  owner, origin and proposing generation first:
+  * **applied:** Training uses the plan-mutation journal entry for the
+    confirmation key. Nutrition requires proposal, C1 operation and journal
+    record all applied.
+  * **applied, later undone:** a journal record reverts it.
+  * **cancelled**, and **expired or withdrawn without being applied**
+    (stale/superseded): taken from the status, only with no applied evidence.
+  * **still waiting for Confirm or Cancel:** a pending row, actionable in this
+    conversation now, with no applied evidence.
+* **Unknown.** Everything else, including legacy unbound entries, renders as
+  `… Its outcome is not known here: do not say it is pending or applied; read
+  the saved plan if it matters.` The marker never uses the resolution note,
+  assistant prose, user claims or the absence of a pending row.
+* **Historical label.** Applied outcomes are labelled as history; the current
+  plan is only what a current read returns.
+* **Read provenance.** A replayed eligible reply whose turn returned
+  `status: ok` from `get_current_training_plan` or `get_current_nutrition_plan`
+  carries one signed line: `[server] Before this reply the server read the
+  user's saved <Training|Nutrition> plan. That read is history; read the plan
+  again for current details.` It carries the domain only, never the tool
+  payload or result. Its text is capped so the row stays within 1500 characters.
+* **No new channels.** No migration and no new column. The bounded reference
+  lives in the existing signed context-index entry: a fifth element under the
+  separate label `axisai/coach-conversation-context/v1/ref`. Four-element v1
+  entries keep their exact signature.
+* **Unchanged:**
+  * consent epoch, current capability, hard delete, eviction and
+    tamper rules;
+  * no extra LLM, allowance, analytics or memory call;
+  * the native confirm path, which still makes no provider call. Its 200
+    stands even if the best-effort resolution note fails.
+  * the grounding guards, which do not change.
+
 ## 7. Pending binding (server; interface for WS-B)
 
 Module `app/services/coach_conversation_scope.py` (WS-A owns; WS-B imports,

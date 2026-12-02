@@ -102,6 +102,7 @@ _NUTRITION_TERMS = re.compile(
     r"|beslenme\w*|diyet\w*|yemeg\w*|yemek\w*|besin\w*|kalori\w*|porsiyon\w*)\b")
 
 _TOOL_EVIDENCE_ATTR = "_coach_turn_tool_evidence"
+_READ_EVIDENCE_ATTR = "_coach_turn_read_evidence"
 _ELSEWHERE_ATTR = "_coach_pending_elsewhere_seen"
 
 #: Interrogatives that ask the user to SUPPLY a value rather than to approve
@@ -375,6 +376,7 @@ def reset_turn_evidence():
     """Forget the previous turn's tool evidence (called at turn start)."""
     try:
         g.pop(_TOOL_EVIDENCE_ATTR, None)
+        g.pop(_READ_EVIDENCE_ATTR, None)
         g.pop(_ELSEWHERE_ATTR, None)
         g.pop(_FILTERED_ATTR, None)
     except RuntimeError:
@@ -397,8 +399,26 @@ def note_tool_outcome(name, payload):
             evidence = []
             setattr(g, _TOOL_EVIDENCE_ATTR, evidence)
         evidence.append((domain, status if isinstance(status, str) else None))
+        if status == "ok" and name in _READ_TOOLS():
+            # #547 F-RBR-02: a saved-plan READ that returned content to the
+            # model. Domain only; the payload itself is never kept.
+            reads = set(getattr(g, _READ_EVIDENCE_ATTR, ()) or ())
+            reads.add(domain)
+            setattr(g, _READ_EVIDENCE_ATTR, frozenset(reads))
     except RuntimeError:
         pass
+
+
+def _READ_TOOLS():
+    return frozenset({coach_plan_tools.READ_PLAN_TOOL, coach_plan_tools.nutrition.READ_TOOL})
+
+
+def turn_read_domains():
+    """Saved-plan domains successfully READ by this turn's tools (sorted)."""
+    try:
+        return sorted(getattr(g, _READ_EVIDENCE_ATTR, ()) or ())
+    except RuntimeError:
+        return []
 
 
 def turn_evidence_domains():

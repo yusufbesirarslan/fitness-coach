@@ -20,7 +20,7 @@ from app.models import (
     User,
 )
 from app.services import (
-    ai, ai_coach, ai_consent, ai_pipeline, coach_conversation_context,
+    ai, ai_coach, ai_consent, ai_pipeline, coach_conversation_context, coach_conversation_lifecycle,
     coach_conversation_scope as scope, coach_conversations, memory_manager,
 )
 from app.services.coach_memory_provenance import (
@@ -377,7 +377,9 @@ def test_context_budget_markers_and_tamper(app, mobile, bearer, provider, alice,
         window = coach_conversation_context.build_window(conv)
     assert window[-2:] == [
         {"role": "user", "content": "add bench"},
-        {"role": "assistant", "content": coach_conversation_context.MARKERS["proposal"]}]
+        # Unbound proposal (no durable proposal staged here): outcome unknown
+        # (contract §6 lifecycle revision, #547 F-RBR-01), never "pending".
+        {"role": "assistant", "content": coach_conversation_lifecycle.PROPOSAL_UNKNOWN}]
     assert "Bench press 3x10" not in json.dumps(window)
 
     # Tampered text: the signature no longer matches, the exchange is dropped.

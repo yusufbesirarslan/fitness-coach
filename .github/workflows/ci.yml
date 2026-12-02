@@ -440,6 +440,7 @@ jobs:
           tests/test_consolidated_delta_f_fsrq_01_pg.py
           tests/test_first_party_analytics_phase1_pg.py
           tests/test_coach_conversations_phase1_pg.py
+          tests/test_coach_lifecycle_context_pg.py
           tests/test_ai_consent_pg.py
           --deselect tests/test_ai_consent_pg.py::test_fresh_empty_postgres_complete_chain_has_no_implicit_grants
           --deselect tests/test_ai_consent_pg.py::test_existing_merged_main_upgrade_preserves_all_rows_and_schema
@@ -572,6 +573,7 @@ jobs:
           tests/test_consolidated_delta_f_fsrq_01_pg.py
           tests/test_first_party_analytics_phase1_pg.py
           tests/test_coach_conversations_phase1_pg.py
+          tests/test_coach_lifecycle_context_pg.py
           tests/test_r6_forward_recovery_pg.py
           tests/test_r6_adult_runtime_pg.py
       - name: Completion fence everywhere (activated floor)

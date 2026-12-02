@@ -192,11 +192,46 @@ def _mark_conversation_context(conversation, user_message, assistant_message, *,
     entries = [(user_message, "user")]
     if not interrupted:
         if assistant_memory_eligible is True:
-            entries.append((assistant_message, "reply"))
+            entries.append((assistant_message, "reply", _read_ref()))
         elif display_kind in MARKER_KINDS:
-            entries.append((assistant_message, display_kind))
+            ref = (_proposal_ref(conversation, operation.generation)
+                   if display_kind == "proposal" else None)
+            entries.append((assistant_message, display_kind, ref))
     mark_context(conversation, entries, operation.generation,
                  ai_consent.turn_capabilities_used())
+
+
+def _read_ref():
+    """#547 F-RBR-02: the saved plans this turn successfully read (domains)."""
+    from app.services import coach_confirmation
+    domains = coach_confirmation.turn_read_domains()
+    return {"reads": domains} if domains else None
+
+
+def _proposal_ref(conversation, generation):
+    """#547 F-RBR-01: the durable proposal a proposal reply showed, or ``None``.
+
+    Read under the owner lock ``record_turn`` already holds: the owner's ONE
+    pending proposal, only when it is stamped for THIS conversation (or, while
+    conversations are not enforced, unbound), this owner and this turn's D1
+    generation. Anything else stays unbound (its
+    outcome is then reported as unknown, never guessed).
+    """
+    from app.services import coach_conversation_lifecycle, coach_conversation_scope
+    from app.services.plan_confirmation import get_pending
+    row = get_pending(conversation.user_id)
+    if row is None:
+        return None
+    payload = row.command_payload if isinstance(row.command_payload, dict) else {}
+    stamp = payload.get(coach_conversation_scope.PAYLOAD_KEY)
+    origins = ((conversation.id,) if coach_conversation_scope.enforced()
+               else (conversation.id, None))
+    if (not isinstance(stamp, dict) or stamp.get("owner") != conversation.user_id
+            or stamp.get("conversation") not in origins
+            or coach_conversation_lifecycle.proposing_generation(
+                conversation.user_id, row) != generation):
+        return None
+    return {"proposal": row.id}
 
 
 def record_resolution_note(user_id, text, conversation_id=None):

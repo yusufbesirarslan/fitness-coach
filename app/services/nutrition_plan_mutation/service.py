@@ -166,6 +166,34 @@ def legacy_quote_generation(owner, proposal):
     return coach.get("generation") if isinstance(coach, dict) else None
 
 
+def quote_disposition(owner, proposal):
+    """Read-only durable disposition of one Coach quote (#547 F-RBR-01).
+
+    ``applied`` / ``undone`` only when the proposal, its C1 operation and the
+    journal record all say applied (an undo record reverting it -> ``undone``);
+    ``cancelled`` / ``stale`` / ``pending`` only when proposal and operation
+    agree and nothing was applied; else ``None`` (unknown). Never writes,
+    never locks; ``populate_existing`` is not used (no caller lock to honour).
+    """
+    payload = proposal.command_payload if isinstance(proposal.command_payload, dict) else {}
+    op = Operation.query.filter_by(user_id=owner, public_id=payload.get("operation_id")).first()
+    if op is None or op.proposal_public_id != proposal.public_id:
+        return None
+    if proposal.status == "applied" or op.status == "applied":
+        record = _record(owner, op.idempotency_key)
+        if (proposal.status != "applied" or op.status != "applied" or record is None
+                or record.operation_kind != "mutation"):
+            return None
+        reverted = db.session.query(Record.id).filter_by(
+            user_id=owner, reverts_mutation_id=record.id).first()
+        return "undone" if reverted is not None else "applied"
+    agree = {"pending": ("prepared",), "cancelled": ("cancelled",),
+             "stale": ("stale", "prepared", "cancelled", "failed")}
+    if op.status in agree.get(proposal.status, ()):
+        return proposal.status
+    return None
+
+
 def retire_locked_quote(owner, proposal):
     """Retire both records while the caller holds the owner and proposal locks."""
     op = _operation(owner, proposal_public_id=proposal.public_id)
