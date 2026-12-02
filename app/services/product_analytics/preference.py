@@ -222,8 +222,19 @@ def _clear(row, now):
 
 
 def object_to_analytics(user_id, *, expected_revision=None, now=None):
-    """Record the owner's account-level objection (opt-out). Idempotent."""
-    return _write(user_id, _object, expected_revision, now or _now())
+    """Record the owner's account-level objection (opt-out). Idempotent.
+
+    Phase 2: the objection is also journaled outside the database (restore
+    fence) BEFORE its commit; that never blocks or fails the objection."""
+    now = now or _now()
+
+    def change(row, at):
+        changed = _object(row, at)
+        from app.services.product_analytics import fence
+        fence.journal_restriction("objected", user_id, at)
+        return changed
+
+    return _write(user_id, change, expected_revision, now)
 
 
 def clear_objection(user_id, *, expected_revision=None, now=None):

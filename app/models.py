@@ -1631,6 +1631,41 @@ class ProductAnalyticsEvent(db.Model):
     )
 
 
+class ProductAnalyticsFence(db.Model):
+    """The database half of the durable analytics restore fence (Phase 2, #547
+    c7351386168 F4). ONE row (``id = 1``) or none; owned ONLY by
+    ``app.services.product_analytics.fence``.
+
+    Analytics capture and reporting are open only while this row AND the
+    external authority record (outside the database's rollback domain) agree on
+    the target, epoch, state ``open`` and approved notice digest. A restored,
+    cloned or PITR copy carries an older epoch (or another target), so it can
+    never satisfy that identity. A missing row is closed. ``mac`` is keyed over
+    every other column, so a hand-edited row is closed too. No account id, no
+    subject, no free text."""
+    __tablename__ = "product_analytics_fence"
+
+    id = db.Column(db.SmallInteger, primary_key=True)
+    target_ref = db.Column(db.String(64), nullable=False)
+    epoch = db.Column(db.BigInteger, nullable=False)
+    state = db.Column(db.String(10), nullable=False)
+    notice_digest = db.Column(db.String(64))
+    watermark = db.Column(db.BigInteger, nullable=False)
+    reason = db.Column(db.String(32), nullable=False)
+    updated_at = db.Column(db.DateTime, nullable=False)
+    mac = db.Column(db.String(64), nullable=False)
+
+    __table_args__ = (
+        db.CheckConstraint("id = 1", name="ck_product_analytics_fence_singleton"),
+        db.CheckConstraint("state IN ('closed', 'reconciled', 'open')",
+                           name="ck_product_analytics_fence_state"),
+        db.CheckConstraint("epoch >= 0 AND watermark >= 0",
+                           name="ck_product_analytics_fence_counters"),
+        db.CheckConstraint("state <> 'open' OR notice_digest IS NOT NULL",
+                           name="ck_product_analytics_fence_open_notice"),
+    )
+
+
 class ProductAnalyticsAdminAccess(db.Model):
     """Durable internal analytics access audit (#547 c7284587020 F5). INERT in
     Phase 1: the contract and writer (``store.record_admin_access``) exist, but

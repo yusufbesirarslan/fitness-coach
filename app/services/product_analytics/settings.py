@@ -256,3 +256,31 @@ def event_age_limits(policy):
         c_age = min(policy.subject_max_age + CLIENT_BACKDATE + LOCAL_CLEANUP_MARGIN,
                     RAW_RETENTION_CEILING)
     return {"l": l_age, "c": c_age}
+
+
+# ── Phase 2 reporting retention (#547 c7351386168 F3/P2-5) ───────────────────
+
+#: Live retention of the internal access audit rows (written by ``store``),
+#: or ``None`` while the all-copy audit bound is unverified. NONE: the audit
+#: is never purged AND reporting is refused (``reporting``), because an access
+#: audit without an accepted finite bound is not an approved audit. Binding it
+#: (at most 90 days all copies, minus the verified copy duration) is part of
+#: the activation delta; it is never guessed.
+ADMIN_AUDIT_RETENTION = None
+#: Hard cap on any report window, independent of configuration.
+REPORT_MAX_DAYS = 90
+
+
+def admin_audit_retention():
+    value = ADMIN_AUDIT_RETENTION
+    if (type(value) is not timedelta or value <= timedelta(0)
+            or value > RAW_RETENTION_CEILING):
+        return None
+    return value
+
+
+def report_window_days(policy):
+    """Largest report window: the live Model C event window (rotation + backdate
+    + cleanup margin, never above the 90-day ceiling), in whole days."""
+    limit = event_age_limits(policy)["c"]
+    return min(REPORT_MAX_DAYS, -(-limit // timedelta(days=1)))

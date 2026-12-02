@@ -92,4 +92,7 @@ def cleanup(policy, *, now=None):
                                      type(backstop_error).__name__)
         raise
     stats["events_expired"] = store.expire_events(now, settings.event_age_limits(policy))
+    # Phase 2: the access audit is purged only under an accepted bound (None).
+    stats["access_audit_expired"] = store.expire_admin_access(
+        now, settings.admin_audit_retention())
     return stats

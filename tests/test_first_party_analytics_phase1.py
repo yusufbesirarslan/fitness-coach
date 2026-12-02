@@ -33,6 +33,12 @@ from app.services.product_analytics import (FLAG, consent, dispatch, emit, longi
                                             store)
 from app.services.product_analytics.catalog import NOTICE_VERSION
 
+# Phase 2 (#547 c7351386168): this suite qualifies the pre-Phase-2 machinery,
+# so the Phase 2 gates are bypassed test-only (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("analytics_phase1_seams")
+
+
+
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "migrations" / "versions" / "d879a3276c53_product_analytics_first_party_store.py"
 L_NOTICE = "model-l-synthetic-notice-v1"          # test-only; never a real approval
@@ -158,7 +164,8 @@ def test_one_expand_only_child_of_c4f8a2d61e93_is_the_single_head():
     migration = _load(MIGRATION, "first_party_store")
     assert (migration.revision, migration.down_revision) == ("d879a3276c53", "c4f8a2d61e93")
     assert migration.expand_contract == "expand"
-    assert ScriptDirectory(str(ROOT / "migrations")).get_heads() == ["d879a3276c53"]
+    # Phase 2 (#547 c7351386168) adds exactly one expand-only child.
+    assert ScriptDirectory(str(ROOT / "migrations")).get_heads() == ["7c22e53a6fbc"]
     source = MIGRATION.read_text(encoding="utf-8")
     assert gate.check_source(source) == ("d879a3276c53", "expand", [])
     upgrade = source[source.index("def upgrade"):source.index("def downgrade")]
@@ -326,7 +333,9 @@ def test_invalid_events_and_properties_are_rejected_never_persisted(on, bounded,
     db.session.commit()
     _stage(row, name, properties, authority=authority)
     stats = _pass(now=datetime.utcnow() + timedelta(seconds=1))
-    assert stats["rejected"] == 1 and stats["sent"] == 0
+    # Phase 2: the dispatch-time ceiling now fences such a row before the store
+    # sees it; the store's own refusal is pinned by the sink test below.
+    assert stats["fenced"] + stats["rejected"] == 1 and stats["sent"] == 0
     assert _events() == [] and _outbox() == []
 
 
@@ -793,8 +802,12 @@ def test_the_first_party_pass_references_no_vendor_code():
 
 
 def test_only_the_store_writes_and_nothing_reads_the_event_and_audit_tables():
+    # Phase 2 (#547 c7351386168): ``queries`` is the ONE reader (reporting),
+    # ``fence`` only counts rows to prove an empty reconciled history.
     allowed = {"app/models.py", "app/services/product_analytics/store.py",
-               "app/services/product_analytics/restore.py"}
+               "app/services/product_analytics/restore.py",
+               "app/services/product_analytics/queries.py",
+               "app/services/product_analytics/fence.py"}
     seen = set()
     for path in (ROOT / "app").rglob("*.py"):
         text = path.read_text(encoding="utf-8")
@@ -812,9 +825,11 @@ def test_only_the_store_writes_and_nothing_reads_the_event_and_audit_tables():
             if getattr(func, "attr", getattr(func, "id", None)) in ("record_admin_access",
                                                                      "subject_ref"):
                 callers.append(path.relative_to(ROOT).as_posix())
-    # Contract only: the writer is never called at runtime in Phase 1 (its own
-    # subject_ref helper call inside store.py is the single use).
-    assert callers == ["app/services/product_analytics/store.py"]
+    # Phase 2: the audited reporting path is the one runtime caller of the
+    # writer; ``queries`` derives journey handles with ``subject_ref``.
+    assert sorted(set(callers)) == ["app/services/product_analytics/queries.py",
+                                    "app/services/product_analytics/reporting.py",
+                                    "app/services/product_analytics/store.py"]
 
 
 def test_store_has_no_network_import():
@@ -823,7 +838,7 @@ def test_store_has_no_network_import():
     imported |= {a.name for node in ast.walk(tree) if isinstance(node, ast.Import)
                  for a in node.names}
     assert imported <= {"hashlib", "hmac", "json", "re", "datetime", "flask", "sqlalchemy",
-                        "app.extensions", "app.models",
+                        "app.extensions", "app.models", "app.services.product_analytics",
                         "app.services.product_analytics.catalog"}
 
 

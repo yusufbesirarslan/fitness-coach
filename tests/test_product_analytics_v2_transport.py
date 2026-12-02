@@ -27,6 +27,12 @@ from app.services.product_analytics import (FLAG, consent, dispatch, pipeline, p
 from app.services.product_analytics.catalog import NOTICE_VERSION
 from app.services.product_analytics.transport import SyntheticTransport, TransportFailure
 
+# Phase 2 (#547 c7351386168): this suite qualifies the pre-Phase-2 machinery,
+# so the Phase 2 gates are bypassed test-only (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("analytics_phase1_seams")
+
+
+
 TOKEN = "phc_" + "F" * 40          # fake, format-valid only
 PERSONAL = "phx_" + "S" * 48       # fake, format-valid only
 FULL = {settings.REGION: "eu", settings.PROJECT_TOKEN: TOKEN, settings.PROJECT_ID: "4242",
@@ -336,11 +342,11 @@ def test_cleanup_expires_outbox_rows_by_configured_age_and_purges_only_terminal_
     db.session.commit()
     assert retention.cleanup(settings.retention_policy({}), now=now) == {
         "outbox_expired": 0, "receipts_purged": 0, "subjects_rotated": 0,
-        "l_subjects_rotated": 0, "events_expired": 0}
+        "l_subjects_rotated": 0, "events_expired": 0, "access_audit_expired": 0}
     policy = settings.retention_policy({settings.OUTBOX_MAX_AGE: "6", settings.RECEIPT_RETENTION: "90"})
     assert retention.cleanup(policy, now=now) == {
         "outbox_expired": 1, "receipts_purged": 2, "subjects_rotated": 0,
-        "l_subjects_rotated": 0, "events_expired": 0}
+        "l_subjects_rotated": 0, "events_expired": 0, "access_audit_expired": 0}
     assert {j.subject for j in ProductAnalyticsErasure.query.all()} == {"s-open", "s-recent"}
 
 

@@ -297,9 +297,9 @@ def test_real_receipt_survives_new_engine_and_rejects_unsafe_file(tmp_path):
 
 # The source graph's single head. It is the adult migration's descendant once
 # later migrations land (owner-private exercises, the re-landed C1, G4,
-# PD1, PD2, PD5, PD6, analytics, retention, Model L state and subject lifecycle, first-party event store). Each ancestor is behind head and must fail --require-at-head.
+# PD1, PD2, PD5, PD6, analytics, retention, Model L state and subject lifecycle, first-party event store, analytics restore fence). Each ancestor is behind head and must fail --require-at-head.
 # Retired C1 stamp c1a9b7e5d301 is absent from the graph.
-SOURCE_HEAD = 'd879a3276c53'
+SOURCE_HEAD = '7c22e53a6fbc'
 
 
 @pytest.mark.parametrize('current, success', [(None, False), ([], False),
@@ -312,6 +312,7 @@ SOURCE_HEAD = 'd879a3276c53'
                                              (['c1a9b7e5d301'], False),
                                              (['d7e3a9c1f5b8'], False),
                                              (['f14209ba73c6'], False),
+                                             (['d879a3276c53'], False),
                                              ([SOURCE_HEAD, 'unexpected'], False)])
 def test_read_only_schema_command_requires_all_expected_heads(app, current, success):
     from sqlalchemy import text

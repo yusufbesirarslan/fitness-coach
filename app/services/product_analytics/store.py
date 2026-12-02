@@ -34,7 +34,8 @@ from flask import current_app
 from sqlalchemy import bindparam, text
 
 from app.extensions import db
-from app.models import ProductAnalyticsAdminAccess, ProductAnalyticsErasure
+from app.models import ProductAnalyticsAdminAccess, ProductAnalyticsErasure, ProductAnalyticsEvent
+from app.services.product_analytics import allowlist
 from app.services.product_analytics.catalog import valid_properties
 
 MODELS = frozenset({"c", "l"})
@@ -94,6 +95,8 @@ def _record(row, model):
         return None
     if not valid_properties(row.name, properties, row.authority):
         return None
+    if not allowlist.permitted(row.name, properties, row.authority):
+        return None      # Phase 2: outside the 7-event / 10-variant ceiling
     variant = variant_of(properties)
     if (len(variant) > MAX_VARIANT or not isinstance(row.subject, str)
             or not 0 < len(row.subject) <= 36 or not isinstance(row.event_id, str)
@@ -171,6 +174,39 @@ def expire_events(now, limits, *, batch=EXPIRE_BATCH, max_batches=EXPIRE_MAX_BAT
             if deleted < batch:
                 break
     return total
+
+
+def retention_backlog(now, limits, outbox_age):
+    """Rows still present past their deadline AFTER cleanup ran (Phase 2,
+    packet FD-5: a missed deletion deadline holds new capture). Counts only."""
+    from app.models import ProductAnalyticsOutbox
+    overdue_events = 0
+    for model in sorted(limits):
+        overdue_events += (db.session.query(db.func.count(ProductAnalyticsEvent.id))
+                           .filter(ProductAnalyticsEvent.model == model,
+                                   ProductAnalyticsEvent.occurred_at < now - limits[model])
+                           .scalar() or 0)
+    overdue_outbox = (db.session.query(db.func.count(ProductAnalyticsOutbox.id))
+                      .filter(ProductAnalyticsOutbox.occurred_at < now - outbox_age)
+                      .scalar() or 0)
+    db.session.rollback()
+    return {"events_overdue": overdue_events, "outbox_overdue": overdue_outbox}
+
+
+def expire_admin_access(now, retention):
+    """Delete audit rows older than the bound ``retention`` (one short
+    committed transaction). No-op without a bound. Returns rows deleted."""
+    if retention is None:
+        return 0
+    try:
+        deleted = (ProductAnalyticsAdminAccess.query
+                   .filter(ProductAnalyticsAdminAccess.at < now - retention)
+                   .delete(synchronize_session=False))
+        db.session.commit()
+        return deleted
+    except Exception:
+        db.session.rollback()
+        raise
 
 
 def owed_vendor_erasures():

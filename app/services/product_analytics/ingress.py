@@ -20,7 +20,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from app.extensions import db
-from app.services.product_analytics import consent, emit
+from app.services.product_analytics import allowlist, consent, emit
 from app.services.product_analytics.catalog import CLIENT_EVENTS, ENVELOPE, valid_properties
 
 MAX_BODY = ENVELOPE["max_body_bytes"]
@@ -66,6 +66,9 @@ def _event(item, received):
     if type(name) is not str or name not in CLIENT_EVENTS:
         return None
     if not _uuid4(item["event_id"]) or not valid_properties(name, item["properties"], "client"):
+        return None
+    # Phase 2 ceiling: no client/device event is admitted (dropped, counted).
+    if not allowlist.permitted(name, item["properties"], "client"):
         return None
     occurred = _occurred(item["occurred_at"], received)
     if occurred is None:

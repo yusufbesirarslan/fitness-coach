@@ -31,7 +31,7 @@ from sqlalchemy.exc import IntegrityError
 from app.extensions import db
 from app.models import ProductAnalyticsOutbox, User
 from app.services import product_analytics
-from app.services.product_analytics import consent, model_l, preference, settings
+from app.services.product_analytics import allowlist, consent, fence, model_l, preference, settings
 from app.services.product_analytics.catalog import valid_properties
 
 _KEY_LABEL = b"axisai/product-analytics/event-id/v1"
@@ -81,6 +81,16 @@ def emit_authoritative(user_id, name, canonical_ref, properties=None):
     Model C (opt-in grant) first, unchanged; then Model L, which reads nothing
     while its source is closed (``model_l.source_open``)."""
     if not product_analytics.enabled():
+        return
+    # Phase 2: only the exact 7-event / 10-variant ceiling is ever admitted
+    # (pure check, no DB read), and only while the restore fence is OPEN.
+    if not allowlist.permitted(name, properties or {}, "server"):
+        return
+    if fence.capture_refusal() is not None:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
         return
     _emit_model_c(user_id, name, canonical_ref, properties)
     if model_l.source_open(name):
@@ -138,10 +148,11 @@ def _emit_model_l(user_id, name, canonical_ref, properties):
 def _emit_model_c(user_id, name, canonical_ref, properties):
     try:
         row = consent.current(user_id)
-        if not consent.is_valid(row):
+        now = datetime.utcnow()
+        if not consent.is_valid(row, now) or not fence.grant_current(row, now):
             db.session.rollback()
             return
-        stage(row, name, canonical_ref, properties or {})
+        stage(row, name, canonical_ref, properties or {}, occurred_at=now)
         db.session.commit()
     except IntegrityError:
         db.session.rollback()   # concurrent duplicate of the same transition

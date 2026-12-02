@@ -19,7 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from app.extensions import db
 from app.models import (ProductAnalyticsConsent, ProductAnalyticsErasure,
                         ProductAnalyticsOutbox)
-from app.services.product_analytics import settings, store
+from app.services.product_analytics import allowlist, fence, settings, store
 from app.services.product_analytics.catalog import NOTICE_VERSION
 
 # PROPOSAL pending privacy review: re-ask yearly.
@@ -30,6 +30,12 @@ WITHDRAWN = "withdrawn"
 
 class NoticeOutdated(ValueError):
     """The client asked to grant against a notice that is not current."""
+
+
+class GrantUnavailable(RuntimeError):
+    """Phase 2 (#547 c7351386168 F2/F4): a NEW grant cannot be recorded now
+    (restore fence not open, no approved notice, or a journaled account
+    deletion). Nothing was written. ``str()`` is a fixed code."""
 
 
 def _now():
@@ -88,9 +94,21 @@ def _locked_row(user_id):
 
 
 def grant(user_id, notice_version, *, now=None):
-    """Grant (or renew) for ``user_id``. Commits. Returns the client view."""
+    """Grant (or renew) for ``user_id``. Commits. Returns the client view.
+
+    Affirmative only: the ONE caller is the owner's explicit Settings action
+    (``PUT /analytics/consent {"decision": "grant"}``); nothing else creates a
+    grant and nothing is ever pre-granted or migrated. Phase 2: refused unless
+    the restore fence is OPEN under the approved notice and the account has no
+    journaled deletion (``fence.grant_refusal``). A grant after a withdrawal
+    mints a fresh subject and is prospective only: no event that occurred
+    before ``subject_issued_at`` is ever captured (``fence.grant_current``)."""
     if notice_version != NOTICE_VERSION:
         raise NoticeOutdated()
+    refusal = fence.grant_refusal(user_id)
+    if refusal is not None:
+        db.session.rollback()
+        raise GrantUnavailable(refusal)
     now = now or _now()
     try:
         row = _locked_row(user_id)
@@ -107,8 +125,9 @@ def grant(user_id, notice_version, *, now=None):
         row.expires_at = now + GRANT_TTL
         row.withdrawn_at = None
         row.updated_at = now
-        if fresh_subject:
+        if fresh_subject and allowlist.permitted("axis_v2_analytics_enabled", {}, "server"):
             # Server authority for enrollment, atomic with the grant itself.
+            # Phase 2: outside the 7/10 ceiling, so never staged in this source.
             from app.services.product_analytics import emit
             emit.stage(row, "axis_v2_analytics_enabled", f"grant:{row.grant_id}", {},
                        occurred_at=now)
@@ -173,6 +192,9 @@ def withdraw(user_id, *, now=None):
     try:
         row = _locked_row(user_id)
         withdraw_locked(row, now)
+        # Phase 2: journaled outside the database BEFORE the commit (a restore
+        # can never silently undo it); never blocks the withdrawal.
+        fence.journal_restriction("withdrawn", user_id, now)
         db.session.commit()
         return view(row, now)
     except Exception:
@@ -208,9 +230,12 @@ def enqueue_account_erasure(user_id, *, now=None):
     Takes the consent row lock first, the same order as withdrawal and
     dispatch (consent, then outbox), so an in-flight send finishes or is fenced
     and the purge never deadlocks against the dispatcher."""
+    now = now or _now()
     row = current(user_id, lock=True)
     if row is not None and row.subject:
-        _retire_subject(row, "account_deleted", now or _now())
+        _retire_subject(row, "account_deleted", now)
+    # Phase 2: a deleted account stays closed even if a restore resurrects it.
+    fence.journal_restriction("account_deleted", user_id, now)
 
 
 def rotate_subject(row, now):
