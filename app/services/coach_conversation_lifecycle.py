@@ -120,6 +120,51 @@ def _resolve(owner_id, conversation, proposal_id, generation):
     return domain, undo, outcome
 
 
+def bind_ref(conversation, generation, public_id):
+    """#547 F-RBR-01: the durable proposal a proposal reply showed, or ``None``.
+
+    ``public_id`` comes from the formatter that rendered the copy from that
+    exact proposal (``coach_confirmation.bind_proposal``); nothing else is ever
+    bound (a workout-log proposal, or copy without an id, stays unbound and is
+    replayed as "outcome unknown"). The row is re-read under the owner lock
+    ``record_turn`` already holds and bound only while it is still pending and
+    stamped for this owner, THIS conversation (or unbound while conversations
+    are not enforced) and this turn's D1 generation. Any fault -> unbound;
+    persisting the turn never depends on it.
+    """
+    if not isinstance(public_id, str) or not public_id:
+        return None
+    try:
+        # Savepoint: a failed statement must not abort record_turn's transaction.
+        with db.session.begin_nested():
+            return _bind_ref(conversation, generation, public_id)
+    except Exception as error:  # never fails the turn's persistence
+        from flask import current_app
+        current_app.logger.warning(
+            "coach_context event=proposal_ref_unavailable error_type=%s", type(error).__name__)
+        return None
+
+
+def _bind_ref(conversation, generation, public_id):
+    from app.models import TrainingPlanConfirmationProposal
+    from app.services import coach_conversation_scope
+    from app.services.plan_confirmation import STATUS_PENDING
+    row = (TrainingPlanConfirmationProposal.query
+           .filter_by(user_id=conversation.user_id, public_id=public_id).one_or_none())
+    if row is None or row.status != STATUS_PENDING:
+        return None
+    payload = row.command_payload if isinstance(row.command_payload, dict) else {}
+    stamp = payload.get(coach_conversation_scope.PAYLOAD_KEY)
+    origins = ((conversation.id,) if coach_conversation_scope.enforced()
+               else (conversation.id, None))
+    if (not isinstance(stamp, dict) or stamp.get("owner") != conversation.user_id
+            or stamp.get("conversation") not in origins
+            or proposing_generation(
+                conversation.user_id, row) != generation):
+        return None
+    return {"proposal": row.id}
+
+
 def proposing_generation(owner_id, row):
     """The D1 generation that proposed ``row``, or ``None`` when not provable.
 

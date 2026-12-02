@@ -254,3 +254,21 @@ def test_nutrition_confirm_outcome_under_real_grants_and_row_locks(c2_rig):
         "buttons. Server record: the user confirmed it and it was applied. That is history, not "
         "the current plan; read the saved plan for current details.")
     assert len(r.calls) == 1  # one estimate at quote time; none at confirmation
+
+
+def test_binding_fault_on_postgres_keeps_the_turn_persisted(rig, monkeypatch):
+    """A failed statement inside record_turn's transaction would abort it on
+    PostgreSQL; the binding lookup runs in its own savepoint."""
+    r = rig
+
+    def broken(conversation, generation, public_id):
+        db.session.execute(db.text("SELECT * FROM no_such_binding_table"))
+    real = coach_conversation_lifecycle._bind_ref
+    monkeypatch.setattr(coach_conversation_lifecycle, "_bind_ref", broken)
+    chat = _chat(r)
+    response, _calls = _send(r, chat, "Pazartesi Shoulder Press'i çıkar",
+                             use(REMOVE, {"day": "Pazartesi", "exercise": "Shoulder Press"}))
+    assert response.status_code == 200, response.get_json()
+    assert len(response.get_json()["messages"]) == 2  # both rows persisted
+    monkeypatch.setattr(coach_conversation_lifecycle, "_bind_ref", real)
+    assert _window(r, chat)[1] == coach_conversation_lifecycle.PROPOSAL_UNKNOWN

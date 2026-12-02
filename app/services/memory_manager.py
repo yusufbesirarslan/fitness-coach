@@ -211,42 +211,10 @@ def _read_ref():
 
 
 def _proposal_ref(conversation, generation, public_id):
-    """#547 F-RBR-01: the durable proposal a proposal reply showed, or ``None``.
-
-    ``public_id`` comes from the formatter that rendered the copy from that
-    exact proposal (``coach_confirmation.bind_proposal``); nothing else is ever
-    bound (a workout-log proposal, or copy without an id, stays unbound and is
-    replayed as "outcome unknown"). The row is re-read under the owner lock
-    ``record_turn`` already holds and bound only while it is still pending and
-    stamped for this owner, THIS conversation (or unbound while conversations
-    are not enforced) and this turn's D1 generation. Any fault -> unbound;
-    persisting the turn never depends on it.
-    """
-    if not isinstance(public_id, str) or not public_id:
-        return None
-    try:
-        from app.models import TrainingPlanConfirmationProposal
-        from app.services import coach_conversation_lifecycle, coach_conversation_scope
-        from app.services.plan_confirmation import STATUS_PENDING
-        row = (TrainingPlanConfirmationProposal.query
-               .filter_by(user_id=conversation.user_id, public_id=public_id).one_or_none())
-        if row is None or row.status != STATUS_PENDING:
-            return None
-        payload = row.command_payload if isinstance(row.command_payload, dict) else {}
-        stamp = payload.get(coach_conversation_scope.PAYLOAD_KEY)
-        origins = ((conversation.id,) if coach_conversation_scope.enforced()
-                   else (conversation.id, None))
-        if (not isinstance(stamp, dict) or stamp.get("owner") != conversation.user_id
-                or stamp.get("conversation") not in origins
-                or coach_conversation_lifecycle.proposing_generation(
-                    conversation.user_id, row) != generation):
-            return None
-        return {"proposal": row.id}
-    except Exception as error:  # never fails the turn's persistence
-        from flask import current_app
-        current_app.logger.warning(
-            "coach_context event=proposal_ref_unavailable error_type=%s", type(error).__name__)
-        return None
+    """#547 F-RBR-01: delegated to the Coach-turn lifecycle module (the
+    proposal store is read only by Coach-turn machinery)."""
+    from app.services import coach_conversation_lifecycle
+    return coach_conversation_lifecycle.bind_ref(conversation, generation, public_id)
 
 
 def record_resolution_note(user_id, text, conversation_id=None):

@@ -613,3 +613,17 @@ def test_review_v1_entries_keep_their_exact_signature_and_value(app, alice):
                        separators=(",", ":"), sort_keys=True)
     assert value == json.dumps([2, ["nutrition_plan_access"], "reply", got],
                                ensure_ascii=True, separators=(",", ":"))
+
+
+def test_review_binding_fault_never_fails_the_turn(mobile, bearer, alice, bedrock, lifecycle, monkeypatch):
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("binding store down")
+    real = lifecycle_mod._bind_ref
+    monkeypatch.setattr(lifecycle_mod, "_bind_ref", broken)
+    headers = bearer(alice)
+    chat = new_chat(mobile, headers)
+    row = propose(mobile, headers, bedrock, chat, "training")  # 200, rows stored
+    assert len(rows(alice.id, chat)) == 2
+    monkeypatch.setattr(lifecycle_mod, "_bind_ref", real)
+    assert _window(mobile.application, alice.id, chat)[1] == UNKNOWN
+    assert row.status == "pending"
