@@ -887,7 +887,7 @@ def test_light_defaults_are_the_launch_bridge_ceilings_and_heavy_is_isolated():
     assert _source_defaults() == {
         "AI_SPEND_USER_HEAVY_PER_DAY": 200,
         "AI_SPEND_USER_HEAVY_PER_HOUR": 20,
-        "AI_SPEND_USER_HEAVY_PER_MINUTE": 5,
+        "AI_SPEND_USER_HEAVY_PER_MINUTE": 10,   # #547 F-RB-06 (was 5)
         "AI_SPEND_USER_LIGHT_PER_DAY": 100,
         "AI_SPEND_GLOBAL_HEAVY_PER_HOUR": 300,
         "AI_SPEND_GLOBAL_HEAVY_PER_DAY": 1500,

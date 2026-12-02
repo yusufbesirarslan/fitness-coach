@@ -82,7 +82,9 @@ ENABLED = os.getenv("AI_SPEND_GUARD_ENABLED", "1") != "0"
 LIMITS = {
     ("user", "heavy", "d"): _env_limit("AI_SPEND_USER_HEAVY_PER_DAY", 200, False),
     ("user", "heavy", "h"): _env_limit("AI_SPEND_USER_HEAVY_PER_HOUR", 20, False),
-    ("user", "heavy", "m"): _env_limit("AI_SPEND_USER_HEAVY_PER_MINUTE", 5, False),
+    # #547 F-RB-06: 10 (was 5). With the 3-attempt turn reserve, three
+    # three-attempt turns fit one clock minute; at 5 a second turn did not.
+    ("user", "heavy", "m"): _env_limit("AI_SPEND_USER_HEAVY_PER_MINUTE", 10, False),
     ("user", "light", "d"): _env_limit("AI_SPEND_USER_LIGHT_PER_DAY", 100),
     ("global", "heavy", "h"): _env_limit("AI_SPEND_GLOBAL_HEAVY_PER_HOUR", 300, False),
     ("global", "heavy", "d"): _env_limit("AI_SPEND_GLOBAL_HEAVY_PER_DAY", 1500, False),

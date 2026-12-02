@@ -239,7 +239,9 @@ def answer_spend_refusal(response):
     contract marks its response here; ``typed_refusal`` then keeps it ONLY if
     every refusal in the request is a spend-guard window refusal, no
     allowance refusal exists, no action succeeded or marked a canonical
-    write, and the answer is a non-streamed 503 (``_keeps_spend_answer``).
+    write, and the answer is a non-streamed 503 — or, #547 F-RB-06, a
+    non-streamed 429 whose refusals are ALL the account's own windows
+    (``_keeps_spend_answer``).
     Everything else (allowance exhaustion, consent, physical/input budget,
     model policy, a committed plan tool) is replaced exactly as before. The
     refusal itself is never cleared: success/canonical writes still refuse
@@ -291,12 +293,16 @@ def record_refused_before_reservation(owner, feature, command):
 def _keeps_spend_answer(result):
     if g.get(_SPEND_ANSWER) is not result or g.get("allowance_refusal") is not None:
         return False
-    if result.status_code != 503 or result.is_streamed:
+    if result.status_code not in (503, 429) or result.is_streamed:
         return False
     actions = g.get("allowance_actions", [])
     refusals = [action.refusal for action in actions if action.refusal is not None]
+    # #547 F-RB-06: a marked 429 (COACH_RATE_LIMITED) is kept only when every
+    # refusal is the account's OWN window ("user"); a 503 keeps any window.
+    scopes = ({"user"} if result.status_code == 429 else None)
     return (bool(refusals)
             and all(isinstance(refusal, ExecutionRefused) and refusal.spend_scope
+                    and (scopes is None or refusal.spend_scope in scopes)
                     for refusal in refusals)
             and not any(action.successful or action.canonical_marked for action in actions))
 

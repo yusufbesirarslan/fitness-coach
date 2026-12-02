@@ -15,6 +15,12 @@ the real provider door (``ai_provider_call.admit`` → model policy → input
 budget → spend guard) and the real Coach tool loop. Only the SDK clients are
 fakes (``coach_providers``) and D1 uses the named ``synthetic_ai_layer`` seam.
 Nothing here changes a ceiling, a quota or the allowance accounting.
+
+#547 F-RB-06 (founder source GO 2026-12-02): an own-window refusal BEFORE any
+provider dispatch is now 429 ``COACH_RATE_LIMITED`` (same exact
+``Retry-After``, same zero-dispatch/zero-charge settlement and TERMINAL
+receipt). Global, feature, backend and unknown-timing refusals stay
+header-free 503 ``COACH_UNAVAILABLE``.
 """
 import math
 from datetime import datetime, timezone
@@ -154,14 +160,14 @@ def _assert_zero_dispatch_zero_charge(providers, owner):
 # ── 1–3: own windows reach the Coach contract with the EXACT rollover ────────
 
 @pytest.mark.parametrize("window", ["m", "h", "d"])
-def test_own_window_refusal_keeps_coach_unavailable_and_exact_retry_after(
+def test_own_window_refusal_is_coach_rate_limited_with_exact_retry_after(
         app, bearer, alice, both_on, monkeypatch, window):
     _limits(monkeypatch, {("user", "heavy", window): 2})
     _fill_own(alice.id, 2)
     response = turn(app, bearer(alice))
-    assert response.status_code == 503
+    assert response.status_code == 429
     error = _error(response)
-    assert (error["code"], error["retryable"]) == ("COACH_UNAVAILABLE", True)
+    assert (error["code"], error["retryable"]) == ("COACH_RATE_LIMITED", True)
     assert response.headers["Retry-After"] == str(OWN[window])
     assert response.headers["Retry-After"] != "30"
     assert "no-store" in response.headers["Cache-Control"]
@@ -172,7 +178,7 @@ def test_longest_exceeded_own_window_decides(app, bearer, alice, both_on, monkey
     _limits(monkeypatch, {("user", "heavy", "m"): 2, ("user", "heavy", "h"): 2})
     _fill_own(alice.id, 2)
     response = turn(app, bearer(alice))
-    assert _error(response)["code"] == "COACH_UNAVAILABLE"
+    assert _error(response)["code"] == "COACH_RATE_LIMITED"
     assert response.headers["Retry-After"] == str(HOUR_LEFT)
 
 
@@ -181,7 +187,7 @@ def test_turn_opener_reserve_refusal_reports_its_window(app, bearer, alice, both
     _limits(monkeypatch, {("user", "heavy", "m"): 5})
     _fill_own(alice.id, 3)          # 2 free < 3 needed for the whole turn
     response = turn(app, bearer(alice))
-    assert _error(response)["code"] == "COACH_UNAVAILABLE"
+    assert (response.status_code, _error(response)["code"]) == (429, "COACH_RATE_LIMITED")
     assert response.headers["Retry-After"] == str(MINUTE_LEFT)
     _assert_zero_dispatch_zero_charge(both_on, alice.id)
 
@@ -253,7 +259,7 @@ def test_refused_key_is_terminal_never_redispatched_and_a_new_explicit_key_succe
     _fill_own(alice.id, 2)
     headers = bearer(alice)
     key = "f-tcqa-01-retry-000000000000001"
-    assert _error(turn(app, headers, key=key))["code"] == "COACH_UNAVAILABLE"
+    assert _error(turn(app, headers, key=key))["code"] == "COACH_RATE_LIMITED"
     assert receipt(app, headers, key) == "TERMINAL"
     replay = turn(app, headers, key=key)                 # same key: never a second dispatch
     assert replay.status_code == 409
@@ -307,7 +313,7 @@ def test_without_enforcement_the_existing_contract_is_unchanged(
     _limits(monkeypatch, {("user", "heavy", "m"): 2})
     _fill_own(alice.id, 2)
     response = turn(app, bearer(alice))
-    assert _error(response)["code"] == "COACH_UNAVAILABLE"
+    assert (response.status_code, _error(response)["code"]) == (429, "COACH_RATE_LIMITED")
     assert response.headers["Retry-After"] == str(MINUTE_LEFT)
     assert AiUsageReservation.query.filter_by(user_id=alice.id).count() == 0
 
@@ -351,10 +357,19 @@ def _synthetic_route(app, name, body, *, mark, refusal):
     ("marked-200", None, True, AISpendLimitExceeded("user", "heavy", retry_after=12), False),
     ("marked-input-budget", ("COACH_UNAVAILABLE", "x", 503, True), True,
      "input_budget", False),
-    ("marked-not-503", ("COACH_RATE_LIMITED", "x", 429, True), True,
+    # #547 F-RB-06: a marked 429 is kept only for the account's OWN windows.
+    ("marked-429-user", ("COACH_RATE_LIMITED", "x", 429, True), True,
+     AISpendLimitExceeded("user", "heavy", retry_after=12), True),
+    ("marked-429-global", ("COACH_RATE_LIMITED", "x", 429, True), True,
+     AISpendLimitExceeded("global", "heavy"), False),
+    ("marked-429-feature", ("COACH_RATE_LIMITED", "x", 429, True), True,
+     AISpendLimitExceeded("feature", "heavy"), False),
+    ("unmarked-429", ("COACH_RATE_LIMITED", "x", 429, True), False,
+     AISpendLimitExceeded("user", "heavy", retry_after=12), False),
+    ("marked-400", ("COACH_INVALID_REQUEST", "x", 400, False), True,
      AISpendLimitExceeded("user", "heavy", retry_after=12), False),
 ])
-def test_only_a_marked_503_for_a_pure_spend_window_refusal_is_kept(
+def test_only_a_marked_503_or_own_window_429_spend_refusal_is_kept(
         app, make_user, monkeypatch, name, body, mark, refusal, kept):
     from app.services import ai_consent
     from app.services.ai_provider_call import AIInputBudgetExceeded
@@ -388,7 +403,7 @@ def test_only_a_marked_503_for_a_pure_spend_window_refusal_is_kept(
     response = app.test_client().post(path)
     code = response.get_json()["error"]["code"]
     if kept:
-        assert (response.status_code, code) == (503, body[0])
+        assert (response.status_code, code) == (body[2], body[0])
         assert response.headers.get("Retry-After") != "30"
     else:
         assert code == "AI_ALLOWANCE_TEMPORARILY_UNAVAILABLE"
@@ -447,7 +462,9 @@ def test_wire_example(app, bearer, alice, both_on, monkeypatch, case, request):
         with open(out, "a", encoding="utf-8") as handle:
             handle.write(json.dumps({"case": case, "minute_left": MINUTE_LEFT, **wire}) + "\n")
     expected_after = (
+        {"status": 429, "code": "COACH_RATE_LIMITED", "retryable": True,
+         "message": "Too many Coach messages.", "retry_after": str(MINUTE_LEFT)}
+        if case == "own_minute" else
         {"status": 503, "code": "COACH_UNAVAILABLE", "retryable": True,
-         "message": "The Coach is temporarily unavailable.",
-         "retry_after": str(MINUTE_LEFT) if case == "own_minute" else None})
+         "message": "The Coach is temporarily unavailable.", "retry_after": None})
     assert wire == expected_after
