@@ -236,6 +236,10 @@ exchange.
   * the native confirm path, which still makes no provider call. Its 200
     stands even if the best-effort resolution note fails.
   * the grounding guards, which do not change.
+* **Known limitation (pre-existing, fails closed).** `/ask/stream` records its
+  turns without a display kind or proposal id, so a proposal exchange from that
+  path is never signed and drops from the window. It is never replayed as
+  pending or applied.
 
 ## 7. Pending binding (server; interface for WS-B)
 

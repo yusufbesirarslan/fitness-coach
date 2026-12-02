@@ -594,25 +594,35 @@ def test_review_formatters_bind_exactly_and_workout_copy_never_does(
     assert entry[4] == {"proposal": row.id}
 
 
-def test_review_v1_entries_keep_their_exact_signature_and_value(app, alice):
-    """Frozen vector: the 4-element entry is byte-identical to 291febf1."""
-    import hashlib
-    import hmac
+def test_review_v1_entries_keep_their_exact_signature_and_value(app, alice, monkeypatch):
+    """Frozen vector: a ref-less (4-element) entry is byte-identical to 291febf1.
+
+    SIG was computed by executing 291febf1's own ``_context_signature``
+    (``git show 291febf1:app/services/coach_memory_provenance.py``) for this
+    exact input; it is pinned literally so any change to the v1 label, field
+    order, encoding or key ordering fails here.
+    """
     from types import SimpleNamespace
-    conv = SimpleNamespace(user_id=7, id=11)
+    sig = "885aaf63eaf36c9149a207c18450e12efc7513ad169c1cbaca7fea44550c2ed0"
+    monkeypatch.setitem(app.config, "SECRET_KEY", "frozen-vector-key")
     with app.app_context():
-        app.config["SECRET_KEY"] = "frozen-vector-key"
-        got = prov._context_signature(conv, 13, "assistant", "reply", 2,
-                                      ["nutrition_plan_access"], "Merhaba — ok")
-    data = json.dumps(["axisai/coach-conversation-context/v1", 7, 11, 13, "assistant", "reply",
-                       2, ["nutrition_plan_access"], "Merhaba — ok"],
-                      ensure_ascii=False, separators=(",", ":")).encode()
-    assert got == hmac.new(b"frozen-vector-key", data, hashlib.sha256).hexdigest()
-    assert got == "%s" % got and len(got) == 64
-    value = json.dumps([2, ["nutrition_plan_access"], "reply", got], ensure_ascii=True,
-                       separators=(",", ":"), sort_keys=True)
-    assert value == json.dumps([2, ["nutrition_plan_access"], "reply", got],
-                               ensure_ascii=True, separators=(",", ":"))
+        assert prov._context_signature(
+            SimpleNamespace(user_id=7, id=11), 13, "assistant", "reply", 2,
+            ["nutrition_plan_access"], "Merhaba — ok") == sig
+        # The stored index value from the real write path: exact 291febf1 bytes
+        # (4 elements, ASCII-escaped, compact separators, no reference slot).
+        conv = SimpleNamespace(user_id=alice.id, id=11)
+        row = SimpleNamespace(id=13, role="assistant", content="Merhaba — ok",
+                              conversation_id=11)
+        prov.mark_context(conv, [(row, "reply"), (row, "reply", None)], 2,
+                          ["nutrition_plan_access"])
+        stored = prov._context_index(alice.id)["13"]
+        expected = prov._context_signature(conv, 13, "assistant", "reply", 2,
+                                           ["nutrition_plan_access"], "Merhaba — ok")
+        assert stored == '[2,["nutrition_plan_access"],"reply","%s"]' % expected
+        verified = prov.context_rows(conv, [row])
+        assert [(r.kind, r.ref) for r in verified] == [("reply", None)]
+        db.session.rollback()
 
 
 def test_review_binding_fault_never_fails_the_turn(mobile, bearer, alice, bedrock, lifecycle, monkeypatch):
