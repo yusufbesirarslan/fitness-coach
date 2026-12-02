@@ -110,7 +110,7 @@ def recent_messages(user_id, limit=50):
 
 
 def record_turn(conversation, question, answer, usage=None, interrupted=False,
-                *, assistant_memory_eligible=False, display_kind=None):
+                *, assistant_memory_eligible=False, display_kind=None, proposal_public_id=None):
     """Bir user+assistant turunu kalıcılaştır. usage: sağlayıcı yanıtındaki
     gerçek token sayıları ({'prompt_tokens': .., 'completion_tokens': ..}).
 
@@ -160,7 +160,8 @@ def record_turn(conversation, question, answer, usage=None, interrupted=False,
     _mark_conversation_context(conversation, user_message, assistant_message,
                                interrupted=interrupted,
                                assistant_memory_eligible=assistant_memory_eligible,
-                               display_kind=display_kind)
+                               display_kind=display_kind,
+                               proposal_public_id=proposal_public_id)
     owner_id, reply_id = conversation.user_id, assistant_message.id
     db.session.commit()
     if not interrupted:
@@ -173,7 +174,8 @@ def record_turn(conversation, question, answer, usage=None, interrupted=False,
 
 
 def _mark_conversation_context(conversation, user_message, assistant_message, *,
-                               interrupted, assistant_memory_eligible, display_kind):
+                               interrupted, assistant_memory_eligible, display_kind,
+                               proposal_public_id=None):
     """Coach conversations Phase 1: sign this turn for conversation-context
     replay. Only while AI_COACH_CONVERSATION_CONTEXT is ON and only inside a
     D1 Coach operation for this owner (its generation and the capabilities
@@ -194,7 +196,7 @@ def _mark_conversation_context(conversation, user_message, assistant_message, *,
         if assistant_memory_eligible is True:
             entries.append((assistant_message, "reply", _read_ref()))
         elif display_kind in MARKER_KINDS:
-            ref = (_proposal_ref(conversation, operation.generation)
+            ref = (_proposal_ref(conversation, operation.generation, proposal_public_id)
                    if display_kind == "proposal" else None)
             entries.append((assistant_message, display_kind, ref))
     mark_context(conversation, entries, operation.generation,
@@ -208,30 +210,43 @@ def _read_ref():
     return {"reads": domains} if domains else None
 
 
-def _proposal_ref(conversation, generation):
+def _proposal_ref(conversation, generation, public_id):
     """#547 F-RBR-01: the durable proposal a proposal reply showed, or ``None``.
 
-    Read under the owner lock ``record_turn`` already holds: the owner's ONE
-    pending proposal, only when it is stamped for THIS conversation (or, while
-    conversations are not enforced, unbound), this owner and this turn's D1
-    generation. Anything else stays unbound (its
-    outcome is then reported as unknown, never guessed).
+    ``public_id`` comes from the formatter that rendered the copy from that
+    exact proposal (``coach_confirmation.bind_proposal``); nothing else is ever
+    bound (a workout-log proposal, or copy without an id, stays unbound and is
+    replayed as "outcome unknown"). The row is re-read under the owner lock
+    ``record_turn`` already holds and bound only while it is still pending and
+    stamped for this owner, THIS conversation (or unbound while conversations
+    are not enforced) and this turn's D1 generation. Any fault -> unbound;
+    persisting the turn never depends on it.
     """
-    from app.services import coach_conversation_lifecycle, coach_conversation_scope
-    from app.services.plan_confirmation import get_pending
-    row = get_pending(conversation.user_id)
-    if row is None:
+    if not isinstance(public_id, str) or not public_id:
         return None
-    payload = row.command_payload if isinstance(row.command_payload, dict) else {}
-    stamp = payload.get(coach_conversation_scope.PAYLOAD_KEY)
-    origins = ((conversation.id,) if coach_conversation_scope.enforced()
-               else (conversation.id, None))
-    if (not isinstance(stamp, dict) or stamp.get("owner") != conversation.user_id
-            or stamp.get("conversation") not in origins
-            or coach_conversation_lifecycle.proposing_generation(
-                conversation.user_id, row) != generation):
+    try:
+        from app.models import TrainingPlanConfirmationProposal
+        from app.services import coach_conversation_lifecycle, coach_conversation_scope
+        from app.services.plan_confirmation import STATUS_PENDING
+        row = (TrainingPlanConfirmationProposal.query
+               .filter_by(user_id=conversation.user_id, public_id=public_id).one_or_none())
+        if row is None or row.status != STATUS_PENDING:
+            return None
+        payload = row.command_payload if isinstance(row.command_payload, dict) else {}
+        stamp = payload.get(coach_conversation_scope.PAYLOAD_KEY)
+        origins = ((conversation.id,) if coach_conversation_scope.enforced()
+                   else (conversation.id, None))
+        if (not isinstance(stamp, dict) or stamp.get("owner") != conversation.user_id
+                or stamp.get("conversation") not in origins
+                or coach_conversation_lifecycle.proposing_generation(
+                    conversation.user_id, row) != generation):
+            return None
+        return {"proposal": row.id}
+    except Exception as error:  # never fails the turn's persistence
+        from flask import current_app
+        current_app.logger.warning(
+            "coach_context event=proposal_ref_unavailable error_type=%s", type(error).__name__)
         return None
-    return {"proposal": row.id}
 
 
 def record_resolution_note(user_id, text, conversation_id=None):

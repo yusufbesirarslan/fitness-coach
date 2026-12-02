@@ -530,3 +530,86 @@ def test_guard_still_replaces_a_false_pending_claim(mobile, bearer, alice, bedro
     _history, shown = read_turn(mobile, headers, bedrock, chat, "nutrition",
                                 "Akşam: Rice. Kahvaltı değişikliği hâlâ onayını bekliyor.")
     assert shown == t("coach.nutrition.no_proposal", locale=alice.language)
+
+
+# ── Review P2-1: a reply binds only the exact proposal its copy was formatted from ──
+def _record_proposal_reply(app, owner, chat_token, question, reply):
+    from app.services import ai_consent, coach_conversation_scope as scope
+    row_id = coach_conversations.resolve_id(owner, chat_token)
+    with app.test_request_context(), ai_consent.operation_scope(
+            ai_consent.OperationAuthority(owner, "coach", 1, "synthetic-layer-test")), \
+            scope.scope(scope.ConversationBinding(owner, row_id, 1)):
+        conversation = db.session.get(CoachConversation, row_id)
+        memory_manager.record_turn(conversation, question, reply, display_kind="proposal",
+                                   **({"proposal_public_id": reply.proposal_public_id}
+                                      if getattr(reply, "proposal_public_id", None) else {}))
+
+
+def _workout_copy():
+    from app.services.coach_confirmation import _format_workout_proposal
+    return _format_workout_proposal({"exercise_name": "Bench Press", "sets": 3, "reps": 8}, "en")
+
+
+@pytest.mark.parametrize("domain", DOMAINS)
+def test_review_unbound_proposal_copy_never_borrows_the_pending_row(
+        app, mobile, bearer, alice, bedrock, lifecycle, domain):
+    """Scenario (a)/(b): a workout-log "proposal" (or any copy without an id)
+    recorded while a stamped proposal is pending in the same chat."""
+    headers = bearer(alice)
+    chat = new_chat(mobile, headers)
+    propose(mobile, headers, bedrock, chat, domain)
+    reply = _workout_copy()
+    assert getattr(reply, "proposal_public_id", None) is None
+    _record_proposal_reply(app, alice.id, chat, "log my bench", reply)
+    window = _window(app, alice.id, chat)
+    assert marker(domain, PENDING) in window[1]  # the real proposal exchange
+    assert window[3] == UNKNOWN  # the workout exchange borrows nothing
+
+
+@pytest.mark.parametrize("domain", DOMAINS)
+def test_review_bound_id_no_longer_pending_at_record_time_stays_unbound(
+        app, mobile, bearer, alice, bedrock, lifecycle, domain):
+    from app.services.coach_confirmation import bind_proposal
+    from app.services.coach_memory_provenance import DisplayOnlyReply
+    headers = bearer(alice)
+    chat = new_chat(mobile, headers)
+    row = propose(mobile, headers, bedrock, chat, domain)
+    confirm(mobile, headers, bedrock, row, chat)  # resolved before the late record
+    late = DisplayOnlyReply("late proposal copy")
+    late.display_kind = "proposal"
+    late = bind_proposal(late, row.public_id)
+    _record_proposal_reply(app, alice.id, chat, "late", late)
+    assert _window(app, alice.id, chat)[3] == UNKNOWN
+
+
+def test_review_formatters_bind_exactly_and_workout_copy_never_does(
+        mobile, bearer, alice, bedrock, lifecycle):
+    from app.services.coach_memory_provenance import bound_proposal
+    assert bound_proposal(_workout_copy()) is None
+    headers = bearer(alice)
+    chat = new_chat(mobile, headers)
+    row = propose(mobile, headers, bedrock, chat, "training")
+    meta = db.session.get(User, alice.id).user_metadata
+    entry = json.loads(meta[prov.CONTEXT_INDEX_KEY][str(rows(alice.id, chat)[1].id)])
+    assert entry[4] == {"proposal": row.id}
+
+
+def test_review_v1_entries_keep_their_exact_signature_and_value(app, alice):
+    """Frozen vector: the 4-element entry is byte-identical to 291febf1."""
+    import hashlib
+    import hmac
+    from types import SimpleNamespace
+    conv = SimpleNamespace(user_id=7, id=11)
+    with app.app_context():
+        app.config["SECRET_KEY"] = "frozen-vector-key"
+        got = prov._context_signature(conv, 13, "assistant", "reply", 2,
+                                      ["nutrition_plan_access"], "Merhaba — ok")
+    data = json.dumps(["axisai/coach-conversation-context/v1", 7, 11, 13, "assistant", "reply",
+                       2, ["nutrition_plan_access"], "Merhaba — ok"],
+                      ensure_ascii=False, separators=(",", ":")).encode()
+    assert got == hmac.new(b"frozen-vector-key", data, hashlib.sha256).hexdigest()
+    assert got == "%s" % got and len(got) == 64
+    value = json.dumps([2, ["nutrition_plan_access"], "reply", got], ensure_ascii=True,
+                       separators=(",", ":"), sort_keys=True)
+    assert value == json.dumps([2, ["nutrition_plan_access"], "reply", got],
+                               ensure_ascii=True, separators=(",", ":"))

@@ -189,10 +189,16 @@ and each marker counts against them. Anything that does not fit drops with its
 exchange.
 
 * **Proposal outcome.** A proposal reply's signature may bind ONE durable
-  proposal: the owner's pending proposal stamped for this owner, this
-  conversation and this turn's D1 generation, read under the owner lock while
-  the turn is recorded. An unmanaged stamp is accepted only while
-  `FITX_COACH_CONVERSATIONS_ENABLED` is off.
+  proposal: the exact proposal the copy was formatted from.
+  * Training: the pending row created this turn.
+  * Nutrition: the quote prepared this turn.
+  * Workout-log staging, or copy without an id, is never bound and replays as
+    unknown.
+  * The bound row is re-read under the owner lock while the turn is recorded.
+    It must still be pending and stamped for this owner, this conversation
+    and this turn's D1 generation. An unmanaged stamp is accepted only while
+    `FITX_COACH_CONVERSATIONS_ENABLED` is off.
+  * Any fault leaves the reply unbound; it never fails the turn.
 * **How the marker is rendered.** At replay the marker is
   `[server] The app showed the user a proposed <Training|Nutrition> plan change`
   (or `a proposed undo of the last Training plan change`)

@@ -197,6 +197,14 @@ def _canonical_ref(ref):
     return None
 
 
+def bound_proposal(value):
+    """Public id of the proposal a ``proposal`` display copy was formatted from."""
+    if display_kind(value) != "proposal":
+        return None
+    public_id = getattr(value, "proposal_public_id", None)
+    return public_id if isinstance(public_id, str) and public_id else None
+
+
 def _context_signature(conversation, row_id, role, kind, generation, capabilities, text, ref=None):
     secret = current_app.config['SECRET_KEY']
     if not secret:

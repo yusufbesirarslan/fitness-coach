@@ -530,7 +530,7 @@ def canonical_pending_prompt(user_id, language="tr"):
     if coach_plan_tools.proposal_created_this_turn():
         pending = _plan_pending(user_id)
         if pending is not None:
-            return _format_plan_proposal(pending, language)
+            return bind_proposal(_format_plan_proposal(pending, language), pending.public_id)
     try:
         staged_ids = getattr(g, "_coach_staged_ids", None) or set()
     except RuntimeError:
@@ -922,7 +922,8 @@ def _nutrition_reply(tool_results, language):
             continue
         status = payload.get("status")
         if status == results.STATUS_CONFIRMATION_REQUIRED:
-            return _format_nutrition_proposal(payload, language)
+            return bind_proposal(_format_nutrition_proposal(payload, language),
+                                 coach_plan_tools.nutrition.quote_public_id_this_turn())
         if status in (results.STATUS_APPLIED, results.STATUS_REPLAYED):
             if payload.get("operation") == "undo":
                 return t("coach.nutrition.undone", locale=language)
@@ -930,6 +931,18 @@ def _nutrition_reply(tool_results, language):
         if status == results.STATUS_NO_OP:
             return t("coach.nutrition.unchanged", locale=language)
     return None
+
+
+def bind_proposal(reply, public_id):
+    """#547 F-RBR-01: the exact durable proposal this proposal copy shows.
+
+    Set only where the copy is formatted from that proposal (Training: the
+    pending row created this turn; Nutrition: the quote prepared this turn).
+    A workout-log proposal carries none and is replayed with an unknown outcome.
+    """
+    if isinstance(reply, DisplayOnlyReply) and isinstance(public_id, str) and public_id:
+        reply.proposal_public_id = public_id
+    return reply
 
 
 def _number_copy(value):

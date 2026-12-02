@@ -202,13 +202,15 @@ def _emit_metrics(mode, is_error=False, usage=None):
 
 
 def _record(conversation, question, answer, usage=None, interrupted=False,
-            *, assistant_memory_eligible=False, display_kind=None):
+            *, assistant_memory_eligible=False, display_kind=None, proposal_public_id=None):
     """Turu kalıcılaştır — hata sohbeti/akışı BOZMAZ (yalnızca loglanır).
     Yazılan (user, assistant) satırlarını, yazılamadıysa None döndürür."""
     if conversation is None:
         return None
     try:
         extra = {"display_kind": display_kind} if display_kind is not None else {}
+        if proposal_public_id is not None:
+            extra["proposal_public_id"] = proposal_public_id
         return memory_manager.record_turn(conversation, question, answer,
                                           usage=usage, interrupted=interrupted,
                                           assistant_memory_eligible=assistant_memory_eligible,
@@ -317,6 +319,7 @@ def _generate_in_conversation(user_id, question, client_history, language, hando
     # Çağrı-anı çözümleme (modül attribute'u üzerinden): testler ve gelecekteki
     # sağlayıcı değişimleri ai_coach._run_coach_conversation'ı patch'leyebilsin.
     from app.services import ai_coach
+    from app.services.coach_memory_provenance import bound_proposal as _bound_proposal
     from app.services.coach_memory_provenance import display_kind as _display_kind
     try:
         answer = ai_coach._run_coach_conversation(
@@ -325,6 +328,7 @@ def _generate_in_conversation(user_id, question, client_history, language, hando
 
         assistant_memory_eligible = not isinstance(answer, DisplayOnlyReply)
         marker_kind = _display_kind(answer)
+        proposal_public_id = _bound_proposal(answer)  # before any text transform
         if marker_kind is None and current_app.config.get("AI_COACH_CONVERSATION_CONTEXT", False):
             from app.services.coach_plan_tools.nutrition import clarification_context_kind
             marker_kind = clarification_context_kind()
@@ -345,7 +349,8 @@ def _generate_in_conversation(user_id, question, client_history, language, hando
     if not is_fallback:
         recorded_turn = _record(conversation, question, answer,
                                 assistant_memory_eligible=assistant_memory_eligible,
-                                display_kind=marker_kind)
+                                display_kind=marker_kind,
+                                proposal_public_id=proposal_public_id)
         if recorded_turn is None:
             # Not persisted (memory off/unavailable): the publication decision
             # itself is fenced for an operation's reply (LP21).

@@ -68,9 +68,13 @@ def marker(owner_id, conversation, item):
     if type(proposal_id) is not int:
         return PROPOSAL_UNKNOWN
     try:
-        resolved = _resolve(owner_id, conversation, proposal_id, item.generation)
-    except Exception:
-        db.session.rollback()
+        with db.session.begin_nested():  # a fault rolls back only this lookup
+            resolved = _resolve(owner_id, conversation, proposal_id, item.generation)
+    except Exception as error:
+        from flask import current_app
+        current_app.logger.warning(
+            "coach_context event=lifecycle_outcome_unavailable error_type=%s",
+            type(error).__name__)
         resolved = None
     if resolved is None:
         return PROPOSAL_UNKNOWN

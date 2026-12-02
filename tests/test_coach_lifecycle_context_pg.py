@@ -200,10 +200,16 @@ def _nutrition_proposal_turn(r, conversation_id):
             try:
                 result = nutrition.execute(r.owner, nutrition.REPLACE_TOOL, REPLACE)
                 assert result["status"] == "confirmation_required", result
+                from app.services.coach_confirmation import bind_proposal
                 reply = DisplayOnlyReply("synthetic proposal copy")
+                reply.display_kind = "proposal"
+                # Same binding the real formatter applies (quote prepared this turn).
+                reply = bind_proposal(reply, nutrition.quote_public_id_this_turn())
+                assert reply.proposal_public_id
                 conversation = db.session.get(CoachConversation, conversation_id)
                 memory_manager.record_turn(conversation, "replace eggs", reply,
-                                           display_kind="proposal")
+                                           display_kind="proposal",
+                                           proposal_public_id=reply.proposal_public_id)
             finally:
                 db.session.remove()
 
