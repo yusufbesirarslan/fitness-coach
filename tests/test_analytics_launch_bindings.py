@@ -526,3 +526,25 @@ def test_capture_decisions_do_not_re_read_aws_on_every_call(app, bound, clock):
     bound.authority.append_restriction("withdrawn", "e" * 64, clock.now)
     bound.authority.read(target="live-target", opening=True)
     assert reads["records"] >= 2                      # the head moved: re-read
+
+
+def test_the_founder_proof_helper_produces_what_the_access_plane_accepts():
+    import importlib.util
+    from pathlib import Path
+
+    import boto3
+    spec = importlib.util.spec_from_file_location(
+        "analytics_report_proof",
+        Path(__file__).resolve().parents[1] / "scripts/analytics_report_proof.py")
+    helper = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helper)
+    session = boto3.session.Session(aws_access_key_id="ASIAEXAMPLEEXAMPLE00",
+                                    aws_secret_access_key="x" * 40,
+                                    aws_session_token="FwoGZXIvYXdzEXAMPLETOKEN0123456789",
+                                    region_name=REGION)
+    line = json.dumps(helper.proof(session))                   # offline: signing only
+    plane, _ = _plane(now=datetime.utcnow())
+    plane.load(line)
+    context = plane()
+    assert context.principal == "yusuf" and context.mfa is True
+    assert helper.TOPIC == launch.GATE_TOPIC_ARN
