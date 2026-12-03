@@ -45,6 +45,9 @@ def bind_synthetic_head(monkeypatch, journal, witness):
     store = SyntheticHeadStore(witness)
     store.path.parent.mkdir(exist_ok=True)
     store._write(fence.JournalHead(info.st_dev, info.st_ino, 0, ""))
+    # Preserve the accepted QA-05 head-only regression fixture. Correction-06
+    # scenarios explicitly bind the synthetic custody controller as well.
+    monkeypatch.setattr(fence, "_custody_bound", lambda: True)
     monkeypatch.setattr(fence, "HEAD_STORE", store)
     monkeypatch.setattr(fence, "EXTERNAL_AUTHORITY_PATH", str(journal))
     return store

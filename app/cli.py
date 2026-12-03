@@ -802,14 +802,16 @@ def product_analytics_restore_quarantine_cmd(confirm):
     click.echo(json.dumps(stats, sort_keys=True))
 
 
-@click.argument("action", type=click.Choice(["status", "close", "open"]))
+@click.argument("action", type=click.Choice(["status", "close", "open", "compact-custody"]))
 @click.option("--evidence-ref", default=None,
               help="open only: the recorded separate founder GO / evidence reference.")
 def product_analytics_fence_cmd(action, evidence_ref):
     """Analytics restore fence (Phase 2). ``status`` prints codes and counters;
     ``close`` closes capture, grants and reports everywhere (run BEFORE any
     restore, clone or PITR); ``open`` needs a reconciled target, the approved
-    notice, verified retention and a separate founder GO (refused in this
+    notice, verified retention and a separate founder GO. Compact-custody
+    expires covered references only when the independent custody plane is bound
+    (refused in this
     source: nothing is bound). Reconcile = product-analytics-restore-quarantine."""
     import os
     from collections import ChainMap
@@ -820,11 +822,16 @@ def product_analytics_fence_cmd(action, evidence_ref):
             result = fence.describe()
         elif action == "close":
             result = fence.close("operator_close")
+        elif action == "compact-custody":
+            bound = fence.authority()
+            if bound is None:
+                raise fence.FenceRefused("authority_unbound")
+            result = bound.compact()
         else:
             result = fence.open_target(
                 evidence_ref=evidence_ref,
                 policy=settings.retention_policy(ChainMap(current_app.config, os.environ)))
-    except fence.FenceRefused as refused:
+    except (fence.FenceRefused, fence.AuthorityUnavailable) as refused:
         click.echo(json.dumps({"refused": str(refused)}))
         raise SystemExit(2)
     click.echo(json.dumps(result, sort_keys=True))
