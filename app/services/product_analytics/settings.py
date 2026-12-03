@@ -31,6 +31,8 @@ SUBJECT_MAX_AGE = "PRODUCT_ANALYTICS_SUBJECT_MAX_AGE_DAYS"
 
 #: Absolute ceiling for an undispatched outbox row, independent of config.
 OUTBOX_HARD_CEILING = timedelta(hours=48)
+OUTBOX_CLEANUP_AGE = timedelta(hours=47)
+CLEANUP_MARGIN = timedelta(days=1)
 #: Founder decision (2026-11-28): raw events at the vendor live at most 90
 #: days INCLUDING deletion lag. Capture is refused unless the configured
 #: rotation and overdue alarm fit inside it (``retention_bounded``).
@@ -212,6 +214,14 @@ def c_subject_age(policy):
     return min(policy.subject_max_age or C_SUBJECT_CEILING, C_SUBJECT_CEILING)
 
 
+def subject_cleanup_age(hard_age):
+    return min(hard_age, C_SUBJECT_CEILING - CLEANUP_MARGIN)
+
+
+def event_cleanup_ages(policy):
+    return {model: age - CLEANUP_MARGIN for model, age in event_age_limits(policy).items()}
+
+
 def first_party_bounded(policy):
     """True only if Model C raw retention in the first-party store, INCLUDING
     backup copies, provably fits the 90-day ceiling:
@@ -278,6 +288,7 @@ def event_age_limits(policy):
 #: (at most 90 days all copies, minus the verified copy duration) is part of
 #: the activation delta; it is never guessed.
 ADMIN_AUDIT_RETENTION = None
+ADMIN_AUDIT_CEILING = timedelta(days=60)
 #: Hard cap on any report window, independent of configuration.
 REPORT_MAX_DAYS = 90
 
@@ -285,7 +296,7 @@ REPORT_MAX_DAYS = 90
 def admin_audit_retention():
     value = ADMIN_AUDIT_RETENTION
     if (type(value) is not timedelta or value <= timedelta(0)
-            or value > RAW_RETENTION_CEILING):
+            or value > ADMIN_AUDIT_CEILING):
         return None
     return value
 

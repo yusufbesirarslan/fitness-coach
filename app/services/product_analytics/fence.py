@@ -23,8 +23,9 @@ the two leaves them disagreeing and closed. A pass advances the epoch when
 replaying restrictions. Pending restrictions close even a same-target copy
 whose epoch still matches.
 
-Binding: ``EXTERNAL_AUTHORITY_PATH`` and ``APPROVED_NOTICE`` are code constants,
-``None``. There is no env, config or request channel. While either is None the
+Binding: ``EXTERNAL_AUTHORITY_PATH``, ``HEAD_STORE`` and ``APPROVED_NOTICE`` are
+code constants, ``None``. There is no env, config or request channel. While any
+is None the
 fence is CLOSED everywhere (capture, grants, reports); binding them is the
 separately approved activation delta. Account withdrawals, objections and
 deletions proceed even when the external journal is unavailable. A rotation
@@ -44,9 +45,9 @@ import hashlib
 import hmac
 import json
 import os
-import time
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Protocol
 
 from flask import current_app
 from sqlalchemy import text
@@ -61,6 +62,8 @@ from app.services.product_analytics.catalog import NOTICE_VERSION
 #: Path of the external authority journal (outside the RDS rollback domain).
 #: NONE: the fence is closed everywhere. Binding is an activation decision.
 EXTERNAL_AUTHORITY_PATH = None
+#: Independent authority outside the journal, database and host rollback domains.
+HEAD_STORE = None
 #: The approved, immutable Model C notice: ``{"version": str, "digest": 64 hex,
 #: "evidence_ref": str}`` where ``digest`` is the SHA-256 of the exact EN+TR
 #: bytes the app displays. NONE: no grant, capture or report can open.
@@ -177,32 +180,49 @@ def _canonical(entry):
     return json.dumps(entry, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
-#: Verified-prefix cache per journal path (P2-2): the full chain is verified
-#: once, then only appended bytes are verified while the file is the same
-#: inode, only grows, its last verified line is byte-identical and the last
-#: full verification is recent. Anything else re-verifies from the start.
+@dataclass(frozen=True)
+class JournalHead:
+    device: int
+    inode: int
+    seq: int
+    mac: str
+
+
+class HeadStore(Protocol):
+    """Independent, rollback-protected head for one provisioned journal.
+
+    Read must be current and must refuse a missing record. Compare-and-set
+    must durably reserve the new head and its exact record atomically before
+    returning True, and must never create a head.
+    Provision the empty head with an empty, durable journal before binding.
+    Any repair must recover the independently attested bytes and identity
+    under operator custody. The application has no repair or reset path.
+    """
+
+    def read(self) -> JournalHead: ...
+
+    def reserve(self, expected: JournalHead, replacement: JournalHead, record: bytes) -> bool: ...
+
+
+# Cache the verified chain only for an unchanged file. The head is always
+# fetched again under the journal lock, including after a cache hit.
 _VERIFIED = {}
-FULL_VERIFY_SECONDS = 600
 
 
 class FileAuthority:
-    """Append-only, HMAC-chained JSON-lines journal at ``path``.
+    """HMAC-chained JSON-lines journal plus independently attested head.
 
-    Every line carries ``seq`` (strictly +1), ``prev`` (the previous line's MAC)
-    and ``mac`` = HMAC(key, canonical line without ``mac``). Any gap, reorder,
-    edit, foreign or torn line fails verification. A removed checkpoint
-    leaves the DB without its matching epoch. Trailing uncheckpointed
-    restrictions require storage protections against truncation.
-    Appends hold an exclusive ``flock`` and ``fsync``.
-    Checkpoints are appended only on transitions and when a restriction is
-    replayed (``advance``), so the journal grows with restrictive decisions,
-    not with time. Content is keyed references, fixed codes and counters only
-    (no personal data). Requires one filesystem with working ``flock`` shared
-    by every host that serves analytics."""
+    A gap, reorder, edit, foreign or torn line fails chain verification.
+    Every read and append also requires an exact match with the independent
+    head, including journal identity. Reserve the next head durably before
+    appending and fsync before acknowledging. An interrupted append leaves
+    an explicit mismatch, requiring independently verified recovery.
+    Requires one filesystem with working shared flock semantics.
+    """
 
-    def __init__(self, path, clock=time.monotonic):
+    def __init__(self, path, head_store: HeadStore):
         self.path = path
-        self._clock = clock
+        self._head_store = head_store
 
     @staticmethod
     def _apply(lines, key, checkpoint, restrictions, prev, seq):
@@ -235,75 +255,86 @@ class FileAuthority:
         return checkpoint, restrictions, prev, seq
 
     def _load(self, handle, key):
-        """Verified state + the last MAC, reusing the verified prefix if safe."""
+        """Verify the chain before checking the independent head."""
         info = os.fstat(handle.fileno())
-        ident = (info.st_dev, info.st_ino, hashlib.sha256(key).hexdigest())
+        fingerprint = (info.st_dev, info.st_ino, info.st_size,
+                       info.st_mtime_ns, info.st_ctime_ns, hashlib.sha256(key).digest())
         cached = _VERIFIED.get(self.path)
-        offset, base = 0, (None, [], "", 0)
-        if (cached is not None and cached["ident"] == ident and cached["size"] <= info.st_size
-                and self._clock() - cached["verified_at"] < FULL_VERIFY_SECONDS):
-            tail = cached["tail"]
-            handle.seek(cached["size"] - len(tail))
-            if handle.read(len(tail)) == tail:
-                offset = cached["size"]
-                base = (cached["checkpoint"], list(cached["restrictions"]), cached["prev"],
-                        cached["seq"])
-        handle.seek(offset)
+        if cached is not None and cached[0] == fingerprint:
+            tail = cached[3]
+            handle.seek(info.st_size - len(tail))
+            if handle.read(len(tail) + 1) == tail:
+                return cached[1], cached[2]
+        handle.seek(0)
         data = handle.read()
         if data and not data.endswith(b"\n"):
             raise AuthorityUnavailable("journal_torn")
         lines = data.decode("utf-8").split("\n")[:-1] if data else []
         if any(not line.strip() for line in lines):
             raise AuthorityUnavailable("journal_corrupt")
-        checkpoint, restrictions, prev, seq = self._apply(lines, key, *base)
-        size = offset + len(data)
-        if lines or offset:
-            tail = (lines[-1] + "\n").encode("utf-8") if lines else cached["tail"]
-            _VERIFIED[self.path] = {
-                "ident": ident, "size": size, "tail": tail, "checkpoint": checkpoint,
-                "restrictions": tuple(restrictions), "prev": prev, "seq": seq,
-                "verified_at": cached["verified_at"] if offset else self._clock()}
-        return ExternalState(checkpoint, tuple(restrictions), seq), prev
+        checkpoint, restrictions, mac, seq = self._apply(lines, key, None, [], "", 0)
+        state = ExternalState(checkpoint, tuple(restrictions), seq)
+        head = JournalHead(info.st_dev, info.st_ino, seq, mac)
+        tail = (lines[-1] + "\n").encode("utf-8") if lines else b""
+        _VERIFIED[self.path] = (fingerprint, state, head, tail)
+        return state, head
+
+    def _verified(self, handle, key):
+        state, actual = self._load(handle, key)
+        try:
+            expected = self._head_store.read()
+        except Exception:
+            raise AuthorityUnavailable("journal_head_unavailable") from None
+        info = os.stat(self.path)
+        if (not isinstance(expected, JournalHead) or expected != actual
+                or (info.st_dev, info.st_ino) != (actual.device, actual.inode)):
+            raise AuthorityUnavailable("journal_head_mismatch")
+        return state, actual
 
     def read(self):
         key = _key(_JOURNAL_LABEL)
         try:
             with open(self.path, "rb") as handle:
                 fcntl.flock(handle, fcntl.LOCK_SH)
-                state, _prev = self._load(handle, key)
+                state, _head = self._verified(handle, key)
                 return state
-        except FileNotFoundError:
-            return ExternalState(None, (), 0)
         except AuthorityUnavailable:
             _VERIFIED.pop(self.path, None)
             raise
-        except (OSError, KeyError, TypeError, UnicodeDecodeError) as error:
+        except (OSError, KeyError, TypeError, UnicodeDecodeError):
             _VERIFIED.pop(self.path, None)
-            raise AuthorityUnavailable("journal_unreadable") from error
+            raise AuthorityUnavailable("journal_unreadable") from None
 
     def _append(self, body, guard=None):
         key = _key(_JOURNAL_LABEL)
         try:
-            fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
-            with os.fdopen(fd, "r+b") as handle:
+            with open(self.path, "r+b") as handle:
                 fcntl.flock(handle, fcntl.LOCK_EX)
-                state, prev = self._load(handle, key)
+                state, head = self._verified(handle, key)
                 if guard is not None:
                     guard(state)
-                entry = {**body, "seq": state.max_seq + 1, "prev": prev}
+                entry = {**body, "seq": head.seq + 1, "prev": head.mac}
                 entry["mac"] = hmac.new(key, _canonical(entry), hashlib.sha256).hexdigest()
+                next_head = JournalHead(head.device, head.inode, entry["seq"], entry["mac"])
+                record = _canonical(entry) + b"\n"
+                try:
+                    reserved = self._head_store.reserve(head, next_head, record)
+                except Exception:
+                    raise AuthorityUnavailable("journal_head_unavailable") from None
+                if reserved is not True:
+                    raise AuthorityUnavailable("journal_head_moved")
                 handle.seek(0, os.SEEK_END)
-                handle.write((json.dumps(entry, sort_keys=True, separators=(",", ":"))
-                              + "\n").encode("utf-8"))
+                handle.write(record)
                 handle.flush()
                 os.fsync(handle.fileno())
+                self._verified(handle, key)
                 return entry["seq"]
         except (FenceRefused, AuthorityUnavailable):
             _VERIFIED.pop(self.path, None)
             raise
-        except (OSError, KeyError, TypeError, UnicodeDecodeError) as error:
+        except (OSError, KeyError, TypeError, UnicodeDecodeError):
             _VERIFIED.pop(self.path, None)
-            raise AuthorityUnavailable("journal_unwritable") from error
+            raise AuthorityUnavailable("journal_unwritable") from None
 
     def append_restriction(self, kind, account, at, grant=None, *, subject=None):
         """Persist a decision with microsecond precision and keyed references."""
@@ -334,9 +365,9 @@ class FileAuthority:
 def authority():
     """The bound external authority, or None (fence closed everywhere)."""
     path = EXTERNAL_AUTHORITY_PATH
-    if not isinstance(path, str) or not os.path.isabs(path):
+    if HEAD_STORE is None or not isinstance(path, str) or not os.path.isabs(path):
         return None
-    return FileAuthority(path)
+    return FileAuthority(path, HEAD_STORE)
 
 
 # ── database control row ────────────────────────────────────────────────────

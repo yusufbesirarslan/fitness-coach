@@ -103,8 +103,10 @@ def _dispatch(transport, now, policy, clock, l_raw_retention_days):
     return totals
 
 
-def _first_party_pass(policy, now, clock, stats):
+def _first_party_pass(policy, now, checked_at, clock, stats):
     """Capture into the AxisAI-owned store (cleanup already ran)."""
+    backlog = retention.deadline_backlog(policy, checked_at)
+    stats.update(backlog)
     owed = store.owed_vendor_erasures()
     stats["vendor_erasure_owed"] = owed
     advance_failed = False
@@ -118,9 +120,6 @@ def _first_party_pass(policy, now, clock, stats):
             current_app.logger.error("product_analytics event=fence_advance_failed "
                                      "error_type=%s", type(error).__name__)
     if product_analytics.enabled():
-        backlog = store.retention_backlog(now, settings.event_age_limits(policy),
-                                          min(policy.outbox_max_age, settings.OUTBOX_HARD_CEILING))
-        stats.update(backlog)
         if advance_failed:
             stats["capture"] = "halted_restore_fence"
             stats["fence"] = "advance_failed"
@@ -134,7 +133,7 @@ def _first_party_pass(policy, now, clock, stats):
             # Phase 2 restore fence (closed in this source: authority unbound).
             stats["capture"] = "halted_restore_fence"
             stats["fence"] = refusal
-        elif backlog["events_overdue"] or backlog["outbox_overdue"]:
+        elif any(backlog.values()):
             # A missed deletion deadline holds new capture (packet FD-5).
             stats["capture"] = "halted_retention_backlog"
         else:
@@ -147,12 +146,19 @@ def _first_party_pass(policy, now, clock, stats):
 def run_pass(*, transport=None, now=None, config=None, clock=time.monotonic):
     # App config wins; deployment secrets otherwise arrive as environment.
     config = config if config is not None else ChainMap(current_app.config, os.environ)
+    fixed_now = now
     now = now or datetime.utcnow()
     policy = settings.retention_policy(config)
     if transport is None and settings.DESTINATION == settings.FIRST_PARTY:
-        stats = _first_party_pass(
-            policy, now, clock,
-            {"destination": settings.FIRST_PARTY, **retention.cleanup(policy, now=now)})
+        # Check before cleanup too: catch-up must not hide a missed deadline.
+        try:
+            _log_deadlines("before_cleanup", retention.deadline_backlog(policy, now))
+        except Exception as error:
+            current_app.logger.error("product_analytics event=cleanup_check_failed error_type=%s",
+                                     type(error).__name__)
+        stats = {"destination": settings.FIRST_PARTY, **retention.cleanup(policy, now=now)}
+        stats = _first_party_pass(policy, now, fixed_now or datetime.utcnow(), clock, stats)
+        _log_deadlines("after_cleanup", stats)
         return _log(stats)
     stats = {"vendor": "unconfigured", **retention.cleanup(policy, now=now)}
     transport = transport if transport is not None else configured_transport(config)
@@ -173,6 +179,14 @@ def run_pass(*, transport=None, now=None, config=None, clock=time.monotonic):
                 stats.update(_dispatch(transport, now, policy, clock,
                                        settings.l_raw_retention_days(policy)))
     return _log(stats)
+
+
+def _log_deadlines(stage, stats):
+    for key in ("subjects_overdue", "l_subjects_overdue", "events_overdue",
+                "outbox_overdue", "access_audit_overdue"):
+        if stats.get(key):
+            current_app.logger.error("product_analytics event=cleanup_overdue stage=%s path=%s count=%d",
+                                     stage, key, stats[key])
 
 
 def _log(stats):

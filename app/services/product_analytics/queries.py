@@ -112,8 +112,7 @@ def _rows(start, end, floor, *, names=None, limit=MAX_ROWS):
                      ProductAnalyticsEvent.occurred_at < end))
     if names is not None:
         query = query.filter(ProductAnalyticsEvent.name.in_(sorted(names)))
-    rows = query.order_by(ProductAnalyticsEvent.occurred_at, ProductAnalyticsEvent.id) \
-        .limit(limit + 1).all()
+    rows = query.order_by(ProductAnalyticsEvent.occurred_at).limit(limit + 1).all()
     if len(rows) > limit:
         raise ReportRefused("range_too_large")
     return rows
@@ -211,7 +210,8 @@ def _journey(win, now, *, handle=None, subject=None, **_):
             .filter(ProductAnalyticsEvent.subject == subject,
                     ProductAnalyticsEvent.occurred_at >= win.start_utc,
                     ProductAnalyticsEvent.occurred_at < win.end_utc)
-            .order_by(ProductAnalyticsEvent.occurred_at, ProductAnalyticsEvent.id)
+            .order_by(ProductAnalyticsEvent.occurred_at, ProductAnalyticsEvent.name,
+                      ProductAnalyticsEvent.variant)
             .limit(JOURNEY_MAX_EVENTS + 1).all())
     return {"handle": handle,
             "events": [{"at": _local(occurred), "event": name, "variant": variant}

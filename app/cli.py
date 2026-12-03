@@ -853,13 +853,13 @@ def analytics_report_cmd(view, first_day, last_day, handle, after):
         click.echo(json.dumps({"refused": "range_invalid"}))
         raise SystemExit(2)
     try:
-        result = reporting.report(
+        reporting.report(
             view, settings.retention_policy(ChainMap(current_app.config, os.environ)),
-            first_day=first, last_day=last, handle=handle, after=after)
+            first_day=first, last_day=last, handle=handle, after=after,
+            deliver=lambda result: click.echo(json.dumps(result, sort_keys=True)))
     except reporting.ReportingRefused as refused:
         click.echo(json.dumps({"refused": str(refused)}))
         raise SystemExit(2)
-    click.echo(json.dumps(result, sort_keys=True))
 
 
 @click.option("--user-id", required=True, type=int)

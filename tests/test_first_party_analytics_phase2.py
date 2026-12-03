@@ -31,6 +31,7 @@ from app.services.product_analytics import (FLAG, allowlist, catalog, consent, d
                                             pipeline, preference as P, queries, reporting,
                                             retention, settings, store)
 from app.services.product_analytics.catalog import NOTICE_VERSION
+from tests.analytics_head_support import bind_synthetic_head
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "migrations" / "versions" / "7c22e53a6fbc_product_analytics_restore_fence.py"
@@ -50,7 +51,7 @@ FOUNDER = "founder"
 def journal(tmp_path, monkeypatch):
     path = str(tmp_path / "authority" / "journal.jsonl")
     (tmp_path / "authority").mkdir()
-    monkeypatch.setattr(fence, "EXTERNAL_AUTHORITY_PATH", path)
+    bind_synthetic_head(monkeypatch, path, tmp_path / "witness" / "head.json")
     return path
 
 
@@ -410,7 +411,8 @@ def test_another_target_a_tampered_row_or_a_broken_journal_is_closed(opened, jou
     assert fence.status() == "authority_unavailable"
     with open(journal, "w", encoding="utf-8") as handle:
         handle.write("\n".join(lines[:-2]) + "\n")                # truncated tail: older epoch
-    assert fence.status() in ("epoch_mismatch", "closed")
+    assert fence.status() == "authority_unavailable"
+    Path(journal).write_text("\n".join(lines) + "\n")  # isolate the missing DB record
     db.session.delete(fence._control())
     db.session.commit()
     assert fence.status() == "no_control_record"
@@ -783,13 +785,14 @@ def test_review_p2_2_the_journal_grows_with_decisions_not_time(opened, journal):
     assert len(_journal_lines(journal)) == before           # no checkpoint per pass
 
 
-def test_review_p2_2_the_verified_prefix_is_reused_but_tampering_is_caught(opened, journal):
+def test_review_p2_2_the_verified_chain_is_cached_but_tampering_is_caught(opened, journal):
     authority = fence.authority()
     first = authority.read()
     cached = fence._VERIFIED[journal]
-    assert cached["seq"] == first.max_seq
+    assert cached[1].max_seq == first.max_seq
+    assert authority.read() is first
     authority.append_restriction("objected", "0" * 64, datetime.utcnow())
-    assert authority.read().max_seq == first.max_seq + 1      # suffix verified, prefix reused
+    assert authority.read().max_seq == first.max_seq + 1
     lines = open(journal, encoding="utf-8").read().splitlines()
     edited = json.loads(lines[0])
     edited["epoch"] = 999
@@ -804,18 +807,14 @@ def test_review_p2_2_the_verified_prefix_is_reused_but_tampering_is_caught(opene
     assert fence.status() == "authority_unavailable"
 
 
-def test_the_warm_journal_prefix_is_fully_reverified_at_the_deadline(opened, journal):
-    tick = 0
-    fence._VERIFIED.pop(journal, None)
-    authority = fence.FileAuthority(journal, clock=lambda: tick)
-    original = authority.read()
+def test_the_warm_journal_is_reverified_on_same_length_edit(opened, journal):
+    authority = fence.authority()
+    authority.read()
     path = Path(journal)
     data = path.read_bytes()
     edited = data.replace(b'"epoch":1,', b'"epoch":9,', 1)
     assert edited != data and len(edited) == len(data)
     path.write_bytes(edited)
-    assert authority.read() == original
-    tick = fence.FULL_VERIFY_SECONDS
     with pytest.raises(fence.AuthorityUnavailable, match="journal_chain_broken"):
         authority.read()
 
@@ -838,7 +837,7 @@ def test_a_truncated_journal_below_the_watermark_is_closed(opened, journal, make
     with open(journal, "w", encoding="utf-8") as handle:
         handle.write("\n".join(lines[:-1]) + "\n")
     fence._VERIFIED.clear()
-    assert fence.status() in ("epoch_mismatch", "journal_truncated")
+    assert fence.status() == "authority_unavailable"
 
 
 def test_review_p3_1_a_rotation_above_60_days_halts_capture(monkeypatch):

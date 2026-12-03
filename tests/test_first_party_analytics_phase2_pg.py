@@ -27,6 +27,7 @@ from app.models import (ProductAnalyticsConsent, ProductAnalyticsErasure, Produc
 from app.services.product_analytics import (FLAG, consent, dispatch, emit, fence, queries,
                                             preference, reporting, retention, settings, store)
 from app.services.product_analytics.catalog import NOTICE_VERSION
+from tests.analytics_head_support import bind_synthetic_head
 
 pytestmark = pytest.mark.pg_concurrency
 if os.environ.get("FITX_PG_CONCURRENCY_TEST") != "1":
@@ -46,7 +47,8 @@ def pg_app(monkeypatch, tmp_path):
     url = os.environ.get("PG_TEST_DATABASE_URL", "")
     if not url.startswith(("postgresql://", "postgresql+psycopg2://")):
         pytest.fail("explicit disposable PostgreSQL required")
-    monkeypatch.setattr(fence, "EXTERNAL_AUTHORITY_PATH", str(tmp_path / "journal.jsonl"))
+    bind_synthetic_head(monkeypatch, tmp_path / "journal.jsonl",
+                        tmp_path / "witness" / "head.json")
     monkeypatch.setattr(fence, "APPROVED_NOTICE", {"version": NOTICE_VERSION, "digest": "a" * 64,
                                                    "evidence_ref": "synthetic-test-only"})
     monkeypatch.setattr(settings, "BACKUP_EXPIRY", timedelta(days=7))

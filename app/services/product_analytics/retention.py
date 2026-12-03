@@ -33,7 +33,7 @@ from datetime import datetime
 from flask import current_app
 
 from app.extensions import db
-from app.models import (ProductAnalyticsConsent, ProductAnalyticsErasure, ProductAnalyticsOutbox,
+from app.models import (ProductAnalyticsConsent, ProductAnalyticsErasure,
                         ProductAnalyticsPreference)
 from app.services.product_analytics import consent, fence, preference, settings, store
 from app.services.product_analytics.settings import OUTBOX_HARD_CEILING
@@ -41,69 +41,111 @@ from app.services.product_analytics.settings import OUTBOX_HARD_CEILING
 ROTATION_BATCH = 100
 
 
+def _rotate_and_purge(policy, now, stats):
+    store.bound_cleanup_transaction()
+    fence.lock_rotations()
+    # Model L first: preference row locks precede any consent row lock.
+    stats["l_subjects_rotated"] = preference.rotate_due(
+        now, max_age=policy.subject_max_age, limit=ROTATION_BATCH)
+    rotation = (settings.c_subject_age(policy) if settings.DESTINATION == settings.FIRST_PARTY
+                else policy.subject_max_age)
+    if rotation is not None:
+        if settings.DESTINATION == settings.FIRST_PARTY:
+            rotation = settings.subject_cleanup_age(rotation)
+        # Same lock as withdrawal/dispatch (consent row); busy rows are
+        # skipped and rotate on a later pass.
+        due = (ProductAnalyticsConsent.query
+               .filter(ProductAnalyticsConsent.status == consent.GRANTED,
+                       ProductAnalyticsConsent.subject.isnot(None),
+                       ProductAnalyticsConsent.subject_issued_at <= now - rotation)
+               .order_by(ProductAnalyticsConsent.subject_issued_at,
+                         ProductAnalyticsConsent.user_id).limit(ROTATION_BATCH)
+               .populate_existing().with_for_update(skip_locked=True).all())
+        for row in due:
+            consent.rotate_subject(row, now)
+        stats["subjects_rotated"] = len(due)
+    if policy.receipt_retention is not None:
+        stats["receipts_purged"] = (ProductAnalyticsErasure.query
+                                    .filter(ProductAnalyticsErasure.status.in_(
+                                        ("verified", "not_required")),
+                                        ProductAnalyticsErasure.completed_at.isnot(None),
+                                        ProductAnalyticsErasure.completed_at
+                                        < now - policy.receipt_retention,
+                                        ~ProductAnalyticsErasure.subject.in_(
+                                            db.session.query(ProductAnalyticsPreference.subject)
+                                            .filter(ProductAnalyticsPreference.subject
+                                                    .isnot(None))))
+                                    .delete(synchronize_session=False))
+    db.session.commit()
+
+
+def _expire_outbox(now, policy):
+    age = min(policy.outbox_max_age, OUTBOX_HARD_CEILING)
+    if settings.DESTINATION == settings.FIRST_PARTY:
+        age = min(age, settings.OUTBOX_CLEANUP_AGE)
+    return store.expire_outbox(now, age)
+
+
 def cleanup(policy, *, now=None):
     now = now or datetime.utcnow()
     stats = {"outbox_expired": 0, "receipts_purged": 0, "subjects_rotated": 0,
              "l_subjects_rotated": 0, "events_expired": 0}
-    try:
-        fence.lock_rotations()
-        # Model L first: preference row locks precede any consent row lock.
-        stats["l_subjects_rotated"] = preference.rotate_due(
-            now, max_age=policy.subject_max_age, limit=ROTATION_BATCH)
-        rotation = (settings.c_subject_age(policy) if settings.DESTINATION == settings.FIRST_PARTY
-                    else policy.subject_max_age)
-        if rotation is not None:
-            # Same lock as withdrawal/dispatch (consent row); busy rows are
-            # skipped and rotate on a later pass.
-            due = (ProductAnalyticsConsent.query
-                   .filter(ProductAnalyticsConsent.status == consent.GRANTED,
-                           ProductAnalyticsConsent.subject.isnot(None),
-                           ProductAnalyticsConsent.subject_issued_at < now - rotation)
-                   .order_by(ProductAnalyticsConsent.user_id).limit(ROTATION_BATCH)
-                   .populate_existing().with_for_update(skip_locked=True).all())
-            for row in due:
-                consent.rotate_subject(row, now)
-            stats["subjects_rotated"] = len(due)
-        age = min(policy.outbox_max_age, OUTBOX_HARD_CEILING)
-        stats["outbox_expired"] = (ProductAnalyticsOutbox.query
-                                   .filter(ProductAnalyticsOutbox.occurred_at < now - age)
-                                   .delete(synchronize_session=False))
-        if policy.receipt_retention is not None:
-            stats["receipts_purged"] = (ProductAnalyticsErasure.query
-                                        .filter(ProductAnalyticsErasure.status.in_(
-                                            ("verified", "not_required")),
-                                            ProductAnalyticsErasure.completed_at.isnot(None),
-                                            ProductAnalyticsErasure.completed_at
-                                            < now - policy.receipt_retention,
-                                            ~ProductAnalyticsErasure.subject.in_(
-                                                db.session.query(ProductAnalyticsPreference.subject)
-                                                .filter(ProductAnalyticsPreference.subject
-                                                        .isnot(None))))
-                                        .delete(synchronize_session=False))
-        db.session.commit()
-    except Exception as error:
-        db.session.rollback()
-        if isinstance(error, fence.AuthorityUnavailable):
-            # The rotation did not commit. Hold capture and reporting while
-            # the authority is repaired, even if its journal can still be read.
-            try:
-                fence.close("rotation_journal_unavailable", now=now)
-            except Exception as close_error:
-                db.session.rollback()
-                current_app.logger.error("product_analytics event=rotation_fence_close_failed "
-                                         "error_type=%s", type(close_error).__name__)
-        # The event-age backstop never depends on the steps above (review
-        # P3-5): it still runs, then the ORIGINAL fault propagates (a backstop
-        # failure here is logged by type only and never replaces it; P3-N1).
+    audit_age = settings.admin_audit_retention()
+    if audit_age is not None:
+        audit_age = min(audit_age, settings.ADMIN_AUDIT_CEILING - settings.CLEANUP_MARGIN)
+    first_failure = None
+    # Independent transactions: a broken journal or busy partition cannot
+    # prevent the other deadlines from being serviced in this pass.
+    for stage, action in (
+        ("rotation", lambda: _rotate_and_purge(policy, now, stats)),
+        ("outbox_expired", lambda: _expire_outbox(now, policy)),
+        ("events_expired", lambda: store.expire_events(now, settings.event_cleanup_ages(policy))),
+        ("access_audit_expired", lambda: store.expire_admin_access(now, audit_age)),
+    ):
         try:
-            store.expire_events(now, settings.event_age_limits(policy))
-        except Exception as backstop_error:
+            count = action()
+            if count is not None:
+                stats[stage] = count
+        except Exception as error:
             db.session.rollback()
-            current_app.logger.error("product_analytics event=backstop_failed error_type=%s",
-                                     type(backstop_error).__name__)
-        raise
-    stats["events_expired"] = store.expire_events(now, settings.event_age_limits(policy))
-    # Phase 2: the access audit is purged only under an accepted bound (None).
-    stats["access_audit_expired"] = store.expire_admin_access(
-        now, settings.admin_audit_retention())
+            if first_failure is None:
+                first_failure = error
+            if stage == "events_expired":
+                current_app.logger.error("product_analytics event=backstop_failed error_type=%s",
+                                         type(error).__name__)
+            else:
+                current_app.logger.error("product_analytics event=cleanup_failed stage=%s error_type=%s",
+                                         stage, type(error).__name__)
+            if isinstance(error, fence.AuthorityUnavailable):
+                try:
+                    store.bound_cleanup_transaction()
+                    fence.close("rotation_journal_unavailable", now=now)
+                except Exception as close_error:
+                    db.session.rollback()
+                    current_app.logger.error("product_analytics event=rotation_fence_close_failed "
+                                             "error_type=%s", type(close_error).__name__)
+    if first_failure is not None:
+        raise first_failure
     return stats
+
+
+def deadline_backlog(policy, now):
+    """Residual rows at the deadlines, with capture OFF or ON. Counts only."""
+    try:
+        store.bound_cleanup_transaction()
+        stats = store.retention_backlog(
+            now, settings.event_age_limits(policy), min(policy.outbox_max_age, OUTBOX_HARD_CEILING),
+            settings.admin_audit_retention())
+        subject_age = settings.c_subject_age(policy)
+        l_age = min(policy.subject_max_age or settings.l_subject_ceiling(),
+                    settings.l_subject_ceiling())
+        stats["subjects_overdue"] = ProductAnalyticsConsent.query.filter(
+            ProductAnalyticsConsent.status == consent.GRANTED,
+            ProductAnalyticsConsent.subject.isnot(None),
+            ProductAnalyticsConsent.subject_issued_at <= now - subject_age).count()
+        stats["l_subjects_overdue"] = ProductAnalyticsPreference.query.filter(
+            ProductAnalyticsPreference.subject.isnot(None),
+            ProductAnalyticsPreference.subject_issued_at <= now - l_age).count()
+        return stats
+    finally:
+        db.session.rollback()

@@ -31,10 +31,11 @@ import re
 from datetime import datetime
 
 from flask import current_app
-from sqlalchemy import bindparam, text
+from sqlalchemy import bindparam, select, text
 
 from app.extensions import db
-from app.models import ProductAnalyticsAdminAccess, ProductAnalyticsErasure, ProductAnalyticsEvent
+from app.models import (ProductAnalyticsAdminAccess, ProductAnalyticsErasure,
+                        ProductAnalyticsEvent, ProductAnalyticsOutbox)
 from app.services.product_analytics import allowlist
 from app.services.product_analytics.catalog import valid_properties
 
@@ -63,8 +64,8 @@ _EXISTING = text(
 _ERASE = text("DELETE FROM product_analytics_event WHERE subject = :subject")
 _EXPIRE_SQL = (
     "DELETE FROM product_analytics_event WHERE id IN ("
-    "SELECT id FROM product_analytics_event WHERE model = :model AND occurred_at < :cutoff "
-    "ORDER BY id LIMIT :batch{lock})")
+    "SELECT id FROM product_analytics_event WHERE model = :model AND occurred_at <= :cutoff "
+    "ORDER BY occurred_at, id LIMIT :batch{lock})")
 #: PostgreSQL: the backstop never waits on a row a retirement (or anything
 #: else) holds; it skips it (the retirement deletes it anyway), so it can never
 #: form a lock cycle with ``erase_subject`` (review P3-2). SQLite has no row locks.
@@ -152,6 +153,13 @@ def erase_subject(subject):
     return db.session.execute(_ERASE, {"subject": subject}).rowcount or 0
 
 
+def bound_cleanup_transaction():
+    """Bound blocked cleanup statements; retry on the next worker pass."""
+    if db.session.get_bind().dialect.name == "postgresql":
+        db.session.execute(text("SET LOCAL lock_timeout = '1s'"))
+        db.session.execute(text("SET LOCAL statement_timeout = '5s'"))
+
+
 def expire_events(now, limits, *, batch=EXPIRE_BATCH, max_batches=EXPIRE_MAX_BATCHES):
     """Event-age backstop: delete rows older than their model's limit
     (``settings.event_age_limits``), in batches, each its own short committed
@@ -164,6 +172,7 @@ def expire_events(now, limits, *, batch=EXPIRE_BATCH, max_batches=EXPIRE_MAX_BAT
         cutoff = now - limits[model]
         for _ in range(max_batches):
             try:
+                bound_cleanup_transaction()
                 deleted = db.session.execute(
                     statement, {"model": model, "cutoff": cutoff, "batch": batch}).rowcount or 0
                 db.session.commit()
@@ -176,37 +185,56 @@ def expire_events(now, limits, *, batch=EXPIRE_BATCH, max_batches=EXPIRE_MAX_BAT
     return total
 
 
-def retention_backlog(now, limits, outbox_age):
+def retention_backlog(now, limits, outbox_age, audit_age):
     """Rows still present past their deadline AFTER cleanup ran (Phase 2,
     packet FD-5: a missed deletion deadline holds new capture). Counts only."""
-    from app.models import ProductAnalyticsOutbox
     overdue_events = 0
     for model in sorted(limits):
         overdue_events += (db.session.query(db.func.count(ProductAnalyticsEvent.id))
                            .filter(ProductAnalyticsEvent.model == model,
-                                   ProductAnalyticsEvent.occurred_at < now - limits[model])
+                                   ProductAnalyticsEvent.occurred_at <= now - limits[model])
                            .scalar() or 0)
     overdue_outbox = (db.session.query(db.func.count(ProductAnalyticsOutbox.id))
-                      .filter(ProductAnalyticsOutbox.occurred_at < now - outbox_age)
+                      .filter(ProductAnalyticsOutbox.occurred_at <= now - outbox_age)
                       .scalar() or 0)
-    db.session.rollback()
-    return {"events_overdue": overdue_events, "outbox_overdue": overdue_outbox}
+    stats = {"events_overdue": overdue_events, "outbox_overdue": overdue_outbox}
+    if audit_age is not None:
+        stats["access_audit_overdue"] = ProductAnalyticsAdminAccess.query.filter(
+            ProductAnalyticsAdminAccess.at <= now - audit_age).count()
+    return stats
+
+
+def _expire_by_age(model, timestamp, cutoff):
+    total = 0
+    postgres = db.session.get_bind().dialect.name == "postgresql"
+    due = (select(model.id).where(timestamp <= cutoff)
+           .order_by(timestamp, model.id).limit(EXPIRE_BATCH))
+    if postgres:
+        due = due.with_for_update(skip_locked=True)
+    for _ in range(EXPIRE_MAX_BATCHES):
+        try:
+            bound_cleanup_transaction()
+            deleted = (model.query.filter(model.id.in_(due))
+                       .delete(synchronize_session=False))
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            raise
+        total += deleted
+        if deleted < EXPIRE_BATCH:
+            break
+    return total
+
+
+def expire_outbox(now, age):
+    return _expire_by_age(ProductAnalyticsOutbox, ProductAnalyticsOutbox.occurred_at, now - age)
 
 
 def expire_admin_access(now, retention):
-    """Delete audit rows older than the bound ``retention`` (one short
-    committed transaction). No-op without a bound. Returns rows deleted."""
+    """Purge the oldest eligible audit rows in bounded committed batches."""
     if retention is None:
         return 0
-    try:
-        deleted = (ProductAnalyticsAdminAccess.query
-                   .filter(ProductAnalyticsAdminAccess.at < now - retention)
-                   .delete(synchronize_session=False))
-        db.session.commit()
-        return deleted
-    except Exception:
-        db.session.rollback()
-        raise
+    return _expire_by_age(ProductAnalyticsAdminAccess, ProductAnalyticsAdminAccess.at, now - retention)
 
 
 def owed_vendor_erasures():
