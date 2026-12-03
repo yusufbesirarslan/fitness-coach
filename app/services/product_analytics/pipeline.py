@@ -44,7 +44,7 @@ Logs carry counts and fixed outcome codes only.
 """
 import os
 from collections import ChainMap
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from flask import current_app
 from sqlalchemy.exc import OperationalError
@@ -103,6 +103,38 @@ def _dispatch(transport, now, policy, clock, l_raw_retention_days):
     return totals
 
 
+#: Launch MVP (#547 IMPLEMENTATION-02): covered journal references are retired
+#: automatically (at most hourly) so no reference outlives the custody ceiling;
+#: the CLI ``compact-custody`` stays available to the operator.
+COMPACT_INTERVAL = timedelta(hours=1)
+_last_compaction = {"at": None}
+
+
+def _compact_custody(now, stats):
+    bound = fence.authority()
+    if bound is None or not fence._custody_bound():
+        return
+    last = _last_compaction["at"]
+    if last is not None and now - last < COMPACT_INTERVAL:
+        return
+    try:
+        result = bound.compact()
+        _last_compaction["at"] = now
+        stats["custody_retired"] = result.get("retired", 0)
+        if result.get("deadline_breached"):
+            current_app.logger.error("product_analytics event=custody_deadline_breached")
+    except fence.FenceRefused as refused:
+        if str(refused) != "no_external_checkpoint":
+            current_app.logger.error("product_analytics event=custody_compact_failed "
+                                     "error_type=FenceRefused code=%s", str(refused)[:40])
+    except Exception as error:      # the fence itself closes on overdue references
+        current_app.logger.error("product_analytics event=custody_compact_failed "
+                                 "error_type=%s code=%s", type(error).__name__,
+                                 str(error)[:40] if isinstance(
+                                     error, (fence.FenceRefused, fence.AuthorityUnavailable))
+                                 else "-")
+
+
 def _first_party_pass(policy, now, checked_at, clock, stats):
     """Capture into the AxisAI-owned store (cleanup already ran)."""
     backlog = retention.deadline_backlog(policy, checked_at)
@@ -119,6 +151,8 @@ def _first_party_pass(policy, now, checked_at, clock, stats):
             advance_failed = True
             current_app.logger.error("product_analytics event=fence_advance_failed "
                                      "error_type=%s", type(error).__name__)
+    if not advance_failed:
+        _compact_custody(now, stats)
     if product_analytics.enabled():
         if advance_failed:
             stats["capture"] = "halted_restore_fence"

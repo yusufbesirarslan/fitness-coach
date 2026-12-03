@@ -346,6 +346,8 @@ def create_app():
     app.errorhandler(500)(server_error)
 
     register_cli(app)
+    from app.services.analytics_bindings import launch as analytics_launch
+    analytics_launch.apply(app)   # OFF in source: binds nothing
     _run_startup(app, startup_mode)
     from app.consent_publication import ConsentPublication
     from app.services.ai_allowances.execution import install as install_allowance_execution

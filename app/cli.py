@@ -843,7 +843,9 @@ def product_analytics_fence_cmd(action, evidence_ref):
 @click.option("--to", "last_day", default=None, help="Last Istanbul day (YYYY-MM-DD).")
 @click.option("--handle", default=None, help="journey_view only: a 16-hex journey handle.")
 @click.option("--after", default=None, help="journeys_list only: page after this handle.")
-def analytics_report_cmd(view, first_day, last_day, handle, after):
+@click.option("--proof-stdin", is_flag=True, default=False,
+              help="Read ONE access proof line from stdin (bound access plane only).")
+def analytics_report_cmd(view, first_day, last_day, handle, after, proof_stdin=False):
     """Founder-only pseudonymous analytics report (Phase 2, CLOSED). Every
     request is authenticated by the approved access plane, authorized, audited
     BEFORE output and fenced; refused here because nothing is bound. Prints
@@ -859,6 +861,17 @@ def analytics_report_cmd(view, first_day, last_day, handle, after):
     except ValueError:
         click.echo(json.dumps({"refused": "range_invalid"}))
         raise SystemExit(2)
+    if proof_stdin:
+        import sys
+        plane = reporting.ACCESS_PLANE
+        try:
+            if plane is None or not hasattr(plane, "load"):
+                raise ValueError("access_plane_unbound")
+            plane.load(sys.stdin.readline(8192))
+        except Exception as refused:      # fixed codes only, never the proof
+            code = str(refused) if str(refused).replace("_", "").isalpha() else "proof_refused"
+            click.echo(json.dumps({"refused": code}))
+            raise SystemExit(2)
     try:
         reporting.report(
             view, settings.retention_policy(ChainMap(current_app.config, os.environ)),

@@ -1,0 +1,105 @@
+"""Launch-MVP analytics bindings: one code switch, OFF (#547 IMPLEMENTATION-02).
+
+``apply`` binds the infrastructure adapters into the fence and reporting only
+when ``LAUNCH_BINDINGS_ENABLED`` is True AND every value below is set. There
+is no env, config or request channel: turning it on is the reviewed binding
+overlay that follows the founder's FD-12 provisioning GO and the D-day
+readback (``docs/product-analytics-v2/LAUNCH_MVP_BINDINGS.md``).
+
+The three POLICY values are deliberately NOT bound here and stay ``None`` in
+their own modules until separately qualified and approved, each as its own
+reviewed source change carrying its evidence reference:
+``settings.BACKUP_EXPIRY`` (verified all-copy bound), ``settings.ADMIN_AUDIT_
+RETENTION`` (candidate 59 days) and ``fence.APPROVED_NOTICE`` (notice v2 digest).
+While any of them is None capture, grants and reports stay closed even with
+the adapters bound.
+"""
+from datetime import datetime
+
+LAUNCH_BINDINGS_ENABLED = False
+
+ACCOUNT = "852128326881"
+REGION = "eu-central-1"
+#: Journal location. Bound only after the FD-5 readback proves encrypted,
+#: durable, rollback-separated storage (see LAUNCH_MVP_BINDINGS.md §FD-5).
+JOURNAL_PATH = None
+HEAD_TABLE = "axisai-prod-analytics-head"
+JOURNAL_ID = "prod-journal-v1"
+INVENTORY_PARAMETER = "/axisai/analytics/copy-inventory"
+#: Recovery routes in scope (production source + predecessor), from the
+#: accepted execution manifest.
+RDS_INSTANCES = ("database-1-dr", "database-1")
+PROTECTED_SNAPSHOTS = (
+    "predeploy-1931ccb401d63cafce99adf5b62868a17b66e25b-d4d3ee1f2c4d4240a0fe8b5062b8bbfa",
+    "predeploy-2b58ef295406691626a1dd3f5407d511edcd1203-646984007ede4a8198a8a3b3a4a1bfef",
+    "predeploy-6b3a77129cc49f4a3914b6e83b46467739823458-3bcf5f9ab660443b98f1e66735ef9529",
+    "predeploy-94a3f170bff544d68b3e7f656a92ba896b097b37-00345cba301e4049b7fd788afcbc249f",
+    "predeploy-94a3f170bff544d68b3e7f656a92ba896b097b37-38f5faf7d7e84a889465c9a361b83409",
+    "predeploy-c51f142247341c79db979a70ed53461a19bfb3df-c575658c18db4d9ca2fb4caa2e5b9293",
+    "predeploy-5ca8f0eb2dc8592bffad27880c01b8631efc7e0b-99c81ef61bcb4a6a8dfab2b2da79c187",
+    "predeploy-e7bfa139b470d6e7ecef1a7ba2caf307a203a3cc-09fe8abe133645cfb713f6e2a068f7dc",
+)
+#: The activation instant (UTC, naive). Copies whose content predates it hold
+#: no analytics rows. Set in the overlay to the approved activation GO time.
+CAPTURE_EPOCH = None
+#: ``fence.target_ref()`` of the approved live database, read on the host.
+LIVE_TARGET_REF = None
+REPORTER_ROLE = "axisai-prod-analytics-reporter"
+#: Role session name (forced to the IAM user name by the trust policy) -> label.
+REPORT_PRINCIPALS = {"axisai-yusuf-dev": "yusuf"}
+GATE_TOPIC_ARN = f"arn:aws:sns:{REGION}:{ACCOUNT}:axisai-prod-analytics-alerts"
+REPORT_DATABASE_ROLE = "axisai_analytics_reader"
+
+
+def missing():
+    """Names of unset required values (empty = complete)."""
+    required = {"JOURNAL_PATH": JOURNAL_PATH, "CAPTURE_EPOCH": CAPTURE_EPOCH,
+                "LIVE_TARGET_REF": LIVE_TARGET_REF}
+    out = [name for name, value in required.items() if value is None]
+    if CAPTURE_EPOCH is not None and type(CAPTURE_EPOCH) is not datetime:
+        out.append("CAPTURE_EPOCH")
+    return out
+
+
+def apply(app, *, boto3_module=None):
+    """Bind the adapters (no-op while OFF or incomplete; never raises)."""
+    if not LAUNCH_BINDINGS_ENABLED:
+        return False
+    absent = missing()
+    if absent:
+        app.logger.error("product_analytics event=bindings_incomplete missing=%s",
+                         ",".join(sorted(absent)))
+        return False
+    try:
+        if boto3_module is None:
+            import boto3 as boto3_module
+        from app.services.analytics_bindings.access_plane import StsAccessPlane
+        from app.services.analytics_bindings.custody_policy import PolicyCustodyController
+        from app.services.analytics_bindings.head_store import DynamoHeadStore
+        from app.services.product_analytics import fence, queries, reporting
+        heads = DynamoHeadStore(HEAD_TABLE, JOURNAL_ID,
+                                boto3_module.client("dynamodb", region_name=REGION))
+        ssm = boto3_module.client("ssm", region_name=REGION)
+        controller = PolicyCustodyController(
+            head_store=heads,
+            read_receipt=lambda: ssm.get_parameter(Name=INVENTORY_PARAMETER)["Parameter"]["Value"],
+            account=ACCOUNT, region=REGION, instances=RDS_INSTANCES,
+            capture_epoch=CAPTURE_EPOCH, protected=PROTECTED_SNAPSHOTS,
+            live_target=LIVE_TARGET_REF)
+        fence.HEAD_STORE = heads
+        fence.CUSTODY_CONTROLLER = controller
+        fence.EXTERNAL_AUTHORITY_PATH = JOURNAL_PATH
+        reporting.ACCESS_PLANE = StsAccessPlane(
+            account=ACCOUNT, region=REGION, role_name=REPORTER_ROLE,
+            principals=REPORT_PRINCIPALS, gate_topic_arn=GATE_TOPIC_ARN)
+        reporting.AUTHORIZED_PRINCIPALS = frozenset(REPORT_PRINCIPALS.values())
+        queries.REPORT_DATABASE_ROLE = REPORT_DATABASE_ROLE
+        return True
+    except Exception as error:      # fail closed: nothing half-bound
+        app.logger.error("product_analytics event=bindings_failed error_type=%s",
+                         type(error).__name__)
+        from app.services.product_analytics import fence, reporting
+        fence.HEAD_STORE = fence.CUSTODY_CONTROLLER = fence.EXTERNAL_AUTHORITY_PATH = None
+        reporting.ACCESS_PLANE = None
+        reporting.AUTHORIZED_PRINCIPALS = frozenset()
+        return False
