@@ -20,7 +20,11 @@ from app.models import ProductAnalyticsConsent, ProductAnalyticsPreference, User
 from app.services.product_analytics import consent, preference as P
 from app.services.product_analytics.catalog import NOTICE_VERSION as MODEL_C_NOTICE
 
-pytestmark = pytest.mark.pg_concurrency
+
+
+# Phase 2 (#547 c7351386168): this suite qualifies the pre-Phase-2 machinery,
+# so the Phase 2 gates are bypassed test-only (tests/conftest.py).
+pytestmark = [pytest.mark.pg_concurrency, pytest.mark.usefixtures("analytics_phase1_seams")]
 if os.environ.get("FITX_PG_CONCURRENCY_TEST") != "1":
     pytest.skip("requires explicitly disposable PostgreSQL", allow_module_level=True)
 

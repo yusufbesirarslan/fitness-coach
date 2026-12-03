@@ -15,6 +15,12 @@ from app.services.product_analytics.catalog import NOTICE_VERSION
 from test_nutrition_plan_edit_service import edit_rig, prepare  # noqa: F401
 from app.services.nutrition_plan_mutation import service as nutrition
 
+# Phase 2 (#547 c7351386168): this suite qualifies the pre-Phase-2 machinery,
+# so the Phase 2 gates are bypassed test-only (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("analytics_phase1_seams")
+
+
+
 
 @pytest.fixture
 def on(app):

@@ -200,16 +200,31 @@ def _backup_expiry():
     return value
 
 
+#: Phase 2 (#547 c7351386168; Privacy §8A "no later than 60 days"): the
+#: longest Model C subject rotation capture accepts. A configured rotation
+#: above it (or none) halts capture, so the 63-day live window holds whatever
+#: the environment says (review P3-1). Code constant.
+C_SUBJECT_CEILING = timedelta(days=60)
+
+
+def c_subject_age(policy):
+    """First-party deletion bound even when the collection policy is invalid."""
+    return min(policy.subject_max_age or C_SUBJECT_CEILING, C_SUBJECT_CEILING)
+
+
 def first_party_bounded(policy):
     """True only if Model C raw retention in the first-party store, INCLUDING
     backup copies, provably fits the 90-day ceiling:
 
-    rotation + client backdate + cleanup margin + verified backup expiry <= ceiling.
+    rotation (<= 60 d) + client backdate + cleanup margin + verified backup
+    expiry <= ceiling.
 
     No vendor overdue/escalation term: erasure is synchronous and local. False
-    (capture halted) without a rotation or without a verified backup expiry."""
+    (capture halted) without a rotation, with a rotation above 60 days or
+    without a verified backup expiry."""
     backup = _backup_expiry()
-    if policy.subject_max_age is None or backup is None:
+    if (policy.subject_max_age is None or backup is None
+            or policy.subject_max_age > C_SUBJECT_CEILING):
         return False
     return (policy.subject_max_age + CLIENT_BACKDATE + LOCAL_CLEANUP_MARGIN + backup
             <= RAW_RETENTION_CEILING)
@@ -247,12 +262,36 @@ def event_age_limits(policy):
 
     * Model L: the EFFECTIVE Model L subject ceiling (60 d frozen, or an
       accepted longitudinal subject age) + 1 d + 2 d.
-    * Model C: the configured rotation + 1 d + 2 d, never above the existing
-      90-day raw ceiling; the 90-day ceiling when no rotation is configured.
+    * Model C: capped first-party rotation + 1 d + 2 d (at most 63 days).
     """
     l_age = l_subject_ceiling() + CLIENT_BACKDATE + LOCAL_CLEANUP_MARGIN
-    c_age = RAW_RETENTION_CEILING
-    if policy.subject_max_age is not None:
-        c_age = min(policy.subject_max_age + CLIENT_BACKDATE + LOCAL_CLEANUP_MARGIN,
-                    RAW_RETENTION_CEILING)
+    c_age = c_subject_age(policy) + CLIENT_BACKDATE + LOCAL_CLEANUP_MARGIN
     return {"l": l_age, "c": c_age}
+
+
+# ── Phase 2 reporting retention (#547 c7351386168 F3/P2-5) ───────────────────
+
+#: Live retention of the internal access audit rows (written by ``store``),
+#: or ``None`` while the all-copy audit bound is unverified. NONE: the audit
+#: is never purged AND reporting is refused (``reporting``), because an access
+#: audit without an accepted finite bound is not an approved audit. Binding it
+#: (at most 90 days all copies, minus the verified copy duration) is part of
+#: the activation delta; it is never guessed.
+ADMIN_AUDIT_RETENTION = None
+#: Hard cap on any report window, independent of configuration.
+REPORT_MAX_DAYS = 90
+
+
+def admin_audit_retention():
+    value = ADMIN_AUDIT_RETENTION
+    if (type(value) is not timedelta or value <= timedelta(0)
+            or value > RAW_RETENTION_CEILING):
+        return None
+    return value
+
+
+def report_window_days(policy):
+    """Largest report window: the live Model C event window (rotation + backdate
+    + cleanup margin, at most 63 days), in whole days."""
+    limit = event_age_limits(policy)["c"]
+    return min(REPORT_MAX_DAYS, -(-limit // timedelta(days=1)))

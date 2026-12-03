@@ -2,10 +2,9 @@
 
 * Undispatched outbox rows: deleted once older than the configured age, and
   never kept beyond the 48 h hard ceiling, whether or not dispatch runs.
-* Pseudonym rotation (optional): a live subject older than the configured
-  maximum is retired to vendor erasure and replaced for the same grant, which
-  bounds raw vendor retention to that age plus the vendor's deletion lag even
-  where the vendor's own retention setting cannot be set that low.
+* Model C pseudonym rotation: a live subject is retired and replaced for the
+  same grant. First-party cleanup caps its age at 60 days even if the
+  configured limit is removed or increased.
 * Erasure receipts: terminal receipts (``verified`` / ``not_required``) are
   purged after the configured receipt retention; without that value nothing is
   purged (the receipt is the only evidence the vendor deletion happened).
@@ -36,7 +35,7 @@ from flask import current_app
 from app.extensions import db
 from app.models import (ProductAnalyticsConsent, ProductAnalyticsErasure, ProductAnalyticsOutbox,
                         ProductAnalyticsPreference)
-from app.services.product_analytics import consent, preference, settings, store
+from app.services.product_analytics import consent, fence, preference, settings, store
 from app.services.product_analytics.settings import OUTBOX_HARD_CEILING
 
 ROTATION_BATCH = 100
@@ -47,16 +46,19 @@ def cleanup(policy, *, now=None):
     stats = {"outbox_expired": 0, "receipts_purged": 0, "subjects_rotated": 0,
              "l_subjects_rotated": 0, "events_expired": 0}
     try:
+        fence.lock_rotations()
         # Model L first: preference row locks precede any consent row lock.
         stats["l_subjects_rotated"] = preference.rotate_due(
             now, max_age=policy.subject_max_age, limit=ROTATION_BATCH)
-        if policy.subject_max_age is not None:
+        rotation = (settings.c_subject_age(policy) if settings.DESTINATION == settings.FIRST_PARTY
+                    else policy.subject_max_age)
+        if rotation is not None:
             # Same lock as withdrawal/dispatch (consent row); busy rows are
             # skipped and rotate on a later pass.
             due = (ProductAnalyticsConsent.query
                    .filter(ProductAnalyticsConsent.status == consent.GRANTED,
                            ProductAnalyticsConsent.subject.isnot(None),
-                           ProductAnalyticsConsent.subject_issued_at < now - policy.subject_max_age)
+                           ProductAnalyticsConsent.subject_issued_at < now - rotation)
                    .order_by(ProductAnalyticsConsent.user_id).limit(ROTATION_BATCH)
                    .populate_existing().with_for_update(skip_locked=True).all())
             for row in due:
@@ -79,8 +81,17 @@ def cleanup(policy, *, now=None):
                                                         .isnot(None))))
                                         .delete(synchronize_session=False))
         db.session.commit()
-    except Exception:
+    except Exception as error:
         db.session.rollback()
+        if isinstance(error, fence.AuthorityUnavailable):
+            # The rotation did not commit. Hold capture and reporting while
+            # the authority is repaired, even if its journal can still be read.
+            try:
+                fence.close("rotation_journal_unavailable", now=now)
+            except Exception as close_error:
+                db.session.rollback()
+                current_app.logger.error("product_analytics event=rotation_fence_close_failed "
+                                         "error_type=%s", type(close_error).__name__)
         # The event-age backstop never depends on the steps above (review
         # P3-5): it still runs, then the ORIGINAL fault propagates (a backstop
         # failure here is logged by type only and never replaces it; P3-N1).
@@ -92,4 +103,7 @@ def cleanup(policy, *, now=None):
                                      type(backstop_error).__name__)
         raise
     stats["events_expired"] = store.expire_events(now, settings.event_age_limits(policy))
+    # Phase 2: the access audit is purged only under an accepted bound (None).
+    stats["access_audit_expired"] = store.expire_admin_access(
+        now, settings.admin_audit_retention())
     return stats

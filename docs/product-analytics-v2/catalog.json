@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "purpose": "product_analytics",
-  "notice_version": "analytics-notice-v1-draft",
+  "notice_version": "analytics-first-party-optin-v1",
   "review_status": "PRODUCT_SCOPE_APPROVED_LEGAL_BASIS_PENDING",
   "vendor_wire_allowlist": {
     "batch": ["api_key", "batch"],

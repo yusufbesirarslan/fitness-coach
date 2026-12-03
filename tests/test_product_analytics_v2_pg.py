@@ -24,7 +24,11 @@ from app.services.product_analytics import FLAG, consent, dispatch, emit, pipeli
 from app.services.product_analytics.catalog import NOTICE_VERSION
 from app.services.product_analytics.transport import SyntheticTransport, TransportFailure
 
-pytestmark = pytest.mark.pg_concurrency
+
+
+# Phase 2 (#547 c7351386168): this suite qualifies the pre-Phase-2 machinery,
+# so the Phase 2 gates are bypassed test-only (tests/conftest.py).
+pytestmark = [pytest.mark.pg_concurrency, pytest.mark.usefixtures("analytics_phase1_seams")]
 if os.environ.get("FITX_PG_CONCURRENCY_TEST") != "1":
     pytest.skip("requires explicitly disposable PostgreSQL", allow_module_level=True)
 

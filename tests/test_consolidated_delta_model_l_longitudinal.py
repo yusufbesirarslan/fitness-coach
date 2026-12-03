@@ -24,6 +24,12 @@ from tests.test_final_binding_model_l_wiring import (  # noqa: F401  (fixtures)
 )
 from tests.test_product_analytics_v2 import owner, principal  # noqa: F401
 
+# Phase 2 (#547 c7351386168): this suite qualifies the pre-Phase-2 machinery,
+# so the Phase 2 gates are bypassed test-only (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("analytics_phase1_seams")
+
+
+
 ROOT = Path(__file__).resolve().parents[1]
 SEAM = ROOT / "app/services/product_analytics/longitudinal.py"
 # SYNTHETIC: chosen only to be clearly longer than 60 days; not a proposal.

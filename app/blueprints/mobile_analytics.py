@@ -87,6 +87,13 @@ def analytics_consent_write():
     except consent.NoticeOutdated:
         return mobile_error("ANALYTICS_NOTICE_OUTDATED",
                             "Review the current analytics notice.", 409, False)
+    except consent.GrantUnavailable as refused:
+        # Phase 2: fence closed / notice unapproved / journaled deletion.
+        # Nothing was written; the fixed code is logged, never returned.
+        current_app.logger.warning("mobile_analytics event=grant_unavailable reason=%s "
+                                   "request_id=%s", refused, current_request_id())
+        return mobile_error("ANALYTICS_TEMPORARILY_UNAVAILABLE",
+                            "Analytics is temporarily unavailable.", 503, False)
     except Exception as error:
         return _unavailable("consent_grant_failed", error)
 

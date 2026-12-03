@@ -787,13 +787,79 @@ def product_analytics_restore_quarantine_cmd(confirm):
     restored pseudonym, clear restored Model L notices, withdraw restored
     Model C grants, delete all outbox and stored event rows). Refused while
     capture is ON. Prints counts. See docs/BACKUP_RESTORE_REDELETION_RUNBOOK.md."""
-    from app.services.product_analytics import restore
+    from app.services.product_analytics import fence, restore
     try:
-        stats = restore.quarantine_restored_database(confirm=confirm)
-    except restore.RestoreQuarantineRefused as refused:
+        if fence.authority() is not None:
+            # Phase 2: close (new external epoch) -> quarantine -> replay every
+            # journaled restriction -> verify empty -> ``reconciled``. Never opens.
+            stats = fence.reconcile(confirm=confirm)
+        else:
+            stats = restore.quarantine_restored_database(confirm=confirm)
+            stats["fence"] = "authority_unbound"     # closed everywhere anyway
+    except (restore.RestoreQuarantineRefused, fence.FenceRefused) as refused:
         click.echo(json.dumps({"refused": str(refused)}))
         raise SystemExit(2)
     click.echo(json.dumps(stats, sort_keys=True))
+
+
+@click.argument("action", type=click.Choice(["status", "close", "open"]))
+@click.option("--evidence-ref", default=None,
+              help="open only: the recorded separate founder GO / evidence reference.")
+def product_analytics_fence_cmd(action, evidence_ref):
+    """Analytics restore fence (Phase 2). ``status`` prints codes and counters;
+    ``close`` closes capture, grants and reports everywhere (run BEFORE any
+    restore, clone or PITR); ``open`` needs a reconciled target, the approved
+    notice, verified retention and a separate founder GO (refused in this
+    source: nothing is bound). Reconcile = product-analytics-restore-quarantine."""
+    import os
+    from collections import ChainMap
+    from flask import current_app
+    from app.services.product_analytics import fence, settings
+    try:
+        if action == "status":
+            result = fence.describe()
+        elif action == "close":
+            result = fence.close("operator_close")
+        else:
+            result = fence.open_target(
+                evidence_ref=evidence_ref,
+                policy=settings.retention_policy(ChainMap(current_app.config, os.environ)))
+    except fence.FenceRefused as refused:
+        click.echo(json.dumps({"refused": str(refused)}))
+        raise SystemExit(2)
+    click.echo(json.dumps(result, sort_keys=True))
+
+
+@click.argument("view", type=click.Choice(
+    ["overview", "journeys_list", "journey_view", "funnels", "adoption", "retention"]))
+@click.option("--from", "first_day", default=None, help="First Istanbul day (YYYY-MM-DD).")
+@click.option("--to", "last_day", default=None, help="Last Istanbul day (YYYY-MM-DD).")
+@click.option("--handle", default=None, help="journey_view only: a 16-hex journey handle.")
+@click.option("--after", default=None, help="journeys_list only: page after this handle.")
+def analytics_report_cmd(view, first_day, last_day, handle, after):
+    """Founder-only pseudonymous analytics report (Phase 2, CLOSED). Every
+    request is authenticated by the approved access plane, authorized, audited
+    BEFORE output and fenced; refused here because nothing is bound. Prints
+    bounded JSON to this terminal only (never logged)."""
+    import os
+    from collections import ChainMap
+    from datetime import date
+    from flask import current_app
+    from app.services.product_analytics import reporting, settings
+    try:
+        first = date.fromisoformat(first_day) if first_day else None
+        last = date.fromisoformat(last_day) if last_day else None
+    except ValueError:
+        click.echo(json.dumps({"refused": "range_invalid"}))
+        raise SystemExit(2)
+    try:
+        result = reporting.report(
+            view, settings.retention_policy(ChainMap(current_app.config, os.environ)),
+            first_day=first, last_day=last, handle=handle, after=after)
+    except reporting.ReportingRefused as refused:
+        click.echo(json.dumps({"refused": str(refused)}))
+        raise SystemExit(2)
+    click.echo(json.dumps(result, sort_keys=True))
 
 
 @click.option("--user-id", required=True, type=int)
@@ -880,6 +946,8 @@ def register_cli(app):
     app.cli.command("product-analytics-run")(product_analytics_run_cmd)
     app.cli.command("product-analytics-restore-quarantine")(
         product_analytics_restore_quarantine_cmd)
+    app.cli.command("product-analytics-fence")(product_analytics_fence_cmd)
+    app.cli.command("analytics-report")(analytics_report_cmd)
     app.cli.command("health-legal-hold-add")(health_legal_hold_add_cmd)
     app.cli.command("health-legal-hold-release")(health_legal_hold_release_cmd)
     app.cli.command("health-legal-hold-list")(health_legal_hold_list_cmd)

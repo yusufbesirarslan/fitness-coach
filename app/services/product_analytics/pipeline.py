@@ -16,6 +16,12 @@ transport (the worker and the CLI) runs ``_first_party_pass`` ONLY:
   VERIFIED backup expiry <= 90 d; ``BACKUP_EXPIRY`` is None, so capture is
   halted). Model L rows are re-decided with
   ``settings.l_raw_retention_days_first_party`` (None today: refused).
+* Phase 2 (#547 c7351386168): capture also needs the durable restore fence
+  OPEN (``fence.capture_refusal``; closed in this source, so
+  ``capture=halted_restore_fence``) and no retention backlog after cleanup
+  (``capture=halted_retention_backlog``). Every pass (flag ON or OFF) first
+  replays restrictions journaled after the watermark (``fence.advance``),
+  which is what reopens a fence closed by ``restrictions_pending``.
 * Nothing here builds a vendor transport or opens a socket: the PostHog
   configuration is never read.
 
@@ -44,7 +50,8 @@ from flask import current_app
 from sqlalchemy.exc import OperationalError
 
 from app.services import product_analytics
-from app.services.product_analytics import dispatch, posthog_transport, retention, settings, store
+from app.services.product_analytics import (dispatch, fence, posthog_transport, retention,
+                                            settings, store)
 
 import time
 
@@ -100,11 +107,36 @@ def _first_party_pass(policy, now, clock, stats):
     """Capture into the AxisAI-owned store (cleanup already ran)."""
     owed = store.owed_vendor_erasures()
     stats["vendor_erasure_owed"] = owed
+    advance_failed = False
+    if fence.authority() is not None:
+        # Replay journaled restrictions into this database every pass, flag ON
+        # or OFF: until replayed the fence stays closed (restrictions_pending).
+        try:
+            stats["fence_epoch_advanced"] = fence.advance(now=now).get("advanced", False)
+        except Exception as error:   # fail closed: no capture this pass
+            advance_failed = True
+            current_app.logger.error("product_analytics event=fence_advance_failed "
+                                     "error_type=%s", type(error).__name__)
     if product_analytics.enabled():
+        backlog = store.retention_backlog(now, settings.event_age_limits(policy),
+                                          min(policy.outbox_max_age, settings.OUTBOX_HARD_CEILING))
+        stats.update(backlog)
+        if advance_failed:
+            stats["capture"] = "halted_restore_fence"
+            stats["fence"] = "advance_failed"
+            return stats
+        refusal = fence.capture_refusal()
         if owed:
             stats["capture"] = "halted_vendor_erasure_owed"
         elif not settings.first_party_bounded(policy):
             stats["capture"] = "halted_retention_unbounded"
+        elif refusal is not None:
+            # Phase 2 restore fence (closed in this source: authority unbound).
+            stats["capture"] = "halted_restore_fence"
+            stats["fence"] = refusal
+        elif backlog["events_overdue"] or backlog["outbox_overdue"]:
+            # A missed deletion deadline holds new capture (packet FD-5).
+            stats["capture"] = "halted_retention_backlog"
         else:
             stats["capture"] = "running"
             stats.update(_dispatch(store.FirstPartySink(), now, policy, clock,
@@ -158,7 +190,5 @@ def _log(stats):
         current_app.logger.error("product_analytics event=vendor_erasure_owed count=%d",
                                  stats["vendor_erasure_owed"])
     if stats.get("capture") == "halted_retention_unbounded":
-        # Also stops rotation of already-sent subjects if the rotation key was
-        # removed or made invalid: an operator must see it (review P3-1).
         current_app.logger.error("product_analytics event=capture_halted reason=retention_unbounded")
     return stats

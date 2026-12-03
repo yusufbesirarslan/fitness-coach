@@ -21,6 +21,12 @@ from app.models import (ProductAnalyticsConsent, ProductAnalyticsErasure,
 from app.services.product_analytics import consent, model_l as L, preference as P
 from app.services.product_analytics.catalog import NOTICE_VERSION as MODEL_C_NOTICE
 
+# Phase 2 (#547 c7351386168): this suite qualifies the pre-Phase-2 machinery,
+# so the Phase 2 gates are bypassed test-only (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("analytics_phase1_seams")
+
+
+
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "migrations" / "versions" / "47742cf2ff11_product_analytics_preference.py"
 TABLE = "product_analytics_preference"
@@ -86,7 +92,7 @@ def test_revision_identity_and_single_head():
     assert migration.expand_contract == "expand"
     from alembic.script import ScriptDirectory
     # The single head is now the subject lifecycle child (final authority binding S2).
-    assert ScriptDirectory(str(ROOT / "migrations")).get_heads() == ["d879a3276c53"]
+    assert ScriptDirectory(str(ROOT / "migrations")).get_heads() == ["7c22e53a6fbc"]
 
 
 def test_migration_matches_the_model_and_writes_no_row():
@@ -415,6 +421,7 @@ def test_runtime_importers_of_the_store_are_exactly_the_closed_wiring():
     assert sorted(set(importers)) == [
         "app/blueprints/mobile_analytics_preference.py", "app/cli.py",
         "app/services/product_analytics/dispatch.py", "app/services/product_analytics/emit.py",
+        "app/services/product_analytics/fence.py",      # Phase 2 restriction replay
         "app/services/product_analytics/restore.py", "app/services/product_analytics/retention.py"]
 
 

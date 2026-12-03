@@ -459,3 +459,29 @@ def synthetic_capability_authority(monkeypatch):
     """#533: ALLOW Coach capability capture + fence for pre-capability suites."""
     from consent_projection_support import allow_capability_authority
     allow_capability_authority(monkeypatch)
+
+
+@pytest.fixture
+def analytics_phase1_seams(monkeypatch):
+    """TEST-ONLY: bypass the Phase 2 analytics gates (#547 c7351386168).
+
+    Suites written before Phase 2 qualify the unchanged inner machinery
+    (consent, outbox, dispatch fencing, store, erasure, Model L) with events
+    outside the 7/10 ceiling and without a bound restore fence. This fixture
+    restores exactly that pre-Phase-2 admission (closed catalog only, fence
+    treated as open whenever the flag is ON), the same way
+    ``inactive_vendor_adapter`` selects the inactive PostHog adapter. The
+    Phase 2 gates themselves are qualified closed-by-default in
+    ``tests/test_first_party_analytics_phase2*.py``; production has no channel
+    to any of this."""
+    from app.services import product_analytics
+    from app.services.product_analytics import allowlist, catalog, fence
+
+    monkeypatch.setattr(allowlist, "permitted",
+                        lambda name, properties, source:
+                        catalog.valid_properties(name, properties, source))
+    monkeypatch.setattr(fence, "capture_refusal",
+                        lambda **_: None if product_analytics.enabled() else "flag_off")
+    monkeypatch.setattr(fence, "grant_refusal", lambda user_id, **_: None)
+    monkeypatch.setattr(fence, "grant_current", lambda row, at: True)
+    monkeypatch.setattr(fence, "advance", lambda **_: {"advanced": False})

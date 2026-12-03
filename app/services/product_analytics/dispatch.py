@@ -62,7 +62,7 @@ from sqlalchemy.exc import OperationalError
 from app.extensions import db
 from app.models import (ProductAnalyticsConsent, ProductAnalyticsErasure, ProductAnalyticsOutbox,
                         ProductAnalyticsPreference)
-from app.services.product_analytics import consent, model_l, preference, store, wire
+from app.services.product_analytics import allowlist, consent, fence, model_l, preference, store, wire
 from app.services.product_analytics.settings import OUTBOX_HARD_CEILING
 from app.services.product_analytics.transport import TransportFailure
 
@@ -204,6 +204,15 @@ def record_aborted_attempt(row_ids, *, now=None):
         raise
 
 
+def _row_permitted(row):
+    """Phase 2 ceiling for one staged row (exact 7/10 server variants)."""
+    try:
+        properties = json.loads(row.properties)
+    except (TypeError, ValueError):
+        return False
+    return type(properties) is dict and allowlist.permitted(row.name, properties, row.authority)
+
+
 def _cap_lock_hold():
     if db.session.get_bind().dialect.name == "postgresql":
         db.session.execute(
@@ -240,6 +249,11 @@ def dispatch_once(transport, *, limit=50, now=None, max_age=MAX_AGE, l_raw_reten
         stats.update(dict.fromkeys(store.FirstPartySink.STATS, 0))
     attempted = ()
     try:
+        if first_party and fence.capture_refusal() is not None:
+            # Phase 2 restore fence: nothing is marked, persisted or fenced.
+            db.session.rollback()
+            stats["fence"] = "closed"
+            return stats
         owners = _due_owners(now, limit)
         if not owners:
             db.session.rollback()
@@ -248,6 +262,12 @@ def dispatch_once(transport, *, limit=50, now=None, max_age=MAX_AGE, l_raw_reten
         # Transaction B: Model L preference (only while L is available), then
         # consent, then outbox (same order as objection/withdrawal/purge).
         _cap_lock_hold()
+        if first_party and fence.capture_refusal(lock=True) is not None:
+            # Rechecked under the control row's SHARE lock: a close/advance
+            # waits for this transaction, or this one sees it and stops.
+            db.session.rollback()
+            stats["fence"] = "closed"
+            return stats
         prefs, l_busy = {}, set()
         if model_l.MODEL_L_AVAILABLE:
             prefs = {row.user_id: row for row in (
@@ -294,6 +314,7 @@ def dispatch_once(transport, *, limit=50, now=None, max_age=MAX_AGE, l_raw_reten
                     continue
                 if (consent.is_valid(c_grant, now)
                         or row.generation != pref.generation
+                        or not _row_permitted(row)
                         or not _l_eligible(pref, row, now, l_raw_retention_days)):
                     db.session.delete(row)
                     stats["fenced"] += 1
@@ -310,7 +331,8 @@ def dispatch_once(transport, *, limit=50, now=None, max_age=MAX_AGE, l_raw_reten
                 stats["skipped"] += 1          # owner busy elsewhere: next pass
                 continue
             if (not consent.is_valid(grant, now) or grant.generation != row.generation
-                    or grant.subject != row.subject):
+                    or grant.subject != row.subject or not _row_permitted(row)
+                    or not fence.grant_current(grant, row.occurred_at)):
                 db.session.delete(row)
                 stats["fenced"] += 1
             elif grant.vendor_exposed_at is None:

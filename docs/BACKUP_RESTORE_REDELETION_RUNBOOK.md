@@ -188,3 +188,40 @@ A restored database can hold analytics history, unsent outbox rows, live pseudon
 
 Until all four exist, `BACKUP_EXPIRY` stays None and every first-party capture refuses. Deleting live rows never deletes a backup copy. No snapshot is deleted or modified under this item.
 
+
+### 9a. Phase 2 durable restore fence (#547 c7351386168 F4)
+
+Status: **source only. The fence is CLOSED in this source**, because `fence.EXTERNAL_AUTHORITY_PATH` and `fence.APPROVED_NOTICE` are `None`. It is qualified on disposable local SQLite/PostgreSQL only. Nothing has been executed on any AWS database, volume or backup. See `docs/product-analytics-v2/PHASE2_INACTIVE.md`.
+
+The Phase 1 residual ("nothing durable marks the database as awaiting reconciliation") is closed in source by two records that must agree:
+- the database row `product_analytics_fence`;
+- an append-only, HMAC-chained journal **outside the database's rollback domain**.
+
+A copy with an older epoch or different connection identity is closed. A restore at the same connection identity can retain the current epoch. A restriction after its watermark closes that copy, and the pre-restore procedure below closes the fence even when there are no pending restrictions. Capture, new grants and reports check the fence on every use.
+
+Once the authority is bound (separate activation GO), the procedure becomes:
+1. **Before** any restore, clone, PITR or promotion: run `flask product-analytics-fence close` and verify the new closed epoch in the external journal. Then set the flag OFF in web and worker and stop the worker, as in step 1 above. If the command exits with `closed_locally_*`, stop the restore. Repair the journal, rerun `close`, and verify the external checkpoint before proceeding.
+2. After the restore, run `flask product-analytics-restore-quarantine --confirm restored-database`. With a bound authority it now runs `fence.reconcile`:
+   - it closes again with a new epoch;
+   - it runs the step 2 quarantine;
+   - it **replays every journaled restriction**: an objection or account deletion becomes a durable Model L objection on any restored account, a resurrected deleted account is refused a grant, and rotation entries identify only the retired subject;
+   - it verifies zero events, outbox rows and grants;
+   - it records `reconciled` with the journal watermark.
+3. Run the account re-deletion procedure (section 3).
+4. Reopening is a separate founder GO: `flask product-analytics-fence open --evidence-ref <GO>`. It is refused unless all of these hold:
+   - the target is reconciled at the current epoch;
+   - no restriction has been journaled since;
+   - the approved notice digest is bound;
+   - `settings.first_party_bounded` holds, which needs a verified `BACKUP_EXPIRY`.
+
+   Reopening starts from an empty history. Only a fresh grant on the effective notice captures again. On rollback to another target, repeat from step 1.
+
+Failure handling, all fail closed:
+- A crash between the external append and the database write leaves the two records disagreeing, so the fence is closed until reconciled. It is never auto-healed.
+- If the journal fails during a withdrawal, objection or deletion, the restriction still commits and a local close is attempted (`journal_unavailable`).
+- If a rotation append fails, the rotation transaction rolls back and cleanup attempts to close the fence. Repair the journal and reconcile before reopening.
+- An unreadable or invalid journal fails closed. If truncation removes the matching checkpoint, the fence also closes.
+
+A restriction after a same-target copy's watermark, including a subject rotation, keeps it closed (`restrictions_pending`). A worker pass applies pending restrictions before advancing both records. An older epoch requires operator quarantine and reconciliation. A same-target restore with matching records and no pending restriction needs the external pre-restore close in step 1. Verify this restore interlock before binding production authority.
+
+If the journal append fails during an account restriction, any conflicting control-row lock can prevent the NOWAIT local close. The account restriction still commits. Step 2 withdraws every restored Model C grant. Model L stays closed in this source. The journal storage must prevent silent loss of trailing restrictions that have yet to be checkpointed.

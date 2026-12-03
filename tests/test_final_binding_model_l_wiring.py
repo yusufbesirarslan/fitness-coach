@@ -28,6 +28,12 @@ from app.services.product_analytics import (FLAG, dispatch, emit, model_l as L, 
 from app.services.product_analytics.transport import SyntheticTransport
 from tests.test_product_analytics_v2 import _grant, owner, principal  # noqa: F401
 
+# Phase 2 (#547 c7351386168): this suite qualifies the pre-Phase-2 machinery,
+# so the Phase 2 gates are bypassed test-only (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("analytics_phase1_seams")
+
+
+
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "migrations" / "versions" / "c4f8a2d61e93_model_l_subject_lifecycle.py"
 PARENT = ROOT / "migrations" / "versions" / "47742cf2ff11_product_analytics_preference.py"
@@ -131,7 +137,7 @@ def test_revision_is_expand_only_single_head_and_writes_no_row():
     assert (migration.revision, migration.down_revision) == ("c4f8a2d61e93", "47742cf2ff11")
     assert migration.expand_contract == "expand"
     from alembic.script import ScriptDirectory
-    assert ScriptDirectory(str(ROOT / "migrations")).get_heads() == ["d879a3276c53"]
+    assert ScriptDirectory(str(ROOT / "migrations")).get_heads() == ["7c22e53a6fbc"]
     source = MIGRATION.read_text(encoding="utf-8")
     upgrade = source[source.index("def upgrade"):source.index("def downgrade")]
     assert "INSERT" not in upgrade.upper() and "UPDATE " not in upgrade.upper()

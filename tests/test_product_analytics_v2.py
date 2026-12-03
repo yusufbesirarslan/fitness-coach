@@ -21,6 +21,12 @@ from app.services.product_analytics import (FLAG, catalog, consent, dispatch, em
                                             ingress, wire)
 from app.services.product_analytics.transport import SyntheticTransport
 
+# Phase 2 (#547 c7351386168): this suite qualifies the pre-Phase-2 machinery,
+# so the Phase 2 gates are bypassed test-only (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("analytics_phase1_seams")
+
+
+
 ROOT = Path(__file__).resolve().parents[1]
 NOTICE = catalog.NOTICE_VERSION
 

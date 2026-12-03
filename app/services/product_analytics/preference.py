@@ -69,7 +69,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.extensions import db
 from app.models import ProductAnalyticsErasure, ProductAnalyticsOutbox, ProductAnalyticsPreference
-from app.services.product_analytics import consent, model_l, settings
+from app.services.product_analytics import consent, fence, model_l, settings
 
 CONTRACT_VERSION = 1
 #: Founder FD-7(a): a live Model L subject is retired at most 60 days after issue
@@ -222,8 +222,19 @@ def _clear(row, now):
 
 
 def object_to_analytics(user_id, *, expected_revision=None, now=None):
-    """Record the owner's account-level objection (opt-out). Idempotent."""
-    return _write(user_id, _object, expected_revision, now or _now())
+    """Record the owner's account-level objection (opt-out). Idempotent.
+
+    Phase 2: the objection is also journaled outside the database (restore
+    fence) BEFORE its commit; that never blocks or fails the objection."""
+    now = now or _now()
+
+    def change(row, at):
+        changed = _object(row, at)
+        from app.services.product_analytics import fence
+        fence.journal_restriction("objected", user_id, at)
+        return changed
+
+    return _write(user_id, change, expected_revision, now)
 
 
 def clear_objection(user_id, *, expected_revision=None, now=None):
@@ -304,5 +315,6 @@ def rotate_due(now, *, max_age=None, limit=100):
            .order_by(ProductAnalyticsPreference.user_id).limit(limit)
            .populate_existing().with_for_update(skip_locked=True).all())
     for row in due:
+        fence.journal_rotation("l_rotated", row, now)
         retire_subject(row, "rotated", now)
     return len(due)
