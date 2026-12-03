@@ -12,7 +12,8 @@
     503 ANALYTICS_TEMPORARILY_UNAVAILABLE
 
 Flag ``FITX_PRODUCT_ANALYTICS_ENABLED`` OFF (default) -> every route answers
-404 BEFORE authentication (rule stays registered, as Today Guidance/PD2).
+404 before authentication except an exact withdrawal request, which always
+requires authentication.
 Owner = the verified Bearer principal only. The consent routes are health
 boundary SAFE so withdrawal can never be blocked by another consent.
 """
@@ -38,6 +39,15 @@ def rollout_gated(view):
     @wraps(view)
     def wrapper(*args, **kwargs):
         if not product_analytics.enabled():
+            abort(404)
+        return view(*args, **kwargs)
+    return wrapper
+
+
+def withdrawal_available(view):
+    @wraps(view)
+    def wrapper(*args, **kwargs):
+        if not product_analytics.enabled() and _json_object() != {"decision": "withdraw"}:
             abort(404)
         return view(*args, **kwargs)
     return wrapper
@@ -70,7 +80,7 @@ def analytics_consent_read():
 
 
 @bp.put("/analytics/consent")
-@rollout_gated
+@withdrawal_available
 @require_mobile_auth
 def analytics_consent_write():
     data = _json_object()

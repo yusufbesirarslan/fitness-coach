@@ -501,7 +501,7 @@ def test_wire_timestamp_is_utc_milliseconds():
     assert wire.wire_event(row)["timestamp"] == "2026-11-27T18:44:26.222Z"
 
 
-def test_catalog_records_product_approval_only_and_is_frozen_at_twenty_events():
+def test_catalog_records_product_approval_only_and_is_frozen_at_twenty_six_events():
     """Founder approved DELTA-1 and the 20-event product scope (2026-11-28).
     Product approval is not a lawful basis: legal status stays pending."""
     from app.services.product_analytics import catalog
@@ -510,6 +510,9 @@ def test_catalog_records_product_approval_only_and_is_frozen_at_twenty_events():
     assert catalog.CATALOG["review_status"] == "PRODUCT_SCOPE_APPROVED_LEGAL_BASIS_PENDING"
     assert catalog.CATALOG["legal_basis_status"].startswith("PENDING_COUNSEL_PER_EVENT")
     assert "delta_pending_review" not in catalog.CATALOG
-    assert len(catalog.EVENTS) == 20
+    # Launch MVP FD-2 (#547 IMPLEMENTATION-02): +6 client families (screen_viewed
+    # existed); admission is the exact allowlist, never the catalog itself.
+    assert len(catalog.EVENTS) == 26
+    assert approval["LAUNCH-MVP"]["server_events_added"] == ["axis_v2_workout_completed"]
     assert catalog.EVENTS["axis_v2_coach_mutation_applied"]["properties"]["domain"] == [
         "training", "nutrition"]

@@ -23,8 +23,9 @@ the two leaves them disagreeing and closed. A pass advances the epoch when
 replaying restrictions. Pending restrictions close even a same-target copy
 whose epoch still matches.
 
-Binding: ``EXTERNAL_AUTHORITY_PATH`` and ``APPROVED_NOTICE`` are code constants,
-``None``. There is no env, config or request channel. While either is None the
+Binding: ``EXTERNAL_AUTHORITY_PATH``, ``HEAD_STORE`` and ``APPROVED_NOTICE`` are
+code constants, ``None``. There is no env, config or request channel. While any
+is None the
 fence is CLOSED everywhere (capture, grants, reports); binding them is the
 separately approved activation delta. Account withdrawals, objections and
 deletions proceed even when the external journal is unavailable. A rotation
@@ -44,9 +45,9 @@ import hashlib
 import hmac
 import json
 import os
-import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime
+from typing import Protocol
 
 from flask import current_app
 from sqlalchemy import text
@@ -56,11 +57,17 @@ from app.extensions import db
 from app.models import (ProductAnalyticsConsent, ProductAnalyticsFence,
                         ProductAnalyticsPreference, User)
 from app.services import product_analytics
+from app.services.product_analytics import custody
 from app.services.product_analytics.catalog import NOTICE_VERSION
 
 #: Path of the external authority journal (outside the RDS rollback domain).
 #: NONE: the fence is closed everywhere. Binding is an activation decision.
 EXTERNAL_AUTHORITY_PATH = None
+#: Independent authority outside the journal, database and host rollback domains.
+HEAD_STORE = None
+#: Independent all-route recovery/expiry controller. Bound only by separate GO.
+CUSTODY_CONTROLLER = None
+
 #: The approved, immutable Model C notice: ``{"version": str, "digest": 64 hex,
 #: "evidence_ref": str}`` where ``digest`` is the SHA-256 of the exact EN+TR
 #: bytes the app displays. NONE: no grant, capture or report can open.
@@ -167,42 +174,94 @@ class Restriction:
 
 
 @dataclass(frozen=True)
+class CustodyCheckpoint:
+    seq: int
+    floor: datetime
+    compacted_at: datetime
+    purge_by: datetime
+
+
+@dataclass(frozen=True)
 class ExternalState:
     checkpoint: Checkpoint | None
     restrictions: tuple
     max_seq: int
+    custody_checkpoint: CustodyCheckpoint | None = None
 
 
 def _canonical(entry):
     return json.dumps(entry, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
-#: Verified-prefix cache per journal path (P2-2): the full chain is verified
-#: once, then only appended bytes are verified while the file is the same
-#: inode, only grows, its last verified line is byte-identical and the last
-#: full verification is recent. Anything else re-verifies from the start.
+@dataclass(frozen=True)
+class JournalHead:
+    device: int
+    inode: int
+    seq: int
+    mac: str
+
+
+class HeadStore(Protocol):
+    """Independent, rollback-protected head for one provisioned journal.
+
+    Read must be current and must refuse a missing record. Compare-and-set
+    must durably reserve the new head and its exact record atomically before
+    returning True, and must never create a head.
+    Provision the empty head with an empty, durable journal before binding.
+    Any repair must recover the independently attested bytes and identity
+    under operator custody. The application has no repair or reset path.
+    """
+
+    def read(self) -> JournalHead: ...
+
+    def reserve(self, expected: JournalHead, replacement: JournalHead, record: bytes) -> bool: ...
+
+
+# Cache the verified chain only for an unchanged file. The head is always
+# fetched again under the journal lock, including after a cache hit.
 _VERIFIED = {}
-FULL_VERIFY_SECONDS = 600
 
 
 class FileAuthority:
-    """Append-only, HMAC-chained JSON-lines journal at ``path``.
+    """HMAC-chained JSON-lines journal plus independently attested head.
 
-    Every line carries ``seq`` (strictly +1), ``prev`` (the previous line's MAC)
-    and ``mac`` = HMAC(key, canonical line without ``mac``). Any gap, reorder,
-    edit, foreign or torn line fails verification. A removed checkpoint
-    leaves the DB without its matching epoch. Trailing uncheckpointed
-    restrictions require storage protections against truncation.
-    Appends hold an exclusive ``flock`` and ``fsync``.
-    Checkpoints are appended only on transitions and when a restriction is
-    replayed (``advance``), so the journal grows with restrictive decisions,
-    not with time. Content is keyed references, fixed codes and counters only
-    (no personal data). Requires one filesystem with working ``flock`` shared
-    by every host that serves analytics."""
+    A gap, reorder, edit, foreign or torn line fails chain verification.
+    Every read and append also requires an exact match with the independent
+    head, including journal identity. Reserve the next head durably before
+    appending and fsync before acknowledging. An interrupted append leaves
+    an explicit mismatch, requiring independently verified recovery.
+    Requires one filesystem with working shared flock semantics.
+    """
 
-    def __init__(self, path, clock=time.monotonic):
+    def __init__(self, path, head_store: HeadStore, controller: custody.Controller | None = None):
         self.path = path
-        self._clock = clock
+        self._head_store = head_store
+        self._controller = controller
+
+    @staticmethod
+    def _anchor(raw, key):
+        entry = json.loads(raw)
+        if not isinstance(entry, dict) or entry.get("kind") != "custody_checkpoint":
+            return None
+        mac = entry.pop("mac")
+        prev = entry["prev"]
+        seq = entry["seq"]
+        if (not isinstance(prev, str) or len(prev) != 64 or not set(prev) <= _HEX64
+                or type(seq) is not int or seq < 2
+                or not hmac.compare_digest(mac, hmac.new(key, _canonical(entry),
+                                                        hashlib.sha256).hexdigest())):
+            raise AuthorityUnavailable("journal_chain_broken")
+        checkpoint = Checkpoint(**entry["checkpoint"])
+        restrictions = [Restriction(**item) for item in entry["retained"]]
+        indexes = [item.seq for item in restrictions]
+        floor = datetime.fromisoformat(entry["recovery_floor"])
+        compacted_at = datetime.fromisoformat(entry["compacted_at"])
+        purge_by = datetime.fromisoformat(entry["purge_by"])
+        if (not 0 <= checkpoint.watermark < checkpoint.seq < seq
+                or indexes != sorted(set(indexes)) or any(not 0 < idx < seq for idx in indexes)
+                or any(at.tzinfo is not None for at in (floor, compacted_at, purge_by))):
+            raise AuthorityUnavailable("journal_corrupt")
+        return checkpoint, restrictions, mac, seq, CustodyCheckpoint(seq, floor, compacted_at, purge_by)
 
     @staticmethod
     def _apply(lines, key, checkpoint, restrictions, prev, seq):
@@ -235,75 +294,255 @@ class FileAuthority:
         return checkpoint, restrictions, prev, seq
 
     def _load(self, handle, key):
-        """Verified state + the last MAC, reusing the verified prefix if safe."""
+        """Verify the chain before checking the independent head."""
         info = os.fstat(handle.fileno())
-        ident = (info.st_dev, info.st_ino, hashlib.sha256(key).hexdigest())
+        fingerprint = (info.st_dev, info.st_ino, info.st_size,
+                       info.st_mtime_ns, info.st_ctime_ns, hashlib.sha256(key).digest())
         cached = _VERIFIED.get(self.path)
-        offset, base = 0, (None, [], "", 0)
-        if (cached is not None and cached["ident"] == ident and cached["size"] <= info.st_size
-                and self._clock() - cached["verified_at"] < FULL_VERIFY_SECONDS):
-            tail = cached["tail"]
-            handle.seek(cached["size"] - len(tail))
-            if handle.read(len(tail)) == tail:
-                offset = cached["size"]
-                base = (cached["checkpoint"], list(cached["restrictions"]), cached["prev"],
-                        cached["seq"])
-        handle.seek(offset)
+        if self._controller is None and cached is not None and cached[0] == fingerprint:
+            tail = cached[3]
+            handle.seek(info.st_size - len(tail))
+            if handle.read(len(tail) + 1) == tail:
+                return cached[1], cached[2]
+        handle.seek(0)
         data = handle.read()
         if data and not data.endswith(b"\n"):
             raise AuthorityUnavailable("journal_torn")
         lines = data.decode("utf-8").split("\n")[:-1] if data else []
         if any(not line.strip() for line in lines):
             raise AuthorityUnavailable("journal_corrupt")
-        checkpoint, restrictions, prev, seq = self._apply(lines, key, *base)
-        size = offset + len(data)
-        if lines or offset:
-            tail = (lines[-1] + "\n").encode("utf-8") if lines else cached["tail"]
-            _VERIFIED[self.path] = {
-                "ident": ident, "size": size, "tail": tail, "checkpoint": checkpoint,
-                "restrictions": tuple(restrictions), "prev": prev, "seq": seq,
-                "verified_at": cached["verified_at"] if offset else self._clock()}
-        return ExternalState(checkpoint, tuple(restrictions), seq), prev
+        anchor = self._anchor(lines[0], key) if lines else None
+        expiry = None
+        if anchor is None:
+            checkpoint, restrictions, mac, seq = self._apply(lines, key, None, [], "", 0)
+        else:
+            checkpoint, restrictions, mac, seq, expiry = anchor
+            checkpoint, restrictions, mac, seq = self._apply(
+                lines[1:], key, checkpoint, restrictions, mac, seq)
+        state = ExternalState(checkpoint, tuple(restrictions), seq, expiry)
+        head = JournalHead(info.st_dev, info.st_ino, seq, mac)
+        tail = (lines[-1] + "\n").encode("utf-8") if lines else b""
+        if self._controller is None and expiry is None:
+            _VERIFIED[self.path] = (fingerprint, state, head, tail)
+        else:
+            _VERIFIED.pop(self.path, None)
+        return state, head
 
-    def read(self):
+    def _verified(self, handle, key):
+        state, actual = self._load(handle, key)
+        try:
+            expected = self._head_store.read()
+        except Exception:
+            raise AuthorityUnavailable("journal_head_unavailable") from None
+        info = os.stat(self.path)
+        if (not isinstance(expected, JournalHead) or expected != actual
+                or (info.st_dev, info.st_ino) != (actual.device, actual.inode)):
+            raise AuthorityUnavailable("journal_head_mismatch")
+        return state, actual
+
+    @staticmethod
+    def _recorded_at(item):
+        return datetime.fromisoformat(item.at.removesuffix("Z"))
+
+    def _evidence(self, state, head):
+        try:
+            evidence = self._controller.evidence(head)
+            now = custody.utcnow()
+            anchor = state.custody_checkpoint
+            if (not isinstance(evidence, custody.Evidence)
+                    or evidence.head != head
+                    or not now - custody.MAX_EVIDENCE_AGE <= evidence.observed_at <= now
+                    or not evidence.observed_at - custody.RESTORE_TAIL
+                    <= evidence.recovery_floor <= evidence.observed_at
+                    or type(evidence.covered_through) is not int
+                    or not 0 <= evidence.covered_through <= state.max_seq
+                    or (anchor is not None and evidence.recovery_floor < anchor.floor)):
+                raise AuthorityUnavailable("custody_evidence_invalid")
+            if anchor is not None:
+                if (evidence.purge_seq != anchor.seq or evidence.purged_at is None
+                        or not anchor.compacted_at <= evidence.purged_at <= min(now, anchor.purge_by)):
+                    raise AuthorityUnavailable("custody_purge_unverified")
+            return evidence, now
+        except AuthorityUnavailable:
+            raise
+        except Exception:
+            raise AuthorityUnavailable("custody_evidence_unavailable") from None
+
+    def _check_custody(self, state, head):
+        if self._controller is None:
+            if state.custody_checkpoint is not None:
+                raise AuthorityUnavailable("custody_unbound")
+            return None, custody.utcnow()
+        evidence, now = self._evidence(state, head)
+        if any(self._recorded_at(item) + custody.REFERENCE_CEILING <= now
+               for item in state.restrictions):
+            raise AuthorityUnavailable("custody_reference_overdue")
+        return evidence, now
+
+    def _read_for_close(self):
+        """Verify only continuity so an external close still works during custody faults."""
+        try:
+            with open(self.path, "rb") as handle:
+                fcntl.flock(handle, fcntl.LOCK_SH)
+                state, _head = self._verified(handle, _key(_JOURNAL_LABEL))
+                return state
+        except (OSError, KeyError, TypeError, ValueError):
+            raise AuthorityUnavailable("journal_unreadable") from None
+
+    def read(self, *, target=None, opening=False):
         key = _key(_JOURNAL_LABEL)
         try:
             with open(self.path, "rb") as handle:
                 fcntl.flock(handle, fcntl.LOCK_SH)
-                state, _prev = self._load(handle, key)
+                state, head = self._verified(handle, key)
+                evidence, now = self._check_custody(state, head)
+                if target is not None:
+                    self._check_target(target, evidence, now, opening)
                 return state
-        except FileNotFoundError:
-            return ExternalState(None, (), 0)
         except AuthorityUnavailable:
             _VERIFIED.pop(self.path, None)
             raise
-        except (OSError, KeyError, TypeError, UnicodeDecodeError) as error:
+        except (OSError, KeyError, TypeError, ValueError):
             _VERIFIED.pop(self.path, None)
-            raise AuthorityUnavailable("journal_unreadable") from error
+            raise AuthorityUnavailable("journal_unreadable") from None
+
+    def _check_target(self, target, evidence, now, opening):
+        if evidence is None:
+            return
+        try:
+            safe = self._controller.target_safe(target, floor=evidence.recovery_floor,
+                                                now=now, opening=opening)
+        except Exception:
+            safe = False
+        if safe is not True:
+            raise AuthorityUnavailable("recovery_target_unverified")
+
+    def _commit(self, handle, key, head, body, *, replace=False):
+        entry = {**body, "seq": head.seq + 1, "prev": head.mac}
+        entry["mac"] = hmac.new(key, _canonical(entry), hashlib.sha256).hexdigest()
+        next_head = JournalHead(head.device, head.inode, entry["seq"], entry["mac"])
+        record = _canonical(entry) + b"\n"
+        try:
+            reserved = self._head_store.reserve(head, next_head, record)
+        except Exception:
+            raise AuthorityUnavailable("journal_head_unavailable") from None
+        if reserved is not True:
+            raise AuthorityUnavailable("journal_head_moved")
+        # A replacement is the complete journal image, reserved before writing.
+        # Keep the existing inode/flock for both readers and concurrent writers.
+        handle.seek(0, os.SEEK_SET if replace else os.SEEK_END)
+        handle.write(record)
+        if replace:
+            handle.truncate()
+        handle.flush()
+        os.fsync(handle.fileno())
+        self._verified(handle, key)
+        return entry["seq"]
 
     def _append(self, body, guard=None):
         key = _key(_JOURNAL_LABEL)
         try:
-            fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
-            with os.fdopen(fd, "r+b") as handle:
+            with open(self.path, "r+b") as handle:
                 fcntl.flock(handle, fcntl.LOCK_EX)
-                state, prev = self._load(handle, key)
+                state, head = self._verified(handle, key)
+                now = custody.utcnow()
+                if body["kind"] == "restriction":
+                    # Restrictions keep recording during a custody incident if
+                    # journal/head continuity is still readable. Never persist
+                    # against an unreadable or downgraded checkpoint.
+                    if self._controller is None and state.custody_checkpoint is not None:
+                        raise AuthorityUnavailable("custody_unbound")
+                    if self._controller is not None and datetime.fromisoformat(
+                            body["at"].removesuffix("Z")) > now:
+                        raise AuthorityUnavailable("custody_reference_time_invalid")
+                elif self._controller is None and state.custody_checkpoint is not None:
+                    raise AuthorityUnavailable("custody_unbound")
+                elif body["state"] != CLOSED:
+                    evidence, now = self._check_custody(state, head)
+                    self._check_target(body["target"], evidence, now, body["state"] == OPEN)
                 if guard is not None:
                     guard(state)
-                entry = {**body, "seq": state.max_seq + 1, "prev": prev}
-                entry["mac"] = hmac.new(key, _canonical(entry), hashlib.sha256).hexdigest()
-                handle.seek(0, os.SEEK_END)
-                handle.write((json.dumps(entry, sort_keys=True, separators=(",", ":"))
-                              + "\n").encode("utf-8"))
-                handle.flush()
-                os.fsync(handle.fileno())
-                return entry["seq"]
+                return self._commit(handle, key, head, body)
         except (FenceRefused, AuthorityUnavailable):
             _VERIFIED.pop(self.path, None)
             raise
-        except (OSError, KeyError, TypeError, UnicodeDecodeError) as error:
+        except (OSError, KeyError, TypeError, ValueError):
             _VERIFIED.pop(self.path, None)
-            raise AuthorityUnavailable("journal_unwritable") from error
+            raise AuthorityUnavailable("journal_unwritable") from None
+
+    def compact(self):
+        """Replace an attested chain; only independently covered decisions may expire.
+
+        An open/reconciled target also requires the analytics replay watermark.
+        While closed, the controller's verified committed-state coverage can
+        retire references without reopening or quarantining the live database.
+        """
+        if self._controller is None:
+            raise FenceRefused("custody_unbound")
+        key = _key(_JOURNAL_LABEL)
+        try:
+            with open(self.path, "r+b") as handle:
+                fcntl.flock(handle, fcntl.LOCK_EX)
+                state, head = self._verified(handle, key)
+                evidence, now = self._evidence(state, head)
+                if state.checkpoint is None:
+                    raise FenceRefused("no_external_checkpoint")
+                limit = evidence.covered_through
+                if state.checkpoint.state != CLOSED:
+                    limit = min(limit, state.checkpoint.watermark)
+                retired, retained = [], []
+                for item in state.restrictions:
+                    age = now - self._recorded_at(item)
+                    (retired if item.seq <= limit and age >= custody.COMPACT_AFTER
+                     else retained).append(item)
+                if not retired:
+                    return {"retired": 0}
+                purge_by = min(self._recorded_at(item) for item in retired) + custody.REFERENCE_CEILING
+                seq = self._commit(handle, key, head, {
+                    "kind": "custody_checkpoint",
+                    "checkpoint": asdict(state.checkpoint),
+                    "retained": [asdict(item) for item in retained],
+                    "recovery_floor": evidence.recovery_floor.isoformat(),
+                    "compacted_at": now.isoformat(),
+                    "purge_by": purge_by.isoformat(),
+                }, replace=True)
+                return {"retired": len(retired), "checkpoint_seq": seq,
+                        "purge_by": purge_by.isoformat() + "Z",
+                        "deadline_breached": purge_by <= now}
+        except (OSError, KeyError, TypeError, ValueError):
+            raise AuthorityUnavailable("journal_unwritable") from None
+
+    def reserve_recovery(self, point):
+        """Consume one exact approval before issuing its isolated restore."""
+        if self._controller is None:
+            raise FenceRefused("custody_unbound")
+        key = _key(_JOURNAL_LABEL)
+        try:
+            with open(self.path, "rb") as handle:
+                fcntl.flock(handle, fcntl.LOCK_EX)
+                state, head = self._verified(handle, key)
+                evidence, now = self._check_custody(state, head)
+                checkpoint = state.checkpoint
+                if checkpoint is None or checkpoint.state != CLOSED:
+                    raise FenceRefused("recovery_not_closed")
+                if (not isinstance(point, custody.RecoveryPoint)
+                        or not evidence.recovery_floor <= point.content_at <= now):
+                    raise FenceRefused("recovery_point_ineligible")
+                until = min(point.inherited_deadline, point.content_at + custody.RESTORE_TAIL,
+                            now + custody.QUARANTINE_LIMIT)
+                if until <= now:
+                    raise FenceRefused("recovery_deadline_elapsed")
+                try:
+                    consumed = self._controller.consume(point, epoch=checkpoint.epoch, until=until)
+                except Exception:
+                    raise AuthorityUnavailable("recovery_approval_uncertain") from None
+                if consumed is not True:
+                    raise FenceRefused("recovery_approval_refused")
+                if custody.utcnow() >= until:
+                    raise FenceRefused("recovery_deadline_elapsed")
+                return until
+        except (OSError, KeyError, TypeError, ValueError):
+            raise AuthorityUnavailable("recovery_authority_unavailable") from None
 
     def append_restriction(self, kind, account, at, grant=None, *, subject=None):
         """Persist a decision with microsecond precision and keyed references."""
@@ -331,12 +570,16 @@ class FileAuthority:
                             guard)
 
 
+def _custody_bound():
+    return CUSTODY_CONTROLLER is not None
+
+
 def authority():
     """The bound external authority, or None (fence closed everywhere)."""
     path = EXTERNAL_AUTHORITY_PATH
-    if not isinstance(path, str) or not os.path.isabs(path):
+    if HEAD_STORE is None or not isinstance(path, str) or not os.path.isabs(path):
         return None
-    return FileAuthority(path)
+    return FileAuthority(path, HEAD_STORE, CUSTODY_CONTROLLER)
 
 
 # ── database control row ────────────────────────────────────────────────────
@@ -386,6 +629,8 @@ def status(*, lock=False, pending_ok=False, with_open_epoch=False):
     bound = authority()
     if bound is None:
         return "authority_unbound"
+    if not _custody_bound():
+        return "custody_unbound"
     try:
         # The control row (and its lock) FIRST, then the journal: a caller that
         # waited on a transition reads the journal that transition wrote.
@@ -395,7 +640,7 @@ def status(*, lock=False, pending_ok=False, with_open_epoch=False):
     except (SQLAlchemyError, AuthorityUnavailable):
         return "control_unreadable"
     try:
-        external = bound.read()
+        external = bound.read(target=here, opening=True)
     except AuthorityUnavailable:
         return "authority_unavailable"
     checkpoint = external.checkpoint
@@ -600,12 +845,13 @@ def _replay(restrictions, now):
 # ── transitions (operator CLI and the worker pass) ──────────────────────────
 
 
-def _require_authority():
+def _require_authority(*, target=None, opening=False, for_close=False):
     bound = authority()
     if bound is None:
         raise FenceRefused("authority_unbound")
     try:
-        return bound, bound.read()
+        state = bound._read_for_close() if for_close else bound.read(target=target, opening=opening)
+        return bound, state
     except AuthorityUnavailable:
         raise FenceRefused("authority_unavailable") from None
 
@@ -618,7 +864,7 @@ def close(reason="operator_close", *, now=None):
     try:
         row = _control(lock="update")       # serialise transitions, THEN read
         try:
-            bound, external = _require_authority()
+            bound, external = _require_authority(for_close=True)
             current = external.checkpoint
             epoch = (current.epoch + 1) if current is not None else 1
             watermark = current.watermark if current is not None else 0
@@ -662,10 +908,11 @@ def reconcile(*, confirm, now=None):
     if product_analytics.enabled():
         raise FenceRefused("capture_enabled")
     close("reconcile_started", now=now)
+    _require_authority(target=target_ref())
     stats = restore.quarantine_restored_database(confirm=confirm, now=now)
     try:
         row = _control(lock="update")
-        bound, external = _require_authority()
+        bound, external = _require_authority(target=target_ref())
         if row is None or row.state != CLOSED or external.checkpoint is None \
                 or row.epoch != external.checkpoint.epoch:
             raise FenceRefused("fence_moved")
@@ -708,9 +955,11 @@ def open_target(*, evidence_ref, policy, now=None):
         raise FenceRefused("notice_unapproved")
     if not settings.first_party_bounded(policy):
         raise FenceRefused("retention_unbounded")
+    if not _custody_bound():
+        raise FenceRefused("custody_unbound")
     try:
         row = _control(lock="update")
-        bound, external = _require_authority()
+        bound, external = _require_authority(target=target_ref(), opening=True)
         current = external.checkpoint
         if (row is None or current is None or row.state != RECONCILED
                 or current.state != RECONCILED or row.epoch != current.epoch

@@ -14,13 +14,19 @@ Envelope (exact keys): ``{"schema_version": 2, "consent_grant": <grant uuid>,
   dropped and counted, never logged.
 * Deduplication: client ``event_id`` is created once per logical observation
   and kept across retries; ``(subject, event_id)`` drops repeats.
+* Launch MVP (#547 IMPLEMENTATION-02 FD-2): only the exact client allowlist
+  (``allowlist.CLIENT_CEILING``) is admitted. While capture is refused (flag,
+  restore fence, notice) nothing is staged: every event is dropped and
+  counted, exactly like ``emit``. An event observed before the grant's subject
+  was issued is dropped (no retroactive capture, ``fence.grant_current``);
+  dispatch re-checks both before anything is stored.
 """
 import json
 import uuid
 from datetime import datetime, timedelta, timezone
 
 from app.extensions import db
-from app.services.product_analytics import allowlist, consent, emit
+from app.services.product_analytics import allowlist, consent, emit, fence
 from app.services.product_analytics.catalog import CLIENT_EVENTS, ENVELOPE, valid_properties
 
 MAX_BODY = ENVELOPE["max_body_bytes"]
@@ -67,7 +73,7 @@ def _event(item, received):
         return None
     if not _uuid4(item["event_id"]) or not valid_properties(name, item["properties"], "client"):
         return None
-    # Phase 2 ceiling: no client/device event is admitted (dropped, counted).
+    # Exact semantic client allowlist (dropped, counted).
     if not allowlist.permitted(name, item["properties"], "client"):
         return None
     occurred = _occurred(item["occurred_at"], received)
@@ -101,9 +107,12 @@ def accept(user_id, raw, *, now=None):
             db.session.rollback()
             raise StaleGrant()
         accepted = dropped = 0
+        if fence.capture_refusal() is not None:
+            db.session.rollback()
+            return 0, len(data["events"])
         for item in data["events"]:
             parsed = _event(item, received)
-            if parsed is None:
+            if parsed is None or not fence.grant_current(row, parsed[3]):
                 dropped += 1
                 continue
             name, event_id, properties, occurred = parsed

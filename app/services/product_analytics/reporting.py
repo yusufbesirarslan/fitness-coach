@@ -24,8 +24,7 @@ and any failure refuses with a fixed code and NO report output:
 5. Read: ``queries.run`` (read-only transaction, age fence, bounded output).
 6. Recheck immediately before output: the fence must still be OPEN and the
    session still live; otherwise the result is discarded (refused).
-7. ``session_end`` is audited after output (best effort; never logged with
-   payload).
+7. ``session_end`` is audited before the final rechecks (best effort).
 
 Logs carry the view, a fixed outcome and a fixed reason only: never report
 content, handles, principals' tokens or ranges.
@@ -38,10 +37,12 @@ from datetime import datetime, timedelta
 from flask import current_app
 
 from app.extensions import db
+from app.services import product_analytics
 from app.services.product_analytics import fence, queries, settings, store
 
 #: The approved private access plane: a callable returning ``AccessContext``
-#: (or raising). NONE: no plane is approved yet; every request refuses.
+#: (or raising). Every call must consult the authoritative live session,
+#: ordered against revocations and changes. NONE: every request refuses.
 ACCESS_PLANE = None
 #: Founder principal labels allowed to read reports. EMPTY: nobody.
 AUTHORIZED_PRINCIPALS = frozenset()
@@ -103,6 +104,8 @@ def _gates():
     epoch = fence.status(with_open_epoch=True)
     if isinstance(epoch, str):
         raise ReportingRefused(f"fence_{epoch}"[:40])
+    if not product_analytics.enabled():
+        raise ReportingRefused("capture_stopped")
     if settings.admin_audit_retention() is None:
         raise ReportingRefused("audit_retention_unbound")
     return epoch
@@ -124,7 +127,7 @@ def _log(view, outcome, reason):
 
 
 def report(view, policy, *, first_day=None, last_day=None, handle=None, after=None,
-           now=None, clock=datetime.utcnow):
+           now=None, clock=datetime.utcnow, deliver=None):
     """Run ONE fixed report view for the attested founder session.
 
     Returns the bounded result; raises ``ReportingRefused`` (fixed code) when
@@ -164,8 +167,21 @@ def report(view, policy, *, first_day=None, last_day=None, handle=None, after=No
             _audit(context, "session_end", recheck)
         except ReportingRefused:
             pass      # the view itself was audited before the read
-        if fence.status(with_open_epoch=True) != epoch:
+        if fence.status(with_open_epoch=True) != epoch or not product_analytics.enabled():
             raise ReportingRefused("fence_closed_before_output")
+        # Final authorization boundary: a live, uncached read must linearize
+        # against revocation in the approved access plane. Recheck expiry
+        # after the call too, in case it waited.
+        current = _context(clock())
+        _authorize(current)
+        if current != context:
+            raise ReportingRefused("session_changed_before_output")
+        if fence.status(with_open_epoch=True) != epoch or not product_analytics.enabled():
+            raise ReportingRefused("fence_closed_before_output")
+        if not context.issued_at <= clock() < context.expires_at:
+            raise ReportingRefused("session_expired_before_output")
+        if deliver is not None:
+            deliver(result)
         _log(view, "served", "ok")
         return result
     except ReportingRefused as refused:

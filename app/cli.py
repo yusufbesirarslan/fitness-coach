@@ -802,14 +802,16 @@ def product_analytics_restore_quarantine_cmd(confirm):
     click.echo(json.dumps(stats, sort_keys=True))
 
 
-@click.argument("action", type=click.Choice(["status", "close", "open"]))
+@click.argument("action", type=click.Choice(["status", "close", "open", "compact-custody"]))
 @click.option("--evidence-ref", default=None,
               help="open only: the recorded separate founder GO / evidence reference.")
 def product_analytics_fence_cmd(action, evidence_ref):
     """Analytics restore fence (Phase 2). ``status`` prints codes and counters;
     ``close`` closes capture, grants and reports everywhere (run BEFORE any
     restore, clone or PITR); ``open`` needs a reconciled target, the approved
-    notice, verified retention and a separate founder GO (refused in this
+    notice, verified retention and a separate founder GO. Compact-custody
+    expires covered references only when the independent custody plane is bound
+    (refused in this
     source: nothing is bound). Reconcile = product-analytics-restore-quarantine."""
     import os
     from collections import ChainMap
@@ -820,11 +822,16 @@ def product_analytics_fence_cmd(action, evidence_ref):
             result = fence.describe()
         elif action == "close":
             result = fence.close("operator_close")
+        elif action == "compact-custody":
+            bound = fence.authority()
+            if bound is None:
+                raise fence.FenceRefused("authority_unbound")
+            result = bound.compact()
         else:
             result = fence.open_target(
                 evidence_ref=evidence_ref,
                 policy=settings.retention_policy(ChainMap(current_app.config, os.environ)))
-    except fence.FenceRefused as refused:
+    except (fence.FenceRefused, fence.AuthorityUnavailable) as refused:
         click.echo(json.dumps({"refused": str(refused)}))
         raise SystemExit(2)
     click.echo(json.dumps(result, sort_keys=True))
@@ -836,7 +843,9 @@ def product_analytics_fence_cmd(action, evidence_ref):
 @click.option("--to", "last_day", default=None, help="Last Istanbul day (YYYY-MM-DD).")
 @click.option("--handle", default=None, help="journey_view only: a 16-hex journey handle.")
 @click.option("--after", default=None, help="journeys_list only: page after this handle.")
-def analytics_report_cmd(view, first_day, last_day, handle, after):
+@click.option("--proof-stdin", is_flag=True, default=False,
+              help="Read ONE access proof line from stdin (bound access plane only).")
+def analytics_report_cmd(view, first_day, last_day, handle, after, proof_stdin=False):
     """Founder-only pseudonymous analytics report (Phase 2, CLOSED). Every
     request is authenticated by the approved access plane, authorized, audited
     BEFORE output and fenced; refused here because nothing is bound. Prints
@@ -852,14 +861,25 @@ def analytics_report_cmd(view, first_day, last_day, handle, after):
     except ValueError:
         click.echo(json.dumps({"refused": "range_invalid"}))
         raise SystemExit(2)
+    if proof_stdin:
+        import sys
+        plane = reporting.ACCESS_PLANE
+        try:
+            if plane is None or not hasattr(plane, "load"):
+                raise ValueError("access_plane_unbound")
+            plane.load(sys.stdin.readline(8192))
+        except Exception as refused:      # fixed codes only, never the proof
+            code = str(refused) if str(refused).replace("_", "").isalpha() else "proof_refused"
+            click.echo(json.dumps({"refused": code}))
+            raise SystemExit(2)
     try:
-        result = reporting.report(
+        reporting.report(
             view, settings.retention_policy(ChainMap(current_app.config, os.environ)),
-            first_day=first, last_day=last, handle=handle, after=after)
+            first_day=first, last_day=last, handle=handle, after=after,
+            deliver=lambda result: click.echo(json.dumps(result, sort_keys=True)))
     except reporting.ReportingRefused as refused:
         click.echo(json.dumps({"refused": str(refused)}))
         raise SystemExit(2)
-    click.echo(json.dumps(result, sort_keys=True))
 
 
 @click.option("--user-id", required=True, type=int)

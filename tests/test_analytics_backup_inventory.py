@@ -1,0 +1,203 @@
+"""Analytics copy inventory + predeploy lifecycle script (#547 IMPLEMENTATION-02 FD-4).
+
+Fake RDS only. Pins: the eight protected snapshots are never routes and never
+deleted, only post-epoch ``predeploy-*`` manual snapshots past the 12-day
+repair window are eligible, an eligible snapshot older than 14 days is a
+failure, unknown routes are counted, and the receipt is exactly what the
+custody controller accepts.
+"""
+import importlib.util
+import json
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from app.services.analytics_bindings import launch
+from app.services.analytics_bindings.custody_policy import parse_receipt
+
+ROOT = Path(__file__).resolve().parents[1]
+_spec = importlib.util.spec_from_file_location("analytics_backup_inventory",
+                                               ROOT / "scripts/analytics_backup_inventory.py")
+inv = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(inv)
+
+EPOCH = datetime(2026, 12, 10, 9, 0, 0)
+NOW = EPOCH + timedelta(days=20)
+UTC = timezone.utc
+
+
+def _snap(ident, instance, created, kind="manual", status="available", original=None):
+    snap = {"DBSnapshotIdentifier": ident, "DBInstanceIdentifier": instance,
+            "SnapshotCreateTime": created.replace(tzinfo=UTC), "SnapshotType": kind,
+            "Status": status}
+    if original is not None:
+        snap["OriginalSnapshotCreateTime"] = original.replace(tzinfo=UTC)
+    return snap
+
+
+def predeploy(n):
+    return f"predeploy-{n:040x}-{n:032x}"
+
+
+class FakeRds:
+    def __init__(self, snapshots, retention=7, replications=None, exports=None, shared=()):
+        self.snapshots = snapshots
+        self.retention = retention
+        self.replications = replications or []
+        self.exports = exports or []
+        self.shared = set(shared)
+        self.deleted = []
+
+    def describe_db_instances(self, DBInstanceIdentifier):
+        return {"DBInstances": [{"BackupRetentionPeriod": self.retention,
+                                 "DBInstanceAutomatedBackupsReplications": self.replications}]}
+
+    def describe_db_snapshot_attributes(self, DBSnapshotIdentifier):
+        values = ["123456789012"] if DBSnapshotIdentifier in self.shared else []
+        return {"DBSnapshotAttributesResult": {"DBSnapshotAttributes": [
+            {"AttributeName": "restore", "AttributeValues": values}]}}
+
+    def delete_db_snapshot(self, DBSnapshotIdentifier):
+        self.deleted.append(DBSnapshotIdentifier)
+        self.snapshots = [s for s in self.snapshots
+                          if s["DBSnapshotIdentifier"] != DBSnapshotIdentifier]
+
+    def get_paginator(self, operation):
+        def paginate(**kwargs):
+            if operation == "describe_db_instance_automated_backups":
+                return [{"DBInstanceAutomatedBackups": [{"RestoreWindow": {
+                    "EarliestTime": (NOW - timedelta(days=7)).replace(tzinfo=UTC)}}]}]
+            if operation == "describe_db_snapshots":
+                return [{"DBSnapshots": [
+                    s for s in self.snapshots
+                    if s["DBInstanceIdentifier"] == kwargs["DBInstanceIdentifier"]
+                    and s["SnapshotType"] == kwargs["SnapshotType"]]}]
+            if operation == "describe_export_tasks":
+                return [{"ExportTasks": self.exports}]
+            raise AssertionError(operation)
+        return SimpleNamespace(paginate=paginate)
+
+
+def _protected():
+    return [_snap(ident, "database-1-dr" if i < 6 else "database-1",
+                  datetime(2026, 11, 1) + timedelta(hours=i))
+            for i, ident in enumerate(inv.PROTECTED)]
+
+
+def test_only_post_epoch_predeploy_snapshots_past_the_repair_window_are_eligible():
+    rds = FakeRds(_protected() + [
+        _snap(predeploy(1), "database-1-dr", EPOCH - timedelta(days=3)),   # pre-epoch
+        _snap(predeploy(2), "database-1-dr", NOW - timedelta(days=13)),    # eligible
+        _snap(predeploy(3), "database-1-dr", NOW - timedelta(days=5)),     # in repair window
+        _snap("rds:database-1-dr-2026-12-29", "database-1-dr", NOW - timedelta(days=1),
+              kind="automated"),
+    ])
+    receipt, findings = inv.inventory(rds, None, epoch=EPOCH, now=NOW)
+    assert findings == {"unknown": [], "eligible": [predeploy(2)], "overdue": [],
+                        "protected_missing": []}
+    ids = {r["id"] for r in receipt["routes"]}
+    assert not ids & set(inv.PROTECTED)
+    assert receipt["protected_excluded"] == sorted(inv.PROTECTED)
+    assert inv.apply_deletions(rds, findings["eligible"]) == [predeploy(2)]
+    assert rds.deleted == [predeploy(2)]
+
+
+def test_the_receipt_is_accepted_by_the_custody_controller():
+    rds = FakeRds(_protected() + [_snap(predeploy(4), "database-1-dr", EPOCH + timedelta(days=2))])
+    receipt, _ = inv.inventory(rds, None, epoch=EPOCH, now=NOW)
+    parsed = parse_receipt(json.dumps(receipt), account=launch.ACCOUNT, region=launch.REGION,
+                           instances=launch.RDS_INSTANCES, capture_epoch=EPOCH,
+                           protected=launch.PROTECTED_SNAPSHOTS)
+    assert parsed.oldest_bearing == EPOCH + timedelta(days=2)
+    assert inv.PROTECTED == launch.PROTECTED_SNAPSHOTS
+
+
+def test_overdue_unknown_and_missing_protected_snapshots_fail_the_run(monkeypatch):
+    rds = FakeRds(_protected()[1:] + [
+        _snap(predeploy(5), "database-1-dr", NOW - timedelta(days=15), status="creating"),
+        _snap("manual-by-hand", "database-1-dr", NOW - timedelta(days=1)),
+        _snap(predeploy(6), "database-1-dr", NOW - timedelta(days=2)),
+    ], retention=9, replications=[{"x": 1}],
+        exports=[{"SourceArn": "arn:aws:rds:eu-central-1:852128326881:snapshot:predeploy-x",
+                  "TaskStartTime": NOW.replace(tzinfo=UTC), "ExportTaskIdentifier": "e1"}],
+        shared={predeploy(6)})
+    _, findings = inv.inventory(rds, None, epoch=EPOCH, now=NOW)
+    assert findings["overdue"] == [predeploy(5)]
+    assert findings["protected_missing"] == [inv.PROTECTED[0]]
+    assert set(findings["unknown"]) >= {f"unclassified_manual:manual-by-hand",
+                                        f"shared:{predeploy(6)}", "export:e1",
+                                        "cross_region_backup:database-1-dr",
+                                        "retention_above_policy:database-1-dr"}
+    assert findings["eligible"] == []                 # 'creating' is never deleted
+
+
+def test_deletion_refuses_anything_but_an_eligible_predeploy_identifier():
+    with pytest.raises(SystemExit):
+        inv.apply_deletions(FakeRds([]), [inv.PROTECTED[0]])
+    with pytest.raises(SystemExit):
+        inv.apply_deletions(FakeRds([]), ["rds:database-1-dr-2026-12-29"])
+
+
+def test_the_default_run_is_read_only(capsys):
+    calls = []
+
+    class Session:
+        def client(self, name, region_name=None):
+            if name == "rds" and region_name == "eu-west-1":
+                return FakeRds([])
+            if name == "sts":
+                return SimpleNamespace(get_caller_identity=lambda: {"Account": inv.ACCOUNT})
+            if name == "rds":
+                rds = FakeRds(_protected() + [_snap(predeploy(2), "database-1-dr",
+                                                    NOW - timedelta(days=13))])
+                rds.delete_db_snapshot = lambda **k: calls.append(("delete", k))
+                return rds
+            if name == "backup":
+                return None
+            if name == "ec2":
+                return SimpleNamespace(describe_regions=lambda: {"Regions": [
+                    {"RegionName": "eu-central-1"}, {"RegionName": "eu-west-1"}]})
+            if name == "ssm":
+                return SimpleNamespace(put_parameter=lambda **k: calls.append(("ssm", k)))
+            raise AssertionError(name)
+    assert inv.main(["--capture-epoch", EPOCH.isoformat()], session=Session(), now=NOW) == 0
+    assert calls == []
+    out = json.loads(capsys.readouterr().out)
+    assert out["findings"]["eligible"] == [predeploy(2)] and out["deleted"] == []
+
+
+def test_unknown_routes_cover_any_post_epoch_export_and_cross_region_copies():
+    """Review P2-3."""
+    rds = FakeRds(_protected(), exports=[
+        {"SourceArn": "arn:aws:rds:eu-central-1:852128326881:snapshot:ops-copy",
+         "TaskStartTime": (EPOCH + timedelta(days=1)).replace(tzinfo=UTC),
+         "ExportTaskIdentifier": "e2"}])
+    other = FakeRds([_snap("copied-elsewhere", "database-1-dr", NOW - timedelta(days=1),
+                           original=EPOCH + timedelta(days=2))])
+    _, findings = inv.inventory(rds, None, epoch=EPOCH, now=NOW,
+                                other_regions=[("eu-west-1", other)])
+    assert "export:e2" in findings["unknown"]
+    assert "cross_region_copy:eu-west-1:copied-elsewhere" in findings["unknown"]
+
+
+def test_a_copy_is_as_old_as_its_original_content():
+    rds = FakeRds(_protected() + [_snap(predeploy(7), "database-1-dr",
+                                        NOW - timedelta(days=13),
+                                        original=EPOCH - timedelta(days=30))])
+    receipt, findings = inv.inventory(rds, None, epoch=EPOCH, now=NOW)
+    assert findings["eligible"] == []                  # pre-epoch content: not ours to delete
+    assert [r["content_at"] for r in receipt["routes"] if r["id"] == predeploy(7)] == [
+        (EPOCH - timedelta(days=30)).isoformat() + "Z"]
+
+
+def test_the_epoch_is_bounded_and_carried_in_the_receipt():
+    """Review P2-4."""
+    with pytest.raises(SystemExit, match="capture epoch"):
+        inv.main(["--capture-epoch", "2026-11-01T00:00:00"], session=SimpleNamespace(), now=NOW)
+    with pytest.raises(SystemExit, match="capture epoch"):
+        inv.main(["--capture-epoch", (NOW + timedelta(days=1)).isoformat()],
+                 session=SimpleNamespace(), now=NOW)
+    receipt, _ = inv.inventory(FakeRds(_protected()), None, epoch=EPOCH, now=NOW)
+    assert receipt["capture_epoch"] == EPOCH.isoformat() + "Z"

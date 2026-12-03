@@ -308,11 +308,14 @@ def rotate_due(now, *, max_age=None, limit=100):
     here; the next eligible emission mints one after the erasure settles."""
     ceiling = settings.l_subject_ceiling()   # L_SUBJECT_MAX_AGE until accepted
     age = ceiling if max_age is None else min(max_age, ceiling)
+    if settings.DESTINATION == settings.FIRST_PARTY:
+        age = settings.subject_cleanup_age(age)
     due = (ProductAnalyticsPreference.query
            .filter(ProductAnalyticsPreference.subject.isnot(None),
                    ProductAnalyticsPreference.subject_issued_at.isnot(None),
-                   ProductAnalyticsPreference.subject_issued_at < now - age)
-           .order_by(ProductAnalyticsPreference.user_id).limit(limit)
+                   ProductAnalyticsPreference.subject_issued_at <= now - age)
+           .order_by(ProductAnalyticsPreference.subject_issued_at,
+                     ProductAnalyticsPreference.user_id).limit(limit)
            .populate_existing().with_for_update(skip_locked=True).all())
     for row in due:
         fence.journal_rotation("l_rotated", row, now)
