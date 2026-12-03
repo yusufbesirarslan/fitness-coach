@@ -14,10 +14,11 @@ the app's existing encrypted S3 bucket (one dedicated prefix).
   record (post-deletion export), and at least once per day (catch-up, which
   also re-attests continuity and the hold snapshot).
 * Continuity: each export object carries ``seq``, the previous object's
-  ``digest`` and the cursor it covered; the next export verifies the latest
-  object first. A database whose receipt sequence is behind the off-DB
-  cursor (a restore rewound it) refuses (``evidence_cursor_ahead``): the
-  operator reconciles with the restore runbook before anything continues.
+  ``digest`` and a completion-time watermark; the next export verifies the
+  latest object first and re-reads one day behind the watermark, so late or
+  out-of-order commits are never skipped. No database id is a cursor (a
+  restore can rewind ids and receipt retention can purge them), so a
+  restored or purged database never stalls the export.
 * Retention: records keep ``retain_until`` = completion + 3 years (the
   statutory minimum, as ``deletion_audit``). An export object is purged only
   after every record in it expired AND no legal hold is active; a hold
@@ -35,6 +36,9 @@ PREFIX = "statutory-evidence/v1/"
 RECORD_YEARS = 3
 EMPTY_RETENTION = timedelta(days=30)
 DAILY = timedelta(days=1)
+#: Re-read window behind the watermark (late / out-of-order commits).
+OVERLAP = timedelta(days=1)
+BATCH = 5000
 #: Bound by ``launch.apply`` (an ``S3EvidenceSink``); None = nothing exported.
 SINK = None
 _state = {"last_run": None}
@@ -69,6 +73,7 @@ class Latest:
     seq: int
     digest: str
     cursor: dict
+    keys: dict = None
 
 
 class S3EvidenceSink:
@@ -107,35 +112,43 @@ def latest(sink):
     claimed = body.pop("digest", None)
     if claimed != digest_of(body) or not keys[-1].endswith(f"-{claimed[:16]}.json"):
         raise EvidenceRefused("evidence_chain_broken")
-    return Latest(keys[-1], body["seq"], claimed, body["cursor"])
+    return Latest(keys[-1], body["seq"], claimed, body["cursor"], dict(body.get("keys") or {}))
 
 
-def _analytics_records(after_id):
+def _key(record):
+    if record["kind"] == "analytics_erasure":
+        return f"a:{record['subject_ref']}"
+    return f"d:{record['operation_ref']}"
+
+
+def _analytics_records(since):
+    """Terminal receipts completed at or after ``since`` (a time watermark,
+    never a database id: ids can be rewound by a restore and receipts can be
+    purged by retention). Ordered by completion time, bounded per export."""
     from app.models import ProductAnalyticsErasure
     from app.services.product_analytics import fence
-    rows = (ProductAnalyticsErasure.query
-            .filter(ProductAnalyticsErasure.id > after_id,
-                    ProductAnalyticsErasure.status.in_(("verified", "not_required")))
-            .order_by(ProductAnalyticsErasure.id).limit(5000).all())
-    records = [{"kind": "analytics_erasure", "receipt": row.id,
-                "subject_ref": fence.retired_subject_ref(row.subject),
-                "reason": row.reason, "status": row.status, "outcome": row.last_outcome,
-                "requested_at": _iso(row.requested_at),
-                "completed_at": _iso(row.completed_at or row.requested_at),
-                "retain_until": _iso(_retain(row.completed_at or row.requested_at))}
-               for row in rows]
-    return records, (rows[-1].id if rows else after_id)
+    completed = db.func.coalesce(ProductAnalyticsErasure.completed_at,
+                                 ProductAnalyticsErasure.requested_at)
+    query = ProductAnalyticsErasure.query.filter(
+        ProductAnalyticsErasure.status.in_(("verified", "not_required")))
+    if since is not None:
+        query = query.filter(completed >= since)
+    rows = query.order_by(completed, ProductAnalyticsErasure.id).limit(BATCH).all()
+    return [{"kind": "analytics_erasure",
+             "subject_ref": fence.retired_subject_ref(row.subject),
+             "reason": row.reason, "status": row.status, "outcome": row.last_outcome,
+             "requested_at": _iso(row.requested_at),
+             "completed_at": _iso(row.completed_at or row.requested_at),
+             "retain_until": _iso(_retain(row.completed_at or row.requested_at))}
+            for row in rows]
 
 
-def _deletion_records(after):
+def _deletion_records(since):
     from app.services import deletion_audit
-    since = datetime.fromisoformat(after) if after else None
-    out = []
-    for values in deletion_audit.export(since):
-        if after is None or values["completed_at"] > after:
-            out.append({"kind": "account_deletion", **values})
-    newest = max((r["completed_at"] for r in out), default=after)
-    return out, newest
+    floor = _iso(since) if since is not None else None
+    return [{"kind": "account_deletion", **values}
+            for values in deletion_audit.export(since)
+            if floor is None or values["completed_at"] >= floor]
 
 
 def _holds():
@@ -149,30 +162,42 @@ def _holds():
              "review_at": _iso(row.review_at)} for row in rows]
 
 
-def _db_max_receipt():
-    from app.models import ProductAnalyticsErasure
-    return db.session.query(db.func.max(ProductAnalyticsErasure.id)).scalar() or 0
+def _window_keys(seen, records, newest):
+    keys = {**seen, **{_key(r): r["completed_at"] for r in records}}
+    if newest is None:
+        return keys
+    floor = _iso(datetime.fromisoformat(newest) - OVERLAP)
+    return dict(sorted((k, at) for k, at in keys.items() if at >= floor))
 
 
 def export_once(sink, now, *, force=False):
     """Write one export object if anything is new (or ``force``). Returns a
-    summary dict. Read-only against the database."""
+    summary dict. Read-only against the database.
+
+    Continuity: the off-database watermark is the newest completion time
+    already exported; every pass re-reads from ``watermark - OVERLAP`` so a
+    record committed late or out of order inside that window is still
+    exported. Records already in the latest export object are not repeated;
+    any other repeat is harmless (keys are unique per subject / operation)."""
     try:
         previous = latest(sink)
-        cursor = previous.cursor if previous else {"analytics_receipt_id": 0,
-                                                    "deletion_completed_at": None}
-        if _db_max_receipt() < cursor["analytics_receipt_id"]:
-            raise EvidenceRefused("evidence_cursor_ahead")
-        analytics, receipt_id = _analytics_records(cursor["analytics_receipt_id"])
-        deletions, deleted_at = _deletion_records(cursor["deletion_completed_at"])
+        watermark = (datetime.fromisoformat(previous.cursor["watermark"])
+                     if previous and previous.cursor.get("watermark") else None)
+        since = watermark - OVERLAP if watermark is not None else None
+        seen = dict(previous.keys) if previous else {}
+        candidates = _analytics_records(since) + _deletion_records(since)
+        records = [r for r in candidates if _key(r) not in seen]
         holds = _holds()
-        if not (analytics or deletions or force):
+        if not (records or force):
             return {"written": False}
-        records = analytics + deletions
-        body = {"schema": 1, "seq": (previous.seq if previous else 0) + 1,
+        newest = max([r["completed_at"] for r in candidates]
+                     + ([_iso(watermark)] if watermark else []), default=None)
+        body = {"schema": 2, "seq": (previous.seq if previous else 0) + 1,
                 "prev": previous.digest if previous else "", "created_at": _iso(now),
-                "cursor": {"analytics_receipt_id": receipt_id,
-                           "deletion_completed_at": deleted_at},
+                "cursor": {"watermark": newest, "overlap_seconds": int(OVERLAP.total_seconds())},
+                # Keys inside the overlap window only: enough to de-duplicate
+                # the next re-read, bounded by the window, not by history.
+                "keys": _window_keys(seen, records, newest),
                 "records": records, "holds": holds,
                 "retain_until": max((r["retain_until"] for r in records),
                                     default=_iso(now + EMPTY_RETENTION))}

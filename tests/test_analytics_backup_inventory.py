@@ -28,10 +28,13 @@ NOW = EPOCH + timedelta(days=20)
 UTC = timezone.utc
 
 
-def _snap(ident, instance, created, kind="manual", status="available"):
-    return {"DBSnapshotIdentifier": ident, "DBInstanceIdentifier": instance,
+def _snap(ident, instance, created, kind="manual", status="available", original=None):
+    snap = {"DBSnapshotIdentifier": ident, "DBInstanceIdentifier": instance,
             "SnapshotCreateTime": created.replace(tzinfo=UTC), "SnapshotType": kind,
             "Status": status}
+    if original is not None:
+        snap["OriginalSnapshotCreateTime"] = original.replace(tzinfo=UTC)
+    return snap
 
 
 def predeploy(n):
@@ -141,7 +144,9 @@ def test_the_default_run_is_read_only(capsys):
     calls = []
 
     class Session:
-        def client(self, name):
+        def client(self, name, region_name=None):
+            if name == "rds" and region_name == "eu-west-1":
+                return FakeRds([])
             if name == "sts":
                 return SimpleNamespace(get_caller_identity=lambda: {"Account": inv.ACCOUNT})
             if name == "rds":
@@ -151,6 +156,9 @@ def test_the_default_run_is_read_only(capsys):
                 return rds
             if name == "backup":
                 return None
+            if name == "ec2":
+                return SimpleNamespace(describe_regions=lambda: {"Regions": [
+                    {"RegionName": "eu-central-1"}, {"RegionName": "eu-west-1"}]})
             if name == "ssm":
                 return SimpleNamespace(put_parameter=lambda **k: calls.append(("ssm", k)))
             raise AssertionError(name)
@@ -158,3 +166,38 @@ def test_the_default_run_is_read_only(capsys):
     assert calls == []
     out = json.loads(capsys.readouterr().out)
     assert out["findings"]["eligible"] == [predeploy(2)] and out["deleted"] == []
+
+
+def test_unknown_routes_cover_any_post_epoch_export_and_cross_region_copies():
+    """Review P2-3."""
+    rds = FakeRds(_protected(), exports=[
+        {"SourceArn": "arn:aws:rds:eu-central-1:852128326881:snapshot:ops-copy",
+         "TaskStartTime": (EPOCH + timedelta(days=1)).replace(tzinfo=UTC),
+         "ExportTaskIdentifier": "e2"}])
+    other = FakeRds([_snap("copied-elsewhere", "database-1-dr", NOW - timedelta(days=1),
+                           original=EPOCH + timedelta(days=2))])
+    _, findings = inv.inventory(rds, None, epoch=EPOCH, now=NOW,
+                                other_regions=[("eu-west-1", other)])
+    assert "export:e2" in findings["unknown"]
+    assert "cross_region_copy:eu-west-1:copied-elsewhere" in findings["unknown"]
+
+
+def test_a_copy_is_as_old_as_its_original_content():
+    rds = FakeRds(_protected() + [_snap(predeploy(7), "database-1-dr",
+                                        NOW - timedelta(days=13),
+                                        original=EPOCH - timedelta(days=30))])
+    receipt, findings = inv.inventory(rds, None, epoch=EPOCH, now=NOW)
+    assert findings["eligible"] == []                  # pre-epoch content: not ours to delete
+    assert [r["content_at"] for r in receipt["routes"] if r["id"] == predeploy(7)] == [
+        (EPOCH - timedelta(days=30)).isoformat() + "Z"]
+
+
+def test_the_epoch_is_bounded_and_carried_in_the_receipt():
+    """Review P2-4."""
+    with pytest.raises(SystemExit, match="capture epoch"):
+        inv.main(["--capture-epoch", "2026-11-01T00:00:00"], session=SimpleNamespace(), now=NOW)
+    with pytest.raises(SystemExit, match="capture epoch"):
+        inv.main(["--capture-epoch", (NOW + timedelta(days=1)).isoformat()],
+                 session=SimpleNamespace(), now=NOW)
+    receipt, _ = inv.inventory(FakeRds(_protected()), None, epoch=EPOCH, now=NOW)
+    assert receipt["capture_epoch"] == EPOCH.isoformat() + "Z"

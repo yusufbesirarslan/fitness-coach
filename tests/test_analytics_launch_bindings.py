@@ -93,7 +93,8 @@ def clock(monkeypatch):
 
 
 def _receipt(observed, routes, **overrides):
-    body = {"schema": 1, "observed_at": observed.isoformat() + "Z", "account": ACCOUNT,
+    body = {"schema": 1, "observed_at": observed.isoformat() + "Z",
+            "capture_epoch": EPOCH.isoformat() + "Z", "account": ACCOUNT,
             "region": REGION, "instances": list(launch.RDS_INSTANCES), "routes": routes,
             "unknown_routes": 0, "protected_excluded": list(PROTECTED)}
     body.update(overrides)
@@ -177,6 +178,8 @@ def test_the_file_authority_runs_on_the_dynamo_head_and_detects_divergence(app, 
     ({"account": "000000000000"}, "receipt_scope"),
     ({"instances": ["database-1-dr"]}, "receipt_scope"),
     ({"schema": 2}, "receipt_shape"),
+    ({"unknown_routes": False}, "receipt_unknown_routes"),
+    ({"capture_epoch": "2026-12-09T09:00:00Z"}, "receipt_epoch_mismatch"),
 ])
 def test_receipts_outside_scope_refuse_evidence(change, code):
     with pytest.raises(EvidenceRefused, match=code):
@@ -326,6 +329,8 @@ def test_a_revoked_or_non_mfa_session_is_refused_by_reporting(app, monkeypatch):
     (_proof(gate=_url("sns", "GetTopicAttributes", TopicArn=launch.GATE_TOPIC_ARN,
                       token="OTHER-SESSION-TOKEN-000")), "proof_sessions_differ"),
     ("not json", "proof_unreadable"),
+    (_proof(identity=_url("sts", "GetCallerIdentity") + "&Action=AssumeRole"),
+     "proof_duplicate_parameter"),
 ])
 def test_malformed_proofs_are_refused(proof, code):
     plane, _ = _plane()
@@ -443,26 +448,56 @@ def test_evidence_exports_chain_post_deletion_and_daily(app):
     assert record["retain_until"][:4] == str(now.year + 3)
 
 
-def test_a_tampered_chain_or_a_rewound_database_refuses(app):
+def test_a_tampered_chain_refuses(app):
     import uuid
     s3 = FakeS3()
     sink = evidence.S3EvidenceSink("b", s3)
-    now = datetime.utcnow()
-    row = _receipt_row(str(uuid.uuid4()))
-    evidence.export_once(sink, now)
-    key = sorted(s3.objects)[-1]
-    body = json.loads(s3.objects[key])
-    body["cursor"]["analytics_receipt_id"] = row.id + 50            # off-DB cursor ahead
-    unsigned = {k: v for k, v in body.items() if k != "digest"}
-    digest = evidence.digest_of(unsigned)
-    s3.objects = {f"{sink.prefix}{2:010d}-{digest[:16]}.json":
-                  json.dumps({**unsigned, "seq": 2, "digest": evidence.digest_of(
-                      {**unsigned, "seq": 2})}).encode()}
-    with pytest.raises(evidence.EvidenceRefused, match="chain_broken|cursor_ahead"):
-        evidence.export_once(sink, now)
+    _receipt_row(str(uuid.uuid4()))
+    evidence.export_once(sink, datetime.utcnow())
     s3.objects[sorted(s3.objects)[-1]] = b'{"seq": 3, "digest": "0", "cursor": {}}'
     with pytest.raises(evidence.EvidenceRefused, match="evidence_chain_broken"):
-        evidence.export_once(sink, now)
+        evidence.export_once(sink, datetime.utcnow())
+
+
+def test_purged_or_rewound_receipts_never_stall_the_export(app):
+    """Review P2-1: receipt retention (or a restore) removing every receipt
+    must not stop statutory export; the cursor is a time watermark."""
+    import uuid
+    from app.extensions import db
+    from app.models import ProductAnalyticsErasure
+    s3 = FakeS3()
+    sink = evidence.S3EvidenceSink("b", s3)
+    now = datetime.utcnow()
+    for _ in range(3):
+        _receipt_row(str(uuid.uuid4()))
+    assert evidence.export_once(sink, now)["records"] == 3
+    ProductAnalyticsErasure.query.delete()             # retention purged them all
+    db.session.commit()
+    later = now + timedelta(days=3)
+    fresh = str(uuid.uuid4())
+    _receipt_row(fresh)                                  # may reuse a low id
+    result = evidence.export_once(sink, later)
+    assert result["written"] is True and result["records"] == 1
+
+
+def test_late_and_out_of_order_records_are_exported_exactly_once(app):
+    """Review P2-2: a lower-id receipt that becomes terminal after a higher
+    one, and same-second records, are inside the overlap and exported once."""
+    import uuid
+    from app.extensions import db
+    s3 = FakeS3()
+    sink = evidence.S3EvidenceSink("b", s3)
+    now = datetime.utcnow().replace(microsecond=0)
+    late = _receipt_row(str(uuid.uuid4()), status="pending")       # lower id
+    _receipt_row(str(uuid.uuid4()))                                 # higher id, terminal
+    assert evidence.export_once(sink, now)["records"] == 1
+    late.status, late.completed_at = "verified", now               # same second
+    db.session.commit()
+    assert evidence.export_once(sink, now)["records"] == 1          # the late one
+    assert evidence.export_once(sink, now) == {"written": False}    # never repeated
+    exported = [r for k in sorted(s3.objects)
+                for r in json.loads(s3.objects[k])["records"]]
+    assert len({r["subject_ref"] for r in exported}) == len(exported) == 2
 
 
 def test_purging_waits_for_retention_and_any_active_hold(app, make_user):

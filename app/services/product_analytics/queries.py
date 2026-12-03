@@ -78,7 +78,7 @@ FLOW_ORDER = {"onboarding": ("started", "step1", "step2", "step3", "step4", "sub
 #: Server authority that closes each client flow (the committed outcome).
 FLOW_OUTCOME = {"onboarding": ONBOARDING, "plan_create": PLAN_CREATED,
                 "workout": WORKOUT_COMPLETED, "coach_change": CHANGE_CONFIRMED,
-                "check_in": "axis_v2_weekly_checkin_submitted"}
+                "check_in": None}   # weekly_checkin_submitted is outside the ceiling
 DISCLOSURE = {
     "population": "opted-in pseudonymous analytics subjects only (opt-in bias; not all users)",
     "denominators": "every ratio states its numerator and denominator",
@@ -543,9 +543,10 @@ def _flow_funnels(rows):
             "steps": [{"step": step, "subjects": len(reached[flow][step]),
                        "of_entered": _ratio(len(reached[flow][step] & entered), len(entered))}
                       for step in steps],
-            "committed_outcome": {"event": FLOW_OUTCOME[flow],
-                                  "of_entered": _ratio(len(outcomes[FLOW_OUTCOME[flow]] & entered),
-                                                       len(entered))},
+            "committed_outcome": None if FLOW_OUTCOME[flow] is None else {
+                "event": FLOW_OUTCOME[flow],
+                "of_entered": _ratio(len(outcomes[FLOW_OUTCOME[flow]] & entered),
+                                     len(entered))},
             "side_exits": {step: len(subjects) for step, subjects in sorted(reached[flow].items())
                            if step not in steps}}
     out["onboarding"]["limitation"] = ("only subjects already opted in when onboarding ran are "
@@ -581,7 +582,7 @@ def _retry_funnel(rows):
 def _funnels_v2(win, now, **kwargs):
     result = _funnels(win, now, **kwargs)
     rows = _rows(win.start_utc, win.end_utc, win.floor_utc,
-                 names={FLOW_STEP, FEATURE} | set(FLOW_OUTCOME.values()))
+                 names={FLOW_STEP, FEATURE} | {v for v in FLOW_OUTCOME.values() if v})
     result["flows"] = _flow_funnels(rows)
     result["feature_attempt_fail_retry"] = _retry_funnel(rows)
     result["disclosure"] = DISCLOSURE

@@ -13,7 +13,9 @@ Launch MVP (#547 IMPLEMENTATION-02 FD-1/FD-4/FD-5). Implements
 * ``recovery_floor`` = the content time of the oldest ANALYTICS-BEARING copy:
   a copy whose content time is at or after ``capture_epoch`` (the bound
   activation instant); a PITR route bears content from max(earliest
-  restorable, epoch). Copies whose content predates it (the eight protected
+  restorable, epoch); a copy's content time is its ORIGINAL snapshot time.
+  Any export after the epoch and any copy in another region is an unknown
+  route (the lifecycle job reads every region). Copies whose content predates it (the eight protected
   historical snapshots, every pre-activation predeploy snapshot) are excluded
   by evidence: the fence was never open before that instant, so they hold no
   analytics rows. A floor older than ``custody.RESTORE_TAIL`` is rejected by
@@ -39,8 +41,8 @@ RECEIPT_MAX_AGE = timedelta(hours=36)
 #: The receipt changes at most a few times a day; re-read it at most this
 #: often (status() runs on every capture decision). Validation is per call.
 RECEIPT_CACHE = timedelta(seconds=60)
-RECEIPT_KEYS = {"schema", "observed_at", "account", "region", "instances", "routes",
-                "unknown_routes", "protected_excluded"}
+RECEIPT_KEYS = {"schema", "observed_at", "capture_epoch", "account", "region", "instances",
+                "routes", "unknown_routes", "protected_excluded"}
 ROUTE_KEYS = {"kind", "id", "content_at"}
 ROUTE_KINDS = frozenset({"automated_pitr", "automated_snapshot", "manual_snapshot"})
 
@@ -66,8 +68,12 @@ def parse_receipt(raw, *, account, region, instances, capture_epoch, protected):
     if (data["account"] != account or data["region"] != region
             or sorted(data["instances"]) != sorted(instances)):
         raise EvidenceRefused("receipt_scope")
-    if data["unknown_routes"] != 0:
+    if type(data["unknown_routes"]) is not int or data["unknown_routes"] != 0:
         raise EvidenceRefused("receipt_unknown_routes")
+    # One epoch only: the lifecycle job's epoch must be the bound one, or a
+    # drifted variable could hide routes or make rollback points deletable.
+    if _naive(data["capture_epoch"]) != capture_epoch:
+        raise EvidenceRefused("receipt_epoch_mismatch")
     if sorted(data["protected_excluded"]) != sorted(protected):
         raise EvidenceRefused("receipt_protected_mismatch")
     observed = _naive(data["observed_at"])

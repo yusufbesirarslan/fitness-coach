@@ -80,7 +80,10 @@ class StsAccessPlane:
         if (parts.scheme != "https" or parts.netloc != f"{service}.{self._region}.amazonaws.com"
                 or parts.path not in ("", "/") or parts.fragment):
             raise ProofRefused("proof_endpoint")
-        query = dict(urllib.parse.parse_qsl(parts.query, keep_blank_values=True))
+        pairs = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+        if len({key for key, _ in pairs}) != len(pairs):
+            raise ProofRefused("proof_duplicate_parameter")
+        query = dict(pairs)
         for key, value in required.items():
             if query.get(key) != value:
                 raise ProofRefused("proof_action")

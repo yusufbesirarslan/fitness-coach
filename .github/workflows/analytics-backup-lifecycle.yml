@@ -25,6 +25,9 @@ concurrency:
 jobs:
   lifecycle:
     if: vars.ANALYTICS_BACKUP_LIFECYCLE_ENABLED == 'true'
+    # Required reviewer (Yusuf) on this environment gates every run, including
+    # publish-apply; the OIDC trust can additionally pin environment:analytics-lifecycle.
+    environment: analytics-lifecycle
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

@@ -145,7 +145,12 @@ This preserves the founder policy; it does not replace it. The rules:
   | 3 | An eligible snapshot is older than 14 days, or an unknown route exists |
   | 4 | A protected snapshot is missing |
 
-- **Workflow:** dispatch only, and only when `vars.ANALYTICS_BACKUP_LIFECYCLE_ENABLED == 'true'`.
+- **Workflow:** dispatch only, only when `vars.ANALYTICS_BACKUP_LIFECYCLE_ENABLED == 'true'`, and behind the `analytics-lifecycle` environment, whose required reviewer is Yusuf.
+- **Unknown routes** (independent review P2-3) cover:
+  - any export started after the epoch, whatever its source name;
+  - any copy of a bound instance in another region (every region is read).
+- **Copy age:** a copy's content time is its `OriginalSnapshotCreateTime`.
+- **Epoch** (review P2-4): one epoch only. The receipt carries the job's epoch, and the controller refuses any mismatch with `launch.CAPTURE_EPOCH`. The job also refuses an epoch before 2026-12-04 or in the future.
 
 ### Access plane (FD-6)
 
@@ -167,7 +172,7 @@ The export:
   - sealed account deletion records, exactly as `account-deletion-audit-export` prints them;
   - an active legal-hold snapshot.
 - **Timing:** a pass with new records exports within that pass; otherwise there is a daily catch-up.
-- **Continuity:** each export is hash-chained to the previous one. A rewound database cursor refuses with `evidence_cursor_ahead`.
+- **Continuity:** each export is hash-chained to the previous one. The cursor is a completion-time watermark, never a database id, and every pass re-reads one day behind it. Late or out-of-order commits are therefore exported (once), and a restored or receipt-purged database never stalls the export.
 - **Retention:** each record has `retain_until` = completion + 3 years. Objects are never overwritten (`If-None-Match: *`) and use SSE.
 - **Purging:** an export is purged only after all its records expire, and never while any legal hold is active.
 

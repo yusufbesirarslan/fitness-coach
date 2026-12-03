@@ -33,6 +33,9 @@ ACCOUNT = "852128326881"
 REGION = "eu-central-1"
 INSTANCES = ("database-1-dr", "database-1")
 PARAMETER = "/axisai/analytics/copy-inventory"
+#: No activation can predate this implementation; an earlier (mistyped)
+#: epoch would make existing pre-activation rollback snapshots deletable.
+MIN_EPOCH = datetime(2026, 12, 4)
 REPAIR_WINDOW = timedelta(days=12)
 EXPIRY_DEADLINE = timedelta(days=14)
 PREDEPLOY = re.compile(r"predeploy-[0-9a-f]{40}-[0-9a-f]{32}")
@@ -58,7 +61,12 @@ def _pages(client, operation, key, **kwargs):
         yield from page.get(key, [])
 
 
-def inventory(rds, backup, *, epoch, now):
+def _content_time(snap):
+    """A copy's content is as old as its ORIGINAL snapshot, not the copy."""
+    return snap.get("OriginalSnapshotCreateTime") or snap.get("SnapshotCreateTime")
+
+
+def inventory(rds, backup, *, epoch, now, other_regions=()):
     routes, unknown, eligible, overdue, protected_seen = [], [], [], [], set()
     for instance in INSTANCES:
         arn = f"arn:aws:rds:{REGION}:{ACCOUNT}:db:{instance}"
@@ -83,7 +91,7 @@ def inventory(rds, backup, *, epoch, now):
             for snap in _pages(rds, "describe_db_snapshots", "DBSnapshots",
                                DBInstanceIdentifier=instance, SnapshotType=api_type):
                 ident = snap["DBSnapshotIdentifier"]
-                created = snap.get("SnapshotCreateTime")
+                created = _content_time(snap)
                 if ident in PROTECTED:
                     protected_seen.add(ident)
                     continue
@@ -100,7 +108,7 @@ def inventory(rds, backup, *, epoch, now):
                     for attr in attrs["DBSnapshotAttributesResult"]["DBSnapshotAttributes"]:
                         if attr["AttributeName"] == "restore" and attr.get("AttributeValues"):
                             unknown.append(f"shared:{ident}")
-                    age = now - naive
+                    age = now - snap["SnapshotCreateTime"].astimezone(timezone.utc).replace(tzinfo=None)
                     if age >= REPAIR_WINDOW and snap.get("Status") == "available":
                         eligible.append(ident)
                     if age >= EXPIRY_DEADLINE:
@@ -112,13 +120,26 @@ def inventory(rds, backup, *, epoch, now):
             for point in _pages(backup, "list_recovery_points_by_resource", "RecoveryPoints",
                                 ResourceArn=arn):
                 unknown.append(f"aws_backup:{point.get('RecoveryPointArn', '?')[-12:]}")
+    # Any export started at or after the epoch is an unknown route, whatever
+    # its source is called (its source snapshot may already be gone).
     for task in _pages(rds, "describe_export_tasks", "ExportTasks"):
-        source = task.get("SourceArn", "")
-        if any(f":{i}" in source for i in INSTANCES) or "predeploy-" in source:
-            created = task.get("TaskStartTime")
-            if created is None or created.astimezone(timezone.utc).replace(tzinfo=None) >= epoch:
-                unknown.append(f"export:{task.get('ExportTaskIdentifier', '?')}")
+        created = task.get("TaskStartTime")
+        if created is None or created.astimezone(timezone.utc).replace(tzinfo=None) >= epoch:
+            unknown.append(f"export:{task.get('ExportTaskIdentifier', '?')}")
+    # Cross-region copies of a bound instance: every other region is read.
+    for region, client in other_regions:
+        for instance in INSTANCES:
+            for api_type in ("manual", "automated"):
+                for snap in _pages(client, "describe_db_snapshots", "DBSnapshots",
+                                   DBInstanceIdentifier=instance, SnapshotType=api_type):
+                    if snap["DBSnapshotIdentifier"] in PROTECTED:
+                        continue
+                    content = _content_time(snap)
+                    if content is None or content.astimezone(timezone.utc).replace(
+                            tzinfo=None) >= epoch:
+                        unknown.append(f"cross_region_copy:{region}:{snap['DBSnapshotIdentifier']}")
     receipt = {"schema": 1, "observed_at": _z(now.replace(tzinfo=timezone.utc)),
+               "capture_epoch": _z(epoch.replace(tzinfo=timezone.utc)),
                "account": ACCOUNT, "region": REGION, "instances": list(INSTANCES),
                "routes": sorted(routes, key=lambda r: (r["content_at"], r["id"])),
                "unknown_routes": len(unknown), "protected_excluded": sorted(PROTECTED)}
@@ -147,6 +168,9 @@ def main(argv=None, *, session=None, now=None):
     epoch = datetime.fromisoformat(args.capture_epoch)
     if epoch.tzinfo is not None:
         epoch = epoch.astimezone(timezone.utc).replace(tzinfo=None)
+    now_check = now or datetime.utcnow()
+    if not MIN_EPOCH <= epoch <= now_check:
+        raise SystemExit("capture epoch outside [2026-12-04, now]: refusing")
     if session is None:
         import boto3
         session = boto3.session.Session(region_name=REGION)
@@ -156,10 +180,13 @@ def main(argv=None, *, session=None, now=None):
     rds = session.client("rds")
     backup = session.client("backup")
     now = now or datetime.utcnow()
-    receipt, findings = inventory(rds, backup, epoch=epoch, now=now)
+    regions = [r["RegionName"] for r in session.client("ec2").describe_regions()["Regions"]
+               if r["RegionName"] != REGION]
+    others = [(r, session.client("rds", region_name=r)) for r in regions]
+    receipt, findings = inventory(rds, backup, epoch=epoch, now=now, other_regions=others)
     deleted = apply_deletions(rds, findings["eligible"]) if args.apply else []
     if deleted:
-        receipt, findings = inventory(rds, backup, epoch=epoch, now=now)
+        receipt, findings = inventory(rds, backup, epoch=epoch, now=now, other_regions=others)
     if args.publish:
         session.client("ssm").put_parameter(Name=PARAMETER, Value=json.dumps(receipt, sort_keys=True),
                                             Type="String", Overwrite=True, Tier="Standard")
