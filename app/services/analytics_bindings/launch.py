@@ -49,12 +49,16 @@ REPORTER_ROLE = "axisai-prod-analytics-reporter"
 REPORT_PRINCIPALS = {"axisai-yusuf-dev": "yusuf"}
 GATE_TOPIC_ARN = f"arn:aws:sns:{REGION}:{ACCOUNT}:axisai-prod-analytics-alerts"
 REPORT_DATABASE_ROLE = "axisai_analytics_reader"
+#: FD-9: the app's EXISTING encrypted S3 bucket (``S3_BUCKET_NAME``), one
+#: dedicated prefix. Bound after the readback confirms encryption, versioning
+#: state and the instance role's prefix-scoped access.
+EVIDENCE_BUCKET = None
 
 
 def missing():
     """Names of unset required values (empty = complete)."""
     required = {"JOURNAL_PATH": JOURNAL_PATH, "CAPTURE_EPOCH": CAPTURE_EPOCH,
-                "LIVE_TARGET_REF": LIVE_TARGET_REF}
+                "LIVE_TARGET_REF": LIVE_TARGET_REF, "EVIDENCE_BUCKET": EVIDENCE_BUCKET}
     out = [name for name, value in required.items() if value is None]
     if CAPTURE_EPOCH is not None and type(CAPTURE_EPOCH) is not datetime:
         out.append("CAPTURE_EPOCH")
@@ -94,6 +98,13 @@ def apply(app, *, boto3_module=None):
             principals=REPORT_PRINCIPALS, gate_topic_arn=GATE_TOPIC_ARN)
         reporting.AUTHORIZED_PRINCIPALS = frozenset(REPORT_PRINCIPALS.values())
         queries.REPORT_DATABASE_ROLE = REPORT_DATABASE_ROLE
+        from app.services.analytics_bindings import evidence
+        from app.services.product_analytics import pipeline
+        evidence.SINK = evidence.S3EvidenceSink(
+            EVIDENCE_BUCKET, boto3_module.client("s3", region_name=REGION))
+        hook = lambda now, stats, logger: stats.update(  # noqa: E731
+            {"evidence": evidence.run_if_due(now, logger=logger)})
+        pipeline.PASS_HOOKS[:] = [hook]
         return True
     except Exception as error:      # fail closed: nothing half-bound
         app.logger.error("product_analytics event=bindings_failed error_type=%s",

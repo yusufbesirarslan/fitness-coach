@@ -1,0 +1,55 @@
+# Analytics copy inventory + predeploy snapshot lifecycle (#547 IMPLEMENTATION-02 FD-4).
+# INACTIVE: manual dispatch only, and every step is skipped unless the repository
+# variable ANALYTICS_BACKUP_LIFECYCLE_ENABLED is exactly 'true' (set only after the
+# founder's FD-12 provisioning GO). The schedule is added in the binding overlay.
+name: analytics-backup-lifecycle
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "dry-run (default), publish, or publish-apply"
+        required: true
+        default: dry-run
+        type: choice
+        options: [dry-run, publish, publish-apply]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: analytics-backup-lifecycle
+  cancel-in-progress: false
+
+jobs:
+  lifecycle:
+    if: vars.ANALYTICS_BACKUP_LIFECYCLE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --disable-pip-version-check boto3==1.43.59
+      - uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6.2.3
+        with:
+          role-to-assume: ${{ vars.ANALYTICS_PRUNER_ROLE_ARN }}
+          aws-region: eu-central-1
+          role-session-name: analytics-backup-lifecycle
+      - name: Inventory (and lifecycle when approved)
+        env:
+          CAPTURE_EPOCH: ${{ vars.ANALYTICS_CAPTURE_EPOCH }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          test -n "$CAPTURE_EPOCH"
+          case "$MODE" in
+            dry-run) python scripts/analytics_backup_inventory.py --capture-epoch "$CAPTURE_EPOCH" ;;
+            publish) python scripts/analytics_backup_inventory.py --capture-epoch "$CAPTURE_EPOCH" --publish ;;
+            publish-apply) python scripts/analytics_backup_inventory.py --capture-epoch "$CAPTURE_EPOCH" --publish --apply ;;
+            *) exit 2 ;;
+          esac

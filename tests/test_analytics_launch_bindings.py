@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.services.analytics_bindings import launch
+from app.services.analytics_bindings import evidence, launch
 from app.services.analytics_bindings.access_plane import ProofRefused, StsAccessPlane
 from app.services.analytics_bindings.custody_policy import (EvidenceRefused,
                                                             PolicyCustodyController,
@@ -358,20 +358,23 @@ def test_the_switch_is_off_and_binds_nothing(app):
 def test_an_incomplete_switch_binds_nothing_and_says_what_is_missing(app, monkeypatch, caplog):
     monkeypatch.setattr(launch, "LAUNCH_BINDINGS_ENABLED", True)
     assert launch.apply(app) is False
-    assert "missing=CAPTURE_EPOCH,JOURNAL_PATH,LIVE_TARGET_REF" in caplog.text
+    assert "missing=CAPTURE_EPOCH,EVIDENCE_BUCKET,JOURNAL_PATH,LIVE_TARGET_REF" in caplog.text
     assert fence.HEAD_STORE is None
 
 
 def test_a_complete_switch_binds_the_adapters_but_not_the_policy_values(app, monkeypatch):
     from app.services.product_analytics import queries, settings
     for name, value in (("LAUNCH_BINDINGS_ENABLED", True), ("JOURNAL_PATH", "/x/journal.jsonl"),
-                        ("CAPTURE_EPOCH", EPOCH), ("LIVE_TARGET_REF", "live-target")):
+                        ("CAPTURE_EPOCH", EPOCH), ("LIVE_TARGET_REF", "live-target"),
+                        ("EVIDENCE_BUCKET", "existing-media-bucket")):
         monkeypatch.setattr(launch, name, value)
     for module, name in ((fence, "HEAD_STORE"), (fence, "CUSTODY_CONTROLLER"),
                          (fence, "EXTERNAL_AUTHORITY_PATH"), (reporting, "ACCESS_PLANE"),
                          (reporting, "AUTHORIZED_PRINCIPALS"),
-                         (queries, "REPORT_DATABASE_ROLE")):
-        monkeypatch.setattr(module, name, getattr(module, name))     # restored afterwards
+                         (queries, "REPORT_DATABASE_ROLE"), (pipeline, "PASS_HOOKS")):
+        value = getattr(module, name)
+        monkeypatch.setattr(module, name, list(value) if isinstance(value, list) else value)
+    monkeypatch.setattr(evidence, "SINK", None)
     fake = SimpleNamespace(client=lambda service, region_name: SimpleNamespace(service=service))
     assert launch.apply(app, boto3_module=fake) is True
     assert isinstance(fence.HEAD_STORE, DynamoHeadStore)
@@ -379,3 +382,121 @@ def test_a_complete_switch_binds_the_adapters_but_not_the_policy_values(app, mon
     assert queries.REPORT_DATABASE_ROLE == "axisai_analytics_reader"
     assert fence.APPROVED_NOTICE is None and settings.BACKUP_EXPIRY is None
     assert settings.ADMIN_AUDIT_RETENTION is None
+    assert isinstance(evidence.SINK, evidence.S3EvidenceSink) and len(pipeline.PASS_HOOKS) == 1
+
+
+# ── FD-9 statutory evidence outside the rollback boundary ───────────────────
+
+
+class FakeS3:
+    def __init__(self):
+        self.objects = {}
+
+    def list_objects_v2(self, Bucket, Prefix, ContinuationToken=None):
+        return {"Contents": [{"Key": k} for k in sorted(self.objects) if k.startswith(Prefix)],
+                "IsTruncated": False}
+
+    def get_object(self, Bucket, Key):
+        return {"Body": SimpleNamespace(read=lambda: self.objects[Key])}
+
+    def put_object(self, Bucket, Key, Body, ContentType, ServerSideEncryption, IfNoneMatch):
+        assert ServerSideEncryption == "AES256" and IfNoneMatch == "*"
+        if Key in self.objects:
+            raise Conflict("PreconditionFailed")
+        self.objects[Key] = Body
+
+    def delete_object(self, Bucket, Key):
+        self.objects.pop(Key)
+
+
+def _receipt_row(subject, status="verified", days_ago=0):
+    from app.extensions import db
+    from app.models import ProductAnalyticsErasure
+    at = datetime.utcnow() - timedelta(days=days_ago)
+    row = ProductAnalyticsErasure(subject=subject, reason="withdrawn", status=status,
+                                  attempts=0, requested_at=at, next_attempt_at=at,
+                                  last_outcome="local_deleted", completed_at=at)
+    db.session.add(row)
+    db.session.commit()
+    return row
+
+
+def test_evidence_exports_chain_post_deletion_and_daily(app):
+    import uuid
+    s3 = FakeS3()
+    sink = evidence.S3EvidenceSink("existing-media-bucket", s3)
+    now = datetime.utcnow()
+    subject = str(uuid.uuid4())
+    _receipt_row(subject)
+    _receipt_row(str(uuid.uuid4()), status="pending")          # not terminal: not exported
+    first = evidence.export_once(sink, now)
+    assert first == {"written": True, "seq": 1, "records": 1, "holds": 0}
+    assert evidence.export_once(sink, now) == {"written": False}        # nothing new
+    daily = evidence.export_once(sink, now + timedelta(days=1), force=True)
+    assert daily["seq"] == 2 and daily["records"] == 0
+    bodies = [json.loads(s3.objects[k]) for k in sorted(s3.objects)]
+    assert bodies[1]["prev"] == bodies[0]["digest"]
+    blob = json.dumps(bodies)
+    assert subject not in blob and "user_id" not in blob
+    record = bodies[0]["records"][0]
+    assert record["kind"] == "analytics_erasure" and len(record["subject_ref"]) == 64
+    assert record["retain_until"][:4] == str(now.year + 3)
+
+
+def test_a_tampered_chain_or_a_rewound_database_refuses(app):
+    import uuid
+    s3 = FakeS3()
+    sink = evidence.S3EvidenceSink("b", s3)
+    now = datetime.utcnow()
+    row = _receipt_row(str(uuid.uuid4()))
+    evidence.export_once(sink, now)
+    key = sorted(s3.objects)[-1]
+    body = json.loads(s3.objects[key])
+    body["cursor"]["analytics_receipt_id"] = row.id + 50            # off-DB cursor ahead
+    unsigned = {k: v for k, v in body.items() if k != "digest"}
+    digest = evidence.digest_of(unsigned)
+    s3.objects = {f"{sink.prefix}{2:010d}-{digest[:16]}.json":
+                  json.dumps({**unsigned, "seq": 2, "digest": evidence.digest_of(
+                      {**unsigned, "seq": 2})}).encode()}
+    with pytest.raises(evidence.EvidenceRefused, match="chain_broken|cursor_ahead"):
+        evidence.export_once(sink, now)
+    s3.objects[sorted(s3.objects)[-1]] = b'{"seq": 3, "digest": "0", "cursor": {}}'
+    with pytest.raises(evidence.EvidenceRefused, match="evidence_chain_broken"):
+        evidence.export_once(sink, now)
+
+
+def test_purging_waits_for_retention_and_any_active_hold(app, make_user):
+    from app.extensions import db
+    from app.health_consent_models import HealthLegalHold
+    s3 = FakeS3()
+    sink = evidence.S3EvidenceSink("b", s3)
+    now = datetime.utcnow()
+    evidence.export_once(sink, now, force=True)                    # empty, 30-day retention
+    evidence.export_once(sink, now + timedelta(days=1), force=True)
+    owner = make_user("evidence-hold")
+    db.session.add(HealthLegalHold(owner_id=owner.id, categories=["body_metrics"],
+                                   matter_ref="matter-1", created_at=now,
+                                   review_at=now + timedelta(days=90)))
+    db.session.commit()
+    later = now + timedelta(days=40)
+    assert evidence.purge_expired(sink, later) == 0                  # a hold freezes purging
+    snapshot = evidence.export_once(sink, later, force=True)
+    assert snapshot["holds"] == 1
+    HealthLegalHold.query.update({"released_at": later})
+    db.session.commit()
+    assert evidence.purge_expired(sink, later) == 2                  # never the latest
+    assert len(s3.objects) == 1
+
+
+def test_the_pass_hook_logs_a_fixed_code_and_never_raises(app, caplog, monkeypatch):
+    class Broken:
+        prefix = "x/"
+
+        def keys(self):
+            raise RuntimeError("s3 down")
+    monkeypatch.setattr(evidence, "SINK", Broken())
+    monkeypatch.setitem(evidence._state, "last_run", None)
+    from flask import current_app
+    result = evidence.run_if_due(datetime.utcnow(), logger=current_app.logger)
+    assert result == {"failed": "RuntimeError"}
+    assert "event=evidence_export_failed code=RuntimeError" in caplog.text

@@ -440,6 +440,7 @@ jobs:
           tests/test_consolidated_delta_f_fsrq_01_pg.py
           tests/test_first_party_analytics_phase1_pg.py
           tests/test_first_party_analytics_phase2_pg.py
+          tests/test_analytics_finite_custody_pg.py
           tests/test_coach_conversations_phase1_pg.py
           tests/test_coach_lifecycle_context_pg.py
           tests/test_f_rb_06_coach_rate_limit_pg.py
@@ -575,6 +576,7 @@ jobs:
           tests/test_consolidated_delta_f_fsrq_01_pg.py
           tests/test_first_party_analytics_phase1_pg.py
           tests/test_first_party_analytics_phase2_pg.py
+          tests/test_analytics_finite_custody_pg.py
           tests/test_coach_conversations_phase1_pg.py
           tests/test_coach_lifecycle_context_pg.py
           tests/test_f_rb_06_coach_rate_limit_pg.py

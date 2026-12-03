@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""Analytics copy inventory + predeploy snapshot lifecycle (#547 IMPLEMENTATION-02).
+
+FD-4 (founder policy preserved, NOT replaced): a twelve-day repair window and
+verified expiry by day 14 for ELIGIBLE NEW manual snapshots; seven-day PITR;
+the eight protected historical snapshots untouched.
+
+Default is READ ONLY (dry run): prints the inventory receipt and the planned
+deletions. ``--publish`` writes the receipt to the one SSM parameter the
+custody controller reads; ``--apply`` deletes eligible snapshots. Both need
+the separately approved FD-12 GO and the ``axisai-prod-snapshot-pruner`` role
+(GitHub OIDC), whose policy explicitly denies the eight protected snapshots.
+
+Eligible for deletion = ALL of: manual, of a bound instance, identifier
+``predeploy-<sha40>-<hex32>`` (only the release gate creates these), created
+at or after the capture epoch, age >= 12 days, not protected, status
+``available``. Anything else is never deleted. A bearing manual snapshot
+older than 14 days after the run is a FAILURE (exit 3): the controller
+then sees a floor beyond policy and the fence closes.
+
+Unknown routes (counted, never guessed): shared/public snapshots of bound
+instances, snapshot exports, cross-region automated-backup replication, AWS
+Backup recovery points, unclassified manual snapshots after the epoch. Any
+unknown route makes the controller refuse evidence (fail closed).
+"""
+import argparse
+import json
+import re
+import sys
+from datetime import datetime, timedelta, timezone
+
+ACCOUNT = "852128326881"
+REGION = "eu-central-1"
+INSTANCES = ("database-1-dr", "database-1")
+PARAMETER = "/axisai/analytics/copy-inventory"
+REPAIR_WINDOW = timedelta(days=12)
+EXPIRY_DEADLINE = timedelta(days=14)
+PREDEPLOY = re.compile(r"predeploy-[0-9a-f]{40}-[0-9a-f]{32}")
+PROTECTED = (
+    "predeploy-1931ccb401d63cafce99adf5b62868a17b66e25b-d4d3ee1f2c4d4240a0fe8b5062b8bbfa",
+    "predeploy-2b58ef295406691626a1dd3f5407d511edcd1203-646984007ede4a8198a8a3b3a4a1bfef",
+    "predeploy-6b3a77129cc49f4a3914b6e83b46467739823458-3bcf5f9ab660443b98f1e66735ef9529",
+    "predeploy-94a3f170bff544d68b3e7f656a92ba896b097b37-00345cba301e4049b7fd788afcbc249f",
+    "predeploy-94a3f170bff544d68b3e7f656a92ba896b097b37-38f5faf7d7e84a889465c9a361b83409",
+    "predeploy-c51f142247341c79db979a70ed53461a19bfb3df-c575658c18db4d9ca2fb4caa2e5b9293",
+    "predeploy-5ca8f0eb2dc8592bffad27880c01b8631efc7e0b-99c81ef61bcb4a6a8dfab2b2da79c187",
+    "predeploy-e7bfa139b470d6e7ecef1a7ba2caf307a203a3cc-09fe8abe133645cfb713f6e2a068f7dc",
+)
+
+
+def _z(moment):
+    return moment.astimezone(timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds") + "Z"
+
+
+def _pages(client, operation, key, **kwargs):
+    paginator = client.get_paginator(operation)
+    for page in paginator.paginate(**kwargs):
+        yield from page.get(key, [])
+
+
+def inventory(rds, backup, *, epoch, now):
+    routes, unknown, eligible, overdue, protected_seen = [], [], [], [], set()
+    for instance in INSTANCES:
+        arn = f"arn:aws:rds:{REGION}:{ACCOUNT}:db:{instance}"
+        try:
+            described = rds.describe_db_instances(DBInstanceIdentifier=instance)["DBInstances"]
+        except Exception as error:      # deleted instance: only retained backups remain
+            if "DBInstanceNotFound" not in type(error).__name__ + str(error):
+                raise
+            described = []
+        for item in described:
+            if item.get("DBInstanceAutomatedBackupsReplications"):
+                unknown.append(f"cross_region_backup:{instance}")
+            if item.get("BackupRetentionPeriod", 0) > 7:
+                unknown.append(f"retention_above_policy:{instance}")
+        for backup_item in _pages(rds, "describe_db_instance_automated_backups",
+                                  "DBInstanceAutomatedBackups", DBInstanceIdentifier=instance):
+            window = backup_item.get("RestoreWindow") or {}
+            if window.get("EarliestTime"):
+                routes.append({"kind": "automated_pitr", "id": instance,
+                               "content_at": _z(window["EarliestTime"])})
+        for kind, api_type in (("automated_snapshot", "automated"), ("manual_snapshot", "manual")):
+            for snap in _pages(rds, "describe_db_snapshots", "DBSnapshots",
+                               DBInstanceIdentifier=instance, SnapshotType=api_type):
+                ident = snap["DBSnapshotIdentifier"]
+                created = snap.get("SnapshotCreateTime")
+                if ident in PROTECTED:
+                    protected_seen.add(ident)
+                    continue
+                if created is None:
+                    unknown.append(f"snapshot_without_time:{ident}")
+                    continue
+                routes.append({"kind": kind, "id": ident, "content_at": _z(created)})
+                naive = created.astimezone(timezone.utc).replace(tzinfo=None)
+                if kind == "manual_snapshot" and naive >= epoch:
+                    if not PREDEPLOY.fullmatch(ident):
+                        unknown.append(f"unclassified_manual:{ident}")
+                        continue
+                    attrs = rds.describe_db_snapshot_attributes(DBSnapshotIdentifier=ident)
+                    for attr in attrs["DBSnapshotAttributesResult"]["DBSnapshotAttributes"]:
+                        if attr["AttributeName"] == "restore" and attr.get("AttributeValues"):
+                            unknown.append(f"shared:{ident}")
+                    age = now - naive
+                    if age >= REPAIR_WINDOW and snap.get("Status") == "available":
+                        eligible.append(ident)
+                    if age >= EXPIRY_DEADLINE:
+                        overdue.append(ident)
+        for shared in _pages(rds, "describe_db_snapshots", "DBSnapshots",
+                             DBInstanceIdentifier=instance, SnapshotType="public"):
+            unknown.append(f"public:{shared['DBSnapshotIdentifier']}")
+        if backup is not None:
+            for point in _pages(backup, "list_recovery_points_by_resource", "RecoveryPoints",
+                                ResourceArn=arn):
+                unknown.append(f"aws_backup:{point.get('RecoveryPointArn', '?')[-12:]}")
+    for task in _pages(rds, "describe_export_tasks", "ExportTasks"):
+        source = task.get("SourceArn", "")
+        if any(f":{i}" in source for i in INSTANCES) or "predeploy-" in source:
+            created = task.get("TaskStartTime")
+            if created is None or created.astimezone(timezone.utc).replace(tzinfo=None) >= epoch:
+                unknown.append(f"export:{task.get('ExportTaskIdentifier', '?')}")
+    receipt = {"schema": 1, "observed_at": _z(now.replace(tzinfo=timezone.utc)),
+               "account": ACCOUNT, "region": REGION, "instances": list(INSTANCES),
+               "routes": sorted(routes, key=lambda r: (r["content_at"], r["id"])),
+               "unknown_routes": len(unknown), "protected_excluded": sorted(PROTECTED)}
+    return receipt, {"unknown": sorted(unknown), "eligible": sorted(eligible),
+                     "overdue": sorted(overdue),
+                     "protected_missing": sorted(set(PROTECTED) - protected_seen)}
+
+
+def apply_deletions(rds, eligible):
+    deleted = []
+    for ident in eligible:
+        if ident in PROTECTED or not PREDEPLOY.fullmatch(ident):
+            raise SystemExit("refusing a non-eligible snapshot")      # defence in depth
+        rds.delete_db_snapshot(DBSnapshotIdentifier=ident)
+        deleted.append(ident)
+    return deleted
+
+
+def main(argv=None, *, session=None, now=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--capture-epoch", required=True,
+                        help="UTC activation instant, e.g. 2026-12-10T09:00:00")
+    parser.add_argument("--apply", action="store_true", help="delete eligible snapshots")
+    parser.add_argument("--publish", action="store_true", help="write the SSM receipt")
+    args = parser.parse_args(argv)
+    epoch = datetime.fromisoformat(args.capture_epoch)
+    if epoch.tzinfo is not None:
+        epoch = epoch.astimezone(timezone.utc).replace(tzinfo=None)
+    if session is None:
+        import boto3
+        session = boto3.session.Session(region_name=REGION)
+    identity = session.client("sts").get_caller_identity()
+    if identity.get("Account") != ACCOUNT:
+        raise SystemExit("wrong account")
+    rds = session.client("rds")
+    backup = session.client("backup")
+    now = now or datetime.utcnow()
+    receipt, findings = inventory(rds, backup, epoch=epoch, now=now)
+    deleted = apply_deletions(rds, findings["eligible"]) if args.apply else []
+    if deleted:
+        receipt, findings = inventory(rds, backup, epoch=epoch, now=now)
+    if args.publish:
+        session.client("ssm").put_parameter(Name=PARAMETER, Value=json.dumps(receipt, sort_keys=True),
+                                            Type="String", Overwrite=True, Tier="Standard")
+    print(json.dumps({"receipt": receipt, "findings": findings, "deleted": deleted,
+                      "mode": {"apply": args.apply, "publish": args.publish}},
+                     sort_keys=True, indent=1))
+    if findings["protected_missing"]:
+        return 4
+    if findings["overdue"] or findings["unknown"]:
+        return 3
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

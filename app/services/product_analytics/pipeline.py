@@ -107,6 +107,9 @@ def _dispatch(transport, now, policy, clock, l_raw_retention_days):
 #: automatically (at most hourly) so no reference outlives the custody ceiling;
 #: the CLI ``compact-custody`` stays available to the operator.
 COMPACT_INTERVAL = timedelta(hours=1)
+#: Extra per-pass hooks ``(now, stats, logger)`` bound by the launch switch
+#: (statutory evidence export). Empty in source; a hook never raises here.
+PASS_HOOKS = []
 _last_compaction = {"at": None}
 
 
@@ -153,6 +156,12 @@ def _first_party_pass(policy, now, checked_at, clock, stats):
                                      "error_type=%s", type(error).__name__)
     if not advance_failed:
         _compact_custody(now, stats)
+    for hook in tuple(PASS_HOOKS):
+        try:
+            hook(now, stats, current_app.logger)
+        except Exception as error:
+            current_app.logger.error("product_analytics event=pass_hook_failed error_type=%s",
+                                     type(error).__name__)
     if product_analytics.enabled():
         if advance_failed:
             stats["capture"] = "halted_restore_fence"

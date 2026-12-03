@@ -411,6 +411,16 @@ SSM_MENTION_ALLOWED = STAGING_SSM_LIFECYCLE | frozenset({
     # SEC-001 runtime-identity record: names the host SSM agent and its AWS
     # managed policy as facts of the instance role; contains no send-command.
     Path("SEC001_AWS_RUNTIME_S3_REMEDIATION.md"),
+    # Analytics launch MVP (#547 IMPLEMENTATION-02): SSM Parameter Store holds
+    # the copy-inventory receipt (written by the GitHub OIDC lifecycle job, read
+    # by the custody controller) and Session Manager is the founder's report
+    # terminal. None of these sends a command or owns a lifecycle.
+    Path("app/services/analytics_bindings/access_plane.py"),
+    Path("app/services/analytics_bindings/custody_policy.py"),
+    Path("app/services/analytics_bindings/launch.py"),
+    Path("scripts/analytics_backup_inventory.py"),
+    Path("tests/test_analytics_backup_inventory.py"),
+    Path("docs/product-analytics-v2/LAUNCH_MVP_BINDINGS.md"),
 })
 
 SSM_LIFECYCLE_OWNERS = frozenset({
