@@ -583,3 +583,21 @@ def test_the_founder_proof_helper_produces_what_the_access_plane_accepts():
     context = plane()
     assert context.principal == "yusuf" and context.mfa is True
     assert helper.TOPIC == launch.GATE_TOPIC_ARN
+
+
+def test_more_receipts_than_any_page_in_one_second_are_all_exported(app):
+    """Review NEW-P2-1: many receipts completing together are never stalled."""
+    import uuid
+    from app.extensions import db
+    from app.models import ProductAnalyticsErasure
+    s3 = FakeS3()
+    sink = evidence.S3EvidenceSink("b", s3)
+    now = datetime.utcnow().replace(microsecond=0)
+    for _ in range(40):
+        db.session.add(ProductAnalyticsErasure(
+            subject=str(uuid.uuid4()), reason="rotated", status="not_required", attempts=0,
+            requested_at=now, next_attempt_at=now, last_outcome="never_exposed",
+            completed_at=now))
+    db.session.commit()
+    assert evidence.export_once(sink, now)["records"] == 40
+    assert evidence.export_once(sink, now, force=True)["records"] == 0

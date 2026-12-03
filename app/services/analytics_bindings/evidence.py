@@ -38,7 +38,6 @@ EMPTY_RETENTION = timedelta(days=30)
 DAILY = timedelta(days=1)
 #: Re-read window behind the watermark (late / out-of-order commits).
 OVERLAP = timedelta(days=1)
-BATCH = 5000
 #: Bound by ``launch.apply`` (an ``S3EvidenceSink``); None = nothing exported.
 SINK = None
 _state = {"last_run": None}
@@ -133,7 +132,9 @@ def _analytics_records(since):
         ProductAnalyticsErasure.status.in_(("verified", "not_required")))
     if since is not None:
         query = query.filter(completed >= since)
-    rows = query.order_by(completed, ProductAnalyticsErasure.id).limit(BATCH).all()
+    # No page limit: a bounded page plus the overlap re-read could stall on
+    # more than one page of receipts per day (review NEW-P2-1).
+    rows = query.order_by(completed, ProductAnalyticsErasure.id).all()
     return [{"kind": "analytics_erasure",
              "subject_ref": fence.retired_subject_ref(row.subject),
              "reason": row.reason, "status": row.status, "outcome": row.last_outcome,

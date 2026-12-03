@@ -72,7 +72,7 @@ def parse_receipt(raw, *, account, region, instances, capture_epoch, protected):
         raise EvidenceRefused("receipt_unknown_routes")
     # One epoch only: the lifecycle job's epoch must be the bound one, or a
     # drifted variable could hide routes or make rollback points deletable.
-    if _naive(data["capture_epoch"]) != capture_epoch:
+    if _naive(data["capture_epoch"]) != capture_epoch.replace(microsecond=0):
         raise EvidenceRefused("receipt_epoch_mismatch")
     if sorted(data["protected_excluded"]) != sorted(protected):
         raise EvidenceRefused("receipt_protected_mismatch")
