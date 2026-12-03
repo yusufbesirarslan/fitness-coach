@@ -500,3 +500,29 @@ def test_the_pass_hook_logs_a_fixed_code_and_never_raises(app, caplog, monkeypat
     result = evidence.run_if_due(datetime.utcnow(), logger=current_app.logger)
     assert result == {"failed": "RuntimeError"}
     assert "event=evidence_export_failed code=RuntimeError" in caplog.text
+
+
+def test_capture_decisions_do_not_re_read_aws_on_every_call(app, bound, clock):
+    reads = {"receipt": 0, "records": 0}
+    original_read, original_records = bound.controller._read_receipt, bound.heads.records
+
+    def counting_receipt():
+        reads["receipt"] += 1
+        return original_read()
+
+    def counting_records(**kwargs):
+        reads["records"] += 1
+        return original_records(**kwargs)
+    bound.controller._read_receipt = counting_receipt
+    bound.heads.records = counting_records
+    _checkpoint(bound.authority)
+    reads.update(receipt=0, records=0)
+    for _ in range(20):
+        bound.authority.read(target="live-target", opening=True)
+    assert reads == {"receipt": 1, "records": 1}      # same head, receipt cached 60 s
+    clock.now += timedelta(seconds=61)
+    bound.authority.read(target="live-target", opening=True)
+    assert reads["receipt"] == 2
+    bound.authority.append_restriction("withdrawn", "e" * 64, clock.now)
+    bound.authority.read(target="live-target", opening=True)
+    assert reads["records"] >= 2                      # the head moved: re-read

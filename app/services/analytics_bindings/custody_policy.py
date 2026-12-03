@@ -36,6 +36,9 @@ from datetime import datetime, timedelta
 from app.services.product_analytics import custody
 
 RECEIPT_MAX_AGE = timedelta(hours=36)
+#: The receipt changes at most a few times a day; re-read it at most this
+#: often (status() runs on every capture decision). Validation is per call.
+RECEIPT_CACHE = timedelta(seconds=60)
 RECEIPT_KEYS = {"schema", "observed_at", "account", "region", "instances", "routes",
                 "unknown_routes", "protected_excluded"}
 ROUTE_KEYS = {"kind", "id", "content_at"}
@@ -122,18 +125,46 @@ class PolicyCustodyController:
         self._live_target = live_target
         self._clock = clock
         self._covered = {}
+        self._cached_receipt = None
+        self._held = {}
+        self._held_records = (None, [])
 
     def _receipt(self, now):
-        receipt = parse_receipt(self._read_receipt(), **self._scope)
+        cached = self._cached_receipt
+        if cached is None or not cached[0] <= now < cached[0] + RECEIPT_CACHE:
+            cached = (now, parse_receipt(self._read_receipt(), **self._scope))
+            self._cached_receipt = cached
+        receipt = cached[1]
         if not now - RECEIPT_MAX_AGE <= receipt.observed_at <= now:
+            self._cached_receipt = None
             raise EvidenceRefused("receipt_stale")
         return receipt
+
+    def _records(self, head):
+        key = (head.seq, head.mac)
+        if self._held_records[0] != key:
+            self._held_records = (key, self._heads.records(through=head.seq))
+        return self._held_records[1]
+
+    def _anchor(self, head):
+        """(custody checkpoint seq or None, stale records present, recorded
+        purge time) for this exact head; the head store is re-read only when
+        the head moved."""
+        key = (head.seq, head.mac)
+        if key not in self._held:
+            held = self._records(head)
+            anchor = next((seq for seq, raw in reversed(held)
+                           if json.loads(raw).get("kind") == "custody_checkpoint"), None)
+            stale = anchor is not None and any(seq < anchor for seq, _ in held)
+            purged = self._heads.purge_receipt(anchor) if anchor is not None else None
+            self._held = {key: (anchor, stale, purged)}
+        return self._held[key]
 
     def _coverage(self, head, floor):
         key = (head.seq, head.mac, floor)
         if key not in self._covered:
             covered = 0
-            for seq, at in _restriction_times(self._heads.records(through=head.seq)):
+            for seq, at in _restriction_times(self._records(head)):
                 if at is not None and at >= floor:
                     break
                 covered = seq
@@ -146,14 +177,13 @@ class PolicyCustodyController:
         # The oldest analytics-bearing content any route can restore; with no
         # bearing route nothing older than the observation is recoverable.
         floor = min(receipt.oldest_bearing or receipt.observed_at, now)
-        held = self._heads.records(through=head.seq)
         purge_seq, purged_at = 0, None
-        anchor = next((seq for seq, raw in reversed(held)
-                       if json.loads(raw).get("kind") == "custody_checkpoint"), None)
+        anchor, stale, purged_at = self._anchor(head)
         if anchor is not None:
-            purged_at = self._heads.purge_receipt(anchor)
-            if purged_at is None or any(seq < anchor for seq, _ in held):
+            if purged_at is None or stale:
                 purged_at = self._heads.purge_through(anchor, self._clock())
+                self._held = {(head.seq, head.mac): (anchor, False, purged_at)}
+                self._held_records = (None, [])
             purge_seq = anchor
         return custody.Evidence(head=head, observed_at=now, recovery_floor=floor,
                                 covered_through=self._coverage(head, floor),
