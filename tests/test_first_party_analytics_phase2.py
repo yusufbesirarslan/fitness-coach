@@ -116,11 +116,14 @@ def _later(seconds=1):
 # ── 1. the exact 7 / 10 ceiling ─────────────────────────────────────────────
 
 
-def test_the_ceiling_is_exactly_seven_server_events_and_ten_variants():
-    assert len(allowlist.CEILING) == allowlist.EVENT_COUNT == 7
-    assert sum(len(v) for v in allowlist.CEILING.values()) == allowlist.VARIANT_COUNT == 10
+def test_the_server_ceiling_is_exactly_eight_events_and_eleven_variants():
+    """Launch MVP FD-2b: the seven Phase 2 server events are preserved and the
+    canonical ``workout_completed`` is added."""
+    assert len(allowlist.CEILING) == allowlist.EVENT_COUNT == 8
+    assert sum(len(v) for v in allowlist.CEILING.values()) == allowlist.VARIANT_COUNT == 11
     assert set(allowlist.CEILING) == {
         "axis_v2_onboarding_completed", "axis_v2_training_plan_proposed",
+        "axis_v2_workout_completed",
         "axis_v2_training_plan_created", "axis_v2_coach_reply_completed",
         "axis_v2_coach_change_proposed", "axis_v2_coach_change_confirmed",
         "axis_v2_feature_failed"}
@@ -133,12 +136,14 @@ def test_the_ceiling_is_exactly_seven_server_events_and_ten_variants():
 
 @pytest.mark.parametrize("name, properties, source", [
     ("axis_v2_analytics_enabled", {}, "server"),
-    ("axis_v2_workout_completed", {}, "server"),
+    ("axis_v2_workout_completed", {}, "client"),
     ("axis_v2_weekly_checkin_submitted", {}, "server"),
     ("axis_v2_coach_mutation_applied", {"domain": "training"}, "server"),
     ("axis_v2_coach_change_proposed", {"domain": "nutrition"}, "server"),
     ("axis_v2_coach_reply_completed", {}, "client"),
-    ("axis_v2_screen_viewed", {"screen": "today"}, "client"),
+    ("axis_v2_screen_viewed", {"screen": "today"}, "server"),
+    ("axis_v2_app_error", {"screen": "today", "feature": "coach_message",
+                           "category": "offline", "app_version": "1.0.0"}, "client"),
     ("axis_v2_app_opened", {}, "client"),
     ("axis_v2_training_plan_created", {"path": "ai_direct", "extra": "x"}, "server"),
     ("axis_v2_feature_failed", {"feature": "training_plan_generation"}, "server"),
@@ -158,7 +163,7 @@ def test_every_listed_variant_is_permitted_and_round_trips_through_storage_form(
 
 
 def test_the_candidate_notice_version_fits_every_column_that_stores_it():
-    assert NOTICE_VERSION == "analytics-first-party-optin-v1"
+    assert NOTICE_VERSION == "analytics-first-party-optin-v2"
     for column in (ProductAnalyticsConsent.__table__.c.notice_version,
                    ProductAnalyticsPreference.__table__.c.notice_version):
         assert len(NOTICE_VERSION) <= column.type.length     # PG enforces VARCHAR(40)
@@ -216,7 +221,8 @@ def test_with_the_flag_on_and_nothing_bound_no_grant_event_or_report_can_happen(
         app.config[FLAG] = False
 
 
-def test_ingress_drops_every_client_event(app, make_user, journal, approved, opened):
+def test_ingress_drops_legacy_client_events_and_admits_the_allowlist(
+        app, make_user, journal, approved, opened):
     user = make_user("p2-ingress")
     consent.grant(user.id, NOTICE_VERSION)
     row = _consent(user.id)
@@ -226,8 +232,9 @@ def test_ingress_drops_every_client_event(app, make_user, journal, approved, ope
          "properties": props}
         for name, props in (("axis_v2_app_opened", {}), ("axis_v2_screen_viewed",
                                                          {"screen": "today"}))]}
-    assert ingress.accept(user.id, json.dumps(body).encode(), now=now) == (0, 2)
-    assert _outbox() == []
+    assert ingress.accept(user.id, json.dumps(body).encode(), now=now) == (1, 1)
+    assert [(row.name, row.authority) for row in _outbox()] == [
+        ("axis_v2_screen_viewed", "client")]
 
 
 def test_the_cli_refuses_reports_and_reopening_with_nothing_bound(app):
@@ -459,12 +466,14 @@ def test_affirmative_grant_captures_only_ceiling_events_into_the_store(opened, m
                             {"domain": "nutrition"})
     emit.emit_authoritative(user.id, "axis_v2_training_plan_created", "plan:1",
                             {"path": "general"})
-    assert {row.name for row in _outbox()} == {REPLY, "axis_v2_training_plan_created"}
+    assert {row.name for row in _outbox()} == {REPLY, "axis_v2_workout_completed",
+                                               "axis_v2_training_plan_created"}
     stats = _pass(now=_later())
-    assert stats["capture"] == "running" and stats["sent"] == 2
+    assert stats["capture"] == "running" and stats["sent"] == 3
     stored = _events()
     assert {(e.name, e.variant, e.model, e.source) for e in stored} == {
-        (REPLY, "", "c", "server"), ("axis_v2_training_plan_created", "path=general", "c", "server")}
+        (REPLY, "", "c", "server"), ("axis_v2_workout_completed", "", "c", "server"),
+        ("axis_v2_training_plan_created", "path=general", "c", "server")}
 
 
 def test_dispatch_and_store_refuse_rows_outside_the_ceiling(opened, make_user):
