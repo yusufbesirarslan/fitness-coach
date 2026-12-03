@@ -240,8 +240,15 @@ def enqueue_account_erasure(user_id, *, now=None):
 
 
 def rotate_subject(row, now):
+    """Journal a scheduled rotation before applying it to the locked row."""
+    fence.journal_rotation("rotated", row, now)
+    rotate_locked(row, now)
+
+
+def rotate_locked(row, now):
     """Retention bound (caller holds the row lock, commits): retire the current
-    subject to vendor erasure and mint a fresh one for the SAME live grant.
+    subject and mint a fresh one for the same grant. Used by scheduled
+    rotation and by replay after the restriction has been journaled.
 
     The client-facing ``grant_id`` is kept (nothing changes for the user). The
     generation bump fences every undispatched row of the old subject, which

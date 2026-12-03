@@ -1,10 +1,9 @@
 """Durable, fail-closed analytics restore fence (Phase 2, INACTIVE).
 
 Founder F4 (#547 c7351386168) / packet FD-6: analytics capture, grants and
-reporting may run only on the ONE database target that was explicitly
-reconciled and reopened. A restored, cloned, PITR or promoted copy of that
-database, a hand-edited control row, a stale process flag or a cached success
-can never satisfy the identity.
+reporting may run only on the target that was explicitly reconciled and
+reopened. Operators move the external epoch before restoring or promoting a
+target, including when its connection identity will stay the same.
 
 Two records must AGREE (``status``):
 
@@ -13,31 +12,32 @@ Two records must AGREE (``status``):
 2. The external authority: an append-only, HMAC-chained journal OUTSIDE the
    database's rollback domain (``FileAuthority``). It holds the checkpoints
    (target, epoch, state, notice digest, watermark) AND every restrictive
-   analytics decision (withdrawal, Model L objection, account deletion) under a
-   keyed account reference. A database restore never rolls it back.
+   analytics decision (withdrawal, Model L objection, account deletion and
+   rotation) under keyed references. A database restore never rolls it back.
 
 Open = both exist, the DB row's keyed MAC verifies, the target reference
 derived from the CONNECTED database equals both, the epochs are equal, both
 say ``open`` and both carry the approved notice digest. Every transition
 writes the external record FIRST, then the database row, so a crash between
-the two leaves them disagreeing: closed, never open. Every pass of an open
-fence advances the epoch, so a copy restored from any earlier point carries an
-older epoch: closed.
+the two leaves them disagreeing and closed. A pass advances the epoch when
+replaying restrictions. Pending restrictions close even a same-target copy
+whose epoch still matches.
 
 Binding: ``EXTERNAL_AUTHORITY_PATH`` and ``APPROVED_NOTICE`` are code constants,
 ``None``. There is no env, config or request channel. While either is None the
 fence is CLOSED everywhere (capture, grants, reports); binding them is the
-separately approved activation delta. Restrictions are NEVER blocked by the
-fence: withdrawal, objection, erasure, account deletion and cleanup always run.
+separately approved activation delta. Account withdrawals, objections and
+deletions proceed even when the external journal is unavailable. A rotation
+requires a durable entry when the journal is bound.
 
 States: ``closed`` -> (``reconcile``: quarantine + replay) -> ``reconciled`` ->
 (``open``: separate GO, activation constants bound) -> ``open``. Any ``close``
 (and every restore) returns to ``closed``; reopening therefore always starts
 from an empty, quarantined history.
 
-Lock order: fence row -> preference -> consent -> outbox -> event. Restrictive
-writers never wait on the fence row (their only fence write is a NOWAIT
-savepoint after a journal failure).
+Lock order: fence row -> preference -> consent -> outbox -> event. Retention
+serializes rotations with replay on the control row before taking owner locks.
+User restrictions only try a NOWAIT fence write after a journal failure.
 """
 import fcntl
 import hashlib
@@ -70,7 +70,8 @@ CLOSED = "closed"
 RECONCILED = "reconciled"
 OPEN = "open"
 STATES = (CLOSED, RECONCILED, OPEN)
-RESTRICTIONS = frozenset({"withdrawn", "objected", "account_deleted"})
+ROTATIONS = frozenset({"rotated", "l_rotated"})
+RESTRICTIONS = frozenset({"withdrawn", "objected", "account_deleted"}) | ROTATIONS
 SINGLETON = 1
 
 _CONTROL_LABEL = b"axisai/product-analytics/fence-control/v1"
@@ -108,6 +109,12 @@ def account_ref(user_id):
 def grant_ref(grant_id):
     """Keyed reference to one Model C grant for the journal (never the id)."""
     return hmac.new(_key(_ACCOUNT_LABEL), f"grant:{grant_id}".encode(),
+                    hashlib.sha256).hexdigest()
+
+
+def retired_subject_ref(subject):
+    """Keyed reference to one retired analytics subject."""
+    return hmac.new(_key(_ACCOUNT_LABEL), f"subject:{subject}".encode(),
                     hashlib.sha256).hexdigest()
 
 
@@ -156,6 +163,7 @@ class Restriction:
     account: str
     at: str
     grant: str | None = None
+    subject: str | None = None
 
 
 @dataclass(frozen=True)
@@ -182,9 +190,10 @@ class FileAuthority:
 
     Every line carries ``seq`` (strictly +1), ``prev`` (the previous line's MAC)
     and ``mac`` = HMAC(key, canonical line without ``mac``). Any gap, reorder,
-    edit, foreign or torn line makes ``read`` raise (fail closed). Removing
-    trailing lines is detected once it cuts below the control row's watermark
-    (``journal_truncated``). Appends hold an exclusive ``flock`` and ``fsync``.
+    edit, foreign or torn line fails verification. A removed checkpoint
+    leaves the DB without its matching epoch. Trailing uncheckpointed
+    restrictions require storage protections against truncation.
+    Appends hold an exclusive ``flock`` and ``fsync``.
     Checkpoints are appended only on transitions and when a restriction is
     replayed (``advance``), so the journal grows with restrictive decisions,
     not with time. Content is keyed references, fixed codes and counters only
@@ -214,8 +223,13 @@ class FileAuthority:
                 checkpoint = Checkpoint(seq, entry["target"], entry["epoch"], entry["state"],
                                         entry["notice"], entry["watermark"])
             elif entry.get("kind") == "restriction" and entry.get("type") in RESTRICTIONS:
+                subject = entry.get("subject")
+                if entry["type"] in ROTATIONS and (
+                        not isinstance(subject, str) or len(subject) != 64
+                        or not set(subject) <= _HEX64):
+                    raise AuthorityUnavailable("journal_corrupt")
                 restrictions.append(Restriction(seq, entry["type"], entry["account"],
-                                                entry["at"], entry.get("grant")))
+                                                entry["at"], entry.get("grant"), subject))
             else:
                 raise AuthorityUnavailable("journal_corrupt")
         return checkpoint, restrictions, prev, seq
@@ -291,15 +305,16 @@ class FileAuthority:
             _VERIFIED.pop(self.path, None)
             raise AuthorityUnavailable("journal_unwritable") from error
 
-    def append_restriction(self, kind, account, at, grant=None):
-        """Microsecond precision (P2-1); ``grant`` is a keyed reference to the
-        grant being withdrawn (never the grant id itself)."""
+    def append_restriction(self, kind, account, at, grant=None, *, subject=None):
+        """Persist a decision with microsecond precision and keyed references."""
         if kind not in RESTRICTIONS:
             raise ValueError("restriction kind")
         body = {"kind": "restriction", "type": kind, "account": account,
                 "at": at.isoformat(timespec="microseconds") + "Z"}
         if grant is not None:
             body["grant"] = grant
+        if subject is not None:
+            body["subject"] = subject
         return self._append(body)
 
     def append_checkpoint(self, *, expect_epoch, target, epoch, state, notice, watermark):
@@ -356,17 +371,18 @@ def _write_control(row, *, target, epoch, state, notice, watermark, reason, now)
 # ── the decision ────────────────────────────────────────────────────────────
 
 
-def status(*, lock=False, pending_ok=False):
+def status(*, lock=False, pending_ok=False, with_open_epoch=False):
     """``OPEN`` or a fixed refusal code. Reads both records every time (the
     journal's verified prefix is reused, never a decision). ``lock`` takes the
     control row FOR SHARE (serialises against transitions for the caller's
-    transaction). Never raises.
+    transaction). ``with_open_epoch`` returns the validated epoch instead of
+    ``OPEN`` so a report can reject results from an earlier epoch. Never raises.
 
     Any journaled restriction after the control row's watermark closes the
     fence (``restrictions_pending``) until ``advance`` replays it into THIS
     database and moves both records (review P1-1): a copy restored from before
-    a withdrawal, objection or deletion can never be open with that decision
-    missing. Only ``advance`` itself evaluates with ``pending_ok``."""
+    a withdrawal, objection, deletion or rotation remains closed until
+    replay. Only ``advance`` itself evaluates with ``pending_ok``."""
     bound = authority()
     if bound is None:
         return "authority_unbound"
@@ -407,7 +423,7 @@ def status(*, lock=False, pending_ok=False):
         return "notice_mismatch"
     if not pending_ok and any(item.seq > row.watermark for item in external.restrictions):
         return "restrictions_pending"
-    return OPEN
+    return row.epoch if with_open_epoch else OPEN
 
 
 def capture_refusal(*, lock=False):
@@ -479,6 +495,20 @@ def journal_restriction(kind, user_id, now, *, grant_id=None):
         return False
 
 
+def lock_rotations():
+    """Serialize bound retention with replay using the existing lock order."""
+    if authority() is not None:
+        _control(lock="update")
+
+
+def journal_rotation(kind, row, now):
+    """Write ahead of retirement. Failure aborts the rotation transaction."""
+    bound = authority()
+    if bound is not None:
+        bound.append_restriction(kind, account_ref(row.user_id), now,
+                                 subject=retired_subject_ref(row.subject))
+
+
 def _close_locally(reason, now):
     try:
         with db.session.begin_nested():
@@ -517,6 +547,7 @@ def _replay(restrictions, now):
     from app.services.product_analytics import consent, preference
     stats = {"withdrawals_applied": 0, "objections_applied": 0,
              "deleted_accounts_objected": 0, "deleted_accounts_withdrawn": 0,
+             "rotations_applied": 0, "l_rotations_applied": 0,
              "restrictions_seen": len(restrictions)}
     users = _refs_for(item.account for item in restrictions)
     for item in restrictions:
@@ -524,6 +555,17 @@ def _replay(restrictions, now):
         if user_id is None:
             continue      # account absent here: nothing to restrict
         at = datetime.fromisoformat(item.at.rstrip("Z"))   # microseconds (P2-1)
+        if item.kind == "l_rotated":
+            pref = preference.current(user_id, lock=True)
+            if preference.subject_live(pref) and retired_subject_ref(pref.subject) == item.subject:
+                preference.retire_subject(pref, "rotated", now)
+                stats["l_rotations_applied"] += 1
+        if item.kind == "rotated":
+            row = consent.current(user_id, lock=True)
+            if (row is not None and row.status == consent.GRANTED and row.subject
+                    and retired_subject_ref(row.subject) == item.subject):
+                consent.rotate_locked(row, max(now, at))
+                stats["rotations_applied"] += 1
         if item.kind in ("objected", "account_deleted"):
             pref = preference.current(user_id, lock=True)
             if pref is None:

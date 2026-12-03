@@ -69,7 +69,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.extensions import db
 from app.models import ProductAnalyticsErasure, ProductAnalyticsOutbox, ProductAnalyticsPreference
-from app.services.product_analytics import consent, model_l, settings
+from app.services.product_analytics import consent, fence, model_l, settings
 
 CONTRACT_VERSION = 1
 #: Founder FD-7(a): a live Model L subject is retired at most 60 days after issue
@@ -315,5 +315,6 @@ def rotate_due(now, *, max_age=None, limit=100):
            .order_by(ProductAnalyticsPreference.user_id).limit(limit)
            .populate_existing().with_for_update(skip_locked=True).all())
     for row in due:
+        fence.journal_rotation("l_rotated", row, now)
         retire_subject(row, "rotated", now)
     return len(due)

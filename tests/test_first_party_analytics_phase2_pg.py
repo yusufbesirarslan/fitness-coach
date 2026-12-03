@@ -21,10 +21,11 @@ from flask import Flask
 from sqlalchemy import text
 
 from app.extensions import db
-from app.models import (ProductAnalyticsConsent, ProductAnalyticsEvent, ProductAnalyticsFence,
-                        ProductAnalyticsOutbox, User)
+from app.models import (ProductAnalyticsConsent, ProductAnalyticsErasure, ProductAnalyticsEvent,
+                        ProductAnalyticsFence, ProductAnalyticsOutbox,
+                        ProductAnalyticsPreference, User)
 from app.services.product_analytics import (FLAG, consent, dispatch, emit, fence, queries,
-                                            reporting, settings, store)
+                                            preference, reporting, retention, settings, store)
 from app.services.product_analytics.catalog import NOTICE_VERSION
 
 pytestmark = pytest.mark.pg_concurrency
@@ -281,6 +282,115 @@ def test_a_restored_copy_is_closed_and_reconciles_to_an_empty_history(pg_app):
         assert receipt["residual"] == {"events": 0, "outbox": 0, "granted": 0}
         assert receipt["restrictions_seen"] == 2
         assert fence.status() == "closed"                  # reconciled, not open
+
+
+def test_lost_rotation_commit_replays_both_models_without_changing_authority(pg_app, monkeypatch):
+    with pg_app.app_context():
+        row = _granted_with_event(1)
+        now = datetime.utcnow() + timedelta(seconds=1)
+        dispatch.dispatch_once(store.FirstPartySink(), now=now)
+        subject, grant = row.subject, row.grant_id
+        issued = now - timedelta(days=61)
+        row.subject_issued_at = issued
+        l_subject = str(uuid.uuid4())
+        db.session.add(ProductAnalyticsPreference(
+            user_id=2, revision=1, updated_at=issued, generation=0,
+            subject=l_subject, subject_issued_at=issued))
+        db.session.add(ProductAnalyticsEvent(
+            subject=l_subject, event_id=str(uuid.uuid4()), model="l", generation=0,
+            name="axis_v2_training_plan_created", variant="path=ai_direct", source="server",
+            occurred_at=now, persisted_at=now))
+        db.session.commit()
+
+        def fail_commit():
+            raise RuntimeError("synthetic commit failure")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(db.session(), "commit", fail_commit)
+            with pytest.raises(RuntimeError, match="synthetic commit failure"):
+                retention.cleanup(POLICY, now=now)
+        assert fence.status() == "restrictions_pending"
+        pending = fence.authority().read().restrictions
+        assert [item.kind for item in pending] == ["l_rotated", "rotated"]
+        assert {item.subject for item in pending} == {
+            fence.retired_subject_ref(subject), fence.retired_subject_ref(l_subject)}
+        assert fence.capture_refusal() == "restrictions_pending"
+
+        replay = fence.advance(now=now)
+        assert replay["rotations_applied"] == replay["l_rotations_applied"] == 1
+        row = consent.current(1)
+        assert (row.status, row.grant_id) == ("granted", grant)
+        assert row.subject != subject
+        pref = preference.current(2, lock=True)
+        assert preference.subject_retired(pref) and pref.subject == l_subject
+        assert pref.objected_at is None and pref.notice_effective_at is None
+        assert preference.mint_subject(pref, now)
+        assert pref.subject != l_subject
+        db.session.commit()
+        fresh = (row.subject, pref.subject)
+        assert _events() == []
+
+        authority = fence.authority()
+        for item in pending:
+            authority.append_restriction(item.kind, item.account, now, subject=item.subject)
+        replay = fence.advance(now=now)
+        assert replay["rotations_applied"] == replay["l_rotations_applied"] == 0
+        assert fresh == (consent.current(1).subject, preference.current(2).subject)
+        assert fence.status() == fence.OPEN
+
+
+def test_same_target_snapshot_before_rotation_requires_replay(pg_app):
+    with pg_app.app_context():
+        row = _granted_with_event(1)
+        now = datetime.utcnow() + timedelta(seconds=1)
+        dispatch.dispatch_once(store.FirstPartySink(), now=now)
+        row.subject_issued_at = now - timedelta(days=61)
+        subject = row.subject
+        db.session.commit()
+        tables = (ProductAnalyticsConsent.__table__, ProductAnalyticsEvent.__table__)
+        snapshot = [dict(db.session.execute(sa.select(table)).mappings().one())
+                    for table in tables]
+
+        assert retention.cleanup(POLICY, now=now)["subjects_rotated"] == 1
+        assert _events() == []
+        # Restore only the synthetic state changed by rotation. The control
+        # record, connection identity and external journal stay in place.
+        db.session.execute(ProductAnalyticsErasure.__table__.delete())
+        for table, values in zip(tables, snapshot):
+            db.session.execute(table.delete())
+            db.session.execute(table.insert(), values)
+        db.session.commit()
+
+        assert fence.status() == "restrictions_pending"
+        assert fence.capture_refusal() == "restrictions_pending"
+        assert fence.advance(now=now)["rotations_applied"] == 1
+        assert consent.current(1).subject != subject
+        assert _events() == []
+
+
+def test_rotation_journal_failure_holds_the_fence_and_rolls_back_retirement(pg_app, monkeypatch):
+    def fail_append(self, *args, **kwargs):
+        raise fence.AuthorityUnavailable("journal_unwritable")
+
+    with pg_app.app_context():
+        row = _granted_with_event(1)
+        now = datetime.utcnow() + timedelta(seconds=1)
+        dispatch.dispatch_once(store.FirstPartySink(), now=now)
+        row.subject_issued_at = now - timedelta(days=61)
+        subject = row.subject
+        db.session.commit()
+        with monkeypatch.context() as patch:
+            patch.setattr(fence.FileAuthority, "append_restriction", fail_append)
+            patch.setattr(fence.FileAuthority, "append_checkpoint", fail_append)
+            with pytest.raises(fence.AuthorityUnavailable, match="journal_unwritable"):
+                retention.cleanup(POLICY, now=now)
+        assert fence.status() == fence.CLOSED
+        assert db.session.get(ProductAnalyticsFence, 1).reason == "closed_locally"
+        assert consent.current(1).subject == subject
+        assert fence.advance(now=now)["advanced"] is False
+        pg_app.config[FLAG] = False
+        assert fence.reconcile(confirm="restored-database", now=now)["residual"] == {
+            "events": 0, "outbox": 0, "granted": 0}
 
 
 def test_reports_are_read_only_bounded_by_a_timeout_and_see_withdrawals(pg_app, monkeypatch):

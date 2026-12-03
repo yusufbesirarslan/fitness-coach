@@ -65,20 +65,21 @@ Model L's allowlist stays empty and may only ever be a subset.
     4. verifies an empty history;
     5. records `reconciled`.
   - `open` is a separate GO. It requires a reconciled target at the current epoch, no restriction after the watermark, an approved notice digest and `first_party_bounded`.
-- **Pending restrictions close the fence.** Any withdrawal, objection or account deletion journaled after the control row's watermark makes `status()` return `restrictions_pending`. This closes capture, new grants and reports on every copy, including a copy restored in place under the same name, until the next worker pass runs `advance`. The pass replays the restriction into that database (deny-wins, idempotent) and moves epoch and watermark forward on both records. Two consequences:
+- **Pending restrictions close the fence.** Any withdrawal, objection, account deletion or rotation journaled after the control row's watermark makes `status()` return `restrictions_pending`. Capture, new grants and reports stay closed until `advance` replays the pending restrictions and moves the epoch and watermark on both records. An in-flight report discards its result if the epoch changes before delivery. Two consequences:
   - Up to one pass interval (~60 s) after a restriction, events are not recorded, so counts are slightly low; nothing is over-recorded.
   - If the worker is down, the fence stays closed.
 - A copy restored from before an advance carries an older epoch (`epoch_mismatch`). It is never auto-healed and needs the reconcile flow.
 - Replay identifies the withdrawn grant by a keyed grant reference and by `granted_at`, with timestamps to the microsecond. Rotation never hides a lost withdrawal.
+- Rotation is journaled before the retirement commits. Replay matches the exact retired subject using a keyed reference. Model C keeps its existing grant and receives a fresh subject. Model L retires its subject and uses its existing eligibility and erasure checks before minting again. If the rotation cannot be journaled, cleanup rolls back the rotation and attempts to close the fence.
 - **Journal growth.** Checkpoints are appended only on transitions and replays, so the journal grows with restrictive decisions, not with time. The verified prefix is reused while the file only grows; the whole file is re-verified every 10 minutes and on any other change.
 - **A failed `close`** (journal unwritable) still closes the database row (`closed_locally_*`), and the CLI exits 2.
-- **Target identity** is derived from the connected engine (dialect, host, port, database) under a keyed hash. It is never read from a stored row.
-- **Journal:** keyed account references, fixed codes and counters only. There is no personal data and no subject. Integrity comes from the chain MAC, gap/order detection and `flock` + `fsync`. Confidentiality relies on the keyed references and the encryption of the volume it is placed on.
+- **Target identity** is derived from the connected engine (dialect, host, port, database) under a keyed hash. Same-connection restores require an external pre-restore epoch change when their records can still match.
+- **Journal:** keyed account, grant and retired-subject references, timestamps, fixed codes and counters. Integrity comes from the chain MAC, gap/order detection and `flock` + `fsync`. Confidentiality relies on the keyed references and volume encryption.
 - **Lock order:** fence row → preference → consent → outbox → event.
   - Dispatch takes the fence row FOR SHARE in transaction B. A new grant takes it FOR SHARE before the consent row, so it cannot interleave with a transition.
   - `status()` reads the control row (and its lock) before the journal.
-  - Transitions take it FOR UPDATE.
-  - Restrictions never wait on it. After a journal failure they only use a NOWAIT savepoint.
+  - Transitions and bound rotation cleanup take it FOR UPDATE.
+  - Account restrictions use a NOWAIT savepoint for a local close after a journal failure.
 
 ## 4. Reporting views (Istanbul buckets, default 28 days, capped at the live window)
 
@@ -100,7 +101,7 @@ Under Settings-only Model C, accounts usually opt in after onboarding, so the on
 3. **Retention (FD-5):**
    - Inventory the copies and read back their expiry.
    - Bind `settings.BACKUP_EXPIRY` (≤ 27 d with the 63 d live window).
-   - Configure the Model C subject rotation at 60 d. Capture is refused above `settings.C_SUBJECT_CEILING` (60 d), and the 63 d live window follows from it.
+   - Configure the Model C subject rotation at 60 d. Capture is refused when the rotation is absent or above 60 d. First-party cleanup and the report age fence still enforce the 60 d subject and 63 d live ceilings.
    - Bind the `ADMIN_AUDIT_RETENTION` bound (≤ 90 d all copies).
    - Assign the cleanup schedule and alarm owners.
 4. **Mobile consent sheet.** Build the explicit permission sheet and the withdrawn/regranted/conflict states from the final text (`ANALYTICS_ARB_FINAL.json` "new" keys). Draft #243 carries only the replaced Settings strings.

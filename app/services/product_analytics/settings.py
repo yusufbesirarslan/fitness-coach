@@ -207,6 +207,11 @@ def _backup_expiry():
 C_SUBJECT_CEILING = timedelta(days=60)
 
 
+def c_subject_age(policy):
+    """First-party deletion bound even when the collection policy is invalid."""
+    return min(policy.subject_max_age or C_SUBJECT_CEILING, C_SUBJECT_CEILING)
+
+
 def first_party_bounded(policy):
     """True only if Model C raw retention in the first-party store, INCLUDING
     backup copies, provably fits the 90-day ceiling:
@@ -257,14 +262,10 @@ def event_age_limits(policy):
 
     * Model L: the EFFECTIVE Model L subject ceiling (60 d frozen, or an
       accepted longitudinal subject age) + 1 d + 2 d.
-    * Model C: the configured rotation + 1 d + 2 d, never above the existing
-      90-day raw ceiling; the 90-day ceiling when no rotation is configured.
+    * Model C: capped first-party rotation + 1 d + 2 d (at most 63 days).
     """
     l_age = l_subject_ceiling() + CLIENT_BACKDATE + LOCAL_CLEANUP_MARGIN
-    c_age = RAW_RETENTION_CEILING
-    if policy.subject_max_age is not None:
-        c_age = min(policy.subject_max_age + CLIENT_BACKDATE + LOCAL_CLEANUP_MARGIN,
-                    RAW_RETENTION_CEILING)
+    c_age = c_subject_age(policy) + CLIENT_BACKDATE + LOCAL_CLEANUP_MARGIN
     return {"l": l_age, "c": c_age}
 
 
@@ -291,6 +292,6 @@ def admin_audit_retention():
 
 def report_window_days(policy):
     """Largest report window: the live Model C event window (rotation + backdate
-    + cleanup margin, never above the 90-day ceiling), in whole days."""
+    + cleanup margin, at most 63 days), in whole days."""
     limit = event_age_limits(policy)["c"]
     return min(REPORT_MAX_DAYS, -(-limit // timedelta(days=1)))

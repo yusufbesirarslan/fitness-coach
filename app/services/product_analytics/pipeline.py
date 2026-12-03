@@ -190,7 +190,5 @@ def _log(stats):
         current_app.logger.error("product_analytics event=vendor_erasure_owed count=%d",
                                  stats["vendor_erasure_owed"])
     if stats.get("capture") == "halted_retention_unbounded":
-        # Also stops rotation of already-sent subjects if the rotation key was
-        # removed or made invalid: an operator must see it (review P3-1).
         current_app.logger.error("product_analytics event=capture_halted reason=retention_unbounded")
     return stats

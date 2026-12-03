@@ -733,6 +733,49 @@ def test_review_p2_1_same_second_grant_and_rotation_never_hide_a_lost_withdrawal
     assert _consent(early.id).status == "granted"
 
 
+def test_rotation_requires_replay_after_restoring_the_pre_retirement_state(reporter, make_user):
+    user_id = make_user("rotation-restore").id
+    issued = datetime.utcnow() - timedelta(days=61)
+    consent.grant(user_id, NOTICE_VERSION, now=issued)
+    emit.emit_authoritative(user_id, REPLY, "turn:retiring", {})
+    now = _later()
+    dispatch.dispatch_once(store.FirstPartySink(), now=now)
+    assert len(_events()) == 1
+    original = _consent(user_id)
+    subject, grant = original.subject, original.grant_id
+    tables = (ProductAnalyticsEvent, ProductAnalyticsOutbox, ProductAnalyticsErasure,
+              ProductAnalyticsConsent, ProductAnalyticsPreference, ProductAnalyticsFence)
+    snapshot = _snapshot(tables)
+
+    assert retention.cleanup(POLICY, now=now)["subjects_rotated"] == 1
+    assert _events() == []
+    _restore(snapshot)
+    assert fence.status() == "restrictions_pending"
+    with pytest.raises(reporting.ReportingRefused, match="fence_restrictions_pending"):
+        reporting.report("journeys_list", POLICY)
+    emit.emit_authoritative(user_id, REPLY, "turn:blocked", {})
+    assert _outbox() == []
+
+    assert fence.advance(now=now)["rotations_applied"] == 1
+    current = _consent(user_id)
+    assert (current.status, current.grant_id) == ("granted", grant)
+    assert current.subject != subject and current.subject_issued_at == now
+    assert _events() == []
+    assert ProductAnalyticsErasure.query.filter_by(subject=subject, reason="rotated").count() == 1
+    assert fence.advance(now=now)["advanced"] is False
+    assert fence.status() == fence.OPEN
+
+    _restore(snapshot)
+    assert fence.status() == "epoch_mismatch"
+    assert fence.advance(now=now)["advanced"] is False
+    with pytest.raises(reporting.ReportingRefused, match="fence_epoch_mismatch"):
+        reporting.report("journeys_list", POLICY)
+    reporter.config[FLAG] = False
+    receipt = fence.reconcile(confirm="restored-database", now=now)
+    assert receipt["residual"] == {"events": 0, "outbox": 0, "granted": 0}
+    assert fence.status() == fence.CLOSED
+
+
 def test_review_p2_2_the_journal_grows_with_decisions_not_time(opened, journal):
     before = len(_journal_lines(journal))
     for index in range(5):
@@ -759,6 +802,22 @@ def test_review_p2_2_the_verified_prefix_is_reused_but_tampering_is_caught(opene
     with open(journal, "a", encoding="utf-8") as handle:
         handle.write('{"torn": ')
     assert fence.status() == "authority_unavailable"
+
+
+def test_the_warm_journal_prefix_is_fully_reverified_at_the_deadline(opened, journal):
+    tick = 0
+    fence._VERIFIED.pop(journal, None)
+    authority = fence.FileAuthority(journal, clock=lambda: tick)
+    original = authority.read()
+    path = Path(journal)
+    data = path.read_bytes()
+    edited = data.replace(b'"epoch":1,', b'"epoch":9,', 1)
+    assert edited != data and len(edited) == len(data)
+    path.write_bytes(edited)
+    assert authority.read() == original
+    tick = fence.FULL_VERIFY_SECONDS
+    with pytest.raises(fence.AuthorityUnavailable, match="journal_chain_broken"):
+        authority.read()
 
 
 def test_review_p2_3_close_with_an_unwritable_journal_still_closes_here(opened, monkeypatch):
@@ -789,6 +848,19 @@ def test_review_p3_1_a_rotation_above_60_days_halts_capture(monkeypatch):
         {settings.SUBJECT_MAX_AGE: "60"})) is True
     assert settings.first_party_bounded(settings.retention_policy(
         {settings.SUBJECT_MAX_AGE: "80"})) is False            # 80 + 3 + 7 <= 90, but > 60
+
+
+@pytest.mark.parametrize("config", [{}, {settings.SUBJECT_MAX_AGE: "80"}])
+def test_invalid_collection_policy_does_not_extend_live_retention(opened, make_user, config):
+    policy = settings.retention_policy(config)
+    now = datetime.utcnow()
+    user = make_user("rotation-cap")
+    consent.grant(user.id, NOTICE_VERSION, now=now - timedelta(days=61))
+    subject = _consent(user.id).subject
+    assert not settings.first_party_bounded(policy)
+    assert settings.event_age_limits(policy)["c"] == timedelta(days=63)
+    assert retention.cleanup(policy, now=now)["subjects_rotated"] == 1
+    assert _consent(user.id).subject != subject
 
 
 # ── 7. retention gates ───────────────────────────────────────────────────────
@@ -990,6 +1062,25 @@ def test_a_fence_closing_between_read_and_output_discards_the_result(reporter, m
     with pytest.raises(reporting.ReportingRefused, match="fence_closed_before_output"):
         reporting.report("overview", POLICY)
     assert [action for _l, action, _s in _audit()] == ["session_start", "overview"]
+
+
+def test_a_report_cannot_cross_a_completed_rotation_epoch(reporter, make_user, monkeypatch):
+    _populate(make_user, 1)
+    row = ProductAnalyticsConsent.query.one()
+    row.subject_issued_at = datetime.utcnow() - timedelta(days=61)
+    db.session.commit()
+    run = queries.run
+
+    def run_then_rotate(*args, **kwargs):
+        result = run(*args, **kwargs)
+        assert retention.cleanup(POLICY)["subjects_rotated"] == 1
+        assert fence.advance()["advanced"] is True
+        assert fence.status() == fence.OPEN
+        return result
+
+    monkeypatch.setattr(queries, "run", run_then_rotate)
+    with pytest.raises(reporting.ReportingRefused, match="fence_closed_before_output"):
+        reporting.report("journeys_list", POLICY)
 
 
 def test_a_session_expiring_before_output_discards_the_result(reporter, make_user):

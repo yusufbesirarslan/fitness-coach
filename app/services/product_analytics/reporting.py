@@ -100,11 +100,12 @@ def _authorize(context):
 
 
 def _gates():
-    state = fence.status()
-    if state != fence.OPEN:
-        raise ReportingRefused(f"fence_{state}"[:40])
+    epoch = fence.status(with_open_epoch=True)
+    if isinstance(epoch, str):
+        raise ReportingRefused(f"fence_{epoch}"[:40])
     if settings.admin_audit_retention() is None:
         raise ReportingRefused("audit_retention_unbound")
+    return epoch
 
 
 def _audit(context, action, now, *, subject=None, range_days=None):
@@ -139,7 +140,7 @@ def report(view, policy, *, first_day=None, last_day=None, handle=None, after=No
             raise ReportingRefused("cursor_invalid")
         context = _context(now)
         _authorize(context)
-        _gates()
+        epoch = _gates()
         try:
             win = queries.window(policy, now, first_day=first_day, last_day=last_day)
             subject = queries.resolve_handle(handle, win) if view == "journey_view" else None
@@ -155,7 +156,7 @@ def report(view, policy, *, first_day=None, last_day=None, handle=None, after=No
             raise ReportingRefused(str(refused)) from None
         # Immediately before output: fence and session must still hold.
         recheck = clock()
-        if fence.status() != fence.OPEN:
+        if fence.status(with_open_epoch=True) != epoch:
             raise ReportingRefused("fence_closed_before_output")
         if not context.issued_at <= recheck < context.expires_at:
             raise ReportingRefused("session_expired_before_output")
@@ -163,6 +164,8 @@ def report(view, policy, *, first_day=None, last_day=None, handle=None, after=No
             _audit(context, "session_end", recheck)
         except ReportingRefused:
             pass      # the view itself was audited before the read
+        if fence.status(with_open_epoch=True) != epoch:
+            raise ReportingRefused("fence_closed_before_output")
         _log(view, "served", "ok")
         return result
     except ReportingRefused as refused:

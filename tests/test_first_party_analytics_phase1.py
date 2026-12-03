@@ -621,13 +621,13 @@ def test_event_age_backstop_deletes_only_rows_past_their_model_limit(app):
     now = datetime.utcnow()
     for age in (62, 64):
         _stored(f"l-{age}", "l", timedelta(days=age), now)
-    for age in (89, 91):
+    for age in (62, 64):
         _stored(f"c-{age}", "c", timedelta(days=age), now)
     db.session.commit()
     limits = settings.event_age_limits(settings.retention_policy({}))
-    assert limits == {"l": timedelta(days=63), "c": timedelta(days=90)}
+    assert limits == {"l": timedelta(days=63), "c": timedelta(days=63)}
     assert store.expire_events(now, limits, batch=1) == 2       # multi-batch loop
-    assert {e.subject for e in _events()} == {"l-62", "c-89"}
+    assert {e.subject for e in _events()} == {"l-62", "c-62"}
     assert settings.event_age_limits(CONFIG and settings.retention_policy(CONFIG))["c"] == \
         timedelta(days=63)
 
