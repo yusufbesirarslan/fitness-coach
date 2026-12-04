@@ -30,7 +30,8 @@ RETENTION = "f14209ba73c6"  # retention + PD6 allowance, composed after analytic
 MODEL_L = "47742cf2ff11"  # Model L owner objection/notice state
 L_SUBJECT = "c4f8a2d61e93"  # Model L subject lifecycle (final authority binding S2)
 FIRST_PARTY = "d879a3276c53"  # first-party analytics event store (#547 c7284587020)
-HEAD = "7c22e53a6fbc"  # analytics restore fence (#547 c7351386168)
+FENCE = "7c22e53a6fbc"  # analytics restore fence (#547 c7351386168)
+HEAD = "61e59cfd56b0"  # in-app support message store (Support MVP)
 OPT_IN = {rr.RECONCILE_ENV: RETIRED}
 
 
@@ -38,7 +39,8 @@ def test_graph_retires_c1a9_and_relands_c1_after_private_exercises():
     graph = {item.revision for item in SCRIPT.walk_revisions()}
     assert RETIRED not in graph
     assert SCRIPT.get_heads() == [HEAD]
-    assert SCRIPT.get_revision(HEAD).down_revision == FIRST_PARTY
+    assert SCRIPT.get_revision(HEAD).down_revision == FENCE
+    assert SCRIPT.get_revision(FENCE).down_revision == FIRST_PARTY
     assert SCRIPT.get_revision(FIRST_PARTY).down_revision == L_SUBJECT
     assert SCRIPT.get_revision(L_SUBJECT).down_revision == MODEL_L
     assert SCRIPT.get_revision(MODEL_L).down_revision == RETENTION
@@ -186,7 +188,8 @@ def test_confirm_admits_only_a_complete_upgrade_to_head(conn):
     rr.confirm(conn, SCRIPT, reconciled,
                [_Step(["e5b27aa4101c"]), _Step([SUCCESSOR]), _Step([G4]),
                 _Step([PD1]), _Step([PD2]), _Step([PD5]), _Step([PD6]), _Step([ANALYTICS]), _Step([RETENTION]),
-                _Step([MODEL_L]), _Step([L_SUBJECT]), _Step([FIRST_PARTY]), _Step([HEAD])])
+                _Step([MODEL_L]), _Step([L_SUBJECT]), _Step([FIRST_PARTY]), _Step([FENCE]),
+                _Step([HEAD])])
 
 
 @pytest.mark.parametrize("steps, at", [

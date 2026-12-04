@@ -19,6 +19,7 @@ retired, see app/retired_revisions.py):
         -> c4f8a2d61e93 (Model L subject lifecycle)
         -> d879a3276c53 (first-party analytics event store)
         -> 7c22e53a6fbc (analytics restore fence control record)
+        -> 61e59cfd56b0 (in-app support message store)
 
 Each migration has its own isolated test on synthetic tables. This module is
 the CHAIN qualification on a database built only by the real Alembic history:
@@ -87,7 +88,7 @@ R6_CHAIN = ("d8f1a3c5e7b9", "f01c0a1e0001", "e1a5f0c3d2b4", "f01e2a5e0002")
 CHAIN = R6_CHAIN + ("f01a4e000003", "ad17de1e0001", "e5b27aa4101c", "19cb998acd2f",
                     "5cc5aa7e47ba", "a7d3c9e1f2b4", "b7d2e9f4a1c3", "c8e1f3a5b702", "e6a4b91d702c",
                     "6e25ecb68c09", "f14209ba73c6", "47742cf2ff11", "c4f8a2d61e93", "d879a3276c53",
-                    "7c22e53a6fbc")
+                    "7c22e53a6fbc", "61e59cfd56b0")
 HEAD = CHAIN[-1]
 FLOOR_REVISION = "e" * 40
 PREV_SHA = "a" * 40
@@ -105,7 +106,7 @@ NEW_TABLES = ("health_consent_state", "health_consent_event", "meal_log_retained
               "product_analytics_consent", "product_analytics_outbox",
               "product_analytics_erasure",
               "workout_schedule_coverage", "weekly_review_admission",
-              "product_analytics_preference")
+              "product_analytics_preference", "support_message")
 PROVIDER_COLUMNS = {"meal_log": ("provider_items", "provider_acquired_at", "provider_expired_at"),
                     "custom_meal_item": ("provider_acquired_at", "provider_expired_at")}
 

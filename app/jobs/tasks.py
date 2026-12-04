@@ -159,7 +159,8 @@ def run_daily_maintenance(now_iso):
     def _body():
         from app.extensions import db
         from app.services import (
-            deletion_audit, health_erasure, mobile_auth, notifications, session_store)
+            deletion_audit, health_erasure, mobile_auth, notifications, session_store,
+            support_inbox)
 
         results = {}
         for name, operation in (
@@ -171,6 +172,8 @@ def run_daily_maintenance(now_iso):
             ("health_erasure", health_erasure.run_pending),
             # Destruction records past their three-year (or extended) retention.
             ("deletion_audit", deletion_audit.purge_expired),
+            # In-app support messages 365 days after their last activity.
+            ("support_retention", lambda: support_inbox.purge_expired(now)),
         ):
             try:
                 results[name] = operation()

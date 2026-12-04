@@ -25,6 +25,9 @@ SAFE_ENDPOINTS = frozenset({
     # never be blocked by another consent.
     "mobile_api.analytics_preference_read", "mobile_api.analytics_preference_objection",
     "mobile_api.analytics_preference_notice",
+    # Support MVP: asking for help is never blocked by a missing health or
+    # analytics consent (flag OFF answers 404 before auth).
+    "mobile_api.support_message_create",
 })
 
 _TRAINING_START_ENDPOINTS = frozenset({
