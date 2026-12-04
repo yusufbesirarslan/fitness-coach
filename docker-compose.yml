@@ -61,6 +61,13 @@ services:
     mem_limit: ${WORKER_MEM_LIMIT:-512m}
     env_file:
       - .env
+    # Analytics external authority journal (FD-12 D-1, B10): the host's LUKS2
+    # filesystem, mounted by deploy/host/axisai-analytics-journal.service before
+    # docker starts. Unmounted, the host directory is root 0000, so the app
+    # cannot write a journal to the unencrypted root volume (fails closed).
+    # Recreate the worker only after B10, or the bind captures the bare directory.
+    volumes:
+      - /var/lib/axisai/analytics-authority:/var/lib/axisai/analytics-authority
     # web/redis ile aynı gerekçe: sınırsız log = dolu disk = tüm servisler düşer.
     # labels: web ile aynı — worker satırları da /axisai/app'e servis adıyla gider.
     logging:

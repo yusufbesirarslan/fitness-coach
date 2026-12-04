@@ -173,10 +173,20 @@ def test_the_candidate_notice_version_fits_every_column_that_stores_it():
 
 
 def test_every_effective_constant_is_unbound_in_this_source(app):
-    assert fence.EXTERNAL_AUTHORITY_PATH is None and fence.APPROVED_NOTICE is None
+    """Only the two approved policy values are bound (operational binding
+    overlay, FD-12 packet a0e4c24c §5); every effective binding stays unset, so
+    the fence is closed everywhere."""
+    assert fence.EXTERNAL_AUTHORITY_PATH is None
+    assert fence.APPROVED_NOTICE == {
+        "version": "analytics-first-party-optin-v2",
+        "digest": "612d54136f4744f642fc1da45b5b60ed2115ca30c1e332bb57a7225c9e449d14",
+        "evidence_ref": "#547 c7404592187"}
+    assert fence.notice_digest() == fence.APPROVED_NOTICE["digest"]
     assert reporting.ACCESS_PLANE is None and reporting.AUTHORIZED_PRINCIPALS == frozenset()
     assert queries.REPORT_DATABASE_ROLE is None
-    assert settings.ADMIN_AUDIT_RETENTION is None and settings.BACKUP_EXPIRY is None
+    assert settings.ADMIN_AUDIT_RETENTION == timedelta(days=59)
+    assert settings.admin_audit_retention() == timedelta(days=59)
+    assert settings.BACKUP_EXPIRY is None
     assert settings.DESTINATION == settings.FIRST_PARTY and longitudinal.ACCEPTED is None
     assert L.MODEL_L_AVAILABLE is False and app.config.get(FLAG) is not True
     assert fence.status() == "authority_unbound" and fence.authority() is None
@@ -243,7 +253,7 @@ def test_the_cli_refuses_reports_and_reopening_with_nothing_bound(app):
     assert result.exit_code == 2 and json.loads(result.output) == {
         "refused": "access_plane_unbound"}
     result = runner.invoke(args=["product-analytics-fence", "open", "--evidence-ref", "x"])
-    assert result.exit_code == 2 and json.loads(result.output) == {"refused": "notice_unapproved"}
+    assert result.exit_code == 2 and json.loads(result.output) == {"refused": "retention_unbounded"}
     result = runner.invoke(args=["product-analytics-fence", "status"])
     assert result.exit_code == 0
     assert json.loads(result.output)["status"] == "authority_unbound"
@@ -364,6 +374,7 @@ def test_reconcile_refuses_when_history_is_not_empty(app, journal, make_user, mo
 
 def test_open_is_refused_without_an_approved_notice(app, journal, monkeypatch):
     monkeypatch.setattr(settings, "BACKUP_EXPIRY", SYNTHETIC_BACKUP)
+    monkeypatch.setattr(fence, "APPROVED_NOTICE", None)
     fence.reconcile(confirm="restored-database")
     with pytest.raises(fence.FenceRefused, match="notice_unapproved"):
         fence.open_target(evidence_ref="go", policy=POLICY)

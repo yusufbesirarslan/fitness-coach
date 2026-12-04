@@ -22,6 +22,14 @@ Unknown routes (counted, never guessed): shared/public snapshots of bound
 instances, snapshot exports, cross-region automated-backup replication, AWS
 Backup recovery points, unclassified manual snapshots after the epoch. Any
 unknown route makes the controller refuse evidence (fail closed).
+
+AWS Backup lists every native RDS snapshot as a recovery point of its
+instance (F-PA04-1, Part A 12-04: 15 + 5 points, all native, vault null). A
+point is that SAME native snapshot only by exact identity and provenance
+(``_native_point``); a null vault alone proves nothing. Anything else, and
+any ``awsbackup`` snapshot type, is an unknown route. Snapshots are listed
+before recovery points, so a snapshot created in between is unknown (fail
+closed). Read-only calls stay within the lifecycle role's InventoryRead.
 """
 import argparse
 import json
@@ -66,6 +74,25 @@ def _content_time(snap):
     return snap.get("OriginalSnapshotCreateTime") or snap.get("SnapshotCreateTime")
 
 
+#: Provenance fields that only AWS Backup-created (or composite/child) points carry.
+_BACKUP_PROVENANCE = ("BackupVaultName", "CreatedBy", "ParentRecoveryPointArn",
+                      "CompositeMemberIdentifier")
+
+
+def _native_point(point, native_arns):
+    """True only for the exact native snapshot of THIS instance (F-PA04-1).
+
+    ``native_arns`` maps the ``DBSnapshotArn`` of every manual or automated
+    snapshot that ``describe_db_snapshots`` returned for the same instance in
+    this account and region (protected ones included) to its identifier.
+    """
+    arn = point.get("RecoveryPointArn")
+    ident = native_arns.get(arn) if isinstance(arn, str) else None
+    if ident is None or ident.startswith("awsbackup:"):
+        return False
+    return not any(point.get(field) for field in _BACKUP_PROVENANCE)
+
+
 def inventory(rds, backup, *, epoch, now, other_regions=()):
     routes, unknown, eligible, overdue, protected_seen = [], [], [], [], set()
     for instance in INSTANCES:
@@ -87,11 +114,15 @@ def inventory(rds, backup, *, epoch, now, other_regions=()):
             if window.get("EarliestTime"):
                 routes.append({"kind": "automated_pitr", "id": instance,
                                "content_at": _z(window["EarliestTime"])})
+        native_arns = {}
         for kind, api_type in (("automated_snapshot", "automated"), ("manual_snapshot", "manual")):
             for snap in _pages(rds, "describe_db_snapshots", "DBSnapshots",
                                DBInstanceIdentifier=instance, SnapshotType=api_type):
                 ident = snap["DBSnapshotIdentifier"]
                 created = _content_time(snap)
+                if (snap.get("DBSnapshotArn") == f"arn:aws:rds:{REGION}:{ACCOUNT}:snapshot:{ident}"
+                        and snap.get("DBInstanceIdentifier") == instance):
+                    native_arns[snap["DBSnapshotArn"]] = ident
                 if ident in PROTECTED:
                     protected_seen.add(ident)
                     continue
@@ -116,10 +147,14 @@ def inventory(rds, backup, *, epoch, now, other_regions=()):
         for shared in _pages(rds, "describe_db_snapshots", "DBSnapshots",
                              DBInstanceIdentifier=instance, SnapshotType="public"):
             unknown.append(f"public:{shared['DBSnapshotIdentifier']}")
+        for made in _pages(rds, "describe_db_snapshots", "DBSnapshots",
+                           DBInstanceIdentifier=instance, SnapshotType="awsbackup"):
+            unknown.append(f"awsbackup_snapshot:{made['DBSnapshotIdentifier']}")
         if backup is not None:
             for point in _pages(backup, "list_recovery_points_by_resource", "RecoveryPoints",
                                 ResourceArn=arn):
-                unknown.append(f"aws_backup:{point.get('RecoveryPointArn', '?')[-12:]}")
+                if not _native_point(point, native_arns):
+                    unknown.append(f"aws_backup:{str(point.get('RecoveryPointArn', '?'))[-12:]}")
     # Any export started at or after the epoch is an unknown route, whatever
     # its source is called (its source snapshot may already be gone).
     for task in _pages(rds, "describe_export_tasks", "ExportTasks"):

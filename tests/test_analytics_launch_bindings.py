@@ -354,7 +354,7 @@ def test_another_role_session_or_an_expired_proof_is_refused():
 
 def test_the_switch_is_off_and_binds_nothing(app):
     assert launch.LAUNCH_BINDINGS_ENABLED is False
-    assert launch.JOURNAL_PATH is None and launch.CAPTURE_EPOCH is None
+    assert launch.CAPTURE_EPOCH is None and launch.LIVE_TARGET_REF is None
     assert launch.apply(app) is False
     assert fence.HEAD_STORE is None and fence.CUSTODY_CONTROLLER is None
     assert reporting.ACCESS_PLANE is None
@@ -363,7 +363,7 @@ def test_the_switch_is_off_and_binds_nothing(app):
 def test_an_incomplete_switch_binds_nothing_and_says_what_is_missing(app, monkeypatch, caplog):
     monkeypatch.setattr(launch, "LAUNCH_BINDINGS_ENABLED", True)
     assert launch.apply(app) is False
-    assert "missing=CAPTURE_EPOCH,EVIDENCE_BUCKET,JOURNAL_PATH,LIVE_TARGET_REF" in caplog.text
+    assert "missing=CAPTURE_EPOCH,LIVE_TARGET_REF" in caplog.text
     assert fence.HEAD_STORE is None
 
 
@@ -385,8 +385,7 @@ def test_a_complete_switch_binds_the_adapters_but_not_the_policy_values(app, mon
     assert isinstance(fence.HEAD_STORE, DynamoHeadStore)
     assert reporting.AUTHORIZED_PRINCIPALS == frozenset({"yusuf"})
     assert queries.REPORT_DATABASE_ROLE == "axisai_analytics_reader"
-    assert fence.APPROVED_NOTICE is None and settings.BACKUP_EXPIRY is None
-    assert settings.ADMIN_AUDIT_RETENTION is None
+    assert settings.BACKUP_EXPIRY is None              # bound only after C5/C6 + lifecycle
     assert isinstance(evidence.SINK, evidence.S3EvidenceSink) and len(pipeline.PASS_HOOKS) == 1
 
 
@@ -601,3 +600,13 @@ def test_more_receipts_than_any_page_in_one_second_are_all_exported(app):
     db.session.commit()
     assert evidence.export_once(sink, now)["records"] == 40
     assert evidence.export_once(sink, now, force=True)["records"] == 0
+
+
+def test_the_operational_overlay_binds_only_the_fd12_values():
+    """FD-12 packet a0e4c24c §5 item 2: the journal path and evidence bucket are
+    bound; the switch, the capture epoch and the live target stay unset."""
+    assert launch.JOURNAL_PATH == "/var/lib/axisai/analytics-authority/journal.jsonl"
+    assert launch.EVIDENCE_BUCKET == "fitx-user-bucket-2026"
+    assert launch.LAUNCH_BINDINGS_ENABLED is False
+    assert launch.CAPTURE_EPOCH is None and launch.LIVE_TARGET_REF is None
+    assert launch.missing() == ["CAPTURE_EPOCH", "LIVE_TARGET_REF"]

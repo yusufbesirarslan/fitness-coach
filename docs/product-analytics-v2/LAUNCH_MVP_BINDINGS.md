@@ -216,3 +216,21 @@ Each step below is one reviewed source change that carries its evidence referenc
 3. Set `settings.ADMIN_AUDIT_RETENTION = timedelta(days=59)` (FD-7, under the 60-day live ceiling).
 4. Set `fence.APPROVED_NOTICE` to `analytics-first-party-optin-v2` and its approved canonical digest.
 5. Then reconcile, open the fence and set the flag, each under its own GO.
+
+### 7a. Operational binding overlay (bound in this source, 4 Dec 2026)
+
+FD-12 packet `a0e4c24c` §5, after FD-12 Phase 1 closed (#547 c7413339660). Capture stays OFF and the fence stays closed: `LAUNCH_BINDINGS_ENABLED`, `CAPTURE_EPOCH` and `LIVE_TARGET_REF` are unset, so `launch.apply()` binds nothing.
+
+| Item | Bound value | Evidence |
+|---|---|---|
+| F-PA04-1 | `scripts/analytics_backup_inventory.py` treats a recovery point as native only if its ARN is exactly the `DBSnapshotArn` of a manual or automated snapshot of the same instance in this account and region, the identifier does not start with `awsbackup:`, and it carries no vault, `CreatedBy`, parent or composite member. Everything else, and any `awsbackup` snapshot type, is unknown. All calls stay within the lifecycle role's InventoryRead. | Part A 12-04: 15 + 5 points, all native, vault null |
+| `launch.JOURNAL_PATH` | `/var/lib/axisai/analytics-authority/journal.jsonl` on the LUKS2 filesystem (§5, D-1) | Part A A9 (unencrypted root) → D-1 |
+| `launch.EVIDENCE_BUCKET` | `fitx-user-bucket-2026` | Part A A12 |
+| Host | `deploy/host/axisai-analytics-journal.service` + `axisai-analytics-journal-unlock` (installed in B10) | FD-12 D-1 |
+| Worker mount | read-write bind of `/var/lib/axisai/analytics-authority` in `docker-compose.yml` | §5 |
+| `settings.ADMIN_AUDIT_RETENTION` | 59 days | FD-7 |
+| `fence.APPROVED_NOTICE` | `analytics-first-party-optin-v2`, `612d5413…9d14` | L-3, #547 c7404592187 |
+| `settings.BACKUP_EXPIRY` | **still `None`**. The 14-day candidate is bound only after C5/C6 at this head and the first lifecycle run under the activation GO. | — |
+
+**Web slot mount: not in this overlay.** `scripts/web_slot_runtime.py` validates the slot's rendered mounts and its running containers against an exact contract that today allows only the opt-in Apple files. A journal bind in `docker-compose.web-slot.yml` would make every slot start and verify refuse. The web mount needs its own reviewed change before the Phase 4 deploy window: a runtime contract entry and an opt-in switch carried by `deploy_control.py`, like the Apple files. Until then the web process has no journal, so its fence stays closed (fails closed). C5 and C6 do not depend on it.
+

@@ -421,6 +421,11 @@ SSM_MENTION_ALLOWED = STAGING_SSM_LIFECYCLE | frozenset({
     Path("scripts/analytics_backup_inventory.py"),
     Path("tests/test_analytics_backup_inventory.py"),
     Path("docs/product-analytics-v2/LAUNCH_MVP_BINDINGS.md"),
+    # FD-12 D-1 (packet a0e4c24c §5 item 4): the host unlock READS the journal
+    # key (ssm get-parameter, instance role B2 GetParameter only) and pipes it
+    # into cryptsetup. It sends no command and owns no lifecycle.
+    Path("deploy/host/axisai-analytics-journal-unlock"),
+    Path("tests/test_analytics_journal_host.py"),
 })
 
 SSM_LIFECYCLE_OWNERS = frozenset({
