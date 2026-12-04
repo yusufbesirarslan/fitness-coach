@@ -225,3 +225,29 @@ Failure handling, all fail closed:
 A restriction after a same-target copy's watermark, including a subject rotation, keeps it closed (`restrictions_pending`). A worker pass applies pending restrictions before advancing both records. An older epoch requires operator quarantine and reconciliation. A same-target restore with matching records and no pending restriction needs the external pre-restore close in step 1. Verify this restore interlock before binding production authority.
 
 If the journal append fails during an account restriction, any conflicting control-row lock can prevent the NOWAIT local close. The account restriction still commits. Step 2 withdraws every restored Model C grant. Model L stays closed in this source. The journal storage must prevent silent loss of trailing restrictions that have yet to be checkpointed.
+
+### 9b. In-app Support after a restore (Support founder receipt 10, 4 Dec 2026)
+
+Support rows live in the same database, so a restore to T brings back
+messages erased after T. The mailbox (Google Workspace) is not restored with
+RDS. Before reopening, and after step 2 above:
+
+1. **Holds.** `support_legal_hold` copies placed after T are gone and copies
+   released after T are back. The legal owner re-places or releases each one
+   from the matter register (`flask support-inbox hold …` / `release N`).
+2. **Request erasures.** Every request erasure logs `support_inbox
+   event=erased reference=S-…` (reference only). Feed the references logged
+   after T, one per line, to `flask support-inbox reapply-erasures` (stdin).
+   The Support backup bound (14 days, FD-4) is inside the documented 30-day
+   log retention (its live readback is open item 5), so every restorable
+   point has its erasures in the log. If T is older than the log retention,
+   stop and escalate (same rule as section 3).
+3. **Account erasures** are re-applied by section 3 (account-level); that
+   purge erases the restored Support rows and records a new locator.
+4. **Retention.** Run `flask support-inbox purge`, then `status`:
+   `past_deadline` must be 0. Restored rows keep their stored deadline; a
+   communication recorded after T is lost, which can only make a deadline
+   earlier, never later.
+5. **Locators** completed after T are back as open; the next mailbox sweep
+   re-checks them (idempotent). Record the steps with the section 3
+   evidence.

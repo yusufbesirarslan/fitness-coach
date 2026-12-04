@@ -2650,8 +2650,12 @@ class SupportMessage(db.Model):
     the private ``flask support-inbox`` CLI on the existing host session.
     ``key_digest`` is SHA-256 of the client's Idempotency-Key, unique per owner,
     and ``payload_digest`` tells an honest replay (same body) from a conflict.
-    Ordinary retention: purged ``RETENTION_DAYS`` after ``last_activity_at`` by
-    the daily maintenance pass, and with the account (owner FK CASCADE).
+
+    Retention (Support founder receipt 10, 4 Dec 2026): ``retain_until`` is 12
+    calendar months after ``last_substantive_at`` (receipt, or the last
+    substantive communication the founder records). Administrative close,
+    holds and automated work never move it. Erased earlier on request or with
+    the account (``_purge_user``; owner FK CASCADE as the backstop).
     """
     __tablename__ = "support_message"
 
@@ -2667,7 +2671,8 @@ class SupportMessage(db.Model):
     diagnostics = db.Column(db.JSON)
     status = db.Column(db.String(8), nullable=False, default="new")
     created_at = db.Column(db.DateTime, nullable=False)
-    last_activity_at = db.Column(db.DateTime, nullable=False)
+    last_substantive_at = db.Column(db.DateTime, nullable=False)
+    retain_until = db.Column(db.DateTime, nullable=False)
 
     __table_args__ = (
         db.UniqueConstraint("reference", name="uq_support_message_reference"),
@@ -2675,8 +2680,61 @@ class SupportMessage(db.Model):
         db.CheckConstraint("category IN ('suggestion', 'issue', 'complaint', 'help')",
                            name="ck_support_message_category"),
         db.CheckConstraint("locale IN ('tr', 'en')", name="ck_support_message_locale"),
-        db.CheckConstraint("status IN ('new', 'read', 'closed', 'held')", name="ck_support_message_status"),
+        db.CheckConstraint("status IN ('new', 'read', 'closed')", name="ck_support_message_status"),
         db.CheckConstraint("length(message) BETWEEN 1 AND 2000", name="ck_support_message_length"),
+        db.CheckConstraint("retain_until > last_substantive_at",
+                           name="ck_support_message_deadline"),
         db.Index("ix_support_message_owner", "user_id"),
-        db.Index("ix_support_message_activity", "last_activity_at"),
+        db.Index("ix_support_message_deadline", "retain_until"),
+    )
+
+
+class SupportLegalHold(db.Model):
+    """Restricted evidence for ONE documented claim or obligation (receipt 10,
+    "Proportionate hold").
+
+    A copy of only the scoped fields of one support message, with its legal
+    basis, scope, reviewer and release trigger. No owner foreign key: it
+    survives normal account erasure and the message's own retention, and it
+    never blocks either. Read only through ``flask support-inbox hold-show``;
+    deleted at release. ``source_retain_until`` keeps the message's original
+    deadline as evidence that the hold never moved it.
+    """
+    __tablename__ = "support_legal_hold"
+
+    id = db.Column(db.Integer, primary_key=True)
+    reference = db.Column(db.String(10), nullable=False)
+    matter_ref = db.Column(db.String(120), nullable=False)
+    legal_basis = db.Column(db.String(200), nullable=False)
+    reviewer = db.Column(db.String(120), nullable=False)
+    release_trigger = db.Column(db.String(200), nullable=False)
+    scope = db.Column(db.JSON, nullable=False)
+    evidence = db.Column(db.JSON, nullable=False)
+    placed_at = db.Column(db.DateTime, nullable=False)
+    source_retain_until = db.Column(db.DateTime, nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint("reference", "matter_ref", name="uq_support_legal_hold_matter"),
+    )
+
+
+class SupportErasureLocator(db.Model):
+    """Minimal mailbox locator for an earlier erasure (receipt 10, "Earlier
+    erasure"): the erased Support references and a SHA-256 digest of the
+    account email, never the address or any content. It outlives the removed
+    Support rows so the founder can find mailbox copies (incoming, outgoing,
+    Trash, and fallback emails with no Support row) and is deleted when the
+    founder records completion. No owner foreign key.
+    """
+    __tablename__ = "support_erasure_locator"
+
+    id = db.Column(db.Integer, primary_key=True)
+    reason = db.Column(db.String(8), nullable=False)
+    email_digest = db.Column(db.String(64))
+    reference_list = db.Column(db.JSON, nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False)
+
+    __table_args__ = (
+        db.CheckConstraint("reason IN ('request', 'account')", name="ck_support_locator_reason"),
+        db.Index("ix_support_locator_digest", "email_digest"),
     )

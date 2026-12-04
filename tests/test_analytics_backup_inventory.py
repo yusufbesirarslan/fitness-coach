@@ -346,3 +346,96 @@ def test_a_cross_region_aws_backup_copy_is_an_unknown_route():
     _, findings = inv.inventory(FakeRds(_protected()), None, epoch=EPOCH, now=NOW,
                                 other_regions=[("eu-west-1", other)])
     assert findings["unknown"] == ["cross_region_copy:eu-west-1:awsbackup:copyjob-0a1b"]
+
+
+# ── Support coverage (Support founder receipt 10, "Backup dependencies") ──
+
+SUPPORT_EPOCH = datetime(2026, 12, 4)
+
+
+def test_support_bearing_snapshots_before_a_later_analytics_epoch_follow_the_same_bound():
+    """Copies between the Support epoch and a later Analytics epoch hold
+    Support rows, not Analytics ones: deleted after 12 days, a failure after 14,
+    and their unknown routes fail the run outside the Analytics receipt."""
+    late_epoch = datetime(2026, 12, 28, 9, 0)
+    now = late_epoch + timedelta(days=1)
+    rds = FakeRds(_protected() + [
+        _snap(predeploy(11), "database-1-dr", datetime(2026, 12, 3)),         # before both
+        _snap(predeploy(12), "database-1-dr", now - timedelta(days=13)),      # Support-bearing
+        _snap(predeploy(13), "database-1", now - timedelta(days=16)),         # Support, overdue
+        _snap("manual-support-era", "database-1", datetime(2026, 12, 6)),
+        _snap("manual-before-support", "database-1", datetime(2026, 12, 1)),
+    ], exports=[{"TaskStartTime": datetime(2026, 12, 7).replace(tzinfo=UTC),
+                 "ExportTaskIdentifier": "e-support"}])
+    west = FakeRds([_snap("copy-support", "database-1-dr", now - timedelta(days=1),
+                          original=datetime(2026, 12, 8))])
+    receipt, findings = inv.inventory(rds, None, epoch=late_epoch, now=now,
+                                      other_regions=[("eu-west-1", west)],
+                                      support_epoch=SUPPORT_EPOCH)
+    assert findings["eligible"] == [predeploy(12), predeploy(13)]
+    assert findings["overdue"] == [predeploy(13)]
+    assert findings["support_unknown"] == ["cross_region_copy:eu-west-1:copy-support",
+                                           "export:e-support",
+                                           "unclassified_manual:manual-support-era"]
+    assert findings["unknown"] == [] and findings["protected_support_bearing"] == []
+    assert findings["support_epoch"] == "2026-12-04T00:00:00Z"
+    # The Analytics receipt keeps its exact keys and meaning.
+    assert receipt["unknown_routes"] == 0
+    parse_receipt(json.dumps(receipt), account=launch.ACCOUNT, region=launch.REGION,
+                  instances=launch.RDS_INSTANCES, capture_epoch=late_epoch,
+                  protected=launch.PROTECTED_SNAPSHOTS)
+    # Without Support coverage the same copies were invisible to the lifecycle.
+    _, analytics_only = inv.inventory(rds, None, epoch=late_epoch, now=now,
+                                      other_regions=[("eu-west-1", west)])
+    assert analytics_only["eligible"] == [] and "support_unknown" not in analytics_only
+
+
+def test_the_protected_eight_must_predate_the_support_epoch_and_stay_untouched():
+    snaps, points = _evidence_shape()
+    _, findings = inv.inventory(FakeRds(snaps), FakeBackup(points), epoch=EPOCH, now=NOW,
+                                support_epoch=SUPPORT_EPOCH)
+    assert findings["protected_support_bearing"] == [] and findings["protected_missing"] == []
+    assert not set(findings["eligible"]) & set(inv.PROTECTED)
+    late = [_snap(inv.PROTECTED[0], "database-1-dr", datetime(2026, 12, 5))] + _protected()[1:]
+    _, findings = inv.inventory(FakeRds(late), None, epoch=EPOCH, now=NOW,
+                                support_epoch=SUPPORT_EPOCH)
+    assert findings["protected_support_bearing"] == [inv.PROTECTED[0]]
+    assert inv.PROTECTED[0] not in findings["eligible"]
+
+
+def _session(rds):
+    class Session:
+        def client(self, name, region_name=None):
+            if name == "rds" and region_name is not None:
+                return FakeRds([])
+            if name == "sts":
+                return SimpleNamespace(get_caller_identity=lambda: {"Account": inv.ACCOUNT})
+            if name == "rds":
+                return rds
+            if name == "backup":
+                return None
+            if name == "ec2":
+                return SimpleNamespace(describe_regions=lambda: {"Regions": [
+                    {"RegionName": "eu-central-1"}, {"RegionName": "eu-west-1"}]})
+            raise AssertionError(name)
+    return Session()
+
+
+def test_the_cli_covers_support_from_2026_12_04_by_default_and_fails_on_its_findings(capsys):
+    assert inv.SUPPORT_MIN_EPOCH == SUPPORT_EPOCH == inv.MIN_EPOCH
+    rds = FakeRds(_protected() + [_snap("manual-support-era", "database-1",
+                                        datetime(2026, 12, 6))])
+    assert inv.main(["--capture-epoch", EPOCH.isoformat()], session=_session(rds), now=NOW) == 3
+    out = json.loads(capsys.readouterr().out)
+    assert out["findings"]["support_unknown"] == ["unclassified_manual:manual-support-era"]
+    assert out["receipt"]["unknown_routes"] == 0
+    # A later, recorded Support epoch narrows coverage; an earlier one is refused.
+    assert inv.main(["--capture-epoch", EPOCH.isoformat(), "--support-epoch",
+                     "2026-12-07T00:00:00Z"], session=_session(rds), now=NOW) == 0
+    late = [_snap(inv.PROTECTED[0], "database-1-dr", datetime(2026, 12, 5))] + _protected()[1:]
+    assert inv.main(["--capture-epoch", EPOCH.isoformat()],
+                    session=_session(FakeRds(late)), now=NOW) == 3
+    for bad in ("2026-12-03T23:59:59", (NOW + timedelta(days=1)).isoformat()):
+        with pytest.raises(SystemExit):
+            inv.main(["--capture-epoch", EPOCH.isoformat(), "--support-epoch", bad],
+                     session=SimpleNamespace(), now=NOW)

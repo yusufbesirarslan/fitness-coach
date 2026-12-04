@@ -13,7 +13,7 @@ the separately approved FD-12 GO and the ``axisai-prod-snapshot-pruner`` role
 
 Eligible for deletion = ALL of: manual, of a bound instance, identifier
 ``predeploy-<sha40>-<hex32>`` (only the release gate creates these), created
-at or after the capture epoch, age >= 12 days, not protected, status
+at or after the earlier of the capture and Support epochs, age >= 12 days, not protected, status
 ``available``. Anything else is never deleted. A bearing manual snapshot
 older than 14 days after the run is a FAILURE (exit 3): the controller
 then sees a floor beyond policy and the fence closes.
@@ -30,6 +30,18 @@ point is that SAME native snapshot only by exact identity and provenance
 any ``awsbackup`` snapshot type, is an unknown route. Snapshots are listed
 before recovery points, so a snapshot created in between is unknown (fail
 closed). Read-only calls stay within the lifecycle role's InventoryRead.
+
+Support coverage (Support founder receipt 10, "Backup dependencies"): the
+same lifecycle covers Support-bearing copies, from no later than the first
+possible Support write, including copies OUTSIDE (before) a later Analytics
+epoch. ``--support-epoch`` defaults to 2026-12-04: migration 61e59cfd56b0 had
+not run anywhere by then, so no Support row can be older. Eligibility and the
+14-day failure use the earlier of the two epochs. Unknown routes that only
+Support data can be in (content between the Support and Analytics epochs)
+are reported as ``support_unknown`` and fail the run, but stay out of the
+Analytics receipt, whose keys and meaning are unchanged. All eight protected
+snapshots must predate the Support epoch (``protected_support_bearing``
+otherwise) and stay untouched.
 """
 import argparse
 import json
@@ -44,6 +56,9 @@ PARAMETER = "/axisai/analytics/copy-inventory"
 #: No activation can predate this implementation; an earlier (mistyped)
 #: epoch would make existing pre-activation rollback snapshots deletable.
 MIN_EPOCH = datetime(2026, 12, 4)
+#: Migration 61e59cfd56b0 (support_message) had not run anywhere on this
+#: date, so it bounds the first possible Support write from below.
+SUPPORT_MIN_EPOCH = datetime(2026, 12, 4)
 REPAIR_WINDOW = timedelta(days=12)
 EXPIRY_DEADLINE = timedelta(days=14)
 PREDEPLOY = re.compile(r"predeploy-[0-9a-f]{40}-[0-9a-f]{32}")
@@ -93,8 +108,23 @@ def _native_point(point, native_arns):
     return not any(point.get(field) for field in _BACKUP_PROVENANCE)
 
 
-def inventory(rds, backup, *, epoch, now, other_regions=()):
+def _naive(moment):
+    return moment.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def inventory(rds, backup, *, epoch, now, other_regions=(), support_epoch=None):
     routes, unknown, eligible, overdue, protected_seen = [], [], [], [], set()
+    support_unknown, protected_support = [], []
+    bearing = min(epoch, support_epoch) if support_epoch is not None else epoch
+
+    def _unknown(entry, content):
+        """Time-gated unknown route: Analytics (and Support) from the capture
+        epoch, Support only between the two epochs, nothing before both."""
+        if content is None or content >= epoch:
+            unknown.append(entry)
+        elif content >= bearing:
+            support_unknown.append(entry)
+
     for instance in INSTANCES:
         arn = f"arn:aws:rds:{REGION}:{ACCOUNT}:db:{instance}"
         try:
@@ -125,20 +155,23 @@ def inventory(rds, backup, *, epoch, now, other_regions=()):
                     native_arns[snap["DBSnapshotArn"]] = ident
                 if ident in PROTECTED:
                     protected_seen.add(ident)
+                    if (support_epoch is not None and created is not None
+                            and _naive(created) >= support_epoch):
+                        protected_support.append(ident)
                     continue
                 if created is None:
                     unknown.append(f"snapshot_without_time:{ident}")
                     continue
                 routes.append({"kind": kind, "id": ident, "content_at": _z(created)})
-                naive = created.astimezone(timezone.utc).replace(tzinfo=None)
-                if kind == "manual_snapshot" and naive >= epoch:
+                naive = _naive(created)
+                if kind == "manual_snapshot" and naive >= bearing:
                     if not PREDEPLOY.fullmatch(ident):
-                        unknown.append(f"unclassified_manual:{ident}")
+                        _unknown(f"unclassified_manual:{ident}", naive)
                         continue
                     attrs = rds.describe_db_snapshot_attributes(DBSnapshotIdentifier=ident)
                     for attr in attrs["DBSnapshotAttributesResult"]["DBSnapshotAttributes"]:
                         if attr["AttributeName"] == "restore" and attr.get("AttributeValues"):
-                            unknown.append(f"shared:{ident}")
+                            _unknown(f"shared:{ident}", naive)
                     age = now - snap["SnapshotCreateTime"].astimezone(timezone.utc).replace(tzinfo=None)
                     if age >= REPAIR_WINDOW and snap.get("Status") == "available":
                         eligible.append(ident)
@@ -159,8 +192,8 @@ def inventory(rds, backup, *, epoch, now, other_regions=()):
     # its source is called (its source snapshot may already be gone).
     for task in _pages(rds, "describe_export_tasks", "ExportTasks"):
         created = task.get("TaskStartTime")
-        if created is None or created.astimezone(timezone.utc).replace(tzinfo=None) >= epoch:
-            unknown.append(f"export:{task.get('ExportTaskIdentifier', '?')}")
+        _unknown(f"export:{task.get('ExportTaskIdentifier', '?')}",
+                 None if created is None else _naive(created))
     # Cross-region copies of a bound instance: every other region is read,
     # including AWS Backup copies (``awsbackup``) whose source point expired.
     for region, client in other_regions:
@@ -171,17 +204,21 @@ def inventory(rds, backup, *, epoch, now, other_regions=()):
                     if snap["DBSnapshotIdentifier"] in PROTECTED:
                         continue
                     content = _content_time(snap)
-                    if content is None or content.astimezone(timezone.utc).replace(
-                            tzinfo=None) >= epoch:
-                        unknown.append(f"cross_region_copy:{region}:{snap['DBSnapshotIdentifier']}")
+                    _unknown(f"cross_region_copy:{region}:{snap['DBSnapshotIdentifier']}",
+                             None if content is None else _naive(content))
     receipt = {"schema": 1, "observed_at": _z(now.replace(tzinfo=timezone.utc)),
                "capture_epoch": _z(epoch.replace(tzinfo=timezone.utc)),
                "account": ACCOUNT, "region": REGION, "instances": list(INSTANCES),
                "routes": sorted(routes, key=lambda r: (r["content_at"], r["id"])),
                "unknown_routes": len(unknown), "protected_excluded": sorted(PROTECTED)}
-    return receipt, {"unknown": sorted(unknown), "eligible": sorted(eligible),
-                     "overdue": sorted(overdue),
-                     "protected_missing": sorted(set(PROTECTED) - protected_seen)}
+    findings = {"unknown": sorted(unknown), "eligible": sorted(eligible),
+                "overdue": sorted(overdue),
+                "protected_missing": sorted(set(PROTECTED) - protected_seen)}
+    if support_epoch is not None:
+        findings.update({"support_epoch": _z(support_epoch.replace(tzinfo=timezone.utc)),
+                         "support_unknown": sorted(support_unknown),
+                         "protected_support_bearing": sorted(protected_support)})
+    return receipt, findings
 
 
 def apply_deletions(rds, eligible):
@@ -198,6 +235,9 @@ def main(argv=None, *, session=None, now=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--capture-epoch", required=True,
                         help="UTC activation instant, e.g. 2026-12-10T09:00:00")
+    parser.add_argument("--support-epoch", default=SUPPORT_MIN_EPOCH.isoformat(),
+                        help="UTC time production migration 61e59cfd56b0 ran (no later than "
+                             "the first Support write); default 2026-12-04T00:00:00")
     parser.add_argument("--apply", action="store_true", help="delete eligible snapshots")
     parser.add_argument("--publish", action="store_true", help="write the SSM receipt")
     args = parser.parse_args(argv)
@@ -207,6 +247,11 @@ def main(argv=None, *, session=None, now=None):
     now_check = now or datetime.utcnow()
     if not MIN_EPOCH <= epoch <= now_check:
         raise SystemExit("capture epoch outside [2026-12-04, now]: refusing")
+    support_epoch = datetime.fromisoformat(args.support_epoch)
+    if support_epoch.tzinfo is not None:
+        support_epoch = support_epoch.astimezone(timezone.utc).replace(tzinfo=None)
+    if not SUPPORT_MIN_EPOCH <= support_epoch <= now_check:
+        raise SystemExit("support epoch outside [2026-12-04, now]: refusing")
     if session is None:
         import boto3
         session = boto3.session.Session(region_name=REGION)
@@ -219,10 +264,12 @@ def main(argv=None, *, session=None, now=None):
     regions = [r["RegionName"] for r in session.client("ec2").describe_regions()["Regions"]
                if r["RegionName"] != REGION]
     others = [(r, session.client("rds", region_name=r)) for r in regions]
-    receipt, findings = inventory(rds, backup, epoch=epoch, now=now, other_regions=others)
+    receipt, findings = inventory(rds, backup, epoch=epoch, now=now, other_regions=others,
+                                  support_epoch=support_epoch)
     deleted = apply_deletions(rds, findings["eligible"]) if args.apply else []
     if deleted:
-        receipt, findings = inventory(rds, backup, epoch=epoch, now=now, other_regions=others)
+        receipt, findings = inventory(rds, backup, epoch=epoch, now=now, other_regions=others,
+                                  support_epoch=support_epoch)
     if args.publish:
         session.client("ssm").put_parameter(Name=PARAMETER, Value=json.dumps(receipt, sort_keys=True),
                                             Type="String", Overwrite=True, Tier="Standard")
@@ -231,7 +278,8 @@ def main(argv=None, *, session=None, now=None):
                      sort_keys=True, indent=1))
     if findings["protected_missing"]:
         return 4
-    if findings["overdue"] or findings["unknown"]:
+    if (findings["overdue"] or findings["unknown"] or findings["support_unknown"]
+            or findings["protected_support_bearing"]):
         return 3
     return 0
 

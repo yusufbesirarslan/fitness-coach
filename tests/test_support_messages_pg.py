@@ -15,6 +15,7 @@ Synthetic owners only; nothing reaches a provider.
 """
 import os
 import threading
+import time
 
 import pytest
 import sqlalchemy as sa
@@ -161,3 +162,80 @@ def test_the_same_key_of_two_owners_is_two_messages(pg_app, monkeypatch):
     assert [result.replayed for result in results] == [False, False], results
     assert results[0].reference != results[1].reference
     assert len(_rows(pg_app, first)) == 1 and len(_rows(pg_app, second)) == 1
+
+
+def test_concurrent_hold_and_erasure_never_leave_a_half_hold(pg_app, monkeypatch):
+    """Support founder receipt 10: a hold and an earlier erasure of the same
+    account race on the owner's real advisory lock. Whatever wins, the message
+    is erased, the erasure leaves its locator, and the hold either copied its
+    scoped evidence (which survives) or found nothing (and copied nothing)."""
+    from app.extensions import db
+    from app.models import SupportErasureLocator, SupportLegalHold
+    from app.services import support_inbox
+
+    owner = _owner(pg_app, "support_hold_race")
+    real_authority = support_inbox._owner_authority
+    outcomes = []
+    for round_ in range(6):
+        with pg_app.app_context():
+            receipt = support_inbox.submit(owner, f"support:hold-race-{round_:02d}-key",
+                                           support_inbox.parse(BODY))
+            db.session.remove()
+        gate = threading.Barrier(2, timeout=20)
+        # Alternate the winner: the other side reaches the real lock 0.3 s later.
+        late = "hold" if round_ % 2 else "erase"
+
+        def at_the_lock(owner_id):
+            gate.wait()
+            if threading.current_thread().name == late:
+                time.sleep(0.3)
+            return real_authority(owner_id)
+        monkeypatch.setattr(support_inbox, "_owner_authority", at_the_lock)
+        results = {}
+
+        def hold():
+            with pg_app.app_context():
+                try:
+                    results["hold"] = support_inbox.place_hold(
+                        receipt.reference, matter=f"M-{round_}", legal_basis="claim",
+                        reviewer="legal owner", release_trigger="closed", fields=["message"])
+                except Exception as error:
+                    results["hold"] = error
+                finally:
+                    db.session.remove()
+
+        def erase():
+            with pg_app.app_context():
+                try:
+                    results["erase"] = support_inbox.erase_owner(owner)
+                except Exception as error:
+                    results["erase"] = error
+                finally:
+                    db.session.remove()
+
+        threads = [threading.Thread(target=hold, name="hold"),
+                   threading.Thread(target=erase, name="erase")]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(30)
+        assert not any(thread.is_alive() for thread in threads)
+        assert not isinstance(results["erase"], Exception), results
+        assert not isinstance(results["hold"], Exception), results
+        assert results["erase"]["erased"] == [receipt.reference]
+        with pg_app.app_context():
+            held = SupportLegalHold.query.filter_by(reference=receipt.reference).all()
+            if results["hold"] is None:
+                assert held == []
+            else:
+                assert [h.id for h in held] == [results["hold"]]
+                assert held[0].evidence == {"reference": receipt.reference,
+                                            "message": BODY["message"]}
+            assert _rows(pg_app, owner) == []
+            outcomes.append(results["hold"] is not None)
+            db.session.remove()
+    # Hold first (evidence survives the erasure) and erasure first (the late
+    # hold finds nothing) both happened.
+    assert outcomes == [True, False] * 3
+    with pg_app.app_context():
+        assert SupportErasureLocator.query.count() == 6

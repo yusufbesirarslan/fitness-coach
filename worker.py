@@ -37,6 +37,12 @@ WEEKLY_REVIEW_INTERVAL_SECONDS = 15
 # backstop), then first-party capture only while the flag is ON. Enqueued every
 # interval, flag ON or OFF (first-party pivot, #547 c7284587020 F3).
 PRODUCT_ANALYTICS_INTERVAL_SECONDS = 60
+# Daily maintenance without user traffic (Support founder receipt 10: the
+# 12-month Support deadline must not depend on requests). Every hour the
+# worker offers the EXISTING daily pass; the job claims the SAME fleet-wide
+# daily lock the request path uses (app.hooks._purge_throttle_passed), so it
+# still runs at most once a day, whichever trigger comes first.
+DAILY_MAINTENANCE_INTERVAL_SECONDS = 3600
 
 
 def _sample_fatsecret_safely():
@@ -181,6 +187,28 @@ def _product_analytics_tick(last_pass, now):
     return now
 
 
+def _daily_maintenance_tick(last_offer, now):
+    """Enqueue the traffic-independent daily maintenance offer; never raise.
+
+    Same contract as ``_health_erasure_tick``: only an enqueue happens here.
+    A lost or failed offer is retried on the next hourly tick; once the day's
+    lock is taken the offer is a no-op until it expires."""
+    if now - last_offer < DAILY_MAINTENANCE_INTERVAL_SECONDS:
+        return last_offer
+    try:
+        from app.jobs import get_queue
+        from app.jobs.tasks import run_scheduled_daily_maintenance
+        queue = get_queue()
+        if queue is not None:
+            queue.enqueue_call(run_scheduled_daily_maintenance,
+                               timeout=900, ttl=DAILY_MAINTENANCE_INTERVAL_SECONDS,
+                               result_ttl=0, failure_ttl=86400,
+                               description="axisai.daily-maintenance.offer.v1")
+    except Exception as error:
+        _log.warning("daily_maintenance event=offer_failed type=%s", type(error).__name__)
+    return now
+
+
 def _monitoring_tick(sampler, now):
     """R6 M1/M2: publish worker liveness + queue health; never raise.
 
@@ -209,6 +237,7 @@ def _start_heartbeat():
         last_erasure = -float(HEALTH_ERASURE_INTERVAL_SECONDS)
         last_review = -float(WEEKLY_REVIEW_INTERVAL_SECONDS)
         last_analytics = -float(PRODUCT_ANALYTICS_INTERVAL_SECONDS)
+        last_maintenance = -float(DAILY_MAINTENANCE_INTERVAL_SECONDS)
         while not stop.is_set():
             last_proxy_sample = _heartbeat_tick(last_proxy_sample,
                                                 time.monotonic())
@@ -216,6 +245,7 @@ def _start_heartbeat():
             last_erasure = _health_erasure_tick(last_erasure, time.monotonic())
             last_review = _weekly_review_tick(last_review, time.monotonic())
             last_analytics = _product_analytics_tick(last_analytics, time.monotonic())
+            last_maintenance = _daily_maintenance_tick(last_maintenance, time.monotonic())
             _monitoring_tick(sampler, time.monotonic())
             # The M1 sample must keep its 60 s cadence even if the heartbeat
             # TTL is raised: wake at least once per sampling interval.

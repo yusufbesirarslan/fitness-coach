@@ -106,7 +106,8 @@ NEW_TABLES = ("health_consent_state", "health_consent_event", "meal_log_retained
               "product_analytics_consent", "product_analytics_outbox",
               "product_analytics_erasure",
               "workout_schedule_coverage", "weekly_review_admission",
-              "product_analytics_preference", "support_message")
+              "product_analytics_preference", "support_message", "support_legal_hold",
+              "support_erasure_locator")
 PROVIDER_COLUMNS = {"meal_log": ("provider_items", "provider_acquired_at", "provider_expired_at"),
                     "custom_meal_item": ("provider_acquired_at", "provider_expired_at")}
 

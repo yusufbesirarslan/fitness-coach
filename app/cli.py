@@ -160,7 +160,8 @@ def _user_child_models():
         WearableWorkoutLog, FeedItemLike, FeedItemComment, FeedItem,
         FeedHide, FeedReport, Notification,
         UserChallengeProgress, UserBadge,
-        # Support MVP: in-app support messages go with the account.
+        # Support MVP: in-app support messages go with the account (their
+        # mailbox locator is recorded first, in _purge_user).
         SupportMessage,
     )
 
@@ -210,10 +211,14 @@ def _purge_user(user):
     before any delete) an owner with an unreleased legal hold; the caller holds
     the owner row lock, which a hold INSERT's foreign key must also pass.
     """
-    from app.services import health_erasure
+    from app.services import health_erasure, support_inbox
     if health_erasure.active_hold(user.id):
         raise health_erasure.LegalHoldActive()
     counts = {}
+    # Support: the mailbox locator (references + email digest) commits with
+    # this purge or not at all; held Support evidence has no owner key and
+    # survives it. The rows themselves go in the child-model loop below.
+    support_inbox.record_account_erasure(user)
 
     def _deleted(model, rows):
         name = model if isinstance(model, str) else model.__tablename__
@@ -965,12 +970,23 @@ def _support_access(action, reference="-"):
         "support_inbox event=%s reference=%s", action, reference)
 
 
+def _support_time(raw):
+    """Naive UTC from an ISO time (a zone, if given, is converted)."""
+    from datetime import timezone
+    try:
+        moment = datetime.fromisoformat(raw)
+    except ValueError:
+        raise click.UsageError("time must be ISO 8601, e.g. 2027-03-01T14:05:00Z") from None
+    if moment.tzinfo is not None:
+        moment = moment.astimezone(timezone.utc).replace(tzinfo=None)
+    return moment
+
+
 @support_inbox_cmd.command("list")
-@click.option("--status", type=click.Choice(["new", "read", "closed", "held", "all"]),
-              default="new")
+@click.option("--status", type=click.Choice(["new", "read", "closed", "all"]), default="new")
 @click.option("--limit", type=click.IntRange(1, 500), default=50)
 def support_inbox_list_cmd(status, limit):
-    """Content-free listing: reference, category, status, age, length."""
+    """Content-free listing: reference, category, status, age, deadline, length."""
     from app.services import support_inbox
     _support_access("list")
     for row in support_inbox.summaries(None if status == "all" else status, limit):
@@ -992,67 +1008,184 @@ def support_inbox_show_cmd(reference):
 @support_inbox_cmd.command("close")
 @click.argument("reference")
 def support_inbox_close_cmd(reference):
-    """Record the final interaction; the 365-day retention counts from now."""
+    """Administrative close. The 12-month deadline does not move."""
     from app.services import support_inbox
-    try:
-        closed = support_inbox.close(reference)
-    except support_inbox.MessageHeld:
-        raise click.UsageError("message is under a legal hold; release it first")
-    if not closed:
+    if not support_inbox.close(reference):
         raise click.UsageError("no such reference")
     _support_access("close", reference)
     click.echo(json.dumps({"closed": reference}))
 
 
-@support_inbox_cmd.command("delete")
+@support_inbox_cmd.command("communicated")
 @click.argument("reference")
-@click.option("--yes", is_flag=True, required=True, help="Confirm the irreversible delete.")
-def support_inbox_delete_cmd(reference, yes):
-    """Earlier deletion on request (or a mistaken submission)."""
+@click.option("--at", "at", default=None,
+              help="Send/receipt time of the substantive mail (ISO, UTC); default now.")
+def support_inbox_communicated_cmd(reference, at):
+    """Record a substantive communication (a manual reply sent from the support
+    mailbox, or a substantive follow-up). Only its time is stored; the deadline
+    becomes 12 calendar months after it."""
     from app.services import support_inbox
     try:
-        deleted = support_inbox.delete(reference)
-    except support_inbox.MessageHeld:
-        raise click.UsageError("message is under a legal hold; release it first")
-    if not deleted:
+        until = support_inbox.record_communication(
+            reference, at=_support_time(at) if at else None)
+    except support_inbox.InvalidCommunication:
+        raise click.UsageError("time must be after the current anchor and not in the future")
+    if until is None:
+        raise click.UsageError("no such reference")
+    _support_access("communicated", reference)
+    click.echo(json.dumps({"reference": reference,
+                           "retain_until": until.isoformat(timespec="seconds")}))
+
+
+@support_inbox_cmd.command("delete")
+@click.argument("reference")
+@click.option("--yes", is_flag=True, required=True, help="Confirm the irreversible erasure.")
+def support_inbox_delete_cmd(reference, yes):
+    """Earlier erasure of one message (a request or a mistaken submission).
+    Leaves a mailbox locator; held evidence, if any, is reported and kept."""
+    from app.services import support_inbox
+    result = support_inbox.erase(reference)
+    if result is None:
         raise click.UsageError("no such reference")
     _support_access("delete", reference)
-    click.echo(json.dumps({"deleted": reference}))
+    click.echo(json.dumps(result, sort_keys=True))
+
+
+@support_inbox_cmd.command("erase-account")
+@click.option("--user-id", required=True, type=int)
+@click.option("--yes", is_flag=True, required=True, help="Confirm the irreversible erasure.")
+def support_inbox_erase_account_cmd(user_id, yes):
+    """Erase every support message of one account on a granted erasure request
+    (the account itself stays). Always leaves a mailbox locator."""
+    from app.services import support_inbox
+    result = support_inbox.erase_owner(user_id)
+    if result is None:
+        raise click.UsageError("no such account")
+    _support_access("erase_account")
+    click.echo(json.dumps(result, sort_keys=True))
+
+
+@support_inbox_cmd.command("locators")
+def support_inbox_locators_cmd():
+    """Open mailbox erasures: references to search for, reason and age."""
+    from app.services import support_inbox
+    _support_access("locators")
+    for row in support_inbox.locators():
+        click.echo(json.dumps(row, sort_keys=True))
+
+
+@support_inbox_cmd.command("locate")
+@click.option("--email", "emails", multiple=True, required=True,
+              help="A mailbox sender/recipient address to check (repeat for each).")
+def support_inbox_locate_cmd(emails):
+    """Which open locators match these addresses (nothing is stored or logged)."""
+    from app.services import support_inbox
+    _support_access("locate")
+    for row in support_inbox.locate(emails):
+        click.echo(json.dumps(row, sort_keys=True))
+
+
+@support_inbox_cmd.command("locator-done")
+@click.argument("locator_id", type=int)
+@click.option("--yes", is_flag=True, required=True,
+              help="Confirm active copies and Trash were erased in every mailbox.")
+def support_inbox_locator_done_cmd(locator_id, yes):
+    """Record the mailbox sweep for one erasure; the locator is deleted."""
+    from app.services import support_inbox
+    if not support_inbox.complete_locator(locator_id):
+        raise click.UsageError("no such locator")
+    _support_access("locator_done")
+    click.echo(json.dumps({"completed": locator_id}))
 
 
 @support_inbox_cmd.command("hold")
 @click.argument("reference")
-@click.option("--yes", is_flag=True, required=True,
-              help="Confirm a documented legal hold recorded by the legal owner.")
-def support_inbox_hold_cmd(reference, yes):
-    """Exempt one message from retention, close and delete until released."""
+@click.option("--matter", required=True, help="Documented claim/obligation reference.")
+@click.option("--legal-basis", required=True)
+@click.option("--reviewer", required=True)
+@click.option("--release-trigger", required=True)
+@click.option("--field", "fields", multiple=True, required=True,
+              type=click.Choice(["category", "locale", "created_at", "message", "diagnostics",
+                                 "account_id", "reply_to"]),
+              help="Only what the matter needs; repeat for each field.")
+def support_inbox_hold_cmd(reference, matter, legal_basis, reviewer, release_trigger, fields):
+    """Copy only the named fields into restricted evidence for one matter. The
+    message keeps its deadline; the copy survives account erasure."""
     from app.services import support_inbox
-    if not support_inbox.hold(reference):
+    try:
+        hold_id = support_inbox.place_hold(
+            reference, matter=matter, legal_basis=legal_basis, reviewer=reviewer,
+            release_trigger=release_trigger, fields=fields)
+    except support_inbox.InvalidHold:
+        raise click.UsageError("matter, legal basis, reviewer and release trigger are required")
+    except support_inbox.DuplicateHold:
+        raise click.UsageError("evidence for this matter is already held")
+    if hold_id is None:
         raise click.UsageError("no such reference")
     _support_access("hold", reference)
-    click.echo(json.dumps({"held": reference}))
+    click.echo(json.dumps({"hold_id": hold_id, "reference": reference}))
+
+
+@support_inbox_cmd.command("holds")
+def support_inbox_holds_cmd():
+    """Content-free listing of held evidence."""
+    from app.services import support_inbox
+    _support_access("holds")
+    for row in support_inbox.holds():
+        click.echo(json.dumps(row, sort_keys=True))
+
+
+@support_inbox_cmd.command("hold-show")
+@click.argument("hold_id", type=int)
+def support_inbox_hold_show_cmd(hold_id):
+    """Print one held record for the legal owner."""
+    from app.services import support_inbox
+    shown = support_inbox.hold_evidence(hold_id)
+    if shown is None:
+        raise click.UsageError("no such hold")
+    _support_access("hold_show", shown["reference"])
+    click.echo(json.dumps(shown, ensure_ascii=False, indent=2, sort_keys=True))
 
 
 @support_inbox_cmd.command("release")
-@click.argument("reference")
-def support_inbox_release_cmd(reference):
-    """End a legal hold; the message is closed and retention counts from now."""
+@click.argument("hold_id", type=int)
+def support_inbox_release_cmd(hold_id):
+    """End a hold: the evidence copy is deleted now; the message keeps its
+    original deadline."""
     from app.services import support_inbox
-    if not support_inbox.release(reference):
-        raise click.UsageError("no such held reference")
+    reference = support_inbox.release_hold(hold_id)
+    if reference is None:
+        raise click.UsageError("no such hold")
     _support_access("release", reference)
-    click.echo(json.dumps({"released": reference}))
+    click.echo(json.dumps({"released": hold_id, "reference": reference}))
 
 
 @support_inbox_cmd.command("purge")
-@click.option("--keep", "keep", multiple=True,
-              help="Reference under a documented legal hold (repeat for each).")
-def support_inbox_purge_cmd(keep):
-    """Run the retention purge now (the daily maintenance pass also runs it)."""
+def support_inbox_purge_cmd():
+    """Run the retention purge now (the scheduled daily maintenance also runs it)."""
     from app.services import support_inbox
-    removed = support_inbox.purge_expired(keep=keep)
+    removed = support_inbox.purge_expired()
     _support_access("purge")
     click.echo(json.dumps({"purged": removed}))
+
+
+@support_inbox_cmd.command("status")
+def support_inbox_status_cmd():
+    """Content-free schedule health: past-deadline count, next deadline, open locators."""
+    from app.services import support_inbox
+    _support_access("status")
+    click.echo(json.dumps(support_inbox.status(), sort_keys=True))
+
+
+@support_inbox_cmd.command("reapply-erasures")
+def support_inbox_reapply_cmd():
+    """After a restore: read references (one per line, from the event=erased
+    log lines after the restore point) on stdin and erase them again."""
+    from app.services import support_inbox
+    references = [line.strip() for line in click.get_text_stream("stdin") if line.strip()]
+    removed = support_inbox.reapply_erasures(references)
+    _support_access("reapply_erasures")
+    click.echo(json.dumps({"reapplied": removed}))
 
 
 def register_cli(app):
