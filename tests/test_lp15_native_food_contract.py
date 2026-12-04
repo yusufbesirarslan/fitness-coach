@@ -95,10 +95,11 @@ def test_duplicate_name_identity(raw_client, native, upstream):
     user, headers = native
     first = raw_client.get(PREFIX + "/foods/search?q=şiş", headers=headers)
     assert first.status_code == 200
-    assert first.json == {"foods": [
+    assert first.json["foods"] == [
         {"provider": "fatsecret", "food_id": identity,
          "name": "Aynı yemek Çığ Şiş", "brand": "Brand"}
-        for identity in ("1001", "1002")]}
+        for identity in ("1001", "1002")]
+    assert first.json["resolution"]["kind"] == "none"   # PD8 additive member
     user.language = "en"
     db.session.commit()
     refresh = raw_client.get(PREFIX + "/foods/search?q=şiş",
@@ -233,7 +234,8 @@ def test_true_empty_and_not_found(raw_client, native, upstream, monkeypatch, pat
     if code:
         error(response, status, code)
     else:
-        assert response.status_code == 200 and response.json == {"foods": []}
+        assert response.status_code == 200 and response.json["foods"] == []
+        assert response.json["resolution"]["kind"] == "none"   # PD8 additive
 
 
 @pytest.mark.parametrize("path", READS)

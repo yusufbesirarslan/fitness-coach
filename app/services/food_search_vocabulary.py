@@ -1,0 +1,538 @@
+"""Deterministic TR/EN Food Search vocabulary (PD8, #547).
+
+AxisAI-authored linguistic data that maps a *whole* food query to an AxisAI
+food concept. It never translates free text and never builds a provider
+request from user fragments:
+
+* ``resolve(query)`` normalises the whole query (``axisai-fold-1``) and looks
+  it up exactly (plus two collision-validated variant keys: a final plural
+  fold and a token-order key). A hit is an AxisAI concept, choice or regional
+  entry. A miss is ``none`` and the caller keeps the existing Option A path.
+* Only a ``concept`` hit carries a provider search expression, and that
+  expression is the concept's AxisAI-authored ``search_term``. The set of such
+  expressions is finite, fixed by the pinned artifact and screened at build
+  time (``validate``) with the same egress policy as every query.
+* ``suggest(text)`` ranks entries for local autocomplete or an honest
+  "did you mean" hint. Suggestions are never searched without a user tap.
+
+The artifact contains no provider records, identifiers or nutrition values.
+It is loaded once, checked against ``ACTIVE.sha256`` and ``validate``; any
+failure disables the resolver (``available()`` is False) and every query
+takes the unchanged Option A free-text path. Rollback is a one-line change
+of ``ACTIVE`` to an entry of ``RETAINED`` (every retained version is
+validated in CI).
+
+Diagnostics carry the outcome kind only; never the query, its normalised
+form or a concept identifier derived from it.
+"""
+import hashlib
+import json
+import logging
+import re
+import threading
+from collections import namedtuple
+from pathlib import Path
+
+from app.services import fatsecret_egress_policy
+
+log = logging.getLogger(__name__)
+
+SCHEMA = "axisai.food_search_vocabulary"
+SUPPORTED_SCHEMA_VERSIONS = frozenset({1})
+NORMALIZATION = "axisai-fold-1"
+ASSET_DIR = Path(__file__).with_name("food_search_assets")
+
+Pin = namedtuple("Pin", "file sha256")
+ACTIVE = Pin("vocabulary_v1.json",
+             "4046da210b045ad5e41341f13eaebdfc2686ebf82d183487ae6d5e0ec5b14dd3")
+# Valid versions kept in the image for a one-line rollback of ACTIVE. The
+# newest first; tests validate every retained file and its pin.
+RETAINED = (ACTIVE,)
+
+ID_RE = re.compile(r"[a-z]+(?:\.[a-z0-9_]+){1,3}")
+MAX_ID_CHARS = 64
+SEARCH_TERM_RE = re.compile(r"[a-z0-9][a-z0-9 %'-]{1,58}[a-z0-9]")
+KINDS = ("concept", "choice", "regional")
+STATUSES = ("active", "retired")
+MATCHES = ("exact", "similar")
+QUALIFIERS = {
+    "state": {"unspecified", "raw", "dry", "cooked", "boiled", "grilled", "fried",
+              "baked", "roasted", "smoked", "dried", "canned"},
+    "skin": {"skinless", "skin_on"},
+    "fat": {"unspecified", "whole", "reduced", "low", "nonfat", "lean", "regular",
+            "in_water", "in_oil"},
+    "sugar": {"sweetened", "unsweetened"},
+    "preparation": {"breaded"},
+}
+MAX_LABEL_CHARS = 80
+MAX_QUERY_CHARS = fatsecret_egress_policy.MAX_QUERY_CHARS
+
+# Regional Turkish foods that must never be an alias of an "exact" concept
+# (whole-token or whole-phrase match on normalised alias keys).
+PROTECTED_REGIONAL = frozenset({
+    "simit", "borek", "pogaca", "acma", "labne", "kasar", "lor", "tulum", "cecil",
+    "kaymak", "ayran", "sucuk", "pastirma", "doner", "iskender", "kofte", "kebap",
+    "lahmacun", "pide", "bazlama", "gozleme", "manti", "menemen", "cacik", "dolma",
+    "sarma", "ezogelin", "tarhana", "pekmez", "tursu", "leblebi", "kumpir",
+    "kokorec", "salep", "boza", "salgam", "eriste", "biskuvi", "petibor",
+    "kunefe", "kadayif", "asure", "katmer", "yufka", "helva", "karniyarik",
+    "musakka", "beyti", "beyaz peynir", "ezine peyniri", "turk kahvesi",
+})
+
+# ----------------------------------------------------------- normalisation
+_FOLD = {
+    "İ": "i", "I": "i", "ı": "i", "Ç": "c", "ç": "c", "Ğ": "g", "ğ": "g",
+    "Ö": "o", "ö": "o", "Ş": "s", "ş": "s", "Ü": "u", "ü": "u",
+    "Â": "a", "â": "a", "Î": "i", "î": "i", "Û": "u", "û": "u",
+}
+_SEPARATORS = frozenset(" \t -_.,/()&+;:'’‘`\"!?")
+_DROPPED = frozenset("­​‌‍‎‏⁠﻿")
+
+
+def normalize(text):
+    """The ``axisai-fold-1`` key of ``text``, or ``None``.
+
+    Deterministic and dependency-free so the Dart mirror is exact:
+    Turkish-aware fold of the listed letters, ASCII lower-case, combining
+    marks (U+0300–U+036F) and invisible format characters removed, the listed
+    separators collapsed to one space. Any other character makes the text
+    unnormalisable (``None``): it can never match an entry.
+    """
+    if not isinstance(text, str) or len(text) > MAX_QUERY_CHARS:
+        return None
+    out = []
+    for ch in text:
+        if ch in _FOLD:
+            out.append(_FOLD[ch])
+        elif "a" <= ch <= "z" or "0" <= ch <= "9" or ch == "%":
+            out.append(ch)
+        elif "A" <= ch <= "Z":
+            out.append(chr(ord(ch) + 32))
+        elif ch in _SEPARATORS:
+            out.append(" ")
+        elif "̀" <= ch <= "ͯ" or ch in _DROPPED:
+            continue
+        else:
+            return None
+    key = " ".join("".join(out).split())
+    return key or None
+
+
+def plural_fold(key):
+    """Variant key with one final plural suffix removed, or ``None``."""
+    tokens = key.split(" ")
+    last = tokens[-1]
+    if len(last) > 5 and last.endswith(("lar", "ler")):
+        last = last[:-3]
+    elif len(last) > 3 and last.endswith("s") and not last.endswith("ss"):
+        last = last[:-1]
+    else:
+        return None
+    return " ".join(tokens[:-1] + [last])
+
+
+def variant_keys(key):
+    """Derived lookup keys of ``key``: only the final-plural fold.
+
+    Word order is never folded: "milk chocolate" and "chocolate milk" are
+    different foods. Authors list word-order aliases explicitly.
+    """
+    folded = plural_fold(key)
+    return [folded] if folded and folded != key else []
+
+
+def osa_distance(left, right, cap):
+    """Optimal-string-alignment distance, or ``cap + 1`` once it exceeds cap."""
+    if abs(len(left) - len(right)) > cap:
+        return cap + 1
+    previous2 = None
+    previous = list(range(len(right) + 1))
+    for i in range(1, len(left) + 1):
+        current = [i] + [0] * len(right)
+        for j in range(1, len(right) + 1):
+            cost = 0 if left[i - 1] == right[j - 1] else 1
+            current[j] = min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost)
+            if (previous2 is not None and i > 1 and j > 1 and left[i - 1] == right[j - 2]
+                    and left[i - 2] == right[j - 1]):
+                current[j] = min(current[j], previous2[j - 2] + 1)
+        if min(current) > cap:
+            return cap + 1
+        previous2, previous = previous, current
+    return previous[-1] if previous[-1] <= cap else cap + 1
+
+
+# -------------------------------------------------------------- validation
+def _aliases(entry):
+    aliases = entry.get("aliases")
+    if not isinstance(aliases, dict) or set(aliases) != {"tr", "en"}:
+        return None
+    if not all(isinstance(aliases[lang], list) for lang in ("tr", "en")):
+        return None
+    return [(lang, alias) for lang in ("tr", "en") for alias in aliases[lang]]
+
+
+def _label_ok(label):
+    return (isinstance(label, dict) and set(label) == {"tr", "en"} and all(
+        isinstance(label[lang], str) and label[lang].strip() == label[lang]
+        and 0 < len(label[lang]) <= MAX_LABEL_CHARS for lang in ("tr", "en")))
+
+
+def _contains_protected(key):
+    tokens = key.split(" ")
+    padded = " " + key + " "
+    return any((" " + phrase + " ") in padded if " " in phrase else phrase in tokens
+               for phrase in PROTECTED_REGIONAL)
+
+
+def validate(doc, previous=None):
+    """Every integrity error of ``doc`` (empty list when valid).
+
+    ``previous`` (an earlier valid document) adds the backward-compatibility
+    rules: no identifier removed, kind and qualifiers immutable, version
+    strictly increasing, ``exact`` may only become ``similar``.
+    """
+    errors = []
+
+    def err(message):
+        errors.append(message)
+
+    if not isinstance(doc, dict):
+        return ["document is not an object"]
+    if doc.get("schema") != SCHEMA:
+        err("schema")
+    if doc.get("schema_version") not in SUPPORTED_SCHEMA_VERSIONS:
+        err("schema_version unsupported")
+    version = doc.get("vocabulary_version")
+    if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+        err("vocabulary_version")
+        version = 0
+    if doc.get("normalization") != NORMALIZATION:
+        err("normalization")
+    if not isinstance(doc.get("provenance"), str) or not doc["provenance"]:
+        err("provenance")
+    entries = doc.get("entries")
+    if not isinstance(entries, list) or not entries:
+        return errors + ["entries"]
+    expected_keys = {"schema", "schema_version", "vocabulary_version", "normalization",
+                     "provenance", "entries", "brand_tokens"}
+    if set(doc) != expected_keys:
+        err("top-level keys")
+
+    by_id = {}
+    for index, entry in enumerate(entries):
+        where = f"entries[{index}]"
+        if not isinstance(entry, dict):
+            err(f"{where} not an object")
+            continue
+        cid = entry.get("id")
+        if not isinstance(cid, str) or len(cid) > MAX_ID_CHARS or not ID_RE.fullmatch(cid):
+            err(f"{where} id")
+            continue
+        if cid in by_id:
+            err(f"{cid} duplicate id")
+        by_id[cid] = entry
+        if entry.get("kind") not in KINDS:
+            err(f"{cid} kind")
+        if entry.get("status") not in STATUSES:
+            err(f"{cid} status")
+        since = entry.get("since")
+        if isinstance(since, bool) or not isinstance(since, int) or not 1 <= since <= version:
+            err(f"{cid} since")
+        if not _label_ok(entry.get("label")):
+            err(f"{cid} label")
+        if not isinstance(entry.get("group"), str) or not entry["group"]:
+            err(f"{cid} group")
+        aliases = _aliases(entry)
+        if aliases is None:
+            err(f"{cid} aliases")
+            entry_aliases = []
+        else:
+            entry_aliases = aliases
+        if entry.get("status") == "active" and not entry_aliases:
+            err(f"{cid} has no alias")
+        allowed = {"id", "kind", "status", "since", "group", "label", "aliases"}
+        kind = entry.get("kind")
+        if kind == "concept":
+            allowed |= {"search_term", "match", "qualifiers", "refine"}
+            term = entry.get("search_term")
+            if not isinstance(term, str) or not SEARCH_TERM_RE.fullmatch(term) \
+                    or "  " in term:
+                err(f"{cid} search_term syntax")
+            elif fatsecret_egress_policy.withheld_search_rule(term) is not None:
+                err(f"{cid} search_term withheld by egress policy")
+            if entry.get("match") not in MATCHES:
+                err(f"{cid} match")
+            qualifiers = entry.get("qualifiers")
+            if not isinstance(qualifiers, dict) or any(
+                    key not in QUALIFIERS or value not in QUALIFIERS[key]
+                    for key, value in qualifiers.items()):
+                err(f"{cid} qualifiers")
+            if not isinstance(entry.get("refine"), list):
+                err(f"{cid} refine")
+        elif kind == "choice":
+            allowed |= {"options"}
+            if not isinstance(entry.get("options"), list) or len(entry["options"]) < 2:
+                err(f"{cid} options")
+        elif kind == "regional":
+            allowed |= {"similar"}
+            if not isinstance(entry.get("similar"), list):
+                err(f"{cid} similar")
+        if set(entry) - allowed:
+            err(f"{cid} unknown fields")
+
+    def active_concept(ref):
+        target = by_id.get(ref)
+        return (isinstance(target, dict) and target.get("kind") == "concept"
+                and target.get("status") == "active")
+
+    primary = {}
+    for cid, entry in by_id.items():
+        refs = []
+        if entry.get("kind") == "concept":
+            refs = entry.get("refine") or []
+        elif entry.get("kind") == "choice":
+            refs = entry.get("options") or []
+        elif entry.get("kind") == "regional":
+            refs = entry.get("similar") or []
+        if not isinstance(refs, list):
+            refs = []
+        if len(set(map(str, refs))) != len(refs):
+            err(f"{cid} repeated reference")
+        for ref in refs:
+            if ref == cid or not active_concept(ref):
+                err(f"{cid} reference {ref!r} is not another active concept")
+        if entry.get("status") != "active":
+            continue
+        for lang, alias in _aliases(entry) or []:
+            key = normalize(alias) if isinstance(alias, str) else None
+            if key is None or not isinstance(alias, str) or alias != alias.strip():
+                err(f"{cid} alias not normalisable ({lang})")
+                continue
+            owner = primary.get(key)
+            if owner is not None:
+                err(f"{cid} alias collides with {owner}" if owner != cid
+                    else f"{cid} duplicate alias key")
+                continue
+            primary[key] = cid
+            if (entry.get("kind") == "concept" and entry.get("match") == "exact"
+                    and _contains_protected(key)):
+                err(f"{cid} exact concept carries a protected regional alias")
+    derived = dict(primary)
+    for key, cid in primary.items():
+        for claim in variant_keys(key):
+            owner = derived.setdefault(claim, cid)
+            if owner != cid:
+                err(f"variant key collision between {owner} and {cid}")
+
+    brands = doc.get("brand_tokens")
+    if not isinstance(brands, list) or brands != sorted(set(brands)):
+        err("brand_tokens must be a sorted unique list")
+    else:
+        for token in brands:
+            if not isinstance(token, str) or normalize(token) != token or " " in token:
+                err("brand token not a normalised single token")
+            elif token in primary:
+                err("brand token collides with an alias")
+
+    if previous is not None:
+        old_version = previous.get("vocabulary_version")
+        if isinstance(old_version, int) and version <= old_version:
+            err("vocabulary_version must increase")
+        for old in previous.get("entries", []):
+            new = by_id.get(old.get("id"))
+            if new is None:
+                err(f"{old.get('id')} removed (retire instead)")
+                continue
+            if new.get("kind") != old.get("kind"):
+                err(f"{old['id']} kind changed")
+            if old.get("kind") == "concept":
+                if new.get("qualifiers") != old.get("qualifiers"):
+                    err(f"{old['id']} qualifiers changed")
+                if old.get("match") == "similar" and new.get("match") == "exact":
+                    err(f"{old['id']} similar concept promoted to exact")
+            if new.get("since") != old.get("since"):
+                err(f"{old['id']} since changed")
+    return errors
+
+
+def canonical_bytes(doc):
+    """The one serialisation the pinned digest is computed over."""
+    return (json.dumps(doc, ensure_ascii=False, indent=1) + "\n").encode("utf-8")
+
+
+# ------------------------------------------------------------------- index
+class Vocabulary:
+    """Immutable lookup structure over one validated document."""
+
+    def __init__(self, doc):
+        self.version = doc["vocabulary_version"]
+        self.entries = {entry["id"]: entry for entry in doc["entries"]}
+        self.order = {entry["id"]: index for index, entry in enumerate(doc["entries"])}
+        self.primary = {}
+        for entry in doc["entries"]:
+            if entry["status"] != "active":
+                continue
+            for lang in ("tr", "en"):
+                for alias in entry["aliases"][lang]:
+                    self.primary[normalize(alias)] = entry["id"]
+        # Exact aliases first; validate() refuses any variant that would
+        # claim a key owned by a different entry, so order cannot matter.
+        self.derived = dict(self.primary)
+        for key, cid in self.primary.items():
+            for claim in variant_keys(key):
+                self.derived.setdefault(claim, cid)
+        self.primary_items = sorted(self.primary.items())
+        self.brand_tokens = frozenset(doc["brand_tokens"])
+        self.search_terms = frozenset(
+            entry["search_term"] for entry in doc["entries"]
+            if entry["kind"] == "concept" and entry["status"] == "active")
+
+    def lookup_key(self, key):
+        if not key:
+            return None
+        cid = self.primary.get(key)
+        if cid is None:
+            for claim in variant_keys(key):
+                cid = self.derived.get(claim)
+                if cid is not None:
+                    break
+        return self.entries.get(cid) if cid else None
+
+    def concept(self, cid):
+        entry = self.entries.get(cid) if isinstance(cid, str) else None
+        if entry and entry["kind"] == "concept" and entry["status"] == "active":
+            return entry
+        return None
+
+    def suggest(self, text, limit=5):
+        key = normalize(text)
+        if not key or len(key) < 2:
+            return []
+        scored = []
+        for alias_key, cid in self.primary_items:
+            if alias_key == key:
+                rank = 0
+            elif alias_key.startswith(key):
+                rank = 1
+            elif (" " + key) in (" " + alias_key):
+                rank = 2
+            else:
+                continue
+            scored.append((rank, len(alias_key), self.order[cid], alias_key, cid))
+        if not scored and len(key) >= 4:
+            cap = 1 if len(key) < 8 else 2
+            for alias_key, cid in self.primary_items:
+                distance = osa_distance(key, alias_key, cap)
+                if distance <= cap:
+                    scored.append((3 + distance, len(alias_key), self.order[cid],
+                                   alias_key, cid))
+        result = []
+        for *_, cid in sorted(scored):
+            if cid not in result:
+                result.append(cid)
+            if len(result) == limit:
+                break
+        return result
+
+
+Resolution = namedtuple("Resolution", "kind entry suggestions similar")
+
+
+def resolve_with(vocabulary, query):
+    """Whole-query resolution of ``query`` against ``vocabulary``."""
+    key = normalize(query)
+    entry = vocabulary.lookup_key(key)
+    if entry is not None:
+        return Resolution(entry["kind"], entry, [], [])
+    if key and any(token in vocabulary.brand_tokens for token in key.split(" ")):
+        rest = " ".join(token for token in key.split(" ")
+                        if token not in vocabulary.brand_tokens)
+        found = vocabulary.lookup_key(rest)
+        similar = [found["id"]] if found and found["kind"] == "concept" else []
+        return Resolution("brand", None, [], similar)
+    return Resolution("none", None, vocabulary.suggest(query, 3), [])
+
+
+# ------------------------------------------------------------------ loading
+_lock = threading.Lock()
+_loaded = None   # Vocabulary, or False when unavailable
+
+
+def load_pin(pin, asset_dir=ASSET_DIR):
+    """Load, digest-check and validate one pinned file; raise on any fault."""
+    data = (asset_dir / pin.file).read_bytes()
+    if hashlib.sha256(data).hexdigest() != pin.sha256:
+        raise ValueError("digest")
+    doc = json.loads(data.decode("utf-8"))
+    if canonical_bytes(doc) != data:
+        raise ValueError("canonical form")
+    if validate(doc):
+        raise ValueError("validation")
+    return Vocabulary(doc)
+
+
+def current():
+    """The active Vocabulary, or ``None`` when it failed to load."""
+    global _loaded
+    if _loaded is None:
+        with _lock:
+            if _loaded is None:
+                try:
+                    _loaded = load_pin(ACTIVE)
+                except Exception as error:   # fail closed to Option A
+                    log.error("food_search_vocabulary event=unavailable error_type=%s",
+                              type(error).__name__)
+                    _loaded = False
+    return _loaded or None
+
+
+def available():
+    return current() is not None
+
+
+def resolve(query):
+    vocabulary = current()
+    if vocabulary is None:
+        return Resolution("none", None, [], [])
+    return resolve_with(vocabulary, query)
+
+
+def concept(cid):
+    vocabulary = current()
+    return vocabulary.concept(cid) if vocabulary is not None else None
+
+
+def valid_concept_id(value):
+    return (isinstance(value, str) and len(value) <= MAX_ID_CHARS
+            and ID_RE.fullmatch(value) is not None)
+
+
+# ------------------------------------------------------------- wire shape
+def _summary(entry):
+    item = {"id": entry["id"], "kind": entry["kind"], "label": dict(entry["label"])}
+    if entry["kind"] == "concept":
+        item["match"] = entry["match"]
+    return item
+
+
+def wire(resolution):
+    """The additive ``resolution`` member of the search response."""
+    vocabulary = current()
+    payload = {"vocabulary_version": vocabulary.version if vocabulary else 0,
+               "kind": resolution.kind}
+    entries = vocabulary.entries if vocabulary else {}
+    entry = resolution.entry
+    if resolution.kind == "concept":
+        payload["concept"] = dict(_summary(entry), search_term=entry["search_term"])
+        payload["refine"] = [_summary(entries[ref]) for ref in entry["refine"]]
+    elif resolution.kind == "choice":
+        payload["entry"] = _summary(entry)
+        payload["options"] = [_summary(entries[ref]) for ref in entry["options"]]
+    elif resolution.kind == "regional":
+        payload["entry"] = _summary(entry)
+        payload["similar"] = [_summary(entries[ref]) for ref in entry["similar"]]
+    elif resolution.kind == "brand":
+        payload["similar"] = [_summary(entries[ref]) for ref in resolution.similar]
+    else:
+        payload["suggestions"] = [_summary(entries[ref]) for ref in resolution.suggestions]
+    return payload

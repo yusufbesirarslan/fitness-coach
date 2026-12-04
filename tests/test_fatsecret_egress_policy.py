@@ -415,13 +415,30 @@ def test_route_withholds_with_the_existing_empty_envelope(
 
 
 def test_route_allowed_query_keeps_the_existing_contract(raw_client, native, transport, slots):
+    # An unrecognised query keeps the Option A free-text path byte-for-byte.
+    response = raw_client.get(PREFIX + "/foods/search", query_string={"q": "kuzu tandır"},
+                              headers=native[1]())
+    assert response.status_code == 200
+    assert response.get_json()["foods"] == [{"provider": "fatsecret", "food_id": "35755",
+                                             "name": "Chicken Breast", "brand": ""}]
+    assert response.get_json()["resolution"]["kind"] == "none"
+    assert slots == [1] and len(transport.posts) == 1
+    assert transport.gets[0][1] == {"method": "foods.search", "search_expression": "kuzu tandır",
+                                    "format": "json", "max_results": 8}
+
+
+def test_route_recognised_turkish_query_sends_the_approved_term(raw_client, native, transport,
+                                                                 slots):
+    # PD8: a recognised whole query sends the AxisAI-authored English term only.
     response = raw_client.get(PREFIX + "/foods/search", query_string={"q": "tavuk göğsü"},
                               headers=native[1]())
     assert response.status_code == 200
-    assert response.get_json() == {"foods": [{"provider": "fatsecret", "food_id": "35755",
-                                              "name": "Chicken Breast", "brand": ""}]}
+    assert response.get_json()["foods"] == [{"provider": "fatsecret", "food_id": "35755",
+                                             "name": "Chicken Breast", "brand": ""}]
+    assert response.get_json()["resolution"]["concept"]["id"] == "poultry.chicken_breast"
     assert slots == [1] and len(transport.posts) == 1
-    assert transport.gets[0][1] == {"method": "foods.search", "search_expression": "tavuk göğsü",
+    assert transport.gets[0][1] == {"method": "foods.search",
+                                    "search_expression": "chicken breast",
                                     "format": "json", "max_results": 8}
 
 
