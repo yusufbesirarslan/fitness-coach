@@ -167,7 +167,8 @@ def _verify(inspector):
     locator_checks = {item.get("name") for item in inspector.get_check_constraints(LOCATORS)}
     operation = next(column for column in inspector.get_columns(LOCATORS)
                      if column["name"] == "operation_ref")
-    if operation["nullable"] or getattr(operation["type"], "length", None) != 32:
+    if (operation["nullable"] or not isinstance(operation["type"], sa.VARCHAR)
+            or operation["type"].length != 32):
         raise RuntimeError(f"{LOCATORS} schema mismatch")
     locator_unique = {item["name"]: item["column_names"]
                       for item in inspector.get_unique_constraints(LOCATORS)}
