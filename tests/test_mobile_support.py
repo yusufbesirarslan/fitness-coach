@@ -235,6 +235,67 @@ def test_rate_limited_after_three_in_ten_minutes(raw_client, make_user, principa
     assert SupportMessage.query.count() == 3
 
 
+@pytest.fixture
+def limiter_clock(monkeypatch):
+    """The shipped limits on Flask-Limiter's in-memory storage, with its clock
+    under test control (fixed windows expire on ``limits.storage.memory.time``)."""
+    import limits.storage.memory as memory
+    clock = SimpleNamespace(now=1_900_000_000.0)
+    monkeypatch.setattr(memory, "time", SimpleNamespace(time=lambda: clock.now))
+    limiter.enabled = True
+    limiter.reset()
+    try:
+        yield clock
+    finally:
+        limiter.reset()
+        limiter.enabled = False
+
+
+def test_daily_limit_is_ten_and_idempotent_retries_never_count(raw_client, make_user, principal,
+                                                               enabled, limiter_clock):
+    from app.blueprints import mobile_support
+    assert mobile_support.RATE_LIMITS == ("3 per 10 minutes", "10 per day")
+    owner = make_user("support-daily")
+    other = make_user("support-daily-other")
+
+    def send(index, user=owner):
+        key = f"support:daily{index:026d}"
+        body = dict(BODY, message=f"Daily attempt {index}")
+        return raw_client.post(PATH, json=body, headers=principal(user, key=key))
+
+    receipts = {}
+    for index in range(10):
+        if index and index % 3 == 0:
+            limiter_clock.now += 11 * 60            # a fresh ten-minute window
+        response = send(index)
+        assert response.status_code == 202, (index, response.get_json())
+        receipts[index] = response.get_json()
+        # An honest retry of a committed message (lost response, same key and
+        # body) answers the ORIGINAL receipt and consumes nothing.
+        retry = send(index)
+        assert retry.status_code == 202 and retry.get_json() == receipts[index]
+    assert SupportMessage.query.filter_by(user_id=owner.id).count() == 10
+
+    limiter_clock.now += 11 * 60                    # ten-minute window open again
+    eleventh = send(10)
+    _error(eleventh, 429, "SUPPORT_RATE_LIMITED", retryable=True)
+    assert int(eleventh.headers["Retry-After"]) > 10 * 60       # the day limit, not the burst one
+    # At the daily cap a retry of every committed message still replays.
+    for index, receipt in receipts.items():
+        replay = send(index)
+        assert replay.status_code == 202 and replay.get_json() == receipt
+    # Same key, new body is still a conflict at the cap (never a 429 or a row).
+    conflict = raw_client.post(PATH, json=dict(BODY, message="Changed"),
+                               headers=principal(owner, key="support:daily" + "0" * 26))
+    _error(conflict, 409, "SUPPORT_IDEMPOTENCY_CONFLICT")
+    # The cap is per owner.
+    assert send(0, user=other).status_code == 202
+
+    limiter_clock.now += 24 * 60 * 60               # the next day
+    assert send(11).status_code == 202
+    assert SupportMessage.query.filter_by(user_id=owner.id).count() == 11
+
+
 def test_operator_notice_is_content_free_and_optional(raw_client, make_user, principal, enabled,
                                                       monkeypatch):
     from app import config as app_config
@@ -337,6 +398,69 @@ def test_account_purge_removes_support_messages(app, make_user):
     _purge_user(owner)
     db.session.commit()
     assert SupportMessage.query.count() == 0
+
+
+def test_a_held_support_message_refuses_account_deletion_until_released(app, make_user):
+    from app.cli import _purge_user
+    from app.models import User
+    from app.services import account_deletion, health_erasure
+    owner = make_user("support-held-account")
+    other = make_user("support-free-account")
+    receipt = support_inbox.submit(owner.id, "support:" + "k" * 24, support_inbox.parse(BODY))
+    support_inbox.submit(other.id, "support:" + "k" * 24, support_inbox.parse(BODY))
+    assert not health_erasure.active_hold(owner.id)
+    assert support_inbox.hold(receipt.reference)
+
+    # The one account-level hold check: self-service deletion refuses before
+    # the provider call, and the canonical purge refuses before any delete, so
+    # neither the purge nor the owner FK CASCADE can remove the held message.
+    assert health_erasure.active_hold(owner.id) and not health_erasure.active_hold(other.id)
+    with pytest.raises(account_deletion.DeletionUnavailable):
+        account_deletion._refuse_if_held(owner.id)
+    with pytest.raises(health_erasure.LegalHoldActive):
+        _purge_user(db.session.get(User, owner.id))
+    db.session.rollback()
+    assert db.session.get(User, owner.id) is not None
+    assert SupportMessage.query.filter_by(user_id=owner.id).one().status == "held"
+
+    assert support_inbox.release(receipt.reference)
+    assert not health_erasure.active_hold(owner.id)
+    _purge_user(db.session.get(User, owner.id))
+    db.session.commit()
+    assert SupportMessage.query.filter_by(user_id=owner.id).count() == 0
+    assert SupportMessage.query.filter_by(user_id=other.id).count() == 1
+
+
+def test_a_hold_is_placed_under_the_owner_exclusive_authority(app, make_user, monkeypatch):
+    from contextlib import contextmanager
+    from app.services import health_consent
+    owner = make_user("support-hold-lock")
+    receipt = support_inbox.submit(owner.id, "support:" + "m" * 24, support_inbox.parse(BODY))
+    taken = []
+    real = health_consent._authority
+
+    @contextmanager
+    def recording(owner_id, *, exclusive=False):
+        taken.append((owner_id, exclusive))
+        with real(owner_id, exclusive=exclusive) as connection:
+            yield connection
+    monkeypatch.setattr(health_consent, "_authority", recording)
+    assert support_inbox.hold(receipt.reference)
+    assert taken == [(owner.id, True)]
+
+
+def test_cli_access_logs_are_content_free(app, make_user, caplog):
+    owner = make_user("support-cli-log")
+    receipt = support_inbox.submit(owner.id, "support:" + "n" * 24,
+                                   support_inbox.parse(dict(BODY, message=SECRET_TEXT)))
+    runner = app.test_cli_runner()
+    with caplog.at_level(logging.DEBUG):
+        for args in (["list"], ["show", receipt.reference], ["close", receipt.reference],
+                     ["purge"]):
+            assert runner.invoke(args=["support-inbox", *args]).exit_code == 0
+    assert "support_inbox event=show reference=" + receipt.reference in caplog.text
+    for forbidden in (SECRET_TEXT, "metformin", owner.email):
+        assert forbidden not in caplog.text
 
 
 def test_daily_maintenance_runs_the_support_purge(app, monkeypatch):

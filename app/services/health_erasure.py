@@ -63,7 +63,8 @@ class LegalHoldActive(Exception):
 
 
 def active_hold(owner):
-    """True while ANY legal hold of `owner` is unreleased.
+    """True while ANY legal hold of `owner` is unreleased (a health hold or a
+    held in-app support message).
 
     Account deletion and operator cleanup destroy the whole account, so one
     held category is enough to refuse (docs/ACCOUNT_DELETION_AUDIT.md). The
@@ -71,9 +72,16 @@ def active_hold(owner):
     exclusive health authority: `health-legal-hold-add` needs both.
     """
     from app.health_consent_models import HealthLegalHold
-    return db.session.query(HealthLegalHold.id).filter(
-        HealthLegalHold.owner_id == owner,
-        HealthLegalHold.released_at.is_(None)).first() is not None
+    if db.session.query(HealthLegalHold.id).filter(
+            HealthLegalHold.owner_id == owner,
+            HealthLegalHold.released_at.is_(None)).first() is not None:
+        return True
+    # Support MVP: an in-app support message under a documented legal hold
+    # (`flask support-inbox hold`, placed under the same exclusive authority)
+    # is a hold of this owner too, so whole-account destruction refuses it
+    # instead of letting the purge or the owner FK CASCADE remove it.
+    from app.services import support_inbox
+    return support_inbox.active_hold(owner)
 
 
 def _tables():

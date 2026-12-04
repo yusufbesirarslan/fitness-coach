@@ -82,12 +82,16 @@ def support_message_create():
         fields = support_inbox.parse(_json_object())
     except support_inbox.InvalidSubmission:
         return _invalid()
-    refused = _rate_limited()
-    if refused is not None:
-        _log("rate_limited", category=fields["category"])
-        return refused
     try:
-        receipt = support_inbox.submit(g.mobile_user.id, key, fields)
+        # An honest retry of a committed submission answers its original
+        # receipt first: it neither consumes nor is refused by the limits.
+        receipt = support_inbox.known_receipt(g.mobile_user.id, key, fields)
+        if receipt is None:
+            refused = _rate_limited()
+            if refused is not None:
+                _log("rate_limited", category=fields["category"])
+                return refused
+            receipt = support_inbox.submit(g.mobile_user.id, key, fields)
     except support_inbox.IdempotencyConflict:
         _log("conflict", category=fields["category"])
         return mobile_error("SUPPORT_IDEMPOTENCY_CONFLICT",

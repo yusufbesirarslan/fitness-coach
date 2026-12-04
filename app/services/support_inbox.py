@@ -12,7 +12,10 @@ Founder disposition AXISAI-LAUNCH-SUPPORT-AND-FEEDBACK-IMPLEMENTATION-02:
   the message, the account email, the idempotency key or diagnostic values,
   and nothing links a submission to product analytics. Ordinary retention is
   ``RETENTION_DAYS`` after the last activity (daily maintenance purge), earlier
-  on account deletion (owner FK CASCADE + ``_purge_user``) or on request.
+  on account deletion (``_purge_user``, owner FK CASCADE as the backstop) or on
+  request. A message under a documented legal hold is skipped by the purge,
+  refused by ``close``/``delete`` and refuses whole-account deletion through
+  the canonical ``health_erasure.active_hold`` check until released.
 * FD-S4 - an acceptance means "committed to the support store", which is
   exactly what the 202 says; no reply time is promised.
 
@@ -169,6 +172,25 @@ def submit(owner_id, key, fields, now=None):
     raise RuntimeError("support reference allocation failed")
 
 
+def known_receipt(owner_id, key, fields):
+    """The original receipt when this owner already used ``key`` for this
+    body, None for a new key; IdempotencyConflict for a different body.
+
+    The route asks this BEFORE the rate limit, so an honest retry of a
+    committed submission always answers its original receipt and never
+    consumes, or is refused by, the per-owner limits."""
+    existing = _find(owner_id, _digest(key))
+    if existing is None:
+        return None
+    return _replay(existing, _payload_digest(fields))
+
+
+def active_hold(owner_id):
+    """True while any support message of ``owner_id`` is under a legal hold."""
+    return db.session.query(SupportMessage.id).filter(
+        SupportMessage.user_id == owner_id, SupportMessage.status == "held").first() is not None
+
+
 def _find(owner_id, key_digest):
     return SupportMessage.query.filter_by(user_id=owner_id, key_digest=key_digest).first()
 
@@ -265,12 +287,24 @@ def delete(reference):
 def hold(reference):
     """Place a documented, justified legal hold (the justification itself is
     recorded by the legal owner, never here): the retention pass, ``close``
-    and ``delete`` all skip or refuse the message until ``release``."""
+    and ``delete`` all skip or refuse the message, and account deletion is
+    refused, until ``release``.
+
+    Placed under the owner's exclusive health authority, the same lock
+    ``health-legal-hold-add`` and account deletion take, so a hold can never
+    land between account deletion's hold check and its purge."""
+    from app.services import health_consent
     row = _row(reference)
     if row is None:
         return False
-    row.status = "held"
-    db.session.commit()
+    owner = row.user_id
+    db.session.rollback()
+    with health_consent._authority(owner, exclusive=True):
+        row = _row(reference)
+        if row is None:
+            return False
+        row.status = "held"
+        db.session.commit()
     return True
 
 
