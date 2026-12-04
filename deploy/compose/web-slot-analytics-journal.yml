@@ -1,0 +1,9 @@
+# Explicit FD-12 opt-in. The runtime proves this is the LUKS mapper before use.
+services:
+  web:
+    volumes:
+      - type: bind
+        source: /var/lib/axisai/analytics-authority
+        target: /var/lib/axisai/analytics-authority
+        bind:
+          create_host_path: false

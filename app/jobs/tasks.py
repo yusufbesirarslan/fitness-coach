@@ -188,11 +188,10 @@ def run_daily_maintenance(now_iso):
     return _in_app_context(_body)
 
 
-def log_support_erasures(references, owner_id=None):
-    """Write the content-free Support erasure record from the worker, whose
-    log reaches CloudWatch (support_inbox._erased). No database access."""
+def log_support_erasures(count):
+    """Write an aggregate metric without register, account or message identifiers."""
     from app.services import support_inbox
-    support_inbox.write_erasure_record(references, owner_id)
+    support_inbox.write_erasure_metric(count)
 
 
 def run_scheduled_daily_maintenance():

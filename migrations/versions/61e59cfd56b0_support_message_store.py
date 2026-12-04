@@ -103,6 +103,8 @@ def _create_locators():
     op.create_table(
         LOCATORS,
         sa.Column("id", sa.Integer(), primary_key=True),
+        sa.Column("operation_ref", sa.String(32), nullable=False),
+        sa.UniqueConstraint("operation_ref", name="uq_support_locator_operation"),
         sa.Column("reason", sa.String(8), nullable=False),
         sa.Column("email_digest", sa.String(64)),
         sa.Column("reference_list", sa.JSON(), nullable=False),
@@ -125,7 +127,7 @@ _EXPECTED_CHECKS = {"ck_support_message_category", "ck_support_message_locale",
                     "ck_support_message_deadline"}
 _HOLD_COLUMNS = {"id", "reference", "matter_ref", "legal_basis", "reviewer", "release_trigger",
                  "scope", "evidence", "placed_at", "source_retain_until"}
-_LOCATOR_COLUMNS = {"id", "reason", "email_digest", "reference_list", "created_at"}
+_LOCATOR_COLUMNS = {"id", "operation_ref", "reason", "email_digest", "reference_list", "created_at"}
 
 
 def _verify(inspector):
@@ -163,9 +165,16 @@ def _verify(inspector):
     if holds_unique.get("uq_support_legal_hold_matter") != ["reference", "matter_ref"]:
         raise RuntimeError(f"{HOLDS} schema mismatch")
     locator_checks = {item.get("name") for item in inspector.get_check_constraints(LOCATORS)}
+    operation = next(column for column in inspector.get_columns(LOCATORS)
+                     if column["name"] == "operation_ref")
+    if operation["nullable"] or getattr(operation["type"], "length", None) != 32:
+        raise RuntimeError(f"{LOCATORS} schema mismatch")
+    locator_unique = {item["name"]: item["column_names"]
+                      for item in inspector.get_unique_constraints(LOCATORS)}
     locator_indexes = {item["name"]: item["column_names"]
                        for item in inspector.get_indexes(LOCATORS)}
-    if ("ck_support_locator_reason" not in locator_checks
+    if (locator_unique.get("uq_support_locator_operation") != ["operation_ref"]
+            or "ck_support_locator_reason" not in locator_checks
             or locator_indexes.get("ix_support_locator_digest") != ["email_digest"]):
         raise RuntimeError(f"{LOCATORS} schema mismatch")
 

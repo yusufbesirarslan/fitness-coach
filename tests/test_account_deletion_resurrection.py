@@ -224,8 +224,8 @@ def test_purge_failure_after_tombstone_rolls_the_tombstone_back(
     p = pair
     real_purge = cli._purge_user
 
-    def purge_then_fail(user):
-        real_purge(user)
+    def purge_then_fail(user, **kwargs):
+        real_purge(user, **kwargs)
         raise RuntimeError("commit would have failed")
     monkeypatch.setattr(cli, "_purge_user", purge_then_fail)
 

@@ -22,8 +22,8 @@ Founder disposition AXISAI-LAUNCH-SUPPORT-AND-FEEDBACK-IMPLEMENTATION-02:
 * Earlier erasure: on request (``erase``/``erase_owner``) or with the account
   (``_purge_user`` -> ``record_account_erasure``). Each leaves a minimal
   mailbox locator (references + email digest, no content) until the founder
-  records the mailbox sweep; request erasures log each erased reference
-  (content-free) through the worker's log so a restore can reapply them.
+  records the mailbox sweep. The restricted rights register owns replay;
+  the worker only logs an aggregate count.
 * Legal hold: ``place_hold`` copies only the scoped fields needed for one
   documented matter into ``support_legal_hold`` (legal basis, scope,
   reviewer, release trigger). The copy has no owner FK: it survives account
@@ -40,6 +40,7 @@ idempotency window that could expire under a blind retry.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import logging
 import re
@@ -49,6 +50,7 @@ import calendar
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from flask import current_app
 from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
@@ -337,7 +339,13 @@ def email_digest(email):
     """Locator digest of an account or sender address (case-insensitive)."""
     if not isinstance(email, str) or not email.strip():
         return None
-    return _digest("axisai-support-locator:v1:" + email.strip().lower())
+    key = current_app.config["SECRET_KEY"]
+    if isinstance(key, str):
+        key = key.encode("utf-8")
+    if not key:
+        raise RuntimeError("mailbox matching key unavailable")
+    subkey = hmac.digest(key, b"axisai/support/mailbox-locator/v1", "sha256")
+    return hmac.new(subkey, email.strip().lower().encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def _owner_authority(owner_id):
@@ -351,10 +359,13 @@ def _owner_email(owner_id):
     return owner.email if owner is not None else None
 
 
-def _locator(reason, email, references, now):
-    db.session.add(SupportErasureLocator(
+def _locator(reason, email, references, now, operation_ref=None):
+    locator = SupportErasureLocator(
+        operation_ref=operation_ref or secrets.token_hex(16),
         reason=reason, email_digest=email_digest(email),
-        reference_list=sorted(references), created_at=now or datetime.utcnow()))
+        reference_list=sorted(references), created_at=now or datetime.utcnow())
+    db.session.add(locator)
+    return locator
 
 
 def _held(references):
@@ -363,40 +374,40 @@ def _held(references):
     return SupportLegalHold.query.filter(SupportLegalHold.reference.in_(list(references))).count()
 
 
-def _erased(references, owner_id=None):
-    """Ship the content-free erasure record to the WORKER's log, the one that
-    reaches CloudWatch (/axisai/app): a ``docker compose exec`` CLI's own
-    output never does. These lines are the reapply input after a restore
-    (runbook section 9b), cross-checked with the rights-handling register.
-    Returns True when the record was handed to the queue; False means the CLI
-    output itself must be filed in the register (the CLI says so)."""
+def _queue_erasure_metric(count):
+    """Best-effort monitoring. Queue state carries no replay identifiers."""
     try:
         from app.jobs import get_queue
         from app.jobs.tasks import log_support_erasures
         queue = get_queue()
         if queue is None:
             return False
-        queue.enqueue_call(log_support_erasures, args=(list(references), owner_id),
-                           timeout=60, result_ttl=0, failure_ttl=7 * 86400,
-                           description="axisai.support.erasure-record.v1")
+        queue.enqueue_call(log_support_erasures, args=(count,), timeout=60,
+                           result_ttl=0, failure_ttl=7 * 86400,
+                           description="axisai.support.erasure-metric.v2")
         return True
-    except Exception as error:
-        _log.warning("support_inbox event=erasure_record_failed error_type=%s",
-                     type(error).__name__)
+    except Exception:
+        _log.warning("support_inbox event=erasure_metric_enqueue_failed")
         return False
 
 
-def write_erasure_record(references, owner_id=None):
-    """Worker side of ``_erased``: one line per reference (and, for an
-    account-level request erasure, the internal account id so the whole
-    erasure, including a fallback-email locator, can be re-run)."""
-    for reference in references:
-        _log.info("support_inbox event=erased reference=%s", reference)
-    if owner_id is not None:
-        _log.info("support_inbox event=erased_account user_id=%s", owner_id)
+def write_erasure_metric(count):
+    if type(count) is not int or count < 0:
+        raise ValueError("invalid erasure metric count")
+    _log.info("support_inbox event=erasure_completed count=%d", count)
 
 
-def erase(reference, now=None):
+def _erasure_result(references, locator, now, operation_ref=None):
+    return {"erased": references, "held_evidence": _held(references),
+            "database_state": "completed",
+            "completed_at": (now or datetime.utcnow()).isoformat(timespec="microseconds") + "Z",
+            "operation_ref": locator.operation_ref if locator else operation_ref,
+            "mailbox_digest": locator.email_digest if locator else None,
+            "mailbox_state": "pending" if locator else "not_applicable",
+            "monitoring_queued": _queue_erasure_metric(len(references))}
+
+
+def erase(reference, now=None, *, operation_ref=None):
     """Erase one message on request; leaves a mailbox locator. Returns
     ``{"erased": [ref], "held_evidence": n}`` or None for an unknown reference.
 
@@ -414,13 +425,13 @@ def erase(reference, now=None):
             return None
         references = [row.reference]
         db.session.delete(row)
-        _locator("request", _owner_email(owner), references, now)
+        locator = _locator("request", _owner_email(owner), references, now, operation_ref)
+        db.session.flush()
         db.session.commit()
-    logged = _erased(references)
-    return {"erased": references, "held_evidence": _held(references), "erasure_logged": logged}
+    return _erasure_result(references, locator, now)
 
 
-def erase_owner(owner_id, now=None):
+def erase_owner(owner_id, now=None, *, operation_ref=None):
     """Erase every message of one account on request (the account stays).
     A locator is left even with no rows: a fallback email may exist without
     one. None for an unknown account."""
@@ -437,14 +448,15 @@ def erase_owner(owner_id, now=None):
         references = sorted(row.reference for row in rows)
         for row in rows:
             db.session.delete(row)
+        locator = None
         if references or owner.email:
-            _locator("request", owner.email, references, now)
+            locator = _locator("request", owner.email, references, now, operation_ref)
+        db.session.flush()
         db.session.commit()
-    logged = _erased(references, owner_id)
-    return {"erased": references, "held_evidence": _held(references), "erasure_logged": logged}
+    return _erasure_result(references, locator, now, operation_ref)
 
 
-def record_account_erasure(user, now=None):
+def record_account_erasure(user, now=None, *, operation_ref=None):
     """Called by ``_purge_user`` inside its transaction, before the account's
     rows go: the mailbox locator commits with the purge or not at all.
     Re-deletion after a restore is account-level (runbook section 3), so these
@@ -452,36 +464,81 @@ def record_account_erasure(user, now=None):
     references = [ref for (ref,) in db.session.query(SupportMessage.reference)
                   .filter(SupportMessage.user_id == user.id).all()]
     if references or user.email:
-        _locator("account", user.email, references, now)
+        _locator("account", user.email, references, now, operation_ref)
     return len(references)
 
 
-def reapply_erasures(references, now=None):
-    """After a restore: erase again the messages whose request erasure the
-    restore undid (references from the worker's ``event=erased`` lines after
-    the restore point). The original locator may have been lost with the
-    restore, so one ``request`` locator per restored owner is recreated."""
-    wanted = sorted({ref for ref in references if _REFERENCE_RE.fullmatch(ref)})
-    if not wanted:
-        return 0
-    rows = SupportMessage.query.filter(SupportMessage.reference.in_(wanted)).all()
-    by_owner = {}
-    for row in rows:
-        by_owner.setdefault(row.user_id, []).append(row.reference)
-        db.session.delete(row)
-    for owner_id, owned in sorted(by_owner.items()):
-        _locator("request", _owner_email(owner_id), owned, now)
+def queue_mailbox_only_erasure(email, operation_ref):
+    """Founder already verified the fallback sender in the rights register."""
+    if not email_digest(email):
+        raise ValueError("verified sender required")
+    locator = _locator("request", email, [], None, operation_ref)
+    db.session.flush()
     db.session.commit()
-    return len(rows)
+    return {"operation_ref": locator.operation_ref, "mailbox_digest": locator.email_digest,
+            "mailbox_state": "pending", "database_state": "not_applicable",
+            "registered_at": locator.created_at.isoformat(timespec="microseconds") + "Z"}
+
+
+def apply_registered_erasures(entries, restore_point):
+    """One offline transaction. The caller validated a complete register export."""
+    from app.models import User
+    from app.services import deletion_audit
+
+    # Sealed full-account audit timestamps retain only whole seconds; prove
+    # absence for every listed fingerprint, including the restore boundary.
+    full_accounts = [entry.target for entry in entries if entry.kind == "deleted_account"]
+    fingerprints = [target for target in full_accounts if isinstance(target, str)]
+    legacy_ids = [target for target in full_accounts if isinstance(target, int)]
+    if ((fingerprints and deletion_audit.match_subjects(fingerprints))
+            or (legacy_ids and User.query.filter(User.id.in_(legacy_ids)).first() is not None)):
+        raise ValueError("complete the full account restore procedure first")
+
+    replayed = 0
+    operations = {entry.operation_ref: entry for entry in entries}
+    current = {row.operation_ref: row for row in SupportErasureLocator.query.all()}
+    if current.keys() - operations.keys():
+        raise ValueError("rights register omits a restored mailbox operation")
+    for entry in entries:
+        if entry.completed_at is not None and entry.completed_at >= restore_point:
+            if entry.kind == "message":
+                replayed += SupportMessage.query.filter_by(
+                    reference=entry.target).delete(synchronize_session="fetch")
+            elif entry.kind == "support_account":
+                replayed += SupportMessage.query.filter_by(
+                    user_id=entry.target).delete(synchronize_session="fetch")
+        locator = current.get(entry.operation_ref)
+        reason = "account" if entry.kind == "deleted_account" else "request"
+        if locator is not None and (
+            locator.reason != reason or locator.email_digest != entry.mailbox_digest
+            or locator.reference_list != list(entry.references)
+        ):
+            raise ValueError("restored locator does not match the rights register")
+        if entry.mailbox_state in ("verified", "not_applicable"):
+            if locator is not None:
+                db.session.delete(locator)
+        elif locator is None:
+            db.session.add(SupportErasureLocator(
+                operation_ref=entry.operation_ref,
+                reason=reason,
+                email_digest=entry.mailbox_digest, reference_list=list(entry.references),
+                created_at=entry.completed_at or entry.registered_at))
+    db.session.commit()
+    return replayed
+
+
+MAILBOX_SWEEP_INTERVAL = timedelta(days=7)
 
 
 def locators(now=None):
     """Open mailbox erasures: references to search for and their age. No address."""
     now = now or datetime.utcnow()
-    return [{"locator_id": row.id, "reason": row.reason, "references": row.reference_list,
+    return [{"locator_id": row.id, "operation_ref": row.operation_ref,
+             "reason": row.reason, "references": row.reference_list,
              "has_email_digest": row.email_digest is not None,
              "created_at": row.created_at.isoformat(timespec="seconds"),
-             "age_days": (now - row.created_at).days}
+             "age_days": (now - row.created_at).days,
+             "overdue": now - row.created_at >= MAILBOX_SWEEP_INTERVAL}
             for row in SupportErasureLocator.query.order_by(SupportErasureLocator.created_at)]
 
 
@@ -496,11 +553,20 @@ def locate(emails):
             for row in rows]
 
 
-def complete_locator(locator_id):
+def locator_register_evidence(operation_ref):
+    """Private transfer into the restricted register, never an operational log."""
+    row = SupportErasureLocator.query.filter_by(operation_ref=operation_ref).one_or_none()
+    if row is None:
+        return None
+    return {"operation_ref": row.operation_ref, "mailbox_digest": row.email_digest,
+            "references": row.reference_list, "mailbox_state": "pending"}
+
+
+def complete_locator(locator_id, *, operation_ref, verified_at):
     """The mailbox sweep for this erasure is done (active copies and Trash):
     the locator itself is deleted. False when there is no such locator."""
     row = db.session.get(SupportErasureLocator, locator_id)
-    if row is None:
+    if row is None or row.operation_ref != operation_ref or verified_at < row.created_at:
         return False
     db.session.delete(row)
     db.session.commit()
@@ -615,6 +681,8 @@ def status(now=None):
                 SupportMessage.retain_until <= now + DEADLINE_MARGIN).count(),
             "next_deadline": next_deadline.isoformat(timespec="seconds") if next_deadline else None,
             "open_locators": SupportErasureLocator.query.count(),
+            "overdue_locators": SupportErasureLocator.query.filter(
+                SupportErasureLocator.created_at <= now - MAILBOX_SWEEP_INTERVAL).count(),
             "oldest_locator_days": (now - oldest).days if oldest else None,
             "held_evidence": SupportLegalHold.query.count(),
             "oldest_hold_days": (now - oldest_hold).days if oldest_hold else None}

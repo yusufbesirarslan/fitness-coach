@@ -127,37 +127,45 @@ can never stamp one.
 
 ### Earlier erasure
 
-* **On request** (a granted erasure request at privacy@):
-  `flask support-inbox delete S-… --yes` (one message) or
-  `flask support-inbox erase-account --user-id N --yes` (every message of an
-  account that stays). **With the account**: `_purge_user` (self-service
-  deletion, operator cleanup and post-restore re-deletion) erases the rows
-  in its transaction; the owner FK CASCADE is the database backstop.
-* **Mailbox locator.** Every earlier erasure leaves one
-  `support_erasure_locator`: the erased references and the email digest,
-  committed with the erasure. An account deletion or `erase-account` leaves
-  one even with no Support row, because an unconfirmed in-app send followed
-  by the "Email us instead" fallback exists only in the mailbox (an account
-  with neither rows nor an address leaves none). At the sweep the founder
-  lists `locators` (references to search for), pipes the mailbox
-  senders/recipients into `locate` on stdin, one per line (case-insensitive;
-  kept out of shell history and not stored by the command), removes the
-  matching copies from support@ and privacy@, sent mail and Trash, then runs
-  `locator-done N --yes`, which deletes the locator. Held evidence is
-  reported (`held_evidence`) and kept.
-* **Erasure record and restores.** A `docker compose exec` CLI's output
-  never reaches CloudWatch, so `delete` / `erase-account` hand a
-  content-free record to the worker queue; the worker writes
-  `support_inbox event=erased reference=S-…` (and, for `erase-account`,
-  `event=erased_account user_id=N`) to its container log, which ships to
-  `/axisai/app`. The CLI result says `erasure_logged`; when it is false the
-  CLI tells the founder to file the printed result in the rights-handling
-  register, which is the reapply source of record in any case. After a
-  restore to T (runbook §9b): `erase-account --user-id N --yes` again for
-  each account-level request after T, `reapply-erasures` (stdin) for each
-  reference after T (it recreates the locators the restore lost), then
-  `purge`, all before the application reopens; account deletions are
-  re-applied by the runbook's account-level section 3.
+* **Register before execution.** For a verified request, open a queued case in
+  the existing restricted rights register outside PostgreSQL. Supply its opaque
+  32-hex operation reference to `delete`, `erase-account` or `erase-mailbox`
+  as `--register-ref`. Pass the queued entry on stdin as one JSON object with
+  `operation_ref`, `kind` (`message`, `support_account` or `mailbox`),
+  `target` (message reference, internal account ID or verified fallback sender)
+  and `state: queued`. The CLI refuses mismatched or missing entries.
+  File the private completion receipt in that case after
+  the database commit and record independent confirmation separately. Full
+  account deletion uses its existing sealed account-deletion audit; the
+  operation reference also identifies the transactional locator. Capture the sealed
+  account-deletion audit export and the matching private
+  `locator-register-evidence --register-ref …` in that same register entry before
+  the locator is completed. The founder must reconcile every completed audit into the restricted register on the
+  existing rights-handling cadence and before relying on it for recovery.
+  An interrupted or unrecorded completion is an open register exception.
+* **Mailbox locator.** The locator commits with the deletion and keeps only
+  references, the operation reference and a purpose-keyed sender digest. Use
+  the dedicated HMAC subkey derived from the existing application secret.
+  Qualify key continuity across the backup window and clear any outstanding
+  matching work before a separately authorized rotation.
+  For a verified fallback-only case without an account or Support row, run
+  `erase-mailbox --register-ref … --verified-sender` with that queued entry
+  on stdin. It queues mailbox work and does not assert that
+  Workspace has been erased. Keep CLI evidence and inputs out of application
+  logs, command history and recorded sessions.
+* **Sweep.** Under the weekly founder cadence, run `mailbox-check` and resolve
+  or escalate overdue locators in the register. Use `locators` and `locate`
+  (sender/recipient addresses on stdin) to check incoming and sent copies and
+  Trash in the relevant mailboxes. Record verification in the rights register
+  and run `locator-done N --register-ref … --yes` with the register's
+  `operation_ref`, `mailbox_state: verified` and UTC `mailbox_verified_at`
+  on stdin only after that check.
+  Preserve only lawful held evidence. The locator is then deleted.
+* **Monitoring and restore.** The worker queues and logs only an aggregate
+  erasure count in the existing 30-day app log. Queue success is independent
+  of completion and register filing. A restore uses the checked rights-register
+  export before Support can reopen. See [restore runbook §9b](
+  BACKUP_RESTORE_REDELETION_RUNBOOK.md#9b-in-app-support-after-a-restore-support-founder-receipt-10-4-dec-2026).
 
 ### Proportionate legal hold
 
@@ -220,13 +228,13 @@ fact of a message and the operator address).
 | `show S-XXXXXXXX` | full text, account id, reply-to address and deadline in the terminal; marks `new` → `read` (deadline unchanged) |
 | `close S-XXXXXXXX` | administrative close (deadline unchanged) |
 | `communicated S-XXXXXXXX [--at ISO]` | record a substantive communication; deadline = 12 calendar months after it |
-| `delete S-XXXXXXXX --yes` / `erase-account --user-id N --yes` | earlier erasure on request; leaves a mailbox locator |
-| `locators` / `locate` (addresses on stdin) / `locator-done N --yes` | mailbox sweep for earlier erasures |
+| `delete S-XXXXXXXX --register-ref … --yes` / `erase-account --user-id N --register-ref … --yes` | earlier erasure on request; leaves a mailbox locator |
+| `locators` / `locate` (addresses on stdin) / `locator-done N --register-ref … --yes` | mailbox sweep for earlier erasures |
 | `hold S-… --matter … --legal-basis … --reviewer … --release-trigger … --field …` | copy scoped evidence for one matter |
 | `holds` / `hold-show N` / `release N` | list held evidence / print one / delete it |
 | `purge` | run the retention pass by hand (also scheduled daily) |
 | `status` | content-free schedule health (past deadline, next deadline, open locators, oldest hold) |
-| `reapply-erasures` (stdin) | after a restore: erase the logged references again |
+| `reapply-erasures --restore-point T --quiesced-at Q --confirm-offline` | reconcile a verified rights-register export on stdin while Support is closed |
 
 Each command writes one content-free access line (`support_inbox
 event=<action> reference=S-…`; never text, account email or diagnostics —

@@ -2720,7 +2720,7 @@ class SupportLegalHold(db.Model):
 
 class SupportErasureLocator(db.Model):
     """Minimal mailbox locator for an earlier erasure (receipt 10, "Earlier
-    erasure"): the erased Support references and a SHA-256 digest of the
+    erasure"): the erased Support references and a purpose-keyed digest of the
     account email, never the address or any content. It outlives the removed
     Support rows so the founder can find mailbox copies (incoming, outgoing,
     Trash, and fallback emails with no Support row) and is deleted when the
@@ -2729,12 +2729,14 @@ class SupportErasureLocator(db.Model):
     __tablename__ = "support_erasure_locator"
 
     id = db.Column(db.Integer, primary_key=True)
+    operation_ref = db.Column(db.String(32), nullable=False)
     reason = db.Column(db.String(8), nullable=False)
     email_digest = db.Column(db.String(64))
     reference_list = db.Column(db.JSON, nullable=False)
     created_at = db.Column(db.DateTime, nullable=False)
 
     __table_args__ = (
+        db.UniqueConstraint("operation_ref", name="uq_support_locator_operation"),
         db.CheckConstraint("reason IN ('request', 'account')", name="ck_support_locator_reason"),
         db.Index("ix_support_locator_digest", "email_digest"),
     )

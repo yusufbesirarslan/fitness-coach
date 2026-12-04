@@ -232,5 +232,15 @@ FD-12 packet `a0e4c24c` §5, after FD-12 Phase 1 closed (#547 c7413339660). Capt
 | `fence.APPROVED_NOTICE` | `analytics-first-party-optin-v2`, `612d5413…9d14` | L-3, #547 c7404592187 |
 | `settings.BACKUP_EXPIRY` | **still `None`**. The 14-day candidate is bound only after C5/C6 at this head and the first lifecycle run under the activation GO. | — |
 
-**Web slot mount: not in this overlay. It blocks activation (§6).** `scripts/web_slot_runtime.py` validates the slot's rendered mounts and its running containers against an exact contract that today allows only the opt-in Apple files. A journal bind in `docker-compose.web-slot.yml` would make every slot start and verify refuse. The web mount needs its own reviewed change before the Phase 4 deploy window: a runtime contract entry and an opt-in switch carried by `deploy_control.py`, like the Apple files. Until then the web process has no journal, so its fence stays closed (fails closed); with bindings enabled, a withdrawal in web would close the fence locally for everyone. C5, C6, B9 and B10 do not depend on it. The founder disposes of this deviation on #547.
+**Web slot mount.** The strict, default-OFF
+`AXISAI_WEB_SLOT_ANALYTICS_JOURNAL` deploy switch is independent of app capture.
+With the switch on, slot preflight requires the exact B10 LUKS2 ext4 mapping,
+`rw,nodev,nosuid,noexec`, trusted ancestors and a mount root owned by
+`10001:10001` with mode `0700`. Candidate verification requires the same device
+inside the slot, the exact private writable bind, and a regular `0600` journal
+accessible as appuser. With the switch off a previous slot with no journal bind
+remains eligible for rollback. A bound slot with an unavailable journal is
+unproven. On either revision the existing Analytics fence requires valid
+journal authority before capture. Qualify B10 and the live worker/slot handoff
+before enabling the switch. C5/C6 do not depend on the web-slot transport.
 

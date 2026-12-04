@@ -510,10 +510,11 @@ def test_request_erasure_leaves_a_minimal_locator_until_the_mailbox_sweep(app, m
     first = _submit(owner, "a", datetime(2027, 1, 1), message=SECRET_TEXT)
     second = _submit(owner, "b", datetime(2027, 1, 2))
     kept = _submit(other, "a", datetime(2027, 1, 1))
-    assert support_inbox.erase(first.reference) == {"erased": [first.reference],
-                                                    "held_evidence": 0, "erasure_logged": False}
+    first_result = support_inbox.erase(first.reference)
+    assert first_result["erased"] == [first.reference]
+    assert first_result["database_state"] == "completed"
     result = support_inbox.erase_owner(owner.id)
-    assert result == {"erased": [second.reference], "held_evidence": 0, "erasure_logged": False}
+    assert result["erased"] == [second.reference] and result["held_evidence"] == 0
     assert {r.reference for r in SupportMessage.query} == {kept.reference}
     locators = support_inbox.locators()
     assert [row["references"] for row in locators] == [[first.reference], [second.reference]]
@@ -524,9 +525,12 @@ def test_request_erasure_leaves_a_minimal_locator_until_the_mailbox_sweep(app, m
     # (fallback emails have no Support row), and by reference.
     found = support_inbox.locate([owner.email.upper(), "stranger@example.com"])
     assert [row["locator_id"] for row in found] == [row["locator_id"] for row in locators]
+    verified = datetime.utcnow()
     for row in locators:
-        assert support_inbox.complete_locator(row["locator_id"])
-    assert support_inbox.locators() == [] and not support_inbox.complete_locator(10 ** 6)
+        assert support_inbox.complete_locator(
+            row["locator_id"], operation_ref=row["operation_ref"], verified_at=verified)
+    assert support_inbox.locators() == []
+    assert not support_inbox.complete_locator(10 ** 6, operation_ref="a" * 32, verified_at=verified)
     assert SECRET_TEXT not in caplog.text and owner.email not in caplog.text
     assert support_inbox.erase("S-00000000") is None and support_inbox.erase_owner(10 ** 6) is None
 
@@ -546,28 +550,26 @@ def test_request_erasures_are_recorded_by_the_worker_whose_log_reaches_cloudwatc
         def enqueue_call(self, func, args=(), **kwargs):
             queued.append((func, args))
     monkeypatch.setattr(jobs, "get_queue", lambda: Queue())
-    assert support_inbox.erase(first.reference)["erasure_logged"] is True
-    assert support_inbox.erase_owner(owner.id)["erasure_logged"] is True
-    assert queued == [(tasks.log_support_erasures, ([first.reference], None)),
-                      (tasks.log_support_erasures, ([second.reference], owner.id))]
+    assert support_inbox.erase(first.reference)["monitoring_queued"] is True
+    assert support_inbox.erase_owner(owner.id)["monitoring_queued"] is True
+    assert queued == [(tasks.log_support_erasures, (1,)), (tasks.log_support_erasures, (1,))]
     with caplog.at_level(logging.INFO):
         for func, args in queued:
-            func(*args)                                               # the worker side
-    for reference in (first.reference, second.reference):
-        assert f"support_inbox event=erased reference={reference}" in caplog.text
-    assert f"support_inbox event=erased_account user_id={owner.id}" in caplog.text
+            func(*args)
+    assert caplog.text.count("support_inbox event=erasure_completed count=1") == 2
+    assert "user_id=" not in caplog.text
+    assert first.reference not in caplog.text and second.reference not in caplog.text
     assert SECRET_TEXT not in caplog.text and owner.email not in caplog.text
     monkeypatch.setattr(jobs, "get_queue", lambda: (_ for _ in ()).throw(RuntimeError("down")))
     late = _submit(owner, "c", datetime(2027, 1, 3))
-    assert support_inbox.erase(late.reference)["erasure_logged"] is False
+    assert support_inbox.erase(late.reference)["monitoring_queued"] is False
 
 
 def test_a_request_erasure_without_support_rows_still_leaves_a_locator(app, make_user):
     """An unconfirmed in-app send followed by the email fallback: no row, but
     the mailbox may hold the fallback mail."""
     owner = make_user("support-fallback")
-    assert support_inbox.erase_owner(owner.id) == {"erased": [], "held_evidence": 0,
-                                                   "erasure_logged": False}
+    assert support_inbox.erase_owner(owner.id)["erased"] == []
     assert [row["references"] for row in support_inbox.locate([owner.email])] == [[]]
     # An account with neither rows nor an address leaves nothing to sweep.
     owner.email = ""
@@ -593,20 +595,97 @@ def test_account_purge_removes_support_rows_and_leaves_a_locator(app, make_user)
     assert len(support_inbox.locators()) == 2          # also for an account with no rows
 
 
-def test_reapply_erasures_after_a_restore_recreates_the_lost_locators(app, make_user):
+def test_restore_replays_register_and_reconciles_mailbox(app, make_user):
+    from app.services.support_rights_register import Entry
     owner = make_user("support-restore")
-    other = make_user("support-restore-other")
-    restored = _submit(owner, "r", datetime(2027, 1, 1))
-    also = _submit(other, "r", datetime(2027, 1, 1))
-    live = _submit(owner, "s", datetime(2027, 1, 2))
-    lines = [restored.reference, also.reference, "  ", "not-a-reference", "S-00000000"]
-    assert support_inbox.locators() == []                 # lost with the restore
-    assert support_inbox.reapply_erasures(lines) == 2
-    assert {r.reference for r in SupportMessage.query} == {live.reference}
-    assert [row["references"] for row in support_inbox.locate([owner.email])] == [
-        [restored.reference]]
-    assert [row["references"] for row in support_inbox.locate([other.email])] == [[also.reference]]
-    assert support_inbox.reapply_erasures([]) == 0
+    restored = _submit(owner, "r", datetime(2025, 1, 1))
+    completed = _submit(owner, "c", datetime(2025, 1, 1))
+    live = _submit(owner, "l", datetime(2025, 1, 1))
+    first = datetime(2025, 2, 1)
+    cutoff = datetime(2025, 2, 2)
+    later = datetime(2025, 2, 3)
+    digest = support_inbox.email_digest(owner.email)
+    support_inbox.erase(completed.reference, first, operation_ref="a" * 32)
+    entries = [
+        Entry("a" * 32, first, "message", completed.reference, (completed.reference,), digest, "verified"),
+        Entry("b" * 32, later, "message", restored.reference, (restored.reference,), digest, "pending"),
+        Entry("c" * 32, later, "mailbox", None, (), digest, "pending"),
+    ]
+    from dataclasses import replace
+    with pytest.raises(ValueError, match="restored locator does not match"):
+        support_inbox.apply_registered_erasures([replace(entries[0], mailbox_digest="0" * 64),
+                                                 *entries[1:]], cutoff)
+    db.session.rollback()
+    assert len(support_inbox.locators()) == 1
+    assert support_inbox.apply_registered_erasures(entries, cutoff) == 1
+    assert {row.reference for row in SupportMessage.query} == {live.reference}
+    assert {row["operation_ref"] for row in support_inbox.locators()} == {"b" * 32, "c" * 32}
+    assert support_inbox.apply_registered_erasures(entries, cutoff) == 0
+
+
+def test_mailbox_locator_is_keyed_and_overdue_sweep_requires_recovery(app, make_user, monkeypatch):
+    import hashlib
+
+    owner = make_user("support-keyed-locator")
+    digest = support_inbox.email_digest(owner.email)
+    assert digest == support_inbox.email_digest(" " + owner.email.upper() + " ")
+    assert digest != hashlib.sha256(
+        ("axisai-support-locator:v1:" + owner.email.lower()).encode()).hexdigest()
+    with monkeypatch.context() as patch:
+        patch.setitem(app.config, "SECRET_KEY", "other-synthetic-test-key")
+        assert support_inbox.email_digest(owner.email) != digest
+    support_inbox.erase_owner(owner.id, datetime(2025, 1, 1))
+    result = app.test_cli_runner().invoke(args=["support-inbox", "mailbox-check"])
+    assert result.exit_code == 1 and "sweep overdue" in result.output
+
+
+def test_restore_refuses_missing_register_coverage_and_raw_reference_input(app, make_user):
+    owner = make_user("support-refuse-restore")
+    receipt = _submit(owner, "r", datetime(2025, 1, 1))
+    app.config[support_inbox.FLAG] = False
+    args = ["support-inbox", "reapply-erasures", "--confirm-offline",
+            "--restore-point", "2025-01-01T00:00:00Z", "--quiesced-at", "2025-01-02T00:00:00Z"]
+    runner = app.test_cli_runner()
+    export = {"version": 1, "verified_complete": True, "entries": [],
+              "coverage_from": "2025-01-01T00:00:01Z", "coverage_through": "2025-01-02T00:00:00Z"}
+    for payload in (receipt.reference, json.dumps(export)):
+        result = runner.invoke(args=args, input=payload)
+        assert result.exit_code == 1 and "keep Support closed" in result.output
+    assert SupportMessage.query.filter_by(reference=receipt.reference).count() == 1
+    export["coverage_from"] = "2025-01-01T00:00:00Z"
+    export["entries"] = [{
+        "operation_ref": "a" * 32, "kind": "message", "target": receipt.reference,
+        "references": [receipt.reference], "mailbox_digest": support_inbox.email_digest(owner.email),
+        "database_state": "completed", "mailbox_state": "pending",
+        "completed_at": "2025-01-01T12:00:00Z", "registered_at": None,
+    }]
+    applied = runner.invoke(args=args, input=json.dumps(export))
+    assert applied.exit_code == 0 and json.loads(applied.stdout)["reapplied"] == 1
+    assert SupportMessage.query.filter_by(reference=receipt.reference).count() == 0
+    # A later restore export omitting an already-open locator is refused even
+    # when the claimed dates span the entire restore gap.
+    export["entries"] = []
+    assert runner.invoke(args=args, input=json.dumps(export)).exit_code == 1
+
+
+def _queued(operation_ref, kind, target):
+    return json.dumps({"operation_ref": operation_ref, "kind": kind,
+                       "target": target, "state": "queued"})
+
+
+def test_verified_fallback_without_account_queues_locator_for_the_register(app):
+    runner = app.test_cli_runner()
+    args = ["support-inbox", "erase-mailbox", "--register-ref", "a" * 32]
+    email = "fallback@example.test"
+    request = _queued("a" * 32, "mailbox", email)
+    assert runner.invoke(args=args, input=request).exit_code != 0
+    receipt = runner.invoke(args=[*args, "--verified-sender"], input=request)
+    assert receipt.exit_code == 0 and email not in receipt.output
+    row = json.loads(receipt.stdout)
+    assert row["register_state"] == "completion_record_required"
+    assert row["mailbox_state"] == "pending"
+    assert row["database_state"] == "not_applicable" and row["completed_at"] is None
+    assert support_inbox.locate([email])[0]["references"] == []
 
 
 # ── Proportionate legal hold: restricted evidence that survives erasure ──
@@ -767,8 +846,9 @@ def test_cli_access_logs_are_content_free(app, make_user, caplog):
                                    "--release-trigger", "closed", "--field", "message"])
         hold_id = str(json.loads(held.output)["hold_id"])
         for args in (["hold-show", hold_id], ["release", hold_id],
-                     ["delete", receipt.reference, "--yes"]):
-            result = runner.invoke(args=["support-inbox", *args])
+                     ["delete", receipt.reference, "--yes", "--register-ref", "a" * 32]):
+            entry = _queued("a" * 32, "message", receipt.reference) if args[0] == "delete" else None
+            result = runner.invoke(args=["support-inbox", *args], input=entry)
             assert result.exit_code == 0, (args, result.output)
         located = runner.invoke(args=["support-inbox", "locate"], input=owner.email + "\n")
         assert located.exit_code == 0
@@ -783,8 +863,8 @@ def test_cli_support_inbox(app, make_user):
                                    support_inbox.parse(dict(BODY, message=SECRET_TEXT)))
     runner = app.test_cli_runner()
 
-    def run(*args):
-        return runner.invoke(args=["support-inbox", *args])
+    def run(*args, entry=None):
+        return runner.invoke(args=["support-inbox", *args], input=entry)
     listed = run("list")
     assert listed.exit_code == 0 and receipt.reference in listed.output
     assert SECRET_TEXT not in listed.output and "retain_until" in listed.output
@@ -805,9 +885,16 @@ def test_cli_support_inbox(app, make_user):
     assert SECRET_TEXT in run("hold-show", str(hold_id)).output
     assert run("close", receipt.reference).exit_code == 0             # a hold blocks nothing
     assert run("delete", receipt.reference).exit_code != 0            # needs --yes
-    erased = run("delete", receipt.reference, "--yes")
+    assert run("delete", receipt.reference, "--yes").exit_code == 2
+    assert SupportMessage.query.filter_by(reference=receipt.reference).count() == 1
+    registered_delete = ("delete", receipt.reference, "--yes", "--register-ref", "a" * 32)
+    assert run(*registered_delete, entry=_queued("a" * 32, "message", "S-00000000")).exit_code == 1
+    assert SupportMessage.query.filter_by(reference=receipt.reference).count() == 1
+    erased = run(*registered_delete, entry=_queued("a" * 32, "message", receipt.reference))
     assert erased.exit_code == 0
-    assert json.loads(erased.output.splitlines()[0])["held_evidence"] == 1
+    result = json.loads(erased.stdout)
+    assert result["held_evidence"] == 1 and result["register_state"] == "completion_record_required"
+    assert result["completed_at"].endswith("Z")
     assert run("show", receipt.reference).exit_code != 0
     status = json.loads(run("status").output)
     assert (status["messages"], status["open_locators"], status["held_evidence"]) == (0, 1, 1)
@@ -815,18 +902,64 @@ def test_cli_support_inbox(app, make_user):
     assert run("release", str(hold_id)).exit_code != 0
     locator = json.loads(run("locators").output)
     assert locator["references"] == [receipt.reference]
-    assert run("locator-done", str(locator["locator_id"])).exit_code != 0     # needs --yes
-    assert run("locator-done", str(locator["locator_id"]), "--yes").exit_code == 0
+    assert run("locator-done", str(locator["locator_id"])).exit_code != 0
+    args = ("locator-done", str(locator["locator_id"]), "--yes", "--register-ref")
+    verified = {"operation_ref": "a" * 32, "mailbox_state": "verified",
+                "mailbox_verified_at": "2025-01-01T00:00:00Z"}
+    assert run(*args, "a" * 32).exit_code == 1
+    assert run(*args, "b" * 32, entry=json.dumps(verified)).exit_code != 0
+    assert run(*args, "a" * 32, entry=json.dumps(verified)).exit_code == 2
+    verified["mailbox_verified_at"] = datetime.utcnow().isoformat() + "Z"
+    assert run(*args, "a" * 32, entry=json.dumps(verified)).exit_code == 0
     assert run("erase-account", "--user-id", str(owner.id)).exit_code != 0     # needs --yes
-    assert run("erase-account", "--user-id", str(owner.id), "--yes").exit_code == 0
+    assert run("erase-account", "--user-id", str(owner.id), "--yes",
+               "--register-ref", "b" * 32,
+               entry=_queued("b" * 32, "support_account", owner.id)).exit_code == 0
     other = support_inbox.submit(owner.id, "support:" + "z" * 24, support_inbox.parse(BODY))
-    reapplied = runner.invoke(args=["support-inbox", "reapply-erasures"],
-                              input=other.reference + "\n")
-    assert json.loads(reapplied.output) == {"reapplied": 1}
     located = runner.invoke(args=["support-inbox", "locate"], input=owner.email.upper() + "\n\n")
-    assert located.exit_code == 0 and other.reference in located.output
-    assert "rights-handling register" in run("erase-account", "--user-id", str(owner.id),
-                                              "--yes").output
+    assert located.exit_code == 0 and other.reference not in located.output
+    evidence = run("locator-register-evidence", "--register-ref", "b" * 32)
+    assert json.loads(evidence.output)["mailbox_digest"] == support_inbox.email_digest(owner.email)
+
+
+def test_restore_refuses_resurrected_full_account_at_fractional_boundary(app, make_user):
+    from app.services import deleted_identity
+    from app.services.support_rights_register import Entry
+
+    owner = make_user("support-restore-full-account")
+    owner.cognito_sub = "support-restore-full-subject"
+    db.session.commit()
+    audit_second = datetime(2025, 1, 1)
+    entry = Entry("d" * 32, audit_second, "deleted_account",
+                  deleted_identity.fingerprint(owner.cognito_sub), (),
+                  support_inbox.email_digest(owner.email), "pending")
+    with pytest.raises(ValueError, match="full account restore procedure"):
+        support_inbox.apply_registered_erasures([entry], audit_second + timedelta(microseconds=1))
+    assert support_inbox.locators() == []
+
+
+@pytest.mark.parametrize("subject", ["support-restore-locator-subject", None])
+def test_restore_cannot_suppress_the_account_locator_without_verified_register_evidence(
+        app, make_user, subject):
+    from app.services import deleted_identity
+
+    owner = make_user("support-restore-locator")
+    owner.cognito_sub = subject
+    db.session.commit()
+    app.config[support_inbox.FLAG] = False
+    args = ["cleanup-test-users", "--username", owner.username, "--yes",
+            "--restore-support-from-register"]
+    runner = app.test_cli_runner()
+    entry = {
+        "operation_ref": "d" * 32, "kind": "deleted_account", "target": "f" * 64,
+        "references": [], "database_state": "verified", "mailbox_state": "pending",
+        "mailbox_digest": support_inbox.email_digest(owner.email),
+        "completed_at": "2025-01-01T00:00:00Z", "registered_at": None,
+    }
+    assert runner.invoke(args=args, input=json.dumps(entry)).exit_code == 1
+    entry["target"] = deleted_identity.fingerprint(subject) if subject else owner.id
+    assert runner.invoke(args=args, input=json.dumps(entry)).exit_code == 0
+    assert support_inbox.locators() == []
 
 
 def test_status_reports_missed_deadlines_without_content(app, make_user):

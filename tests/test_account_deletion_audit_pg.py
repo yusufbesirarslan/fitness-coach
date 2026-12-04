@@ -348,10 +348,10 @@ def test_operator_cleanup_in_flight_makes_a_late_hold_fail(pg_app, monkeypatch):
     purging, proceed = threading.Event(), threading.Event()
     real_purge = cli._purge_user
 
-    def slow_purge(user):
+    def slow_purge(user, **kwargs):
         purging.set()
         assert proceed.wait(timeout=20)
-        return real_purge(user)
+        return real_purge(user, **kwargs)
     monkeypatch.setattr(cli, "_purge_user", slow_purge)
 
     def cleanup():

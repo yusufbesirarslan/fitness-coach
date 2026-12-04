@@ -5,6 +5,7 @@ from datetime import datetime
 from collections import Counter
 
 import click
+from flask import current_app
 from flask.cli import AppGroup
 
 from app.extensions import db
@@ -195,7 +196,7 @@ _USER_FK_MANUAL_CLEANUP = frozenset({
 })
 
 
-def _purge_user(user):
+def _purge_user(user, *, support_operation=None, restore_support_from_register=False):
     """Bir kullanıcıyı ve ona bağlı tüm satırları FK-güvenli sırada sil.
 
     FK'lerde artık ON DELETE CASCADE var (migration a1b2c3d4e5f6 + model ondelete),
@@ -218,7 +219,8 @@ def _purge_user(user):
     # Support: the mailbox locator (references + email digest) commits with
     # this purge or not at all; held Support evidence has no owner key and
     # survives it. The rows themselves go in the child-model loop below.
-    support_inbox.record_account_erasure(user)
+    if not restore_support_from_register:
+        support_inbox.record_account_erasure(user, operation_ref=support_operation)
 
     def _deleted(model, rows):
         name = model if isinstance(model, str) else model.__tablename__
@@ -336,7 +338,9 @@ def _purge_user(user):
 @click.option("--pattern", default=None,
               help="Özel regex (verilmezse varsayılan test/seed kalıbı kullanılır).")
 @click.option("--yes", is_flag=True, help="Onayla ve gerçekten sil (yoksa kuru çalışma).")
-def cleanup_test_users(username, pattern, yes):
+@click.option("--restore-support-from-register", is_flag=True,
+              help="Use only for a reviewed, single-account offline restore reconciliation.")
+def cleanup_test_users(username, pattern, yes, restore_support_from_register=False):
     """Sızıntı kalan test/seed hesaplarını (ör. 'test') sil.
 
     Varsayılan KURU ÇALIŞMA — sadece eşleşenleri listeler. Silmek için --yes ekleyin:
@@ -351,6 +355,10 @@ def cleanup_test_users(username, pattern, yes):
     """
     from app.models import User
     from app.services import deletion_audit, health_erasure
+    import secrets
+    if restore_support_from_register and (not username or pattern or not yes
+            or current_app.config.get("FITX_SUPPORT_MESSAGES_ENABLED")):
+        raise click.UsageError("registered restore requires offline Support and one exact account")
 
     if username:
         users = User.query.filter(
@@ -374,6 +382,9 @@ def cleanup_test_users(username, pattern, yes):
         db.session.rollback()
         return
 
+    if restore_support_from_register and len(users) != 1:
+        raise click.UsageError("registered restore requires one unambiguous account")
+
     # Lock every owner row first (id order), then decide. A hold INSERT needs
     # a key-share lock on the same row, so it either committed before (and is
     # seen here) or waits and fails its foreign key after this commit.
@@ -389,14 +400,30 @@ def cleanup_test_users(username, pattern, yes):
                    + ". Nothing was deleted. Release the hold first "
                      "(health-legal-hold-release).")
         raise SystemExit(2)
+    if restore_support_from_register:
+        import sys
+        from app.services import deleted_identity, support_rights_register
+        try:
+            if len(users) != 1:
+                raise ValueError
+            user = users[0]
+            identity = (deleted_identity.fingerprint(user.cognito_sub)
+                        if user.cognito_sub else user.id)
+            support_rights_register.read_verified_account(sys.stdin, identity)
+        except ValueError:
+            db.session.rollback()
+            raise click.ClickException(
+                "restore refused: verify the locked account in the rights register") from None
     audits = []
     try:
         for u in users:
             subject = u.cognito_sub
-            rows = _purge_user(u)
+            operation = secrets.token_hex(16)
+            rows = _purge_user(u, support_operation=operation,
+                               restore_support_from_register=restore_support_from_register)
             audits.append(deletion_audit.receipt(deletion_audit.record(
                 channel=deletion_audit.OPERATOR_CLEANUP,
-                identity_step="not_attempted", subject=subject,
+                identity_step="not_attempted", subject=subject, operation_ref=operation,
                 counts={"rows": rows, "objects_released": None,
                         "unmanaged_references": None,
                         "health_erasures_closed": None})))
@@ -982,10 +1009,32 @@ def _support_time(raw):
     return moment
 
 
-def _support_register_reminder(result):
-    if not result.get("erasure_logged"):
-        click.echo("erasure record NOT shipped to the worker log: file the line above in "
-                   "the rights-handling register now (restore re-erasure needs it)", err=True)
+def _registered_operation(_ctx, _param, value):
+    from app.services.support_rights_register import OPERATION
+    if value is None or not OPERATION.fullmatch(value):
+        raise click.BadParameter("use the opaque reference from the pre-recorded register entry")
+    return value
+
+
+def _support_queued(operation_ref, kind, target=None):
+    import sys
+    from app.services import support_rights_register
+    try:
+        return support_rights_register.read_queued(sys.stdin, operation_ref, kind, target)
+    except ValueError as error:
+        raise click.ClickException(str(error)) from None
+
+
+def _support_completion(result, kind, target):
+    """Private CLI receipt. The operator must file it in the external register."""
+    receipt = {**result, "kind": kind, "target": target,
+               "references": result.get("erased", []),
+               "registered_at": result.get("registered_at"),
+               "completed_at": result.get("completed_at")}
+    click.echo(json.dumps({**receipt,
+                           "register_state": "completion_record_required"}, sort_keys=True))
+    click.echo("Record completion in the restricted rights register now. "
+               "Mailbox verification is a separate step.", err=True)
 
 
 @support_inbox_cmd.command("list")
@@ -1045,32 +1094,43 @@ def support_inbox_communicated_cmd(reference, at):
 
 @support_inbox_cmd.command("delete")
 @click.argument("reference")
+@click.option("--register-ref", required=True, callback=_registered_operation)
 @click.option("--yes", is_flag=True, required=True, help="Confirm the irreversible erasure.")
-def support_inbox_delete_cmd(reference, yes):
+def support_inbox_delete_cmd(reference, yes, register_ref):
     """Earlier erasure of one message (a request or a mistaken submission).
     Leaves a mailbox locator; held evidence, if any, is reported and kept."""
     from app.services import support_inbox
-    result = support_inbox.erase(reference)
+    _support_queued(register_ref, "message", reference)
+    result = support_inbox.erase(reference, operation_ref=register_ref)
     if result is None:
         raise click.UsageError("no such reference")
-    _support_access("delete", reference)
-    click.echo(json.dumps(result, sort_keys=True))
-    _support_register_reminder(result)
+    _support_completion(result, "message", reference)
 
 
 @support_inbox_cmd.command("erase-account")
 @click.option("--user-id", required=True, type=int)
+@click.option("--register-ref", required=True, callback=_registered_operation)
 @click.option("--yes", is_flag=True, required=True, help="Confirm the irreversible erasure.")
-def support_inbox_erase_account_cmd(user_id, yes):
+def support_inbox_erase_account_cmd(user_id, yes, register_ref):
     """Erase every support message of one account on a granted erasure request
     (the account itself stays). Always leaves a mailbox locator."""
     from app.services import support_inbox
-    result = support_inbox.erase_owner(user_id)
+    _support_queued(register_ref, "support_account", user_id)
+    result = support_inbox.erase_owner(user_id, operation_ref=register_ref)
     if result is None:
         raise click.UsageError("no such account")
-    _support_access("erase_account")
-    click.echo(json.dumps(result, sort_keys=True))
-    _support_register_reminder(result)
+    _support_completion(result, "support_account", user_id)
+
+
+@support_inbox_cmd.command("erase-mailbox")
+@click.option("--register-ref", required=True, callback=_registered_operation)
+@click.option("--verified-sender", is_flag=True, required=True)
+def support_inbox_erase_mailbox_cmd(register_ref, verified_sender):
+    """Hand off a verified fallback-only request using the sender on stdin."""
+    from app.services import support_inbox
+    email = _support_queued(register_ref, "mailbox")
+    locator = support_inbox.queue_mailbox_only_erasure(email, register_ref)
+    _support_completion(locator, "mailbox", None)
 
 
 @support_inbox_cmd.command("locators")
@@ -1094,17 +1154,37 @@ def support_inbox_locate_cmd():
         click.echo(json.dumps(row, sort_keys=True))
 
 
+@support_inbox_cmd.command("locator-register-evidence")
+@click.option("--register-ref", required=True, callback=_registered_operation)
+def support_inbox_locator_register_evidence_cmd(register_ref):
+    """Private export for the full-account destruction audit's register entry."""
+    from app.services import support_inbox
+    evidence = support_inbox.locator_register_evidence(register_ref)
+    if evidence is None:
+        raise click.ClickException("no pending locator for that operation")
+    click.echo(json.dumps(evidence, sort_keys=True))
+
+
 @support_inbox_cmd.command("locator-done")
 @click.argument("locator_id", type=int)
+@click.option("--register-ref", required=True, callback=_registered_operation)
 @click.option("--yes", is_flag=True, required=True,
               help="Confirm active copies and Trash were erased in every mailbox.")
-def support_inbox_locator_done_cmd(locator_id, yes):
-    """Record the mailbox sweep for one erasure; the locator is deleted."""
-    from app.services import support_inbox
-    if not support_inbox.complete_locator(locator_id):
-        raise click.UsageError("no such locator")
+def support_inbox_locator_done_cmd(locator_id, yes, register_ref):
+    """Delete the locator after recorded verification of active mail and Trash."""
+    import sys
+    from app.services import support_inbox, support_rights_register
+    try:
+        verified_at = support_rights_register.read_mailbox_verification(sys.stdin, register_ref)
+    except ValueError as error:
+        raise click.ClickException(str(error)) from None
+    if not support_inbox.complete_locator(
+            locator_id, operation_ref=register_ref,
+            verified_at=support_rights_register.utc(verified_at)):
+        raise click.UsageError("no matching locator")
     _support_access("locator_done")
-    click.echo(json.dumps({"completed": locator_id}))
+    click.echo(json.dumps({"mailbox_state": "verified", "operation_ref": register_ref,
+                           "mailbox_verified_at": verified_at}))
 
 
 @support_inbox_cmd.command("hold")
@@ -1186,16 +1266,37 @@ def support_inbox_status_cmd():
     click.echo(json.dumps(support_inbox.status(), sort_keys=True))
 
 
-@support_inbox_cmd.command("reapply-erasures")
-def support_inbox_reapply_cmd():
-    """After a restore: read references (one per line, from the event=erased
-    log lines after the restore point) on stdin and erase them again."""
+@support_inbox_cmd.command("mailbox-check")
+def support_inbox_mailbox_check_cmd():
+    """Nonzero status directs the founder to recover missed mailbox sweeps."""
     from app.services import support_inbox
+    overdue = support_inbox.status()["overdue_locators"]
+    click.echo(json.dumps({"overdue_locators": overdue}))
+    if overdue:
+        raise click.ClickException("mailbox sweep overdue: recover now or escalate in the register")
+
+
+@support_inbox_cmd.command("reapply-erasures")
+@click.option("--restore-point", required=True)
+@click.option("--quiesced-at", required=True)
+@click.option("--confirm-offline", is_flag=True, required=True)
+def support_inbox_reapply_cmd(restore_point, quiesced_at, confirm_offline):
+    """Replay a verified, restricted rights-register export on stdin."""
     import sys
-    references = [line.strip() for line in sys.stdin if line.strip()]
-    removed = support_inbox.reapply_erasures(references)
+    from app.services import support_inbox, support_rights_register
+    if current_app.config.get("FITX_SUPPORT_MESSAGES_ENABLED"):
+        raise click.ClickException("disable Support before restore reconciliation")
+    try:
+        point = support_rights_register.utc(restore_point)
+        end = support_rights_register.utc(quiesced_at)
+        entries = support_rights_register.read_export(sys.stdin, point, end)
+        removed = support_inbox.apply_registered_erasures(entries, point)
+    except ValueError:
+        db.session.rollback()
+        raise click.ClickException(
+            "restore refused: reconcile rights-register coverage and keep Support closed") from None
     _support_access("reapply_erasures")
-    click.echo(json.dumps({"reapplied": removed}))
+    click.echo(json.dumps({"reapplied": removed, "mailbox_reconciled": True}))
 
 
 def register_cli(app):
