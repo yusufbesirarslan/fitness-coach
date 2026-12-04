@@ -36,7 +36,7 @@ Unambiguous searches are never asked to confirm. The automatic search and its
 | `scripts/food_search_vocabulary_authoring/author_vocabulary_v1.py` | The human-edited source. It reproduces the pinned JSON byte for byte (tested) |
 | `qualification/food_search_localization/` | Corpus (dev + holdout), runner, cross-runtime golden, wire fixtures |
 | mobile `docs/food-search-vocabulary/` | Byte-identical mirror, golden and wire fixtures |
-| mobile `lib/features/nutrition/domain/food_search_vocabulary*.dart` | Generated const + Dart resolver (golden parity) |
+| mobile `lib/features/nutrition/data/food_search_vocabulary_data.g.dart` + `food_search_vocabulary_codec.dart`; `domain/food_search_vocabulary.dart` | Generated const and its decoder (data layer); the Dart resolver (domain, golden parity) |
 
 ## 3. Vocabulary schema (`schema_version` 1)
 
