@@ -191,7 +191,7 @@ Until all four exist, `BACKUP_EXPIRY` stays None and every first-party capture r
 
 ### 9a. Phase 2 durable restore fence (#547 c7351386168 F4)
 
-Status: **source only. The fence is CLOSED in this source**, because `fence.EXTERNAL_AUTHORITY_PATH` and `fence.APPROVED_NOTICE` are `None`. It is qualified on disposable local SQLite/PostgreSQL only. Nothing has been executed on any AWS database, volume or backup. See `docs/product-analytics-v2/PHASE2_INACTIVE.md`.
+Status: **source only. The fence is CLOSED in this source**, because `fence.EXTERNAL_AUTHORITY_PATH` is `None` (`fence.APPROVED_NOTICE` is bound to notice v2 by the operational binding overlay; the journal is bound only under the activation GO). It is qualified on disposable local SQLite/PostgreSQL only. Nothing has been executed on any AWS database, volume or backup. See `docs/product-analytics-v2/PHASE2_INACTIVE.md`.
 
 The Phase 1 residual ("nothing durable marks the database as awaiting reconciliation") is closed in source by two records that must agree:
 - the database row `product_analytics_fence`;

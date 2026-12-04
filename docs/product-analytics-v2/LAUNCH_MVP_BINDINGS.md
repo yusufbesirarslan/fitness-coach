@@ -93,13 +93,13 @@ The bindings live in `app/services/analytics_bindings/`, outside `product_analyt
 | Component | Module | What it binds |
 |---|---|---|
 | Head | `head_store.DynamoHeadStore` | `fence.HEAD_STORE`: table `axisai-prod-analytics-head` |
-| Journal | `fence.FileAuthority` (unchanged) | `fence.EXTERNAL_AUTHORITY_PATH` = `launch.JOURNAL_PATH` (None) |
+| Journal | `fence.FileAuthority` (unchanged) | `fence.EXTERNAL_AUTHORITY_PATH` = `launch.JOURNAL_PATH` (bound, §7a; applied only when the switch is on) |
 | Custody | `custody_policy.PolicyCustodyController` | `fence.CUSTODY_CONTROLLER` |
 | Backup lifecycle | `scripts/analytics_backup_inventory.py` and `.github/workflows/analytics-backup-lifecycle.yml` | SSM parameter `/axisai/analytics/copy-inventory` |
 | Access plane | `access_plane.StsAccessPlane` | `reporting.ACCESS_PLANE`, `AUTHORIZED_PRINCIPALS = {"yusuf"}` |
 | Reader role | `launch.REPORT_DATABASE_ROLE` | `queries.REPORT_DATABASE_ROLE = axisai_analytics_reader` |
 | Compaction | `pipeline._compact_custody` | Hourly from the worker pass |
-| Statutory evidence | `evidence.S3EvidenceSink` | Existing app bucket (`launch.EVIDENCE_BUCKET`, None), prefix `statutory-evidence/v1/` |
+| Statutory evidence | `evidence.S3EvidenceSink` | Existing app bucket (`launch.EVIDENCE_BUCKET` = `fitx-user-bucket-2026`, §7a), prefix `statutory-evidence/v1/` |
 
 ### Head store
 
@@ -213,8 +213,8 @@ Each step below is one reviewed source change that carries its evidence referenc
    - `EVIDENCE_BUCKET`;
    - `LAUNCH_BINDINGS_ENABLED = True`.
 2. Set `settings.BACKUP_EXPIRY` to the verified all-copy bound from the readback. The policy candidate is 14 days: 60 + 1 + 2 + 14 = 77 ≤ 90. The value is never guessed.
-3. Set `settings.ADMIN_AUDIT_RETENTION = timedelta(days=59)` (FD-7, under the 60-day live ceiling).
-4. Set `fence.APPROVED_NOTICE` to `analytics-first-party-optin-v2` and its approved canonical digest.
+3. ~~Set `settings.ADMIN_AUDIT_RETENTION = timedelta(days=59)`~~ Done in §7a (FD-7).
+4. ~~Set `fence.APPROVED_NOTICE`~~ Done in §7a (L-3, notice v2).
 5. Then reconcile, open the fence and set the flag, each under its own GO.
 
 ### 7a. Operational binding overlay (bound in this source, 4 Dec 2026)
@@ -232,5 +232,5 @@ FD-12 packet `a0e4c24c` §5, after FD-12 Phase 1 closed (#547 c7413339660). Capt
 | `fence.APPROVED_NOTICE` | `analytics-first-party-optin-v2`, `612d5413…9d14` | L-3, #547 c7404592187 |
 | `settings.BACKUP_EXPIRY` | **still `None`**. The 14-day candidate is bound only after C5/C6 at this head and the first lifecycle run under the activation GO. | — |
 
-**Web slot mount: not in this overlay.** `scripts/web_slot_runtime.py` validates the slot's rendered mounts and its running containers against an exact contract that today allows only the opt-in Apple files. A journal bind in `docker-compose.web-slot.yml` would make every slot start and verify refuse. The web mount needs its own reviewed change before the Phase 4 deploy window: a runtime contract entry and an opt-in switch carried by `deploy_control.py`, like the Apple files. Until then the web process has no journal, so its fence stays closed (fails closed). C5 and C6 do not depend on it.
+**Web slot mount: not in this overlay. It blocks activation (§6).** `scripts/web_slot_runtime.py` validates the slot's rendered mounts and its running containers against an exact contract that today allows only the opt-in Apple files. A journal bind in `docker-compose.web-slot.yml` would make every slot start and verify refuse. The web mount needs its own reviewed change before the Phase 4 deploy window: a runtime contract entry and an opt-in switch carried by `deploy_control.py`, like the Apple files. Until then the web process has no journal, so its fence stays closed (fails closed); with bindings enabled, a withdrawal in web would close the fence locally for everyone. C5, C6, B9 and B10 do not depend on it. The founder disposes of this deviation on #547.
 

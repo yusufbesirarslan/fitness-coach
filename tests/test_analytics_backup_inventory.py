@@ -321,3 +321,28 @@ def test_a_snapshot_created_between_the_two_listings_fails_closed():
     _, findings = inv.inventory(rds, FakeBackup(points, on_list=snapshot_appears),
                                 epoch=EPOCH, now=NOW)
     assert findings["unknown"] == [f"aws_backup:{late['DBSnapshotArn'][-12:]}"]
+
+
+@pytest.mark.parametrize("arn", [
+    "arn:aws:rds:eu-central-1:123456789012:snapshot:{ident}",       # another account
+    "arn:aws:rds:eu-west-1:852128326881:snapshot:{ident}",          # another region
+    "arn:aws:rds:eu-central-1:852128326881:snapshot:other-{ident}", # another identity
+])
+def test_a_snapshot_arn_outside_this_account_region_or_identity_is_never_native(arn):
+    """Review P3-1: the ARN must be this account's, this region's, this snapshot's."""
+    snaps, _ = _evidence_shape()
+    odd = _snap("rds:database-1-dr-2026-12-09-03-10", "database-1-dr",
+                datetime(2026, 12, 9, 3, 10), kind="automated")
+    odd["DBSnapshotArn"] = arn.format(ident=odd["DBSnapshotIdentifier"])
+    backup = FakeBackup({"database-1-dr": [_native(odd)]})
+    _, findings = inv.inventory(FakeRds(snaps + [odd]), backup, epoch=EPOCH, now=NOW)
+    assert findings["unknown"] == [f"aws_backup:{odd['DBSnapshotArn'][-12:]}"]
+
+
+def test_a_cross_region_aws_backup_copy_is_an_unknown_route():
+    """Review P3-3: an awsbackup copy in another region whose source expired."""
+    other = FakeRds([_snap("awsbackup:copyjob-0a1b", "database-1-dr", NOW - timedelta(days=1),
+                           kind="awsbackup")])
+    _, findings = inv.inventory(FakeRds(_protected()), None, epoch=EPOCH, now=NOW,
+                                other_regions=[("eu-west-1", other)])
+    assert findings["unknown"] == ["cross_region_copy:eu-west-1:awsbackup:copyjob-0a1b"]

@@ -24,10 +24,10 @@ replaying restrictions. Pending restrictions close even a same-target copy
 whose epoch still matches.
 
 Binding: ``EXTERNAL_AUTHORITY_PATH``, ``HEAD_STORE`` and ``APPROVED_NOTICE`` are
-code constants, ``None``. There is no env, config or request channel. While any
-is None the
-fence is CLOSED everywhere (capture, grants, reports); binding them is the
-separately approved activation delta. Account withdrawals, objections and
+code constants. There is no env, config or request channel. ``APPROVED_NOTICE``
+is bound (notice v2, operational binding overlay); the other two stay ``None``
+until ``analytics_bindings.launch.apply`` binds them under the activation GO.
+While any is None the fence is CLOSED everywhere (capture, grants, reports). Account withdrawals, objections and
 deletions proceed even when the external journal is unavailable. A rotation
 requires a durable entry when the journal is bound.
 

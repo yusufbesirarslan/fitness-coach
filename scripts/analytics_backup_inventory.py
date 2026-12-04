@@ -161,10 +161,11 @@ def inventory(rds, backup, *, epoch, now, other_regions=()):
         created = task.get("TaskStartTime")
         if created is None or created.astimezone(timezone.utc).replace(tzinfo=None) >= epoch:
             unknown.append(f"export:{task.get('ExportTaskIdentifier', '?')}")
-    # Cross-region copies of a bound instance: every other region is read.
+    # Cross-region copies of a bound instance: every other region is read,
+    # including AWS Backup copies (``awsbackup``) whose source point expired.
     for region, client in other_regions:
         for instance in INSTANCES:
-            for api_type in ("manual", "automated"):
+            for api_type in ("manual", "automated", "awsbackup"):
                 for snap in _pages(client, "describe_db_snapshots", "DBSnapshots",
                                    DBInstanceIdentifier=instance, SnapshotType=api_type):
                     if snap["DBSnapshotIdentifier"] in PROTECTED:

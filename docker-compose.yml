@@ -66,6 +66,8 @@ services:
     # docker starts. Unmounted, the host directory is root 0000, so the app
     # cannot write a journal to the unencrypted root volume (fails closed).
     # Recreate the worker only after B10, or the bind captures the bare directory.
+    # The bind is rprivate: after any later manual unlock, recreate the worker
+    # (until then it keeps seeing the bare directory and stays closed).
     volumes:
       - /var/lib/axisai/analytics-authority:/var/lib/axisai/analytics-authority
     # web/redis ile aynı gerekçe: sınırsız log = dolu disk = tüm servisler düşer.
