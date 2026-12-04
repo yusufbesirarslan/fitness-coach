@@ -510,11 +510,10 @@ def test_request_erasure_leaves_a_minimal_locator_until_the_mailbox_sweep(app, m
     first = _submit(owner, "a", datetime(2027, 1, 1), message=SECRET_TEXT)
     second = _submit(owner, "b", datetime(2027, 1, 2))
     kept = _submit(other, "a", datetime(2027, 1, 1))
-    with caplog.at_level(logging.INFO):
-        assert support_inbox.erase(first.reference) == {"erased": [first.reference],
-                                                        "held_evidence": 0}
-        result = support_inbox.erase_owner(owner.id)
-    assert result == {"erased": [second.reference], "held_evidence": 0}
+    assert support_inbox.erase(first.reference) == {"erased": [first.reference],
+                                                    "held_evidence": 0, "erasure_logged": False}
+    result = support_inbox.erase_owner(owner.id)
+    assert result == {"erased": [second.reference], "held_evidence": 0, "erasure_logged": False}
     assert {r.reference for r in SupportMessage.query} == {kept.reference}
     locators = support_inbox.locators()
     assert [row["references"] for row in locators] == [[first.reference], [second.reference]]
@@ -528,19 +527,54 @@ def test_request_erasure_leaves_a_minimal_locator_until_the_mailbox_sweep(app, m
     for row in locators:
         assert support_inbox.complete_locator(row["locator_id"])
     assert support_inbox.locators() == [] and not support_inbox.complete_locator(10 ** 6)
-    # Each request erasure is logged by reference only, for restore reapplication.
-    for reference in (first.reference, second.reference):
-        assert f"support_inbox event=erased reference={reference}" in caplog.text
     assert SECRET_TEXT not in caplog.text and owner.email not in caplog.text
     assert support_inbox.erase("S-00000000") is None and support_inbox.erase_owner(10 ** 6) is None
+
+
+def test_request_erasures_are_recorded_by_the_worker_whose_log_reaches_cloudwatch(
+        app, make_user, monkeypatch, caplog):
+    """A ``docker compose exec`` CLI's own output never reaches CloudWatch, so
+    the erasure record is handed to the worker queue and written there."""
+    from app import jobs
+    from app.jobs import tasks
+    owner = make_user("support-erasure-record")
+    first = _submit(owner, "a", datetime(2027, 1, 1), message=SECRET_TEXT)
+    second = _submit(owner, "b", datetime(2027, 1, 2))
+    queued = []
+
+    class Queue:
+        def enqueue_call(self, func, args=(), **kwargs):
+            queued.append((func, args))
+    monkeypatch.setattr(jobs, "get_queue", lambda: Queue())
+    assert support_inbox.erase(first.reference)["erasure_logged"] is True
+    assert support_inbox.erase_owner(owner.id)["erasure_logged"] is True
+    assert queued == [(tasks.log_support_erasures, ([first.reference], None)),
+                      (tasks.log_support_erasures, ([second.reference], owner.id))]
+    with caplog.at_level(logging.INFO):
+        for func, args in queued:
+            func(*args)                                               # the worker side
+    for reference in (first.reference, second.reference):
+        assert f"support_inbox event=erased reference={reference}" in caplog.text
+    assert f"support_inbox event=erased_account user_id={owner.id}" in caplog.text
+    assert SECRET_TEXT not in caplog.text and owner.email not in caplog.text
+    monkeypatch.setattr(jobs, "get_queue", lambda: (_ for _ in ()).throw(RuntimeError("down")))
+    late = _submit(owner, "c", datetime(2027, 1, 3))
+    assert support_inbox.erase(late.reference)["erasure_logged"] is False
 
 
 def test_a_request_erasure_without_support_rows_still_leaves_a_locator(app, make_user):
     """An unconfirmed in-app send followed by the email fallback: no row, but
     the mailbox may hold the fallback mail."""
     owner = make_user("support-fallback")
-    assert support_inbox.erase_owner(owner.id) == {"erased": [], "held_evidence": 0}
+    assert support_inbox.erase_owner(owner.id) == {"erased": [], "held_evidence": 0,
+                                                   "erasure_logged": False}
     assert [row["references"] for row in support_inbox.locate([owner.email])] == [[]]
+    # An account with neither rows nor an address leaves nothing to sweep.
+    owner.email = ""
+    db.session.commit()
+    before = len(support_inbox.locators())
+    assert support_inbox.erase_owner(owner.id)["erased"] == []
+    assert len(support_inbox.locators()) == before
 
 
 def test_account_purge_removes_support_rows_and_leaves_a_locator(app, make_user):
@@ -559,13 +593,19 @@ def test_account_purge_removes_support_rows_and_leaves_a_locator(app, make_user)
     assert len(support_inbox.locators()) == 2          # also for an account with no rows
 
 
-def test_reapply_erasures_after_a_restore(app, make_user):
+def test_reapply_erasures_after_a_restore_recreates_the_lost_locators(app, make_user):
     owner = make_user("support-restore")
+    other = make_user("support-restore-other")
     restored = _submit(owner, "r", datetime(2027, 1, 1))
+    also = _submit(other, "r", datetime(2027, 1, 1))
     live = _submit(owner, "s", datetime(2027, 1, 2))
-    lines = [restored.reference, "  ", "not-a-reference", "S-00000000"]
-    assert support_inbox.reapply_erasures(lines) == 1
+    lines = [restored.reference, also.reference, "  ", "not-a-reference", "S-00000000"]
+    assert support_inbox.locators() == []                 # lost with the restore
+    assert support_inbox.reapply_erasures(lines) == 2
     assert {r.reference for r in SupportMessage.query} == {live.reference}
+    assert [row["references"] for row in support_inbox.locate([owner.email])] == [
+        [restored.reference]]
+    assert [row["references"] for row in support_inbox.locate([other.email])] == [[also.reference]]
     assert support_inbox.reapply_erasures([]) == 0
 
 
@@ -719,7 +759,7 @@ def test_cli_access_logs_are_content_free(app, make_user, caplog):
     with caplog.at_level(logging.DEBUG):
         for args in (["list"], ["show", receipt.reference], ["close", receipt.reference],
                      ["communicated", receipt.reference], ["status"], ["locators"],
-                     ["locate", "--email", owner.email], ["holds"], ["purge"]):
+                     ["holds"], ["purge"]):
             result = runner.invoke(args=["support-inbox", *args])
             assert result.exit_code == 0, (args, result.output)
         held = runner.invoke(args=["support-inbox", "hold", receipt.reference, "--matter", "M-1",
@@ -730,6 +770,8 @@ def test_cli_access_logs_are_content_free(app, make_user, caplog):
                      ["delete", receipt.reference, "--yes"]):
             result = runner.invoke(args=["support-inbox", *args])
             assert result.exit_code == 0, (args, result.output)
+        located = runner.invoke(args=["support-inbox", "locate"], input=owner.email + "\n")
+        assert located.exit_code == 0
     assert "support_inbox event=show reference=" + receipt.reference in caplog.text
     for forbidden in (SECRET_TEXT, "metformin", owner.email):
         assert forbidden not in caplog.text
@@ -764,7 +806,8 @@ def test_cli_support_inbox(app, make_user):
     assert run("close", receipt.reference).exit_code == 0             # a hold blocks nothing
     assert run("delete", receipt.reference).exit_code != 0            # needs --yes
     erased = run("delete", receipt.reference, "--yes")
-    assert erased.exit_code == 0 and json.loads(erased.output)["held_evidence"] == 1
+    assert erased.exit_code == 0
+    assert json.loads(erased.output.splitlines()[0])["held_evidence"] == 1
     assert run("show", receipt.reference).exit_code != 0
     status = json.loads(run("status").output)
     assert (status["messages"], status["open_locators"], status["held_evidence"]) == (0, 1, 1)
@@ -780,12 +823,18 @@ def test_cli_support_inbox(app, make_user):
     reapplied = runner.invoke(args=["support-inbox", "reapply-erasures"],
                               input=other.reference + "\n")
     assert json.loads(reapplied.output) == {"reapplied": 1}
+    located = runner.invoke(args=["support-inbox", "locate"], input=owner.email.upper() + "\n\n")
+    assert located.exit_code == 0 and other.reference in located.output
+    assert "rights-handling register" in run("erase-account", "--user-id", str(owner.id),
+                                              "--yes").output
 
 
 def test_status_reports_missed_deadlines_without_content(app, make_user):
     owner = make_user("support-status")
     receipt = _submit(owner, "u", datetime(2026, 1, 1), message=SECRET_TEXT)
     now = _row(receipt).retain_until + timedelta(days=1)
+    _hold(receipt.reference)
     status = support_inbox.status(now=now)
     assert status["past_deadline"] == 1 and status["due_within_margin"] == 1
+    assert status["held_evidence"] == 1 and status["oldest_hold_days"] >= 0
     assert SECRET_TEXT not in json.dumps(status) and owner.email not in json.dumps(status)

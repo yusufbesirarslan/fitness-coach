@@ -176,14 +176,16 @@ def test_concurrent_hold_and_erasure_never_leave_a_half_hold(pg_app, monkeypatch
     owner = _owner(pg_app, "support_hold_race")
     real_authority = support_inbox._owner_authority
     outcomes = []
-    for round_ in range(6):
+    for round_ in range(8):
         with pg_app.app_context():
             receipt = support_inbox.submit(owner, f"support:hold-race-{round_:02d}-key",
                                            support_inbox.parse(BODY))
             db.session.remove()
         gate = threading.Barrier(2, timeout=20)
         # Alternate the winner: the other side reaches the real lock 0.3 s later.
+        # Rounds 0-3 erase the account's messages, 4-7 the one message.
         late = "hold" if round_ % 2 else "erase"
+        by_reference = round_ >= 4
 
         def at_the_lock(owner_id):
             gate.wait()
@@ -207,7 +209,8 @@ def test_concurrent_hold_and_erasure_never_leave_a_half_hold(pg_app, monkeypatch
         def erase():
             with pg_app.app_context():
                 try:
-                    results["erase"] = support_inbox.erase_owner(owner)
+                    results["erase"] = (support_inbox.erase(receipt.reference) if by_reference
+                                        else support_inbox.erase_owner(owner))
                 except Exception as error:
                     results["erase"] = error
                 finally:
@@ -236,6 +239,77 @@ def test_concurrent_hold_and_erasure_never_leave_a_half_hold(pg_app, monkeypatch
             db.session.remove()
     # Hold first (evidence survives the erasure) and erasure first (the late
     # hold finds nothing) both happened.
-    assert outcomes == [True, False] * 3
+    assert outcomes == [True, False] * 4
     with pg_app.app_context():
-        assert SupportErasureLocator.query.count() == 6
+        assert SupportErasureLocator.query.count() == 8
+
+
+@pytest.mark.parametrize("ddl", [
+    'ALTER TABLE support_legal_hold ADD CONSTRAINT fk_probe FOREIGN KEY (id) REFERENCES "user"(id)',
+    'ALTER TABLE support_erasure_locator ADD CONSTRAINT fk_probe FOREIGN KEY (id) REFERENCES "user"(id)',
+    "ALTER TABLE support_erasure_locator DROP CONSTRAINT ck_support_locator_reason",
+    "DROP INDEX ix_support_locator_digest",
+])
+def test_the_migration_refuses_hold_or_locator_tables_that_could_not_outlive_the_account(
+        pg_app, ddl):
+    """Migration 61e59cfd56b0 ``_verify``: an owner FK would cascade the
+    evidence away with the account; the locator CHECK and index are pinned."""
+    import importlib.util
+    from pathlib import Path
+    from app.extensions import db
+    path = Path(__file__).resolve().parents[1] / "migrations/versions/61e59cfd56b0_support_message_store.py"
+    spec = importlib.util.spec_from_file_location("support_migration_61e59cfd56b0", path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    with pg_app.app_context():
+        migration._verify(sa.inspect(db.engine))                   # the model schema passes
+        with db.engine.begin() as connection:
+            connection.exec_driver_sql(ddl)
+        with pytest.raises(RuntimeError, match="schema mismatch"):
+            migration._verify(sa.inspect(db.engine))
+
+
+def test_two_concurrent_erasures_of_one_message_erase_it_once(pg_app, monkeypatch):
+    """The loser re-reads under the owner lock and finds nothing: one result,
+    one None, one locator, never an error from deleting a deleted row."""
+    from app.extensions import db
+    from app.models import SupportErasureLocator
+    from app.services import support_inbox
+
+    owner = _owner(pg_app, "support_erase_race")
+    with pg_app.app_context():
+        receipt = support_inbox.submit(owner, "support:erase-race-key-0001",
+                                       support_inbox.parse(BODY))
+        db.session.remove()
+    gate = threading.Barrier(2, timeout=20)
+    real_authority = support_inbox._owner_authority
+
+    def at_the_lock(owner_id):
+        gate.wait()
+        if threading.current_thread().name == "second":
+            time.sleep(0.3)
+        return real_authority(owner_id)
+    monkeypatch.setattr(support_inbox, "_owner_authority", at_the_lock)
+    results = {}
+
+    def erase(name):
+        with pg_app.app_context():
+            try:
+                results[name] = support_inbox.erase(receipt.reference)
+            except Exception as error:
+                results[name] = error
+            finally:
+                db.session.remove()
+
+    threads = [threading.Thread(target=erase, args=(name,), name=name)
+               for name in ("first", "second")]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(30)
+    assert not any(thread.is_alive() for thread in threads)
+    assert results["first"]["erased"] == [receipt.reference], results
+    assert results["second"] is None, results
+    with pg_app.app_context():
+        assert SupportErasureLocator.query.count() == 1
+        assert _rows(pg_app, owner) == []

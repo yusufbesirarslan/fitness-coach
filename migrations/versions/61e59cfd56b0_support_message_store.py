@@ -162,6 +162,12 @@ def _verify(inspector):
                     for item in inspector.get_unique_constraints(HOLDS)}
     if holds_unique.get("uq_support_legal_hold_matter") != ["reference", "matter_ref"]:
         raise RuntimeError(f"{HOLDS} schema mismatch")
+    locator_checks = {item.get("name") for item in inspector.get_check_constraints(LOCATORS)}
+    locator_indexes = {item["name"]: item["column_names"]
+                       for item in inspector.get_indexes(LOCATORS)}
+    if ("ck_support_locator_reason" not in locator_checks
+            or locator_indexes.get("ix_support_locator_digest") != ["email_digest"]):
+        raise RuntimeError(f"{LOCATORS} schema mismatch")
 
 
 def upgrade():

@@ -235,19 +235,26 @@ RDS. Before reopening, and after step 2 above:
 1. **Holds.** `support_legal_hold` copies placed after T are gone and copies
    released after T are back. The legal owner re-places or releases each one
    from the matter register (`flask support-inbox hold …` / `release N`).
-2. **Request erasures.** Every request erasure logs `support_inbox
-   event=erased reference=S-…` (reference only). Feed the references logged
-   after T, one per line, to `flask support-inbox reapply-erasures` (stdin).
+2. **Request erasures.** Sources: the worker's `support_inbox event=erased
+   reference=S-…` and `event=erased_account user_id=N` lines in
+   `/axisai/app` after T, cross-checked with the rights-handling register
+   (the source of record; it also holds every result the CLI reported as
+   `erasure_logged: false`). For each account-level request after T run
+   `flask support-inbox erase-account --user-id N --yes` again (it re-erases
+   and recreates the locator, also for a fallback email with no row); feed
+   every other reference, one per line, to `flask support-inbox
+   reapply-erasures` (stdin), which recreates a locator per restored owner.
    The Support backup bound (14 days, FD-4) is inside the documented 30-day
-   log retention (its live readback is open item 5), so every restorable
-   point has its erasures in the log. If T is older than the log retention,
-   stop and escalate (same rule as section 3).
+   log retention (its live readback is open item 5). If T is older than the
+   log retention, use the register alone; if that is incomplete, stop and
+   escalate (same rule as section 3).
 3. **Account erasures** are re-applied by section 3 (account-level); that
    purge erases the restored Support rows and records a new locator.
 4. **Retention.** Run `flask support-inbox purge`, then `status`:
    `past_deadline` must be 0. Restored rows keep their stored deadline; a
    communication recorded after T is lost, which can only make a deadline
    earlier, never later.
-5. **Locators** completed after T are back as open; the next mailbox sweep
+5. **Locators.** Locators created after T are recreated by steps 2 and 3;
+   locators completed after T are back as open and the next mailbox sweep
    re-checks them (idempotent). Record the steps with the section 3
    evidence.

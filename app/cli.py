@@ -982,6 +982,12 @@ def _support_time(raw):
     return moment
 
 
+def _support_register_reminder(result):
+    if not result.get("erasure_logged"):
+        click.echo("erasure record NOT shipped to the worker log: file the line above in "
+                   "the rights-handling register now (restore re-erasure needs it)", err=True)
+
+
 @support_inbox_cmd.command("list")
 @click.option("--status", type=click.Choice(["new", "read", "closed", "all"]), default="new")
 @click.option("--limit", type=click.IntRange(1, 500), default=50)
@@ -1049,6 +1055,7 @@ def support_inbox_delete_cmd(reference, yes):
         raise click.UsageError("no such reference")
     _support_access("delete", reference)
     click.echo(json.dumps(result, sort_keys=True))
+    _support_register_reminder(result)
 
 
 @support_inbox_cmd.command("erase-account")
@@ -1063,6 +1070,7 @@ def support_inbox_erase_account_cmd(user_id, yes):
         raise click.UsageError("no such account")
     _support_access("erase_account")
     click.echo(json.dumps(result, sort_keys=True))
+    _support_register_reminder(result)
 
 
 @support_inbox_cmd.command("locators")
@@ -1075,11 +1083,12 @@ def support_inbox_locators_cmd():
 
 
 @support_inbox_cmd.command("locate")
-@click.option("--email", "emails", multiple=True, required=True,
-              help="A mailbox sender/recipient address to check (repeat for each).")
-def support_inbox_locate_cmd(emails):
-    """Which open locators match these addresses (nothing is stored or logged)."""
+def support_inbox_locate_cmd():
+    """Which open locators match the mailbox sender/recipient addresses read
+    from stdin, one per line (kept out of shell history; not stored here)."""
     from app.services import support_inbox
+    import sys
+    emails = [line.strip() for line in sys.stdin if line.strip()]
     _support_access("locate")
     for row in support_inbox.locate(emails):
         click.echo(json.dumps(row, sort_keys=True))
@@ -1182,7 +1191,8 @@ def support_inbox_reapply_cmd():
     """After a restore: read references (one per line, from the event=erased
     log lines after the restore point) on stdin and erase them again."""
     from app.services import support_inbox
-    references = [line.strip() for line in click.get_text_stream("stdin") if line.strip()]
+    import sys
+    references = [line.strip() for line in sys.stdin if line.strip()]
     removed = support_inbox.reapply_erasures(references)
     _support_access("reapply_erasures")
     click.echo(json.dumps({"reapplied": removed}))

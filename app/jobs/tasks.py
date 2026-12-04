@@ -188,6 +188,13 @@ def run_daily_maintenance(now_iso):
     return _in_app_context(_body)
 
 
+def log_support_erasures(references, owner_id=None):
+    """Write the content-free Support erasure record from the worker, whose
+    log reaches CloudWatch (support_inbox._erased). No database access."""
+    from app.services import support_inbox
+    support_inbox.write_erasure_record(references, owner_id)
+
+
 def run_scheduled_daily_maintenance():
     """Worker-timed entry to the SAME daily maintenance pass (no user traffic
     needed). Claims the fleet-wide daily lock the request path uses; returns

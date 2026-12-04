@@ -117,12 +117,13 @@ can never stamp one.
   requests at all.
 * **Missed runs, retries.** The purge is idempotent and catches up: one run
   after any gap removes everything due. A failed pass (`"error"`) is retried
-  by the next day's run. With a 7-day margin, six consecutive missed or
-  failed days still erase every message before its deadline.
+  by the next day's run. With a 7-day margin and the daily lock's drift of up
+  to a day, five consecutive missed or failed days still erase every message
+  before its deadline.
   `flask support-inbox status` shows `past_deadline` (non-zero means the
   margin was exceeded: run `purge` now and record the exception),
-  `due_within_margin`, `next_deadline`, open locators and held evidence,
-  with no content.
+  `due_within_margin`, `next_deadline`, open locators, held evidence and the
+  oldest hold's age (review it against its release trigger), with no content.
 
 ### Earlier erasure
 
@@ -136,18 +137,27 @@ can never stamp one.
   `support_erasure_locator`: the erased references and the email digest,
   committed with the erasure. An account deletion or `erase-account` leaves
   one even with no Support row, because an unconfirmed in-app send followed
-  by the "Email us instead" fallback exists only in the mailbox. At the sweep
-  the founder lists `locators` (references to search for), checks mailbox
-  senders/recipients with `locate --email … [--email …]` (case-insensitive;
-  nothing is stored or logged), removes the matching copies from support@
-  and privacy@, sent mail and Trash, then runs `locator-done N --yes`, which
-  deletes the locator. Held evidence is reported (`held_evidence`) and kept.
-* **Restores.** Request erasures log `support_inbox event=erased
-  reference=S-…` (content-free). After a restore to T, feed the references
-  logged after T to `flask support-inbox reapply-erasures` (stdin) and run
-  `purge` before the application reopens; account deletions are re-applied
-  by the runbook's account-level section 3. See
-  docs/BACKUP_RESTORE_REDELETION_RUNBOOK.md §9b.
+  by the "Email us instead" fallback exists only in the mailbox (an account
+  with neither rows nor an address leaves none). At the sweep the founder
+  lists `locators` (references to search for), pipes the mailbox
+  senders/recipients into `locate` on stdin, one per line (case-insensitive;
+  kept out of shell history and not stored by the command), removes the
+  matching copies from support@ and privacy@, sent mail and Trash, then runs
+  `locator-done N --yes`, which deletes the locator. Held evidence is
+  reported (`held_evidence`) and kept.
+* **Erasure record and restores.** A `docker compose exec` CLI's output
+  never reaches CloudWatch, so `delete` / `erase-account` hand a
+  content-free record to the worker queue; the worker writes
+  `support_inbox event=erased reference=S-…` (and, for `erase-account`,
+  `event=erased_account user_id=N`) to its container log, which ships to
+  `/axisai/app`. The CLI result says `erasure_logged`; when it is false the
+  CLI tells the founder to file the printed result in the rights-handling
+  register, which is the reapply source of record in any case. After a
+  restore to T (runbook §9b): `erase-account --user-id N --yes` again for
+  each account-level request after T, `reapply-erasures` (stdin) for each
+  reference after T (it recreates the locators the restore lost), then
+  `purge`, all before the application reopens; account deletions are
+  re-applied by the runbook's account-level section 3.
 
 ### Proportionate legal hold
 
@@ -163,9 +173,12 @@ can never stamp one.
   records it). A Support hold is not an account hold:
   `health_erasure.active_hold` answers only for health holds, whose path is
   unchanged.
-* Concurrent hold and erasure take the same advisory lock: either the hold
-  copied its evidence first (it survives) or the erasure ran first (the hold
-  finds nothing and copies nothing) — real-PostgreSQL race test.
+* Hold, request erasure and self-service account deletion take the owner's
+  exclusive advisory lock: either the hold copied its evidence first (it
+  survives) or the erasure ran first (the hold finds nothing and copies
+  nothing) — real-PostgreSQL race tests, both orders, plus two racing
+  erasures. Operator cleanup takes only the owner row lock; it is still
+  safe, because the evidence is a separate copy the hold re-reads.
 * `holds` lists held records without matter text or evidence; `hold-show N`
   prints one for the legal owner (logged by reference only). `release N`
   deletes the copy at once; the message, if still present, keeps its
@@ -208,11 +221,11 @@ fact of a message and the operator address).
 | `close S-XXXXXXXX` | administrative close (deadline unchanged) |
 | `communicated S-XXXXXXXX [--at ISO]` | record a substantive communication; deadline = 12 calendar months after it |
 | `delete S-XXXXXXXX --yes` / `erase-account --user-id N --yes` | earlier erasure on request; leaves a mailbox locator |
-| `locators` / `locate --email …` / `locator-done N --yes` | mailbox sweep for earlier erasures |
+| `locators` / `locate` (addresses on stdin) / `locator-done N --yes` | mailbox sweep for earlier erasures |
 | `hold S-… --matter … --legal-basis … --reviewer … --release-trigger … --field …` | copy scoped evidence for one matter |
 | `holds` / `hold-show N` / `release N` | list held evidence / print one / delete it |
 | `purge` | run the retention pass by hand (also scheduled daily) |
-| `status` | content-free schedule health (past deadline, next deadline, open locators) |
+| `status` | content-free schedule health (past deadline, next deadline, open locators, oldest hold) |
 | `reapply-erasures` (stdin) | after a restore: erase the logged references again |
 
 Each command writes one content-free access line (`support_inbox

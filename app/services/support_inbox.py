@@ -23,7 +23,7 @@ Founder disposition AXISAI-LAUNCH-SUPPORT-AND-FEEDBACK-IMPLEMENTATION-02:
   (``_purge_user`` -> ``record_account_erasure``). Each leaves a minimal
   mailbox locator (references + email digest, no content) until the founder
   records the mailbox sweep; request erasures log each erased reference
-  (content-free) so a restore can reapply them.
+  (content-free) through the worker's log so a restore can reapply them.
 * Legal hold: ``place_hold`` copies only the scoped fields needed for one
   documented matter into ``support_legal_hold`` (legal basis, scope,
   reviewer, release trigger). The copy has no owner FK: it survives account
@@ -58,8 +58,9 @@ _log = logging.getLogger(__name__)
 
 FLAG = "FITX_SUPPORT_MESSAGES_ENABLED"
 RETENTION_MONTHS = 12
-#: Erase this far ahead of the deadline: the daily pass may miss or fail six
-#: consecutive days and every message is still gone before ``retain_until``.
+#: Erase this far ahead of the deadline: the daily pass may miss or fail five
+#: consecutive days (allowing for the daily lock's drift of up to a day) and
+#: every message is still gone before ``retain_until``.
 DEADLINE_MARGIN = timedelta(days=7)
 MAX_MESSAGE_CHARS = 2000
 CATEGORIES = ("suggestion", "issue", "complaint", "help")
@@ -362,9 +363,37 @@ def _held(references):
     return SupportLegalHold.query.filter(SupportLegalHold.reference.in_(list(references))).count()
 
 
-def _erased(references):
+def _erased(references, owner_id=None):
+    """Ship the content-free erasure record to the WORKER's log, the one that
+    reaches CloudWatch (/axisai/app): a ``docker compose exec`` CLI's own
+    output never does. These lines are the reapply input after a restore
+    (runbook section 9b), cross-checked with the rights-handling register.
+    Returns True when the record was handed to the queue; False means the CLI
+    output itself must be filed in the register (the CLI says so)."""
+    try:
+        from app.jobs import get_queue
+        from app.jobs.tasks import log_support_erasures
+        queue = get_queue()
+        if queue is None:
+            return False
+        queue.enqueue_call(log_support_erasures, args=(list(references), owner_id),
+                           timeout=60, result_ttl=0, failure_ttl=7 * 86400,
+                           description="axisai.support.erasure-record.v1")
+        return True
+    except Exception as error:
+        _log.warning("support_inbox event=erasure_record_failed error_type=%s",
+                     type(error).__name__)
+        return False
+
+
+def write_erasure_record(references, owner_id=None):
+    """Worker side of ``_erased``: one line per reference (and, for an
+    account-level request erasure, the internal account id so the whole
+    erasure, including a fallback-email locator, can be re-run)."""
     for reference in references:
         _log.info("support_inbox event=erased reference=%s", reference)
+    if owner_id is not None:
+        _log.info("support_inbox event=erased_account user_id=%s", owner_id)
 
 
 def erase(reference, now=None):
@@ -387,8 +416,8 @@ def erase(reference, now=None):
         db.session.delete(row)
         _locator("request", _owner_email(owner), references, now)
         db.session.commit()
-    _erased(references)
-    return {"erased": references, "held_evidence": _held(references)}
+    logged = _erased(references)
+    return {"erased": references, "held_evidence": _held(references), "erasure_logged": logged}
 
 
 def erase_owner(owner_id, now=None):
@@ -398,17 +427,21 @@ def erase_owner(owner_id, now=None):
     from app.models import User
     db.session.rollback()
     with _owner_authority(owner_id):
-        owner = db.session.get(User, owner_id)
+        # The owner row lock serializes with a submission's owner FK check,
+        # so no message can land between the read and the delete.
+        owner = (db.session.query(User).filter(User.id == owner_id)
+                 .populate_existing().with_for_update().one_or_none())
         if owner is None:
             return None
         rows = SupportMessage.query.filter_by(user_id=owner_id).all()
         references = sorted(row.reference for row in rows)
         for row in rows:
             db.session.delete(row)
-        _locator("request", owner.email, references, now)
+        if references or owner.email:
+            _locator("request", owner.email, references, now)
         db.session.commit()
-    _erased(references)
-    return {"erased": references, "held_evidence": _held(references)}
+    logged = _erased(references, owner_id)
+    return {"erased": references, "held_evidence": _held(references), "erasure_logged": logged}
 
 
 def record_account_erasure(user, now=None):
@@ -418,21 +451,28 @@ def record_account_erasure(user, now=None):
     references are not logged for reapplication."""
     references = [ref for (ref,) in db.session.query(SupportMessage.reference)
                   .filter(SupportMessage.user_id == user.id).all()]
-    _locator("account", user.email, references, now)
+    if references or user.email:
+        _locator("account", user.email, references, now)
     return len(references)
 
 
-def reapply_erasures(references):
+def reapply_erasures(references, now=None):
     """After a restore: erase again the messages whose request erasure the
-    restore undid (references from the ``event=erased`` log lines). No new
-    locator: the original one is either still open or already completed."""
+    restore undid (references from the worker's ``event=erased`` lines after
+    the restore point). The original locator may have been lost with the
+    restore, so one ``request`` locator per restored owner is recreated."""
     wanted = sorted({ref for ref in references if _REFERENCE_RE.fullmatch(ref)})
     if not wanted:
         return 0
-    removed = SupportMessage.query.filter(SupportMessage.reference.in_(wanted)).delete(
-        synchronize_session=False)
+    rows = SupportMessage.query.filter(SupportMessage.reference.in_(wanted)).all()
+    by_owner = {}
+    for row in rows:
+        by_owner.setdefault(row.user_id, []).append(row.reference)
+        db.session.delete(row)
+    for owner_id, owned in sorted(by_owner.items()):
+        _locator("request", _owner_email(owner_id), owned, now)
     db.session.commit()
-    return removed
+    return len(rows)
 
 
 def locators(now=None):
@@ -568,6 +608,7 @@ def status(now=None):
     query = SupportMessage.query
     next_deadline = db.session.query(func.min(SupportMessage.retain_until)).scalar()
     oldest = db.session.query(func.min(SupportErasureLocator.created_at)).scalar()
+    oldest_hold = db.session.query(func.min(SupportLegalHold.placed_at)).scalar()
     return {"messages": query.count(),
             "past_deadline": query.filter(SupportMessage.retain_until <= now).count(),
             "due_within_margin": query.filter(
@@ -575,4 +616,5 @@ def status(now=None):
             "next_deadline": next_deadline.isoformat(timespec="seconds") if next_deadline else None,
             "open_locators": SupportErasureLocator.query.count(),
             "oldest_locator_days": (now - oldest).days if oldest else None,
-            "held_evidence": SupportLegalHold.query.count()}
+            "held_evidence": SupportLegalHold.query.count(),
+            "oldest_hold_days": (now - oldest_hold).days if oldest_hold else None}
