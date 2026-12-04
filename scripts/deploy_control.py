@@ -248,6 +248,7 @@ def run(encoded_command, os_module, stat_module, fcntl_module,
                 "PATH": HARDENED_PATH,
                 "AXISAI_ROOT_LOCK_FD": "7",
                 "AXISAI_WEB_SLOT_APPLE_FILES": "0",
+                "AXISAI_WEB_SLOT_ANALYTICS_JOURNAL": "0",
             },
         )
         return completed.returncode
@@ -471,6 +472,7 @@ def run(user_name, helper_path, deploy_sha, deploy_dir, public_url, fd_text,
                 "PATH": HARDENED_PATH,
                 "AXISAI_OUTER_LOCK_FD": "7",
                 "AXISAI_WEB_SLOT_APPLE_FILES": "0",
+                "AXISAI_WEB_SLOT_ANALYTICS_JOURNAL": "0",
                 "AXISAI_R6_TRANSACTION_MODE": "normal",
                 "AXISAI_MONOTONIC_STATE": MONOTONIC_STATE_PATH,
                 **HOST_TIMEOUT_ENVIRONMENT,
@@ -591,6 +593,7 @@ class DeployConfig:
     transaction_mode: str = "normal"
     repair_authorization: str = ""
     repair_snapshot: str = ""
+    analytics_journal: str = "0"
 
     @classmethod
     def from_environ(cls, env: Mapping[str, str]) -> "DeployConfig":
@@ -603,6 +606,10 @@ class DeployConfig:
         apple_files = env.get("AXISAI_WEB_SLOT_APPLE_FILES", "0")
         if apple_files not in ("0", "1"):
             raise ConfigError("Apple files switch must be 0 or 1")
+
+        analytics_journal = env.get("AXISAI_WEB_SLOT_ANALYTICS_JOURNAL", "0")
+        if analytics_journal not in ("0", "1"):
+            raise ConfigError("analytics journal switch must be 0 or 1")
 
         if not SHA_RE.fullmatch(deploy_sha):
             raise ConfigError("DEPLOY_SHA must be lowercase 40-hex")
@@ -628,7 +635,8 @@ class DeployConfig:
         validate_public_health_url(public_url)
         mode = transaction_mode(env, deploy_sha)
         return cls(deploy_sha, region, instance_id, deploy_user, deploy_dir, public_url,
-                   apple_files, mode, env.get(REPAIR_AUTHORIZATION_ENV, ""))
+                   apple_files, mode, env.get(REPAIR_AUTHORIZATION_ENV, ""),
+                   analytics_journal=analytics_journal)
 
 
 @dataclass(frozen=True)
@@ -982,22 +990,29 @@ def render_bootstrap(
     transaction_mode: str = "normal",
     repair_authorization: str = "",
     repair_snapshot: str = "",
+    analytics_journal: str = "0",
 ) -> str:
     """Render a fixed root bootstrap from validated and base64-encoded values."""
     if apple_files not in ("0", "1"):
         raise ConfigError("Apple files switch must be 0 or 1")
+    if analytics_journal not in ("0", "1"):
+        raise ConfigError("analytics journal switch must be 0 or 1")
+    journal_default = '"AXISAI_WEB_SLOT_ANALYTICS_JOURNAL": "0"'
+    journal_line = '"AXISAI_WEB_SLOT_ANALYTICS_JOURNAL": ' + json.dumps(analytics_journal)
     if transaction_mode not in TRANSACTION_MODES:
         raise ConfigError("unknown transaction mode")
     # Bind the reviewed process opt-in into both clean remote environments.
     # No inherited remote environment or shared .env can activate transport.
     root_source = ROOT_LOCK_WRAPPER_SOURCE.replace(
         '"AXISAI_WEB_SLOT_APPLE_FILES": "0"',
-        '"AXISAI_WEB_SLOT_APPLE_FILES": ' + json.dumps(apple_files))
+        '"AXISAI_WEB_SLOT_APPLE_FILES": ' + json.dumps(apple_files)).replace(journal_default, journal_line)
     mode_line = '"AXISAI_R6_TRANSACTION_MODE": ' + json.dumps(transaction_mode)
     drop_source = PRIVILEGE_DROP_SOURCE.replace(
         '"AXISAI_WEB_SLOT_APPLE_FILES": "0"',
         '"AXISAI_WEB_SLOT_APPLE_FILES": ' + json.dumps(apple_files)).replace(
-        '"AXISAI_R6_TRANSACTION_MODE": "normal"', mode_line)
+        '"AXISAI_R6_TRANSACTION_MODE": "normal"', mode_line).replace(journal_default, journal_line)
+    if journal_line not in root_source or journal_line not in drop_source:
+        raise ConfigError("bootstrap lost the analytics journal switch")
     if mode_line not in drop_source:
         # Never let an authorized mode silently degrade to the default.
         raise ConfigError("privilege-drop source lost the transaction mode")
@@ -1244,6 +1259,7 @@ def build_remote_command(
         config.transaction_mode,
         config.repair_authorization,
         config.repair_snapshot,
+        config.analytics_journal,
     )
 
 

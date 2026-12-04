@@ -63,12 +63,17 @@ class LegalHoldActive(Exception):
 
 
 def active_hold(owner):
-    """True while ANY legal hold of `owner` is unreleased.
+    """True while ANY health legal hold of `owner` is unreleased.
 
     Account deletion and operator cleanup destroy the whole account, so one
     held category is enough to refuse (docs/ACCOUNT_DELETION_AUDIT.md). The
-    answer is only final when the caller holds the owner row lock or the
+    hold row is written under both the owner row lock and the owner's
     exclusive health authority: `health-legal-hold-add` needs both.
+
+    A Support legal hold is NOT an account hold (Support founder receipt 10):
+    its evidence is a separate copy without an owner key
+    (`support_inbox.place_hold`), so it survives account erasure and never
+    refuses it.
     """
     from app.health_consent_models import HealthLegalHold
     return db.session.query(HealthLegalHold.id).filter(

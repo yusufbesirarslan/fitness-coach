@@ -30,6 +30,7 @@ UTC = timezone.utc
 
 def _snap(ident, instance, created, kind="manual", status="available", original=None):
     snap = {"DBSnapshotIdentifier": ident, "DBInstanceIdentifier": instance,
+            "DBSnapshotArn": f"arn:aws:rds:eu-central-1:852128326881:snapshot:{ident}",
             "SnapshotCreateTime": created.replace(tzinfo=UTC), "SnapshotType": kind,
             "Status": status}
     if original is not None:
@@ -201,3 +202,240 @@ def test_the_epoch_is_bounded_and_carried_in_the_receipt():
                  session=SimpleNamespace(), now=NOW)
     receipt, _ = inv.inventory(FakeRds(_protected()), None, epoch=EPOCH, now=NOW)
     assert receipt["capture_epoch"] == EPOCH.isoformat() + "Z"
+
+
+# ── F-PA04-1: AWS Backup lists native snapshots as recovery points ──────────
+
+
+class FakeBackup:
+    """``list_recovery_points_by_resource`` as AWS returns it for RDS."""
+
+    def __init__(self, points, on_list=None):
+        self.points = points          # {instance: [point, ...]}
+        self.on_list = on_list
+        self.calls = []
+
+    def get_paginator(self, operation):
+        assert operation == "list_recovery_points_by_resource", operation
+
+        def paginate(ResourceArn):
+            self.calls.append(ResourceArn)
+            if self.on_list is not None:
+                self.on_list(ResourceArn)
+            instance = ResourceArn.rsplit(":", 1)[1]
+            return [{"RecoveryPoints": [dict(p) for p in self.points.get(instance, [])]}]
+        return SimpleNamespace(paginate=paginate)
+
+
+def _native(snap):
+    """A native snapshot point exactly as Part A observed it (vault null)."""
+    return {"RecoveryPointArn": snap["DBSnapshotArn"], "Status": "COMPLETED",
+            "CreationDate": snap["SnapshotCreateTime"], "ResourceName": snap["DBInstanceIdentifier"]}
+
+
+def _evidence_shape():
+    """12-04 Part A: 15 + 5 points, every one a native snapshot, vault null.
+
+    The protected snapshots are among them, so their ARNs must be collected
+    before the protected ``continue``.
+    """
+    snaps = _protected()
+    for day in range(8):
+        snaps.append(_snap(f"rds:database-1-dr-2026-12-{day + 1:02d}-03-10", "database-1-dr",
+                           datetime(2026, 12, 1 + day, 3, 10), kind="automated"))
+    snaps.append(_snap(predeploy(7), "database-1-dr", EPOCH - timedelta(days=1)))
+    snaps.append(_snap(f"rds:database-1-2026-11-0{1}-03-10", "database-1",
+                       datetime(2026, 11, 1, 3, 10), kind="automated"))
+    snaps.append(_snap("database-1-final", "database-1", datetime(2026, 10, 1)))
+    snaps.append(_snap(predeploy(8), "database-1", EPOCH - timedelta(days=2)))
+    points = {}
+    for snap in snaps:
+        points.setdefault(snap["DBInstanceIdentifier"], []).append(_native(snap))
+    assert (len(points["database-1-dr"]), len(points["database-1"])) == (15, 5)
+    return snaps, points
+
+
+def test_the_part_a_evidence_shape_is_all_native_and_has_no_unknown_route():
+    snaps, points = _evidence_shape()
+    backup = FakeBackup(points)
+    receipt, findings = inv.inventory(FakeRds(snaps), backup, epoch=EPOCH, now=NOW)
+    assert findings == {"unknown": [], "eligible": [], "overdue": [], "protected_missing": []}
+    assert receipt["unknown_routes"] == 0
+    assert receipt["protected_excluded"] == sorted(inv.PROTECTED)
+    assert backup.calls == [f"arn:aws:rds:eu-central-1:852128326881:db:{i}" for i in inv.INSTANCES]
+
+
+def _foreign_arn_points(snaps, dr):
+    """Each entry: a point (listed for database-1-dr) or (instance, point)."""
+    return [
+        dict(_native(dr), BackupVaultName="Default"),
+        {"RecoveryPointArn": "arn:aws:rds:eu-central-1:852128326881:snapshot:awsbackup:job-0f1e",
+         "Status": "COMPLETED"},
+        {"RecoveryPointArn": "arn:aws:rds:eu-central-1:852128326881:snapshot:not-inventoried",
+         "Status": "COMPLETED"},
+        ("database-1", _native(dr)),    # a database-1-dr snapshot listed for database-1
+        dict(_native(dr), CreatedBy={"BackupPlanId": "plan"}),
+        dict(_native(dr), ParentRecoveryPointArn="arn:aws:backup:eu-central-1:852128326881:p"),
+        dict(_native(dr), CompositeMemberIdentifier="member"),
+        {"Status": "COMPLETED"},                            # no ARN at all
+    ]
+
+
+@pytest.mark.parametrize("index", range(8))
+def test_each_non_native_recovery_point_is_an_unknown_route(index):
+    snaps, _ = _evidence_shape()
+    dr = next(s for s in snaps if s["DBInstanceIdentifier"] == "database-1-dr"
+              and s["SnapshotType"] == "automated")
+    point = _foreign_arn_points(snaps, dr)[index]
+    instance, point = point if isinstance(point, tuple) else ("database-1-dr", point)
+    backup = FakeBackup({instance: [point]})
+    receipt, findings = inv.inventory(FakeRds(snaps), backup, epoch=EPOCH, now=NOW)
+    assert len(findings["unknown"]) == 1 and findings["unknown"][0].startswith("aws_backup:")
+    assert receipt["unknown_routes"] == 1
+
+
+def test_an_awsbackup_snapshot_identifier_or_type_is_never_native():
+    snaps, _ = _evidence_shape()
+    made = _snap("awsbackup:job-1234", "database-1-dr", NOW - timedelta(days=1))
+    listed_as_manual = dict(made)                           # even if listed as manual
+    by_type = dict(made, DBSnapshotIdentifier="awsbackup:job-5678", SnapshotType="awsbackup",
+                   DBSnapshotArn="arn:aws:rds:eu-central-1:852128326881:snapshot:awsbackup:job-5678")
+    backup = FakeBackup({"database-1-dr": [_native(listed_as_manual)]})
+    _, findings = inv.inventory(FakeRds(snaps + [listed_as_manual, by_type]), backup,
+                                epoch=EPOCH, now=NOW)
+    assert "awsbackup_snapshot:awsbackup:job-5678" in findings["unknown"]
+    assert "unclassified_manual:awsbackup:job-1234" in findings["unknown"]
+    assert any(u.startswith("aws_backup:") for u in findings["unknown"])
+
+
+def test_a_snapshot_created_between_the_two_listings_fails_closed():
+    snaps, points = _evidence_shape()
+    rds = FakeRds(snaps)
+    late = _snap(predeploy(9), "database-1-dr", NOW - timedelta(minutes=1))
+
+    def snapshot_appears(resource_arn):                     # after describe, before list
+        if resource_arn.endswith(":database-1-dr") and late not in rds.snapshots:
+            rds.snapshots.append(late)
+            points["database-1-dr"].append(_native(late))
+
+    _, findings = inv.inventory(rds, FakeBackup(points, on_list=snapshot_appears),
+                                epoch=EPOCH, now=NOW)
+    assert findings["unknown"] == [f"aws_backup:{late['DBSnapshotArn'][-12:]}"]
+
+
+@pytest.mark.parametrize("arn", [
+    "arn:aws:rds:eu-central-1:123456789012:snapshot:{ident}",       # another account
+    "arn:aws:rds:eu-west-1:852128326881:snapshot:{ident}",          # another region
+    "arn:aws:rds:eu-central-1:852128326881:snapshot:other-{ident}", # another identity
+])
+def test_a_snapshot_arn_outside_this_account_region_or_identity_is_never_native(arn):
+    """Review P3-1: the ARN must be this account's, this region's, this snapshot's."""
+    snaps, _ = _evidence_shape()
+    odd = _snap("rds:database-1-dr-2026-12-09-03-10", "database-1-dr",
+                datetime(2026, 12, 9, 3, 10), kind="automated")
+    odd["DBSnapshotArn"] = arn.format(ident=odd["DBSnapshotIdentifier"])
+    backup = FakeBackup({"database-1-dr": [_native(odd)]})
+    _, findings = inv.inventory(FakeRds(snaps + [odd]), backup, epoch=EPOCH, now=NOW)
+    assert findings["unknown"] == [f"aws_backup:{odd['DBSnapshotArn'][-12:]}"]
+
+
+def test_a_cross_region_aws_backup_copy_is_an_unknown_route():
+    """Review P3-3: an awsbackup copy in another region whose source expired."""
+    other = FakeRds([_snap("awsbackup:copyjob-0a1b", "database-1-dr", NOW - timedelta(days=1),
+                           kind="awsbackup")])
+    _, findings = inv.inventory(FakeRds(_protected()), None, epoch=EPOCH, now=NOW,
+                                other_regions=[("eu-west-1", other)])
+    assert findings["unknown"] == ["cross_region_copy:eu-west-1:awsbackup:copyjob-0a1b"]
+
+
+# ── Support coverage (Support founder receipt 10, "Backup dependencies") ──
+
+SUPPORT_EPOCH = datetime(2026, 12, 4)
+
+
+def test_support_bearing_snapshots_before_a_later_analytics_epoch_follow_the_same_bound():
+    """Copies between the Support epoch and a later Analytics epoch hold
+    Support rows, not Analytics ones: deleted after 12 days, a failure after 14,
+    and their unknown routes fail the run outside the Analytics receipt."""
+    late_epoch = datetime(2026, 12, 28, 9, 0)
+    now = late_epoch + timedelta(days=1)
+    rds = FakeRds(_protected() + [
+        _snap(predeploy(11), "database-1-dr", datetime(2026, 12, 3)),         # before both
+        _snap(predeploy(12), "database-1-dr", now - timedelta(days=13)),      # Support-bearing
+        _snap(predeploy(13), "database-1", now - timedelta(days=16)),         # Support, overdue
+        _snap("manual-support-era", "database-1", datetime(2026, 12, 6)),
+        _snap("manual-before-support", "database-1", datetime(2026, 12, 1)),
+    ], exports=[{"TaskStartTime": datetime(2026, 12, 7).replace(tzinfo=UTC),
+                 "ExportTaskIdentifier": "e-support"}])
+    west = FakeRds([_snap("copy-support", "database-1-dr", now - timedelta(days=1),
+                          original=datetime(2026, 12, 8))])
+    receipt, findings = inv.inventory(rds, None, epoch=late_epoch, now=now,
+                                      other_regions=[("eu-west-1", west)],
+                                      support_epoch=SUPPORT_EPOCH)
+    assert findings["eligible"] == [predeploy(12), predeploy(13)]
+    assert findings["overdue"] == [predeploy(13)]
+    assert findings["support_unknown"] == ["cross_region_copy:eu-west-1:copy-support",
+                                           "export:e-support",
+                                           "unclassified_manual:manual-support-era"]
+    assert findings["unknown"] == [] and findings["protected_support_bearing"] == []
+    assert findings["support_epoch"] == "2026-12-04T00:00:00Z"
+    # The Analytics receipt keeps its exact keys and meaning.
+    assert receipt["unknown_routes"] == 0
+    parse_receipt(json.dumps(receipt), account=launch.ACCOUNT, region=launch.REGION,
+                  instances=launch.RDS_INSTANCES, capture_epoch=late_epoch,
+                  protected=launch.PROTECTED_SNAPSHOTS)
+    # Without Support coverage the same copies were invisible to the lifecycle.
+    _, analytics_only = inv.inventory(rds, None, epoch=late_epoch, now=now,
+                                      other_regions=[("eu-west-1", west)])
+    assert analytics_only["eligible"] == [] and "support_unknown" not in analytics_only
+
+
+def test_the_protected_eight_must_predate_the_support_epoch_and_stay_untouched():
+    snaps, points = _evidence_shape()
+    _, findings = inv.inventory(FakeRds(snaps), FakeBackup(points), epoch=EPOCH, now=NOW,
+                                support_epoch=SUPPORT_EPOCH)
+    assert findings["protected_support_bearing"] == [] and findings["protected_missing"] == []
+    assert not set(findings["eligible"]) & set(inv.PROTECTED)
+    late = [_snap(inv.PROTECTED[0], "database-1-dr", datetime(2026, 12, 5))] + _protected()[1:]
+    _, findings = inv.inventory(FakeRds(late), None, epoch=EPOCH, now=NOW,
+                                support_epoch=SUPPORT_EPOCH)
+    assert findings["protected_support_bearing"] == [inv.PROTECTED[0]]
+    assert inv.PROTECTED[0] not in findings["eligible"]
+
+
+def _session(rds):
+    class Session:
+        def client(self, name, region_name=None):
+            if name == "rds" and region_name is not None:
+                return FakeRds([])
+            if name == "sts":
+                return SimpleNamespace(get_caller_identity=lambda: {"Account": inv.ACCOUNT})
+            if name == "rds":
+                return rds
+            if name == "backup":
+                return None
+            if name == "ec2":
+                return SimpleNamespace(describe_regions=lambda: {"Regions": [
+                    {"RegionName": "eu-central-1"}, {"RegionName": "eu-west-1"}]})
+            raise AssertionError(name)
+    return Session()
+
+
+def test_the_cli_covers_support_from_2026_12_04_by_default_and_fails_on_its_findings(capsys):
+    assert inv.SUPPORT_MIN_EPOCH == SUPPORT_EPOCH == inv.MIN_EPOCH
+    rds = FakeRds(_protected() + [_snap("manual-support-era", "database-1",
+                                        datetime(2026, 12, 6))])
+    assert inv.main(["--capture-epoch", EPOCH.isoformat()], session=_session(rds), now=NOW) == 3
+    out = json.loads(capsys.readouterr().out)
+    assert out["findings"]["support_unknown"] == ["unclassified_manual:manual-support-era"]
+    assert out["receipt"]["unknown_routes"] == 0
+    # A later, recorded Support epoch narrows coverage; an earlier one is refused.
+    assert inv.main(["--capture-epoch", EPOCH.isoformat(), "--support-epoch",
+                     "2026-12-07T00:00:00Z"], session=_session(rds), now=NOW) == 0
+    late = [_snap(inv.PROTECTED[0], "database-1-dr", datetime(2026, 12, 5))] + _protected()[1:]
+    assert inv.main(["--capture-epoch", EPOCH.isoformat()],
+                    session=_session(FakeRds(late)), now=NOW) == 3
+    for bad in ("2026-12-03T23:59:59", (NOW + timedelta(days=1)).isoformat()):
+        with pytest.raises(SystemExit):
+            inv.main(["--capture-epoch", EPOCH.isoformat(), "--support-epoch", bad],
+                     session=SimpleNamespace(), now=NOW)

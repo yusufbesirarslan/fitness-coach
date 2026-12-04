@@ -391,7 +391,7 @@ class FakeDocker:
 def deploy_dir(tmp_path):
     (tmp_path / "deploy/compose").mkdir(parents=True)
     shutil.copy(BASE, tmp_path / BASE.name)
-    for path in [*OVERLAYS.values(), Path(rt.APPLE_OVERLAY)]:
+    for path in [*OVERLAYS.values(), Path(rt.APPLE_OVERLAY), Path(rt.JOURNAL_OVERLAY)]:
         shutil.copy(path, tmp_path / path)
     return tmp_path
 
@@ -826,3 +826,136 @@ def test_shared_env_cannot_enable_apple_without_process_transport(key):
     credentialed = _apple_container()
     credentialed['Config']['Env'].append(key + '=1')
     runtime._validate_container_files(credentialed, REV_A, allow_existing=True)
+
+
+@pytest.mark.parametrize("with_apple", [False, True])
+def test_analytics_slot_journal_is_exact_and_opt_in(with_apple):
+    from copy import deepcopy
+    doc = _apple_doc() if with_apple else _rendered("green", REV_A)
+    web = doc["services"]["web"]
+    web.setdefault("volumes", []).append(deepcopy(rt.JOURNAL_MOUNT))
+    rt.validate_rendered(doc, "green", REV_A, "fitness-coach_default",
+                         apple_files=with_apple, analytics_journal=True)
+    with pytest.raises(rt.Refused):
+        rt.validate_rendered(doc, "green", REV_A, "fitness-coach_default", apple_files=with_apple)
+    web["volumes"][-1]["bind"]["create_host_path"] = True
+    with pytest.raises(rt.Refused):
+        rt.validate_rendered(doc, "green", REV_A, "fitness-coach_default",
+                             apple_files=with_apple, analytics_journal=True)
+
+
+def test_enabled_journal_refuses_a_bare_source_before_start(deploy_dir, monkeypatch):
+    runtime = _runtime(deploy_dir, FakeDocker())
+    runtime.analytics_journal = True
+
+    def bare_source():
+        raise rt.Refused("analytics journal mount violates device contract")
+
+    monkeypatch.setattr(rt, "journal_device_id", bare_source)
+    with pytest.raises(rt.Refused, match="device contract"):
+        runtime.preflight("green", REV_A, 1000)
+
+
+def test_unrelated_running_slot_mounts_are_never_admitted(deploy_dir):
+    runtime = _runtime(deploy_dir, FakeDocker())
+    container = _container("green", REV_A)
+    correct = {"Type": "bind", "Source": rt.JOURNAL_PATH,
+               "Destination": rt.JOURNAL_PATH, "RW": True, "Propagation": "rprivate"}
+    container["Mounts"] = [correct]
+    assert runtime._validate_container_files(container, REV_A, allow_existing=True)
+    container["Mounts"] = [{**correct, "Propagation": "shared"}]
+    with pytest.raises(rt.Refused, match="rprivate"):
+        runtime._validate_container_files(container, REV_A, allow_existing=True)
+    container["Mounts"] = [correct]
+    with pytest.raises(rt.Refused, match="file mounts"):
+        runtime._validate_container_files(container, REV_A)
+    runtime.analytics_journal = True
+    for changed in ({"Source": "/etc"}, {"RW": False}, {"Destination": "/app"}):
+        container["Mounts"] = [{**correct, **changed}]
+        with pytest.raises(rt.Refused, match="file mounts"):
+            runtime._validate_container_files(container, REV_A, allow_existing=True)
+
+
+def test_running_journal_must_be_on_the_same_device_as_the_host(deploy_dir, monkeypatch):
+    container = _container("green", REV_A)
+    container["Mounts"] = [{"Type": "bind", "Source": rt.JOURNAL_PATH,
+                            "Destination": rt.JOURNAL_PATH, "RW": True, "Propagation": "rprivate"}]
+
+    class JournalDocker(FakeDocker):
+        device = "123"
+
+        def __call__(self, args, timeout, env=None):
+            if args[1:2] == ["exec"] and args[3:] == ["python", "-c", rt._JOURNAL_CONTAINER_PROBE, rt.JOURNAL_PATH]:
+                return SimpleNamespace(returncode=0, stdout=self.device, stderr="")
+            return super().__call__(args, timeout, env)
+
+    fake = JournalDocker(containers={"green": [container]})
+    runtime = _runtime(deploy_dir, fake)
+    runtime.analytics_journal = True
+    monkeypatch.setattr(rt, "journal_device_id", lambda: 123)
+    assert runtime.verify("green", REV_A)["action"] == "verified"
+    fake.device = "456"
+    with pytest.raises(rt.VerificationFailed, match="provisioned mapper"):
+        runtime.verify("green", REV_A)
+
+
+def test_journal_and_apple_overlay_render_together(deploy_dir):
+    if not _compose_cli():
+        pytest.skip("docker compose CLI unavailable")
+    (deploy_dir / ".env").touch()
+    runtime = rt.SlotRuntime(
+        deploy_dir, environ={**os.environ, rt.APPLE_FILES_SWITCH: "1", rt.JOURNAL_SWITCH: "1"})
+    mounts = runtime.render("green", REV_A)["services"]["web"]["volumes"]
+    normalized = [{"read_only": False, **mount} for mount in mounts]
+    assert rt.JOURNAL_MOUNT in normalized
+    assert all(mount in normalized for mount in rt.apple_volumes(REV_A))
+
+
+@pytest.mark.parametrize("bad", [
+    "plain-crypt", "wrong-source", "not-ext4", "subtree", "wrong-root-owner",
+    "insecure-ancestor", "no-nodev", "no-nosuid", "no-noexec", "read-only",
+    "wrong-device", "missing-mount",
+])
+def test_host_journal_metadata_refuses_non_b10_mounts(monkeypatch, bad):
+    import stat
+
+    dev = os.makedev(7, 2)
+    required = {"rw", "nodev", "nosuid", "noexec"}
+    mount = SimpleNamespace(st_mode=stat.S_IFDIR | 0o700, st_uid=10001,
+                            st_gid=10001, st_dev=dev)
+    block = SimpleNamespace(st_mode=stat.S_IFBLK, st_rdev=dev)
+    parent = SimpleNamespace(st_mode=stat.S_IFDIR | 0o755, st_uid=0)
+    record = ["7:2", "/", required, "ext4", rt.JOURNAL_DEVICE, "rw"]
+    uuid = "CRYPT-LUKS2-" + "a" * 32 + "-" + rt.JOURNAL_DM_NAME
+    if bad == "plain-crypt":
+        uuid = uuid.replace("LUKS2", "PLAIN")
+    elif bad == "wrong-source":
+        record[4] = "/dev/loop0"
+    elif bad == "not-ext4":
+        record[3] = "xfs"
+    elif bad == "subtree":
+        record[1] = "/some-directory"
+    elif bad == "wrong-root-owner":
+        mount.st_gid = 0
+    elif bad == "insecure-ancestor":
+        parent.st_mode |= 0o020
+    elif bad in ("no-nodev", "no-nosuid", "no-noexec"):
+        required.remove(bad[3:])
+    elif bad == "read-only":
+        record[-1] = "ro"
+    elif bad == "wrong-device":
+        mount.st_dev += 1
+
+    def mount_record(_path):
+        if bad == "missing-mount":
+            raise rt.Refused("analytics journal requires the B10 mount")
+        return record
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "lstat", lambda _path: parent)
+        patch.setattr(os, "lstat", lambda _path: mount)
+        patch.setattr(os, "stat", lambda _path: block)
+        patch.setattr(Path, "read_text", lambda _path, **_kwargs: uuid)
+        patch.setattr(rt, "_journal_mount_record", mount_record)
+        with pytest.raises(rt.Refused):
+            rt.journal_device_id()

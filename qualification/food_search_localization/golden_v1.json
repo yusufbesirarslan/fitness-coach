@@ -1,0 +1,7186 @@
+{
+ "vocabulary_sha256": "4046da210b045ad5e41341f13eaebdfc2686ebf82d183487ae6d5e0ec5b14dd3",
+ "cases": [
+  {
+   "input": "tavuk göğsü",
+   "key": "tavuk gogsu",
+   "kind": "concept",
+   "entry": "poultry.chicken_breast",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "poultry.chicken_breast",
+    "poultry.chicken_breast_raw",
+    "poultry.chicken_breast_cooked",
+    "poultry.chicken_breast_grilled",
+    "poultry.chicken_breast_skin_on"
+   ]
+  },
+  {
+   "input": "tavuk but",
+   "key": "tavuk but",
+   "kind": "concept",
+   "entry": "poultry.chicken_leg",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "poultry.chicken_leg",
+    "poultry.chicken_thigh_boneless"
+   ]
+  },
+  {
+   "input": "tavuk kanat",
+   "key": "tavuk kanat",
+   "kind": "concept",
+   "entry": "poultry.chicken_wing",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "poultry.chicken_wing"
+   ]
+  },
+  {
+   "input": "hindi göğsü",
+   "key": "hindi gogsu",
+   "kind": "concept",
+   "entry": "poultry.turkey_breast",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "poultry.turkey_breast"
+   ]
+  },
+  {
+   "input": "hindi füme",
+   "key": "hindi fume",
+   "kind": "concept",
+   "entry": "poultry.turkey_smoked_slices",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "poultry.turkey_smoked_slices"
+   ]
+  },
+  {
+   "input": "dana kıyma",
+   "key": "dana kiyma",
+   "kind": "concept",
+   "entry": "meat.ground_beef",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "meat.ground_beef",
+    "meat.ground_beef_lean"
+   ]
+  },
+  {
+   "input": "yağsız kıyma",
+   "key": "yagsiz kiyma",
+   "kind": "concept",
+   "entry": "meat.ground_beef_lean",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "meat.ground_beef_lean"
+   ]
+  },
+  {
+   "input": "dana bonfile",
+   "key": "dana bonfile",
+   "kind": "concept",
+   "entry": "meat.beef_tenderloin",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "meat.beef_tenderloin"
+   ]
+  },
+  {
+   "input": "kuzu pirzola",
+   "key": "kuzu pirzola",
+   "kind": "concept",
+   "entry": "meat.lamb_chop",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "meat.lamb_chop"
+   ]
+  },
+  {
+   "input": "kuzu eti",
+   "key": "kuzu eti",
+   "kind": "concept",
+   "entry": "meat.lamb",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "meat.lamb"
+   ]
+  },
+  {
+   "input": "antrikot",
+   "key": "antrikot",
+   "kind": "concept",
+   "entry": "meat.ribeye",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "meat.ribeye"
+   ]
+  },
+  {
+   "input": "biftek",
+   "key": "biftek",
+   "kind": "concept",
+   "entry": "meat.beef_steak",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "meat.beef_steak"
+   ]
+  },
+  {
+   "input": "sosis",
+   "key": "sosis",
+   "kind": "concept",
+   "entry": "meat.frankfurter",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "meat.frankfurter",
+    "meat.beef_sausage"
+   ]
+  },
+  {
+   "input": "salam",
+   "key": "salam",
+   "kind": "concept",
+   "entry": "meat.salami",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "meat.salami",
+    "veg.grape_leaves"
+   ]
+  },
+  {
+   "input": "somon",
+   "key": "somon",
+   "kind": "concept",
+   "entry": "fish.salmon",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fish.salmon",
+    "fish.salmon_smoked",
+    "fish.salmon_raw"
+   ]
+  },
+  {
+   "input": "ton balığı",
+   "key": "ton baligi",
+   "kind": "concept",
+   "entry": "fish.tuna",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fish.tuna",
+    "fish.tuna_canned_water",
+    "fish.tuna_canned",
+    "fish.tuna_canned_oil"
+   ]
+  },
+  {
+   "input": "levrek",
+   "key": "levrek",
+   "kind": "concept",
+   "entry": "fish.sea_bass",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fish.sea_bass"
+   ]
+  },
+  {
+   "input": "çipura",
+   "key": "cipura",
+   "kind": "concept",
+   "entry": "fish.sea_bream",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fish.sea_bream"
+   ]
+  },
+  {
+   "input": "hamsi",
+   "key": "hamsi",
+   "kind": "concept",
+   "entry": "fish.anchovy",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fish.anchovy",
+    "regional.hamsi_dish"
+   ]
+  },
+  {
+   "input": "uskumru",
+   "key": "uskumru",
+   "kind": "concept",
+   "entry": "fish.mackerel",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fish.mackerel"
+   ]
+  },
+  {
+   "input": "alabalık",
+   "key": "alabalik",
+   "kind": "concept",
+   "entry": "fish.trout",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fish.trout"
+   ]
+  },
+  {
+   "input": "karides",
+   "key": "karides",
+   "kind": "concept",
+   "entry": "fish.shrimp",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fish.shrimp"
+   ]
+  },
+  {
+   "input": "kalamar",
+   "key": "kalamar",
+   "kind": "concept",
+   "entry": "fish.squid",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fish.squid"
+   ]
+  },
+  {
+   "input": "midye",
+   "key": "midye",
+   "kind": "concept",
+   "entry": "fish.mussels",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fish.mussels",
+    "regional.midye_dolma"
+   ]
+  },
+  {
+   "input": "yumurta",
+   "key": "yumurta",
+   "kind": "concept",
+   "entry": "egg.egg",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "egg.egg",
+    "egg.white",
+    "egg.yolk",
+    "grain.egg_noodles",
+    "egg.raw"
+   ]
+  },
+  {
+   "input": "haşlanmış yumurta",
+   "key": "haslanmis yumurta",
+   "kind": "concept",
+   "entry": "egg.boiled",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "egg.boiled",
+    "egg.hard_boiled"
+   ]
+  },
+  {
+   "input": "sahanda yumurta",
+   "key": "sahanda yumurta",
+   "kind": "concept",
+   "entry": "egg.fried",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "egg.fried"
+   ]
+  },
+  {
+   "input": "omlet",
+   "key": "omlet",
+   "kind": "concept",
+   "entry": "egg.omelette",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "egg.omelette"
+   ]
+  },
+  {
+   "input": "yumurta akı",
+   "key": "yumurta aki",
+   "kind": "concept",
+   "entry": "egg.white",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "egg.white"
+   ]
+  },
+  {
+   "input": "süt",
+   "key": "sut",
+   "kind": "concept",
+   "entry": "dairy.milk",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.milk",
+    "dairy.rice_pudding",
+    "dairy.milk_powder",
+    "grain.oatmeal_cooked",
+    "drink.latte"
+   ]
+  },
+  {
+   "input": "yarım yağlı süt",
+   "key": "yarim yagli sut",
+   "kind": "concept",
+   "entry": "dairy.milk_reduced_fat",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.milk_reduced_fat"
+   ]
+  },
+  {
+   "input": "laktozsuz süt",
+   "key": "laktozsuz sut",
+   "kind": "concept",
+   "entry": "dairy.milk_lactose_free",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.milk_lactose_free"
+   ]
+  },
+  {
+   "input": "yoğurt",
+   "key": "yogurt",
+   "kind": "concept",
+   "entry": "dairy.yogurt",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.yogurt",
+    "dairy.yogurt_drink",
+    "dairy.yogurt_whole",
+    "dairy.yogurt_low_fat",
+    "dairy.strained_yogurt"
+   ]
+  },
+  {
+   "input": "süzme yoğurt",
+   "key": "suzme yogurt",
+   "kind": "concept",
+   "entry": "dairy.strained_yogurt",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.strained_yogurt"
+   ]
+  },
+  {
+   "input": "kefir",
+   "key": "kefir",
+   "kind": "concept",
+   "entry": "dairy.kefir",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.kefir"
+   ]
+  },
+  {
+   "input": "tereyağı",
+   "key": "tereyagi",
+   "kind": "concept",
+   "entry": "dairy.butter",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.butter"
+   ]
+  },
+  {
+   "input": "krem peynir",
+   "key": "krem peynir",
+   "kind": "concept",
+   "entry": "dairy.cream_cheese",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.cream_cheese"
+   ]
+  },
+  {
+   "input": "cottage peyniri",
+   "key": "cottage peyniri",
+   "kind": "concept",
+   "entry": "dairy.cottage_cheese",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.cottage_cheese"
+   ]
+  },
+  {
+   "input": "hellim",
+   "key": "hellim",
+   "kind": "concept",
+   "entry": "dairy.halloumi",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.halloumi"
+   ]
+  },
+  {
+   "input": "mozzarella",
+   "key": "mozzarella",
+   "kind": "concept",
+   "entry": "dairy.mozzarella",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.mozzarella"
+   ]
+  },
+  {
+   "input": "çedar peyniri",
+   "key": "cedar peyniri",
+   "kind": "concept",
+   "entry": "dairy.cheddar",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.cheddar"
+   ]
+  },
+  {
+   "input": "dondurma",
+   "key": "dondurma",
+   "kind": "concept",
+   "entry": "dairy.ice_cream",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.ice_cream"
+   ]
+  },
+  {
+   "input": "yulaf ezmesi",
+   "key": "yulaf ezmesi",
+   "kind": "concept",
+   "entry": "grain.rolled_oats",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.rolled_oats",
+    "grain.instant_oats"
+   ]
+  },
+  {
+   "input": "yulaf",
+   "key": "yulaf",
+   "kind": "concept",
+   "entry": "grain.oats",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.oats",
+    "grain.oat_flour",
+    "sports.granola_bar",
+    "grain.rolled_oats",
+    "drink.oat_milk"
+   ]
+  },
+  {
+   "input": "yulaf lapası",
+   "key": "yulaf lapasi",
+   "kind": "concept",
+   "entry": "grain.oatmeal_cooked",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.oatmeal_cooked"
+   ]
+  },
+  {
+   "input": "pirinç",
+   "key": "pirinc",
+   "kind": "concept",
+   "entry": "grain.rice",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.rice",
+    "bread.rice_cake",
+    "grain.rice_pilaf",
+    "cereal.puffed_rice",
+    "grain.rice_white_dry"
+   ]
+  },
+  {
+   "input": "pilav",
+   "key": "pilav",
+   "kind": "concept",
+   "entry": "grain.rice_pilaf",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.rice_pilaf",
+    "grain.bulgur",
+    "grain.bulgur_pilaf"
+   ]
+  },
+  {
+   "input": "esmer pirinç",
+   "key": "esmer pirinc",
+   "kind": "concept",
+   "entry": "grain.rice_brown",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.rice_brown",
+    "grain.rice_brown_dry",
+    "grain.rice_brown_cooked"
+   ]
+  },
+  {
+   "input": "bulgur",
+   "key": "bulgur",
+   "kind": "concept",
+   "entry": "grain.bulgur",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.bulgur",
+    "grain.bulgur_pilaf",
+    "grain.bulgur_dry",
+    "grain.bulgur_cooked"
+   ]
+  },
+  {
+   "input": "bulgur pilavı",
+   "key": "bulgur pilavi",
+   "kind": "concept",
+   "entry": "grain.bulgur_pilaf",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.bulgur_pilaf"
+   ]
+  },
+  {
+   "input": "makarna",
+   "key": "makarna",
+   "kind": "concept",
+   "entry": "grain.pasta",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.pasta",
+    "grain.pasta_dry",
+    "grain.pasta_cooked",
+    "grain.pasta_whole_wheat_dry",
+    "grain.pasta_whole_wheat_cooked"
+   ]
+  },
+  {
+   "input": "tam buğday makarna",
+   "key": "tam bugday makarna",
+   "kind": "concept",
+   "entry": "grain.pasta_whole_wheat_dry",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.pasta_whole_wheat_dry",
+    "grain.pasta_whole_wheat_cooked"
+   ]
+  },
+  {
+   "input": "kinoa",
+   "key": "kinoa",
+   "kind": "concept",
+   "entry": "grain.quinoa",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.quinoa",
+    "grain.quinoa_dry",
+    "grain.quinoa_cooked"
+   ]
+  },
+  {
+   "input": "kuskus",
+   "key": "kuskus",
+   "kind": "concept",
+   "entry": "grain.couscous",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.couscous",
+    "grain.couscous_dry",
+    "grain.couscous_cooked"
+   ]
+  },
+  {
+   "input": "şehriye",
+   "key": "sehriye",
+   "kind": "concept",
+   "entry": "grain.vermicelli",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.vermicelli",
+    "prepared.chicken_soup"
+   ]
+  },
+  {
+   "input": "irmik",
+   "key": "irmik",
+   "kind": "concept",
+   "entry": "grain.semolina",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.semolina",
+    "regional.helva"
+   ]
+  },
+  {
+   "input": "ekmek",
+   "key": "ekmek",
+   "kind": "concept",
+   "entry": "bread.white",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "bread.white",
+    "bread.breadcrumbs",
+    "bread.sandwich",
+    "bread.baguette",
+    "bread.rye"
+   ]
+  },
+  {
+   "input": "tam buğday ekmeği",
+   "key": "tam bugday ekmegi",
+   "kind": "concept",
+   "entry": "bread.whole_wheat",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "bread.whole_wheat"
+   ]
+  },
+  {
+   "input": "çavdar ekmeği",
+   "key": "cavdar ekmegi",
+   "kind": "concept",
+   "entry": "bread.rye",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "bread.rye"
+   ]
+  },
+  {
+   "input": "tost ekmeği",
+   "key": "tost ekmegi",
+   "kind": "concept",
+   "entry": "bread.sandwich",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "bread.sandwich"
+   ]
+  },
+  {
+   "input": "lavaş",
+   "key": "lavas",
+   "kind": "concept",
+   "entry": "bread.lavash",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "bread.lavash",
+    "bread.tortilla_whole_wheat"
+   ]
+  },
+  {
+   "input": "galeta",
+   "key": "galeta",
+   "kind": "concept",
+   "entry": "bread.rusk",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "bread.rusk",
+    "bread.breadcrumbs"
+   ]
+  },
+  {
+   "input": "pirinç patlağı",
+   "key": "pirinc patlagi",
+   "kind": "concept",
+   "entry": "bread.rice_cake",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "bread.rice_cake"
+   ]
+  },
+  {
+   "input": "mısır gevreği",
+   "key": "misir gevregi",
+   "kind": "concept",
+   "entry": "cereal.corn_flakes",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "cereal.corn_flakes"
+   ]
+  },
+  {
+   "input": "granola",
+   "key": "granola",
+   "kind": "concept",
+   "entry": "cereal.granola",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "cereal.granola",
+    "sports.granola_bar"
+   ]
+  },
+  {
+   "input": "müsli",
+   "key": "musli",
+   "kind": "concept",
+   "entry": "cereal.muesli",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "cereal.muesli"
+   ]
+  },
+  {
+   "input": "mercimek",
+   "key": "mercimek",
+   "kind": "concept",
+   "entry": "legume.lentils",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "legume.lentils",
+    "prepared.lentil_soup",
+    "legume.lentils_green",
+    "legume.lentils_dry",
+    "legume.lentils_cooked"
+   ]
+  },
+  {
+   "input": "kırmızı mercimek",
+   "key": "kirmizi mercimek",
+   "kind": "concept",
+   "entry": "legume.lentils_red",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "legume.lentils_red",
+    "prepared.lentil_soup"
+   ]
+  },
+  {
+   "input": "nohut",
+   "key": "nohut",
+   "kind": "concept",
+   "entry": "legume.chickpeas",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "legume.chickpeas",
+    "legume.chickpeas_dry",
+    "legume.chickpeas_cooked",
+    "legume.chickpeas_canned",
+    "legume.roasted_chickpeas"
+   ]
+  },
+  {
+   "input": "barbunya",
+   "key": "barbunya",
+   "kind": "concept",
+   "entry": "legume.cranberry_beans",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "legume.cranberry_beans"
+   ]
+  },
+  {
+   "input": "bezelye",
+   "key": "bezelye",
+   "kind": "concept",
+   "entry": "legume.green_peas",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "legume.green_peas",
+    "sports.plant_protein"
+   ]
+  },
+  {
+   "input": "humus",
+   "key": "humus",
+   "kind": "concept",
+   "entry": "legume.hummus",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "legume.hummus"
+   ]
+  },
+  {
+   "input": "yer fıstığı",
+   "key": "yer fistigi",
+   "kind": "concept",
+   "entry": "legume.peanuts",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "legume.peanuts",
+    "spread.peanut_butter"
+   ]
+  },
+  {
+   "input": "elma",
+   "key": "elma",
+   "kind": "concept",
+   "entry": "fruit.apple",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.apple",
+    "fruit.apple_juice"
+   ]
+  },
+  {
+   "input": "muz",
+   "key": "muz",
+   "kind": "concept",
+   "entry": "fruit.banana",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.banana"
+   ]
+  },
+  {
+   "input": "portakal",
+   "key": "portakal",
+   "kind": "concept",
+   "entry": "fruit.orange",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.orange",
+    "fruit.orange_juice"
+   ]
+  },
+  {
+   "input": "mandalina",
+   "key": "mandalina",
+   "kind": "concept",
+   "entry": "fruit.mandarin",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.mandarin"
+   ]
+  },
+  {
+   "input": "çilek",
+   "key": "cilek",
+   "kind": "concept",
+   "entry": "fruit.strawberries",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.strawberries",
+    "spread.jam",
+    "dairy.fruit_yogurt"
+   ]
+  },
+  {
+   "input": "karpuz",
+   "key": "karpuz",
+   "kind": "concept",
+   "entry": "fruit.watermelon",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.watermelon"
+   ]
+  },
+  {
+   "input": "kavun",
+   "key": "kavun",
+   "kind": "concept",
+   "entry": "fruit.cantaloupe",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.cantaloupe"
+   ]
+  },
+  {
+   "input": "üzüm",
+   "key": "uzum",
+   "kind": "concept",
+   "entry": "fruit.grapes",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.grapes",
+    "fruit.raisins",
+    "regional.pekmez"
+   ]
+  },
+  {
+   "input": "kiraz",
+   "key": "kiraz",
+   "kind": "concept",
+   "entry": "fruit.sweet_cherries",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.sweet_cherries"
+   ]
+  },
+  {
+   "input": "vişne",
+   "key": "visne",
+   "kind": "concept",
+   "entry": "fruit.sour_cherries",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.sour_cherries"
+   ]
+  },
+  {
+   "input": "şeftali",
+   "key": "seftali",
+   "kind": "concept",
+   "entry": "fruit.peach",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.peach"
+   ]
+  },
+  {
+   "input": "kayısı",
+   "key": "kayisi",
+   "kind": "concept",
+   "entry": "fruit.apricot",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.apricot",
+    "fruit.dried_apricots",
+    "spread.jam",
+    "egg.soft_boiled"
+   ]
+  },
+  {
+   "input": "incir",
+   "key": "incir",
+   "kind": "concept",
+   "entry": "fruit.fig",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.fig",
+    "fruit.dried_figs"
+   ]
+  },
+  {
+   "input": "nar",
+   "key": "nar",
+   "kind": "concept",
+   "entry": "fruit.pomegranate",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.pomegranate"
+   ]
+  },
+  {
+   "input": "avokado",
+   "key": "avokado",
+   "kind": "concept",
+   "entry": "fruit.avocado",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.avocado"
+   ]
+  },
+  {
+   "input": "yaban mersini",
+   "key": "yaban mersini",
+   "kind": "concept",
+   "entry": "fruit.blueberries",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.blueberries"
+   ]
+  },
+  {
+   "input": "hurma",
+   "key": "hurma",
+   "kind": "concept",
+   "entry": "fruit.dates",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.dates",
+    "fruit.persimmon"
+   ]
+  },
+  {
+   "input": "kuru kayısı",
+   "key": "kuru kayisi",
+   "kind": "concept",
+   "entry": "fruit.dried_apricots",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.dried_apricots"
+   ]
+  },
+  {
+   "input": "kuru üzüm",
+   "key": "kuru uzum",
+   "kind": "concept",
+   "entry": "fruit.raisins",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.raisins"
+   ]
+  },
+  {
+   "input": "domates",
+   "key": "domates",
+   "kind": "concept",
+   "entry": "veg.tomato",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.tomato",
+    "veg.tomato_paste",
+    "prepared.tomato_soup",
+    "grain.bulgur_pilaf"
+   ]
+  },
+  {
+   "input": "salatalık",
+   "key": "salatalik",
+   "kind": "concept",
+   "entry": "veg.cucumber",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.cucumber",
+    "veg.pickles"
+   ]
+  },
+  {
+   "input": "hıyar",
+   "key": "hiyar",
+   "kind": "concept",
+   "entry": "veg.cucumber",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.cucumber"
+   ]
+  },
+  {
+   "input": "havuç",
+   "key": "havuc",
+   "kind": "concept",
+   "entry": "veg.carrot",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.carrot"
+   ]
+  },
+  {
+   "input": "soğan",
+   "key": "sogan",
+   "kind": "concept",
+   "entry": "veg.onion",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.onion",
+    "regional.menemen",
+    "veg.spring_onion"
+   ]
+  },
+  {
+   "input": "ıspanak",
+   "key": "ispanak",
+   "kind": "concept",
+   "entry": "veg.spinach",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.spinach",
+    "regional.borek"
+   ]
+  },
+  {
+   "input": "marul",
+   "key": "marul",
+   "kind": "concept",
+   "entry": "veg.lettuce",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.lettuce"
+   ]
+  },
+  {
+   "input": "roka",
+   "key": "roka",
+   "kind": "concept",
+   "entry": "veg.arugula",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.arugula"
+   ]
+  },
+  {
+   "input": "brokoli",
+   "key": "brokoli",
+   "kind": "concept",
+   "entry": "veg.broccoli",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.broccoli"
+   ]
+  },
+  {
+   "input": "karnabahar",
+   "key": "karnabahar",
+   "kind": "concept",
+   "entry": "veg.cauliflower",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.cauliflower"
+   ]
+  },
+  {
+   "input": "patlıcan",
+   "key": "patlican",
+   "kind": "concept",
+   "entry": "veg.eggplant",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.eggplant"
+   ]
+  },
+  {
+   "input": "mantar",
+   "key": "mantar",
+   "kind": "concept",
+   "entry": "veg.mushrooms",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.mushrooms"
+   ]
+  },
+  {
+   "input": "patates",
+   "key": "patates",
+   "kind": "concept",
+   "entry": "veg.potato",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.potato",
+    "veg.mashed_potatoes",
+    "sweet.potato_chips",
+    "veg.french_fries",
+    "regional.gozleme"
+   ]
+  },
+  {
+   "input": "tatlı patates",
+   "key": "tatli patates",
+   "kind": "concept",
+   "entry": "veg.sweet_potato",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.sweet_potato"
+   ]
+  },
+  {
+   "input": "patates kızartması",
+   "key": "patates kizartmasi",
+   "kind": "concept",
+   "entry": "veg.french_fries",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.french_fries"
+   ]
+  },
+  {
+   "input": "taze fasulye",
+   "key": "taze fasulye",
+   "kind": "concept",
+   "entry": "veg.green_beans",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.green_beans",
+    "regional.zeytinyagli"
+   ]
+  },
+  {
+   "input": "pırasa",
+   "key": "pirasa",
+   "kind": "concept",
+   "entry": "veg.leek",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.leek"
+   ]
+  },
+  {
+   "input": "bamya",
+   "key": "bamya",
+   "kind": "concept",
+   "entry": "veg.okra",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.okra"
+   ]
+  },
+  {
+   "input": "mısır",
+   "key": "misir",
+   "kind": "concept",
+   "entry": "veg.sweet_corn",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.sweet_corn",
+    "grain.cornmeal",
+    "oil.corn_oil",
+    "bread.corn_cake",
+    "cereal.corn_flakes"
+   ]
+  },
+  {
+   "input": "siyah zeytin",
+   "key": "siyah zeytin",
+   "kind": "concept",
+   "entry": "veg.black_olives",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.black_olives"
+   ]
+  },
+  {
+   "input": "badem",
+   "key": "badem",
+   "kind": "concept",
+   "entry": "nut.almonds",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "nut.almonds",
+    "spread.almond_butter",
+    "drink.almond_milk"
+   ]
+  },
+  {
+   "input": "ceviz",
+   "key": "ceviz",
+   "kind": "concept",
+   "entry": "nut.walnuts",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "nut.walnuts",
+    "sweet.baklava",
+    "nut.pecans",
+    "nut.brazil_nuts",
+    "fruit.coconut"
+   ]
+  },
+  {
+   "input": "fındık",
+   "key": "findik",
+   "kind": "concept",
+   "entry": "nut.hazelnuts",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "nut.hazelnuts",
+    "spread.hazelnut_butter",
+    "spread.chocolate_hazelnut"
+   ]
+  },
+  {
+   "input": "kaju",
+   "key": "kaju",
+   "kind": "concept",
+   "entry": "nut.cashews",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "nut.cashews"
+   ]
+  },
+  {
+   "input": "antep fıstığı",
+   "key": "antep fistigi",
+   "kind": "concept",
+   "entry": "nut.pistachios",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "nut.pistachios"
+   ]
+  },
+  {
+   "input": "kabak çekirdeği",
+   "key": "kabak cekirdegi",
+   "kind": "concept",
+   "entry": "nut.pumpkin_seeds",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "nut.pumpkin_seeds"
+   ]
+  },
+  {
+   "input": "chia tohumu",
+   "key": "chia tohumu",
+   "kind": "concept",
+   "entry": "nut.chia_seeds",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "nut.chia_seeds"
+   ]
+  },
+  {
+   "input": "keten tohumu",
+   "key": "keten tohumu",
+   "kind": "concept",
+   "entry": "nut.flaxseed",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "nut.flaxseed"
+   ]
+  },
+  {
+   "input": "zeytinyağı",
+   "key": "zeytinyagi",
+   "kind": "concept",
+   "entry": "oil.olive_oil",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "oil.olive_oil"
+   ]
+  },
+  {
+   "input": "ayçiçek yağı",
+   "key": "aycicek yagi",
+   "kind": "concept",
+   "entry": "oil.sunflower_oil",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "oil.sunflower_oil"
+   ]
+  },
+  {
+   "input": "fıstık ezmesi",
+   "key": "fistik ezmesi",
+   "kind": "concept",
+   "entry": "spread.peanut_butter",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "spread.peanut_butter"
+   ]
+  },
+  {
+   "input": "tahin",
+   "key": "tahin",
+   "kind": "concept",
+   "entry": "spread.tahini",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "spread.tahini",
+    "regional.tahin_pekmez",
+    "spread.halva"
+   ]
+  },
+  {
+   "input": "bal",
+   "key": "bal",
+   "kind": "concept",
+   "entry": "spread.honey",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "spread.honey",
+    "grain.rice_white",
+    "choice.fish",
+    "veg.pumpkin",
+    "fish.fish_sticks"
+   ]
+  },
+  {
+   "input": "reçel",
+   "key": "recel",
+   "kind": "concept",
+   "entry": "spread.jam",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "spread.jam"
+   ]
+  },
+  {
+   "input": "bitter çikolata",
+   "key": "bitter cikolata",
+   "kind": "concept",
+   "entry": "sweet.dark_chocolate",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sweet.dark_chocolate"
+   ]
+  },
+  {
+   "input": "kurabiye",
+   "key": "kurabiye",
+   "kind": "concept",
+   "entry": "sweet.cookies",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sweet.cookies"
+   ]
+  },
+  {
+   "input": "baklava",
+   "key": "baklava",
+   "kind": "concept",
+   "entry": "sweet.baklava",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sweet.baklava"
+   ]
+  },
+  {
+   "input": "lokum",
+   "key": "lokum",
+   "kind": "concept",
+   "entry": "sweet.turkish_delight",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sweet.turkish_delight"
+   ]
+  },
+  {
+   "input": "patlamış mısır",
+   "key": "patlamis misir",
+   "kind": "concept",
+   "entry": "sweet.popcorn",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sweet.popcorn"
+   ]
+  },
+  {
+   "input": "cips",
+   "key": "cips",
+   "kind": "concept",
+   "entry": "sweet.potato_chips",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sweet.potato_chips"
+   ]
+  },
+  {
+   "input": "whey protein",
+   "key": "whey protein",
+   "kind": "concept",
+   "entry": "sports.whey_protein",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sports.whey_protein"
+   ]
+  },
+  {
+   "input": "protein tozu",
+   "key": "protein tozu",
+   "kind": "concept",
+   "entry": "sports.whey_protein",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sports.whey_protein"
+   ]
+  },
+  {
+   "input": "protein bar",
+   "key": "protein bar",
+   "kind": "concept",
+   "entry": "sports.protein_bar",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sports.protein_bar"
+   ]
+  },
+  {
+   "input": "kreatin",
+   "key": "kreatin",
+   "kind": "concept",
+   "entry": "sports.creatine",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sports.creatine"
+   ]
+  },
+  {
+   "input": "enerji içeceği",
+   "key": "enerji icecegi",
+   "kind": "concept",
+   "entry": "sports.energy_drink",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sports.energy_drink"
+   ]
+  },
+  {
+   "input": "çay",
+   "key": "cay",
+   "kind": "concept",
+   "entry": "drink.black_tea",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "drink.black_tea",
+    "regional.biskuvi",
+    "drink.green_tea",
+    "drink.herbal_tea"
+   ]
+  },
+  {
+   "input": "kahve",
+   "key": "kahve",
+   "kind": "concept",
+   "entry": "drink.coffee",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "drink.coffee",
+    "grain.rice_brown",
+    "drink.latte",
+    "regional.turkish_coffee"
+   ]
+  },
+  {
+   "input": "maden suyu",
+   "key": "maden suyu",
+   "kind": "concept",
+   "entry": "drink.sparkling_water",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "drink.sparkling_water"
+   ]
+  },
+  {
+   "input": "kola",
+   "key": "kola",
+   "kind": "concept",
+   "entry": "drink.cola",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "drink.cola",
+    "drink.diet_cola"
+   ]
+  },
+  {
+   "input": "portakal suyu",
+   "key": "portakal suyu",
+   "kind": "concept",
+   "entry": "fruit.orange_juice",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.orange_juice"
+   ]
+  },
+  {
+   "input": "badem sütü",
+   "key": "badem sutu",
+   "kind": "concept",
+   "entry": "drink.almond_milk",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "drink.almond_milk"
+   ]
+  },
+  {
+   "input": "yulaf sütü",
+   "key": "yulaf sutu",
+   "kind": "concept",
+   "entry": "drink.oat_milk",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "drink.oat_milk"
+   ]
+  },
+  {
+   "input": "mercimek çorbası",
+   "key": "mercimek corbasi",
+   "kind": "concept",
+   "entry": "prepared.lentil_soup",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "prepared.lentil_soup"
+   ]
+  },
+  {
+   "input": "pizza",
+   "key": "pizza",
+   "kind": "concept",
+   "entry": "prepared.pizza",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "prepared.pizza",
+    "prepared.margherita_pizza"
+   ]
+  },
+  {
+   "input": "hamburger",
+   "key": "hamburger",
+   "kind": "concept",
+   "entry": "prepared.hamburger",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "prepared.hamburger",
+    "bread.hamburger_bun",
+    "meat.beef_burger_patty"
+   ]
+  },
+  {
+   "input": "tavuk gogsu",
+   "key": "tavuk gogsu",
+   "kind": "concept",
+   "entry": "poultry.chicken_breast",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "poultry.chicken_breast",
+    "poultry.chicken_breast_raw",
+    "poultry.chicken_breast_cooked",
+    "poultry.chicken_breast_grilled",
+    "poultry.chicken_breast_skin_on"
+   ]
+  },
+  {
+   "input": "fistik ezmesi",
+   "key": "fistik ezmesi",
+   "kind": "concept",
+   "entry": "spread.peanut_butter",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "spread.peanut_butter"
+   ]
+  },
+  {
+   "input": "tam bugday ekmegi",
+   "key": "tam bugday ekmegi",
+   "kind": "concept",
+   "entry": "bread.whole_wheat",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "bread.whole_wheat"
+   ]
+  },
+  {
+   "input": "haslanmis yumurta",
+   "key": "haslanmis yumurta",
+   "kind": "concept",
+   "entry": "egg.boiled",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "egg.boiled",
+    "egg.hard_boiled"
+   ]
+  },
+  {
+   "input": "yogurt",
+   "key": "yogurt",
+   "kind": "concept",
+   "entry": "dairy.yogurt",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.yogurt",
+    "dairy.yogurt_drink",
+    "dairy.yogurt_whole",
+    "dairy.yogurt_low_fat",
+    "dairy.strained_yogurt"
+   ]
+  },
+  {
+   "input": "suzme yogurt",
+   "key": "suzme yogurt",
+   "kind": "concept",
+   "entry": "dairy.strained_yogurt",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.strained_yogurt"
+   ]
+  },
+  {
+   "input": "sut",
+   "key": "sut",
+   "kind": "concept",
+   "entry": "dairy.milk",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.milk",
+    "dairy.rice_pudding",
+    "dairy.milk_powder",
+    "grain.oatmeal_cooked",
+    "drink.latte"
+   ]
+  },
+  {
+   "input": "yagsiz sut",
+   "key": "yagsiz sut",
+   "kind": "concept",
+   "entry": "dairy.milk_skim",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.milk_skim"
+   ]
+  },
+  {
+   "input": "tereyagi",
+   "key": "tereyagi",
+   "kind": "concept",
+   "entry": "dairy.butter",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.butter"
+   ]
+  },
+  {
+   "input": "pirinc",
+   "key": "pirinc",
+   "kind": "concept",
+   "entry": "grain.rice",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.rice",
+    "bread.rice_cake",
+    "grain.rice_pilaf",
+    "cereal.puffed_rice",
+    "grain.rice_white_dry"
+   ]
+  },
+  {
+   "input": "cig pirinc",
+   "key": "cig pirinc",
+   "kind": "concept",
+   "entry": "grain.rice_white_dry",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.rice_white_dry"
+   ]
+  },
+  {
+   "input": "pismis pirinc",
+   "key": "pismis pirinc",
+   "kind": "concept",
+   "entry": "grain.rice_white_cooked",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.rice_white_cooked"
+   ]
+  },
+  {
+   "input": "kiyma",
+   "key": "kiyma",
+   "kind": "concept",
+   "entry": "meat.ground_beef",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "meat.ground_beef",
+    "regional.pide",
+    "regional.borek",
+    "meat.ground_lamb",
+    "poultry.ground_chicken"
+   ]
+  },
+  {
+   "input": "yagsiz kiyma",
+   "key": "yagsiz kiyma",
+   "kind": "concept",
+   "entry": "meat.ground_beef_lean",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "meat.ground_beef_lean"
+   ]
+  },
+  {
+   "input": "ton baligi",
+   "key": "ton baligi",
+   "kind": "concept",
+   "entry": "fish.tuna",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fish.tuna",
+    "fish.tuna_canned_water",
+    "fish.tuna_canned",
+    "fish.tuna_canned_oil"
+   ]
+  },
+  {
+   "input": "cipura",
+   "key": "cipura",
+   "kind": "concept",
+   "entry": "fish.sea_bream",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fish.sea_bream"
+   ]
+  },
+  {
+   "input": "alabalik",
+   "key": "alabalik",
+   "kind": "concept",
+   "entry": "fish.trout",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fish.trout"
+   ]
+  },
+  {
+   "input": "cilek",
+   "key": "cilek",
+   "kind": "concept",
+   "entry": "fruit.strawberries",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.strawberries",
+    "spread.jam",
+    "dairy.fruit_yogurt"
+   ]
+  },
+  {
+   "input": "uzum",
+   "key": "uzum",
+   "kind": "concept",
+   "entry": "fruit.grapes",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.grapes",
+    "fruit.raisins",
+    "regional.pekmez"
+   ]
+  },
+  {
+   "input": "seftali",
+   "key": "seftali",
+   "kind": "concept",
+   "entry": "fruit.peach",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.peach"
+   ]
+  },
+  {
+   "input": "kayisi",
+   "key": "kayisi",
+   "kind": "concept",
+   "entry": "fruit.apricot",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.apricot",
+    "fruit.dried_apricots",
+    "spread.jam",
+    "egg.soft_boiled"
+   ]
+  },
+  {
+   "input": "visne",
+   "key": "visne",
+   "kind": "concept",
+   "entry": "fruit.sour_cherries",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.sour_cherries"
+   ]
+  },
+  {
+   "input": "havuc",
+   "key": "havuc",
+   "kind": "concept",
+   "entry": "veg.carrot",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.carrot"
+   ]
+  },
+  {
+   "input": "sogan",
+   "key": "sogan",
+   "kind": "concept",
+   "entry": "veg.onion",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.onion",
+    "regional.menemen",
+    "veg.spring_onion"
+   ]
+  },
+  {
+   "input": "ispanak",
+   "key": "ispanak",
+   "kind": "concept",
+   "entry": "veg.spinach",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.spinach",
+    "regional.borek"
+   ]
+  },
+  {
+   "input": "patlican",
+   "key": "patlican",
+   "kind": "concept",
+   "entry": "veg.eggplant",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.eggplant"
+   ]
+  },
+  {
+   "input": "salatalik",
+   "key": "salatalik",
+   "kind": "concept",
+   "entry": "veg.cucumber",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.cucumber",
+    "veg.pickles"
+   ]
+  },
+  {
+   "input": "patates kizartmasi",
+   "key": "patates kizartmasi",
+   "kind": "concept",
+   "entry": "veg.french_fries",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.french_fries"
+   ]
+  },
+  {
+   "input": "findik",
+   "key": "findik",
+   "kind": "concept",
+   "entry": "nut.hazelnuts",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "nut.hazelnuts",
+    "spread.hazelnut_butter",
+    "spread.chocolate_hazelnut"
+   ]
+  },
+  {
+   "input": "antep fistigi",
+   "key": "antep fistigi",
+   "kind": "concept",
+   "entry": "nut.pistachios",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "nut.pistachios"
+   ]
+  },
+  {
+   "input": "yer fistigi",
+   "key": "yer fistigi",
+   "kind": "concept",
+   "entry": "legume.peanuts",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "legume.peanuts",
+    "spread.peanut_butter"
+   ]
+  },
+  {
+   "input": "zeytinyagi",
+   "key": "zeytinyagi",
+   "kind": "concept",
+   "entry": "oil.olive_oil",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "oil.olive_oil"
+   ]
+  },
+  {
+   "input": "aycicek yagi",
+   "key": "aycicek yagi",
+   "kind": "concept",
+   "entry": "oil.sunflower_oil",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "oil.sunflower_oil"
+   ]
+  },
+  {
+   "input": "recel",
+   "key": "recel",
+   "kind": "concept",
+   "entry": "spread.jam",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "spread.jam"
+   ]
+  },
+  {
+   "input": "bitter cikolata",
+   "key": "bitter cikolata",
+   "kind": "concept",
+   "entry": "sweet.dark_chocolate",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sweet.dark_chocolate"
+   ]
+  },
+  {
+   "input": "sutlu cikolata",
+   "key": "sutlu cikolata",
+   "kind": "concept",
+   "entry": "sweet.milk_chocolate",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sweet.milk_chocolate"
+   ]
+  },
+  {
+   "input": "misir gevregi",
+   "key": "misir gevregi",
+   "kind": "concept",
+   "entry": "cereal.corn_flakes",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "cereal.corn_flakes"
+   ]
+  },
+  {
+   "input": "cay",
+   "key": "cay",
+   "kind": "concept",
+   "entry": "drink.black_tea",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "drink.black_tea",
+    "regional.biskuvi",
+    "drink.green_tea",
+    "drink.herbal_tea"
+   ]
+  },
+  {
+   "input": "mercimek corbasi",
+   "key": "mercimek corbasi",
+   "kind": "concept",
+   "entry": "prepared.lentil_soup",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "prepared.lentil_soup"
+   ]
+  },
+  {
+   "input": "hindi gogsu",
+   "key": "hindi gogsu",
+   "kind": "concept",
+   "entry": "poultry.turkey_breast",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "poultry.turkey_breast"
+   ]
+  },
+  {
+   "input": "izgara tavuk",
+   "key": "izgara tavuk",
+   "kind": "concept",
+   "entry": "poultry.chicken_grilled",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "poultry.chicken_grilled",
+    "poultry.chicken_breast_grilled"
+   ]
+  },
+  {
+   "input": "kuru uzum",
+   "key": "kuru uzum",
+   "kind": "concept",
+   "entry": "fruit.raisins",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.raisins"
+   ]
+  },
+  {
+   "input": "bulgur pilavi",
+   "key": "bulgur pilavi",
+   "kind": "concept",
+   "entry": "grain.bulgur_pilaf",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.bulgur_pilaf"
+   ]
+  },
+  {
+   "input": "cavdar ekmegi",
+   "key": "cavdar ekmegi",
+   "kind": "concept",
+   "entry": "bread.rye",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "bread.rye"
+   ]
+  },
+  {
+   "input": "kirmizi mercimek",
+   "key": "kirmizi mercimek",
+   "kind": "concept",
+   "entry": "legume.lentils_red",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "legume.lentils_red",
+    "prepared.lentil_soup"
+   ]
+  },
+  {
+   "input": "yumurta aki",
+   "key": "yumurta aki",
+   "kind": "concept",
+   "entry": "egg.white",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "egg.white"
+   ]
+  },
+  {
+   "input": "laktozsuz sut",
+   "key": "laktozsuz sut",
+   "kind": "concept",
+   "entry": "dairy.milk_lactose_free",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.milk_lactose_free"
+   ]
+  },
+  {
+   "input": "kabak cekirdegi",
+   "key": "kabak cekirdegi",
+   "kind": "concept",
+   "entry": "nut.pumpkin_seeds",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "nut.pumpkin_seeds"
+   ]
+  },
+  {
+   "input": "TAVUK GÖĞSÜ",
+   "key": "tavuk gogsu",
+   "kind": "concept",
+   "entry": "poultry.chicken_breast",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "poultry.chicken_breast",
+    "poultry.chicken_breast_raw",
+    "poultry.chicken_breast_cooked",
+    "poultry.chicken_breast_grilled",
+    "poultry.chicken_breast_skin_on"
+   ]
+  },
+  {
+   "input": "Tavuk Göğsü",
+   "key": "tavuk gogsu",
+   "kind": "concept",
+   "entry": "poultry.chicken_breast",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "poultry.chicken_breast",
+    "poultry.chicken_breast_raw",
+    "poultry.chicken_breast_cooked",
+    "poultry.chicken_breast_grilled",
+    "poultry.chicken_breast_skin_on"
+   ]
+  },
+  {
+   "input": "  yulaf   ezmesi ",
+   "key": "yulaf ezmesi",
+   "kind": "concept",
+   "entry": "grain.rolled_oats",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.rolled_oats",
+    "grain.instant_oats"
+   ]
+  },
+  {
+   "input": "Fıstık-Ezmesi",
+   "key": "fistik ezmesi",
+   "kind": "concept",
+   "entry": "spread.peanut_butter",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "spread.peanut_butter"
+   ]
+  },
+  {
+   "input": "İRMİK",
+   "key": "irmik",
+   "kind": "concept",
+   "entry": "grain.semolina",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.semolina",
+    "regional.helva"
+   ]
+  },
+  {
+   "input": "ISPANAK",
+   "key": "ispanak",
+   "kind": "concept",
+   "entry": "veg.spinach",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.spinach",
+    "regional.borek"
+   ]
+  },
+  {
+   "input": "yumurtalar",
+   "key": "yumurtalar",
+   "kind": "concept",
+   "entry": "egg.egg",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "egg.egg",
+    "egg.boiled"
+   ]
+  },
+  {
+   "input": "muzlar",
+   "key": "muzlar",
+   "kind": "concept",
+   "entry": "fruit.banana",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.banana"
+   ]
+  },
+  {
+   "input": "elmalar",
+   "key": "elmalar",
+   "kind": "concept",
+   "entry": "fruit.apple",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.apple"
+   ]
+  },
+  {
+   "input": "domatesler",
+   "key": "domatesler",
+   "kind": "concept",
+   "entry": "veg.tomato",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.tomato"
+   ]
+  },
+  {
+   "input": "bananas",
+   "key": "bananas",
+   "kind": "concept",
+   "entry": "fruit.banana",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.banana",
+    "fruit.pineapple"
+   ]
+  },
+  {
+   "input": "eggs",
+   "key": "eggs",
+   "kind": "concept",
+   "entry": "egg.egg",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "egg.quail",
+    "egg.boiled",
+    "egg.scrambled"
+   ]
+  },
+  {
+   "input": "almonds",
+   "key": "almonds",
+   "kind": "concept",
+   "entry": "nut.almonds",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "nut.almonds"
+   ]
+  },
+  {
+   "input": "walnuts",
+   "key": "walnuts",
+   "kind": "concept",
+   "entry": "nut.walnuts",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "nut.walnuts"
+   ]
+  },
+  {
+   "input": "Chicken Breast",
+   "key": "chicken breast",
+   "kind": "concept",
+   "entry": "poultry.chicken_breast",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "poultry.chicken_breast",
+    "poultry.chicken_breast_skin_on",
+    "poultry.chicken_breast_raw",
+    "poultry.chicken_breast_cooked",
+    "poultry.chicken_breast_boiled"
+   ]
+  },
+  {
+   "input": "PEANUT BUTTER",
+   "key": "peanut butter",
+   "kind": "concept",
+   "entry": "spread.peanut_butter",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "spread.peanut_butter"
+   ]
+  },
+  {
+   "input": "tavuk göğsü.",
+   "key": "tavuk gogsu",
+   "kind": "concept",
+   "entry": "poultry.chicken_breast",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "poultry.chicken_breast",
+    "poultry.chicken_breast_raw",
+    "poultry.chicken_breast_cooked",
+    "poultry.chicken_breast_grilled",
+    "poultry.chicken_breast_skin_on"
+   ]
+  },
+  {
+   "input": "yoğurt (sade)",
+   "key": "yogurt sade",
+   "kind": "concept",
+   "entry": "dairy.yogurt",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.yogurt"
+   ]
+  },
+  {
+   "input": "çiğ tavuk göğsü",
+   "key": "cig tavuk gogsu",
+   "kind": "concept",
+   "entry": "poultry.chicken_breast_raw",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "poultry.chicken_breast_raw"
+   ]
+  },
+  {
+   "input": "ızgara tavuk göğsü",
+   "key": "izgara tavuk gogsu",
+   "kind": "concept",
+   "entry": "poultry.chicken_breast_grilled",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "poultry.chicken_breast_grilled"
+   ]
+  },
+  {
+   "input": "haşlanmış tavuk göğsü",
+   "key": "haslanmis tavuk gogsu",
+   "kind": "concept",
+   "entry": "poultry.chicken_breast_boiled",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "poultry.chicken_breast_boiled"
+   ]
+  },
+  {
+   "input": "derili tavuk göğsü",
+   "key": "derili tavuk gogsu",
+   "kind": "concept",
+   "entry": "poultry.chicken_breast_skin_on",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "poultry.chicken_breast_skin_on"
+   ]
+  },
+  {
+   "input": "pişmiş tavuk göğsü",
+   "key": "pismis tavuk gogsu",
+   "kind": "concept",
+   "entry": "poultry.chicken_breast_cooked",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "poultry.chicken_breast_cooked"
+   ]
+  },
+  {
+   "input": "çiğ pirinç",
+   "key": "cig pirinc",
+   "kind": "concept",
+   "entry": "grain.rice_white_dry",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.rice_white_dry"
+   ]
+  },
+  {
+   "input": "pişmiş pirinç",
+   "key": "pismis pirinc",
+   "kind": "concept",
+   "entry": "grain.rice_white_cooked",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.rice_white_cooked"
+   ]
+  },
+  {
+   "input": "haşlanmış pirinç",
+   "key": "haslanmis pirinc",
+   "kind": "concept",
+   "entry": "grain.rice_white_cooked",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.rice_white_cooked"
+   ]
+  },
+  {
+   "input": "pişmiş esmer pirinç",
+   "key": "pismis esmer pirinc",
+   "kind": "concept",
+   "entry": "grain.rice_brown_cooked",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.rice_brown_cooked"
+   ]
+  },
+  {
+   "input": "çiğ makarna",
+   "key": "cig makarna",
+   "kind": "concept",
+   "entry": "grain.pasta_dry",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.pasta_dry"
+   ]
+  },
+  {
+   "input": "haşlanmış makarna",
+   "key": "haslanmis makarna",
+   "kind": "concept",
+   "entry": "grain.pasta_cooked",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.pasta_cooked"
+   ]
+  },
+  {
+   "input": "pişmiş bulgur",
+   "key": "pismis bulgur",
+   "kind": "concept",
+   "entry": "grain.bulgur_cooked",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.bulgur_cooked"
+   ]
+  },
+  {
+   "input": "haşlanmış nohut",
+   "key": "haslanmis nohut",
+   "kind": "concept",
+   "entry": "legume.chickpeas_cooked",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "legume.chickpeas_cooked"
+   ]
+  },
+  {
+   "input": "konserve nohut",
+   "key": "konserve nohut",
+   "kind": "concept",
+   "entry": "legume.chickpeas_canned",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "legume.chickpeas_canned"
+   ]
+  },
+  {
+   "input": "kuru nohut",
+   "key": "kuru nohut",
+   "kind": "concept",
+   "entry": "legume.chickpeas_dry",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "legume.chickpeas_dry"
+   ]
+  },
+  {
+   "input": "haşlanmış mercimek",
+   "key": "haslanmis mercimek",
+   "kind": "concept",
+   "entry": "legume.lentils_cooked",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "legume.lentils_cooked"
+   ]
+  },
+  {
+   "input": "katı yumurta",
+   "key": "kati yumurta",
+   "kind": "concept",
+   "entry": "egg.hard_boiled",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "egg.hard_boiled"
+   ]
+  },
+  {
+   "input": "rafadan yumurta",
+   "key": "rafadan yumurta",
+   "kind": "concept",
+   "entry": "egg.soft_boiled",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "egg.soft_boiled"
+   ]
+  },
+  {
+   "input": "çiğ yumurta",
+   "key": "cig yumurta",
+   "kind": "concept",
+   "entry": "egg.raw",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "egg.raw"
+   ]
+  },
+  {
+   "input": "haşlanmış patates",
+   "key": "haslanmis patates",
+   "kind": "concept",
+   "entry": "veg.potato_boiled",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.potato_boiled"
+   ]
+  },
+  {
+   "input": "fırında patates",
+   "key": "firinda patates",
+   "kind": "concept",
+   "entry": "veg.potato_baked",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.potato_baked"
+   ]
+  },
+  {
+   "input": "patates püresi",
+   "key": "patates puresi",
+   "kind": "concept",
+   "entry": "veg.mashed_potatoes",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.mashed_potatoes"
+   ]
+  },
+  {
+   "input": "tam yağlı süt",
+   "key": "tam yagli sut",
+   "kind": "concept",
+   "entry": "dairy.milk_whole",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.milk_whole"
+   ]
+  },
+  {
+   "input": "yağsız süt",
+   "key": "yagsiz sut",
+   "kind": "concept",
+   "entry": "dairy.milk_skim",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.milk_skim"
+   ]
+  },
+  {
+   "input": "tam yağlı yoğurt",
+   "key": "tam yagli yogurt",
+   "kind": "concept",
+   "entry": "dairy.yogurt_whole",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.yogurt_whole"
+   ]
+  },
+  {
+   "input": "yağsız yoğurt",
+   "key": "yagsiz yogurt",
+   "kind": "concept",
+   "entry": "dairy.yogurt_nonfat",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.yogurt_nonfat"
+   ]
+  },
+  {
+   "input": "az yağlı yoğurt",
+   "key": "az yagli yogurt",
+   "kind": "concept",
+   "entry": "dairy.yogurt_low_fat",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.yogurt_low_fat"
+   ]
+  },
+  {
+   "input": "meyveli yoğurt",
+   "key": "meyveli yogurt",
+   "kind": "concept",
+   "entry": "dairy.fruit_yogurt",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.fruit_yogurt"
+   ]
+  },
+  {
+   "input": "suda ton balığı",
+   "key": "suda ton baligi",
+   "kind": "concept",
+   "entry": "fish.tuna_canned_water",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fish.tuna_canned_water"
+   ]
+  },
+  {
+   "input": "zeytinyağlı ton balığı",
+   "key": "zeytinyagli ton baligi",
+   "kind": "concept",
+   "entry": "fish.tuna_canned_oil",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fish.tuna_canned_oil"
+   ]
+  },
+  {
+   "input": "konserve ton balığı",
+   "key": "konserve ton baligi",
+   "kind": "concept",
+   "entry": "fish.tuna_canned",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fish.tuna_canned",
+    "fish.tuna_canned_water"
+   ]
+  },
+  {
+   "input": "füme somon",
+   "key": "fume somon",
+   "kind": "concept",
+   "entry": "fish.salmon_smoked",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fish.salmon_smoked"
+   ]
+  },
+  {
+   "input": "kakaolu süt",
+   "key": "kakaolu sut",
+   "kind": "concept",
+   "entry": "dairy.chocolate_milk",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.chocolate_milk"
+   ]
+  },
+  {
+   "input": "sütlü çikolata",
+   "key": "sutlu cikolata",
+   "kind": "concept",
+   "entry": "sweet.milk_chocolate",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sweet.milk_chocolate"
+   ]
+  },
+  {
+   "input": "şekersiz kola",
+   "key": "sekersiz kola",
+   "kind": "concept",
+   "entry": "drink.diet_cola",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "drink.diet_cola"
+   ]
+  },
+  {
+   "input": "hazır yulaf",
+   "key": "hazir yulaf",
+   "kind": "concept",
+   "entry": "grain.instant_oats",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.instant_oats"
+   ]
+  },
+  {
+   "input": "çiğ badem",
+   "key": "cig badem",
+   "kind": "concept",
+   "entry": "nut.almonds",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "nut.almonds"
+   ]
+  },
+  {
+   "input": "kuru incir",
+   "key": "kuru incir",
+   "kind": "concept",
+   "entry": "fruit.dried_figs",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.dried_figs"
+   ]
+  },
+  {
+   "input": "tam buğday tortilla",
+   "key": "tam bugday tortilla",
+   "kind": "concept",
+   "entry": "bread.tortilla_whole_wheat",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "bread.tortilla_whole_wheat"
+   ]
+  },
+  {
+   "input": "simit",
+   "key": "simit",
+   "kind": "regional",
+   "entry": "regional.simit",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.simit"
+   ]
+  },
+  {
+   "input": "börek",
+   "key": "borek",
+   "kind": "regional",
+   "entry": "regional.borek",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.borek",
+    "regional.yufka"
+   ]
+  },
+  {
+   "input": "su böreği",
+   "key": "su boregi",
+   "kind": "regional",
+   "entry": "regional.borek",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.borek"
+   ]
+  },
+  {
+   "input": "peynirli börek",
+   "key": "peynirli borek",
+   "kind": "regional",
+   "entry": "regional.borek",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.borek"
+   ]
+  },
+  {
+   "input": "poğaça",
+   "key": "pogaca",
+   "kind": "regional",
+   "entry": "regional.pogaca",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.pogaca"
+   ]
+  },
+  {
+   "input": "açma",
+   "key": "acma",
+   "kind": "regional",
+   "entry": "regional.pogaca",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.pogaca"
+   ]
+  },
+  {
+   "input": "labne",
+   "key": "labne",
+   "kind": "regional",
+   "entry": "regional.labne",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.labne"
+   ]
+  },
+  {
+   "input": "beyaz peynir",
+   "key": "beyaz peynir",
+   "kind": "regional",
+   "entry": "regional.beyaz_peynir",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.beyaz_peynir"
+   ]
+  },
+  {
+   "input": "ezine peyniri",
+   "key": "ezine peyniri",
+   "kind": "regional",
+   "entry": "regional.beyaz_peynir",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.beyaz_peynir"
+   ]
+  },
+  {
+   "input": "kaşar peyniri",
+   "key": "kasar peyniri",
+   "kind": "regional",
+   "entry": "regional.kasar",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.kasar"
+   ]
+  },
+  {
+   "input": "kaşar",
+   "key": "kasar",
+   "kind": "regional",
+   "entry": "regional.kasar",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.kasar",
+    "prepared.grilled_cheese",
+    "regional.pide"
+   ]
+  },
+  {
+   "input": "lor peyniri",
+   "key": "lor peyniri",
+   "kind": "regional",
+   "entry": "regional.lor",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.lor"
+   ]
+  },
+  {
+   "input": "tulum peyniri",
+   "key": "tulum peyniri",
+   "kind": "regional",
+   "entry": "regional.tulum",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.tulum"
+   ]
+  },
+  {
+   "input": "kaymak",
+   "key": "kaymak",
+   "kind": "regional",
+   "entry": "regional.kaymak",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.kaymak",
+    "dairy.strained_yogurt"
+   ]
+  },
+  {
+   "input": "ayran",
+   "key": "ayran",
+   "kind": "regional",
+   "entry": "regional.ayran",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.ayran"
+   ]
+  },
+  {
+   "input": "sucuk",
+   "key": "sucuk",
+   "kind": "regional",
+   "entry": "regional.sucuk",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.sucuk"
+   ]
+  },
+  {
+   "input": "pastırma",
+   "key": "pastirma",
+   "kind": "regional",
+   "entry": "regional.pastirma",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.pastirma"
+   ]
+  },
+  {
+   "input": "döner",
+   "key": "doner",
+   "kind": "regional",
+   "entry": "regional.doner",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.doner"
+   ]
+  },
+  {
+   "input": "tavuk döner",
+   "key": "tavuk doner",
+   "kind": "regional",
+   "entry": "regional.doner",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.doner"
+   ]
+  },
+  {
+   "input": "köfte",
+   "key": "kofte",
+   "kind": "regional",
+   "entry": "regional.kofte",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.kofte",
+    "grain.bulgur",
+    "regional.cig_kofte",
+    "regional.icli_kofte",
+    "meat.beef_burger_patty"
+   ]
+  },
+  {
+   "input": "ızgara köfte",
+   "key": "izgara kofte",
+   "kind": "regional",
+   "entry": "regional.kofte",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.kofte"
+   ]
+  },
+  {
+   "input": "çiğ köfte",
+   "key": "cig kofte",
+   "kind": "regional",
+   "entry": "regional.cig_kofte",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.cig_kofte"
+   ]
+  },
+  {
+   "input": "lahmacun",
+   "key": "lahmacun",
+   "kind": "regional",
+   "entry": "regional.lahmacun",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.lahmacun"
+   ]
+  },
+  {
+   "input": "pide",
+   "key": "pide",
+   "kind": "regional",
+   "entry": "regional.pide",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.pide"
+   ]
+  },
+  {
+   "input": "mantı",
+   "key": "manti",
+   "kind": "regional",
+   "entry": "regional.manti",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.manti"
+   ]
+  },
+  {
+   "input": "menemen",
+   "key": "menemen",
+   "kind": "regional",
+   "entry": "regional.menemen",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.menemen"
+   ]
+  },
+  {
+   "input": "gözleme",
+   "key": "gozleme",
+   "kind": "regional",
+   "entry": "regional.gozleme",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.gozleme"
+   ]
+  },
+  {
+   "input": "cacık",
+   "key": "cacik",
+   "kind": "regional",
+   "entry": "regional.cacik",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.cacik"
+   ]
+  },
+  {
+   "input": "pekmez",
+   "key": "pekmez",
+   "kind": "regional",
+   "entry": "regional.pekmez",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.pekmez",
+    "regional.tahin_pekmez",
+    "sweet.maple_syrup",
+    "spread.molasses"
+   ]
+  },
+  {
+   "input": "leblebi",
+   "key": "leblebi",
+   "kind": "regional",
+   "entry": "regional.leblebi",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.leblebi"
+   ]
+  },
+  {
+   "input": "tarhana",
+   "key": "tarhana",
+   "kind": "regional",
+   "entry": "regional.tarhana",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.tarhana"
+   ]
+  },
+  {
+   "input": "türk kahvesi",
+   "key": "turk kahvesi",
+   "kind": "regional",
+   "entry": "regional.turkish_coffee",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.turkish_coffee"
+   ]
+  },
+  {
+   "input": "bisküvi",
+   "key": "biskuvi",
+   "kind": "regional",
+   "entry": "regional.biskuvi",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.biskuvi"
+   ]
+  },
+  {
+   "input": "helva",
+   "key": "helva",
+   "kind": "regional",
+   "entry": "regional.helva",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.helva",
+    "spread.halva"
+   ]
+  },
+  {
+   "input": "kuru fasulye",
+   "key": "kuru fasulye",
+   "kind": "regional",
+   "entry": "regional.kuru_fasulye_dish",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.kuru_fasulye_dish",
+    "legume.white_beans_dry",
+    "legume.white_beans_cooked"
+   ]
+  },
+  {
+   "input": "adana kebap",
+   "key": "adana kebap",
+   "kind": "regional",
+   "entry": "regional.kebap",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.kebap"
+   ]
+  },
+  {
+   "input": "künefe",
+   "key": "kunefe",
+   "kind": "regional",
+   "entry": "regional.kunefe",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.kunefe"
+   ]
+  },
+  {
+   "input": "simitler",
+   "key": "simitler",
+   "kind": "regional",
+   "entry": "regional.simit",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "borek",
+   "key": "borek",
+   "kind": "regional",
+   "entry": "regional.borek",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.borek",
+    "regional.yufka"
+   ]
+  },
+  {
+   "input": "kasar",
+   "key": "kasar",
+   "kind": "regional",
+   "entry": "regional.kasar",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.kasar",
+    "prepared.grilled_cheese",
+    "regional.pide"
+   ]
+  },
+  {
+   "input": "yağ",
+   "key": "yag",
+   "kind": "choice",
+   "entry": "choice.oil",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "choice.oil",
+    "dairy.milk_whole",
+    "dairy.milk_skim",
+    "meat.ground_beef_regular",
+    "meat.ground_beef_lean"
+   ]
+  },
+  {
+   "input": "fasulye",
+   "key": "fasulye",
+   "kind": "choice",
+   "entry": "choice.beans",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "choice.beans",
+    "legume.black_beans",
+    "veg.green_beans",
+    "regional.kuru_fasulye_dish",
+    "legume.white_beans"
+   ]
+  },
+  {
+   "input": "biber",
+   "key": "biber",
+   "kind": "choice",
+   "entry": "choice.pepper",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "choice.pepper",
+    "regional.dolma",
+    "regional.biber_salcasi",
+    "veg.chili_pepper",
+    "veg.green_pepper"
+   ]
+  },
+  {
+   "input": "kabak",
+   "key": "kabak",
+   "kind": "choice",
+   "entry": "choice.squash",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "choice.squash",
+    "regional.dolma",
+    "nut.pumpkin_seeds",
+    "veg.zucchini"
+   ]
+  },
+  {
+   "input": "fıstık",
+   "key": "fistik",
+   "kind": "choice",
+   "entry": "choice.pistachio_peanut",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "choice.pistachio_peanut",
+    "spread.peanut_butter",
+    "sweet.baklava",
+    "legume.peanuts",
+    "nut.pine_nuts"
+   ]
+  },
+  {
+   "input": "ciğer",
+   "key": "ciger",
+   "kind": "choice",
+   "entry": "choice.liver",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "choice.liver",
+    "meat.beef_liver",
+    "meat.lamb_liver",
+    "poultry.chicken_liver"
+   ]
+  },
+  {
+   "input": "zeytin",
+   "key": "zeytin",
+   "kind": "choice",
+   "entry": "choice.olives",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "choice.olives",
+    "oil.olive_oil",
+    "regional.zeytinyagli",
+    "regional.pogaca",
+    "prepared.stuffed_grape_leaves"
+   ]
+  },
+  {
+   "input": "çekirdek",
+   "key": "cekirdek",
+   "kind": "choice",
+   "entry": "choice.seeds",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "choice.seeds",
+    "nut.sunflower_seeds",
+    "nut.pumpkin_seeds"
+   ]
+  },
+  {
+   "input": "çikolata",
+   "key": "cikolata",
+   "kind": "choice",
+   "entry": "choice.chocolate",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "choice.chocolate",
+    "dairy.chocolate_milk",
+    "spread.chocolate_hazelnut",
+    "sweet.dark_chocolate",
+    "sweet.milk_chocolate"
+   ]
+  },
+  {
+   "input": "balık",
+   "key": "balik",
+   "kind": "choice",
+   "entry": "choice.fish",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "choice.fish",
+    "fish.fish_sticks",
+    "prepared.tuna_salad"
+   ]
+  },
+  {
+   "input": "peynir",
+   "key": "peynir",
+   "kind": "choice",
+   "entry": "choice.cheese",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "choice.cheese",
+    "prepared.grilled_cheese",
+    "regional.borek",
+    "prepared.cheeseburger",
+    "regional.pogaca"
+   ]
+  },
+  {
+   "input": "meyve suyu",
+   "key": "meyve suyu",
+   "kind": "choice",
+   "entry": "choice.juice",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "choice.juice"
+   ]
+  },
+  {
+   "input": "çorba",
+   "key": "corba",
+   "kind": "choice",
+   "entry": "choice.soup",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "choice.soup",
+    "prepared.chicken_soup",
+    "prepared.tomato_soup",
+    "regional.tarhana",
+    "prepared.lentil_soup"
+   ]
+  },
+  {
+   "input": "et",
+   "key": "et",
+   "kind": "choice",
+   "entry": "choice.meat",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "choice.meat",
+    "meat.shish_kebab",
+    "regional.doner",
+    "regional.dolma",
+    "regional.kuru_fasulye_dish"
+   ]
+  },
+  {
+   "input": "kuru meyve",
+   "key": "kuru meyve",
+   "kind": "choice",
+   "entry": "choice.dried_fruit",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "choice.dried_fruit"
+   ]
+  },
+  {
+   "input": "sade yağ",
+   "key": "sade yag",
+   "kind": "concept",
+   "entry": "dairy.ghee",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.ghee"
+   ]
+  },
+  {
+   "input": "fındık ezmesi",
+   "key": "findik ezmesi",
+   "kind": "concept",
+   "entry": "spread.hazelnut_butter",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "spread.hazelnut_butter"
+   ]
+  },
+  {
+   "input": "kakaolu fındık kreması",
+   "key": "kakaolu findik kremasi",
+   "kind": "concept",
+   "entry": "spread.chocolate_hazelnut",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "spread.chocolate_hazelnut"
+   ]
+  },
+  {
+   "input": "galeta unu",
+   "key": "galeta unu",
+   "kind": "concept",
+   "entry": "bread.breadcrumbs",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "bread.breadcrumbs"
+   ]
+  },
+  {
+   "input": "bal kabağı",
+   "key": "bal kabagi",
+   "kind": "concept",
+   "entry": "veg.pumpkin",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.pumpkin"
+   ]
+  },
+  {
+   "input": "trabzon hurması",
+   "key": "trabzon hurmasi",
+   "kind": "concept",
+   "entry": "fruit.persimmon",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.persimmon"
+   ]
+  },
+  {
+   "input": "chicken breast",
+   "key": "chicken breast",
+   "kind": "concept",
+   "entry": "poultry.chicken_breast",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "poultry.chicken_breast",
+    "poultry.chicken_breast_skin_on",
+    "poultry.chicken_breast_raw",
+    "poultry.chicken_breast_cooked",
+    "poultry.chicken_breast_boiled"
+   ]
+  },
+  {
+   "input": "rolled oats",
+   "key": "rolled oats",
+   "kind": "concept",
+   "entry": "grain.rolled_oats",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.rolled_oats"
+   ]
+  },
+  {
+   "input": "peanut butter",
+   "key": "peanut butter",
+   "kind": "concept",
+   "entry": "spread.peanut_butter",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "spread.peanut_butter"
+   ]
+  },
+  {
+   "input": "whole wheat bread",
+   "key": "whole wheat bread",
+   "kind": "concept",
+   "entry": "bread.whole_wheat",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "bread.whole_wheat"
+   ]
+  },
+  {
+   "input": "boiled egg",
+   "key": "boiled egg",
+   "kind": "concept",
+   "entry": "egg.boiled",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "egg.boiled",
+    "egg.hard_boiled",
+    "egg.soft_boiled"
+   ]
+  },
+  {
+   "input": "greek yogurt",
+   "key": "greek yogurt",
+   "kind": "concept",
+   "entry": "dairy.strained_yogurt",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.strained_yogurt"
+   ]
+  },
+  {
+   "input": "skim milk",
+   "key": "skim milk",
+   "kind": "concept",
+   "entry": "dairy.milk_skim",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.milk_skim"
+   ]
+  },
+  {
+   "input": "whole milk",
+   "key": "whole milk",
+   "kind": "concept",
+   "entry": "dairy.milk_whole",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.milk_whole",
+    "dairy.yogurt_whole"
+   ]
+  },
+  {
+   "input": "brown rice",
+   "key": "brown rice",
+   "kind": "concept",
+   "entry": "grain.rice_brown",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.rice_brown",
+    "grain.rice_brown_dry",
+    "grain.rice_brown_cooked"
+   ]
+  },
+  {
+   "input": "white rice",
+   "key": "white rice",
+   "kind": "concept",
+   "entry": "grain.rice_white",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.rice_white",
+    "grain.rice_white_dry",
+    "grain.rice_white_cooked"
+   ]
+  },
+  {
+   "input": "cooked white rice",
+   "key": "cooked white rice",
+   "kind": "concept",
+   "entry": "grain.rice_white_cooked",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.rice_white_cooked"
+   ]
+  },
+  {
+   "input": "salmon",
+   "key": "salmon",
+   "kind": "concept",
+   "entry": "fish.salmon",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fish.salmon",
+    "fish.salmon_raw",
+    "fish.salmon_smoked"
+   ]
+  },
+  {
+   "input": "canned tuna",
+   "key": "canned tuna",
+   "kind": "concept",
+   "entry": "fish.tuna_canned",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fish.tuna_canned",
+    "fish.tuna_canned_oil",
+    "fish.tuna_canned_water"
+   ]
+  },
+  {
+   "input": "banana",
+   "key": "banana",
+   "kind": "concept",
+   "entry": "fruit.banana",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.banana"
+   ]
+  },
+  {
+   "input": "apple",
+   "key": "apple",
+   "kind": "concept",
+   "entry": "fruit.apple",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.apple",
+    "fruit.apple_juice"
+   ]
+  },
+  {
+   "input": "avocado",
+   "key": "avocado",
+   "kind": "concept",
+   "entry": "fruit.avocado",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.avocado"
+   ]
+  },
+  {
+   "input": "broccoli",
+   "key": "broccoli",
+   "kind": "concept",
+   "entry": "veg.broccoli",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.broccoli"
+   ]
+  },
+  {
+   "input": "sweet potato",
+   "key": "sweet potato",
+   "kind": "concept",
+   "entry": "veg.sweet_potato",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.sweet_potato"
+   ]
+  },
+  {
+   "input": "olive oil",
+   "key": "olive oil",
+   "kind": "concept",
+   "entry": "oil.olive_oil",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "oil.olive_oil"
+   ]
+  },
+  {
+   "input": "cottage cheese",
+   "key": "cottage cheese",
+   "kind": "concept",
+   "entry": "dairy.cottage_cheese",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.cottage_cheese"
+   ]
+  },
+  {
+   "input": "feta cheese",
+   "key": "feta cheese",
+   "kind": "concept",
+   "entry": "dairy.feta",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.feta"
+   ]
+  },
+  {
+   "input": "hummus",
+   "key": "hummus",
+   "kind": "concept",
+   "entry": "legume.hummus",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "legume.hummus"
+   ]
+  },
+  {
+   "input": "lentils",
+   "key": "lentils",
+   "kind": "concept",
+   "entry": "legume.lentils",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "legume.lentils",
+    "legume.lentils_red",
+    "legume.lentils_dry",
+    "legume.lentils_green",
+    "legume.lentils_cooked"
+   ]
+  },
+  {
+   "input": "chickpeas",
+   "key": "chickpeas",
+   "kind": "concept",
+   "entry": "legume.chickpeas",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "legume.chickpeas",
+    "legume.chickpeas_dry",
+    "legume.chickpeas_cooked",
+    "legume.chickpeas_canned",
+    "legume.roasted_chickpeas"
+   ]
+  },
+  {
+   "input": "ground beef",
+   "key": "ground beef",
+   "kind": "concept",
+   "entry": "meat.ground_beef",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "meat.ground_beef",
+    "meat.ground_beef_lean",
+    "meat.ground_beef_regular"
+   ]
+  },
+  {
+   "input": "lean ground beef",
+   "key": "lean ground beef",
+   "kind": "concept",
+   "entry": "meat.ground_beef_lean",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "meat.ground_beef_lean"
+   ]
+  },
+  {
+   "input": "turkey breast",
+   "key": "turkey breast",
+   "kind": "concept",
+   "entry": "poultry.turkey_breast",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "poultry.turkey_breast",
+    "poultry.turkey_smoked_slices"
+   ]
+  },
+  {
+   "input": "french fries",
+   "key": "french fries",
+   "kind": "concept",
+   "entry": "veg.french_fries",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.french_fries"
+   ]
+  },
+  {
+   "input": "dark chocolate",
+   "key": "dark chocolate",
+   "kind": "concept",
+   "entry": "sweet.dark_chocolate",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sweet.dark_chocolate"
+   ]
+  },
+  {
+   "input": "honey",
+   "key": "honey",
+   "kind": "concept",
+   "entry": "spread.honey",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "spread.honey"
+   ]
+  },
+  {
+   "input": "quinoa",
+   "key": "quinoa",
+   "kind": "concept",
+   "entry": "grain.quinoa",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.quinoa",
+    "grain.quinoa_dry",
+    "grain.quinoa_cooked"
+   ]
+  },
+  {
+   "input": "oatmeal",
+   "key": "oatmeal",
+   "kind": "concept",
+   "entry": "grain.oatmeal_cooked",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.oatmeal_cooked",
+    "grain.instant_oats"
+   ]
+  },
+  {
+   "input": "cheese",
+   "key": "cheese",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "prepared.margherita_pizza",
+    "prepared.cheeseburger",
+    "prepared.grilled_cheese"
+   ],
+   "suggest5": [
+    "prepared.margherita_pizza",
+    "prepared.cheeseburger",
+    "prepared.grilled_cheese",
+    "dairy.feta",
+    "dairy.cream_cheese"
+   ]
+  },
+  {
+   "input": "chicken tikka masala",
+   "key": "chicken tikka masala",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "big mac",
+   "key": "big mac",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "pad thai",
+   "key": "pad thai",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "caesar salad",
+   "key": "caesar salad",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "tavuk g",
+   "key": "tavuk g",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "poultry.chicken_breast",
+    "poultry.chicken_breast_raw",
+    "poultry.chicken_breast_cooked"
+   ],
+   "suggest5": [
+    "poultry.chicken_breast",
+    "poultry.chicken_breast_raw",
+    "poultry.chicken_breast_cooked",
+    "poultry.chicken_breast_grilled",
+    "poultry.chicken_breast_skin_on"
+   ]
+  },
+  {
+   "input": "tavuk göğ",
+   "key": "tavuk gog",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "poultry.chicken_breast",
+    "poultry.chicken_breast_raw",
+    "poultry.chicken_breast_cooked"
+   ],
+   "suggest5": [
+    "poultry.chicken_breast",
+    "poultry.chicken_breast_raw",
+    "poultry.chicken_breast_cooked",
+    "poultry.chicken_breast_grilled",
+    "poultry.chicken_breast_skin_on"
+   ]
+  },
+  {
+   "input": "yulaf ez",
+   "key": "yulaf ez",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "grain.rolled_oats",
+    "grain.instant_oats"
+   ],
+   "suggest5": [
+    "grain.rolled_oats",
+    "grain.instant_oats"
+   ]
+  },
+  {
+   "input": "fıstık ez",
+   "key": "fistik ez",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "spread.peanut_butter"
+   ],
+   "suggest5": [
+    "spread.peanut_butter"
+   ]
+  },
+  {
+   "input": "tam buğday ek",
+   "key": "tam bugday ek",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "bread.whole_wheat"
+   ],
+   "suggest5": [
+    "bread.whole_wheat"
+   ]
+  },
+  {
+   "input": "haşlanmış yum",
+   "key": "haslanmis yum",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "egg.boiled",
+    "egg.hard_boiled"
+   ],
+   "suggest5": [
+    "egg.boiled",
+    "egg.hard_boiled"
+   ]
+  },
+  {
+   "input": "yoğ",
+   "key": "yog",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "dairy.yogurt",
+    "dairy.yogurt_drink",
+    "dairy.yogurt_whole"
+   ],
+   "suggest5": [
+    "dairy.yogurt",
+    "dairy.yogurt_drink",
+    "dairy.yogurt_whole",
+    "dairy.yogurt_low_fat",
+    "dairy.strained_yogurt"
+   ]
+  },
+  {
+   "input": "süz",
+   "key": "suz",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "dairy.strained_yogurt",
+    "spread.honey"
+   ],
+   "suggest5": [
+    "dairy.strained_yogurt",
+    "spread.honey"
+   ]
+  },
+  {
+   "input": "zeytiny",
+   "key": "zeytiny",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "oil.olive_oil",
+    "regional.zeytinyagli",
+    "prepared.stuffed_grape_leaves"
+   ],
+   "suggest5": [
+    "oil.olive_oil",
+    "regional.zeytinyagli",
+    "prepared.stuffed_grape_leaves",
+    "fish.tuna_canned_oil"
+   ]
+  },
+  {
+   "input": "mercim",
+   "key": "mercim",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "legume.lentils",
+    "prepared.lentil_soup",
+    "legume.lentils_green"
+   ],
+   "suggest5": [
+    "legume.lentils",
+    "prepared.lentil_soup",
+    "legume.lentils_green",
+    "legume.lentils_dry",
+    "legume.lentils_cooked"
+   ]
+  },
+  {
+   "input": "brok",
+   "key": "brok",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "veg.broccoli"
+   ],
+   "suggest5": [
+    "veg.broccoli"
+   ]
+  },
+  {
+   "input": "karnab",
+   "key": "karnab",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "veg.cauliflower"
+   ],
+   "suggest5": [
+    "veg.cauliflower"
+   ]
+  },
+  {
+   "input": "avok",
+   "key": "avok",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "fruit.avocado"
+   ],
+   "suggest5": [
+    "fruit.avocado"
+   ]
+  },
+  {
+   "input": "chicken br",
+   "key": "chicken br",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "poultry.chicken_breast",
+    "poultry.chicken_breast_skin_on",
+    "poultry.chicken_breast_raw"
+   ],
+   "suggest5": [
+    "poultry.chicken_breast",
+    "poultry.chicken_breast_skin_on",
+    "poultry.chicken_breast_raw",
+    "poultry.chicken_breast_cooked",
+    "poultry.chicken_breast_boiled"
+   ]
+  },
+  {
+   "input": "peanut b",
+   "key": "peanut b",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "spread.peanut_butter"
+   ],
+   "suggest5": [
+    "spread.peanut_butter"
+   ]
+  },
+  {
+   "input": "greek y",
+   "key": "greek y",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "dairy.strained_yogurt"
+   ],
+   "suggest5": [
+    "dairy.strained_yogurt"
+   ]
+  },
+  {
+   "input": "ton bal",
+   "key": "ton bal",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "fish.tuna",
+    "fish.tuna_canned_water",
+    "prepared.tuna_salad"
+   ],
+   "suggest5": [
+    "fish.tuna",
+    "fish.tuna_canned_water",
+    "prepared.tuna_salad",
+    "fish.tuna_canned",
+    "fish.tuna_canned_oil"
+   ]
+  },
+  {
+   "input": "pirinç pat",
+   "key": "pirinc pat",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "bread.rice_cake"
+   ],
+   "suggest5": [
+    "bread.rice_cake"
+   ]
+  },
+  {
+   "input": "mısır gev",
+   "key": "misir gev",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "cereal.corn_flakes"
+   ],
+   "suggest5": [
+    "cereal.corn_flakes"
+   ]
+  },
+  {
+   "input": "kuru kay",
+   "key": "kuru kay",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "fruit.dried_apricots"
+   ],
+   "suggest5": [
+    "fruit.dried_apricots"
+   ]
+  },
+  {
+   "input": "tavuk göksü",
+   "key": "tavuk goksu",
+   "kind": "concept",
+   "entry": "poultry.chicken_breast",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "poultry.chicken_breast"
+   ]
+  },
+  {
+   "input": "tavuk göğüsü",
+   "key": "tavuk gogusu",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "poultry.chicken_breast"
+   ],
+   "suggest5": [
+    "poultry.chicken_breast"
+   ]
+  },
+  {
+   "input": "tavuk gögüs",
+   "key": "tavuk gogus",
+   "kind": "concept",
+   "entry": "poultry.chicken_breast",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "poultry.chicken_breast",
+    "poultry.chicken_breast_raw",
+    "poultry.chicken_breast_grilled",
+    "poultry.chicken_breast_cooked",
+    "poultry.chicken_breast_skin_on"
+   ]
+  },
+  {
+   "input": "yulaf ezmsi",
+   "key": "yulaf ezmsi",
+   "kind": "concept",
+   "entry": "grain.rolled_oats",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.rolled_oats"
+   ]
+  },
+  {
+   "input": "yulaf ezmeis",
+   "key": "yulaf ezmeis",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "grain.rolled_oats"
+   ],
+   "suggest5": [
+    "grain.rolled_oats"
+   ]
+  },
+  {
+   "input": "fıstık ezmsi",
+   "key": "fistik ezmsi",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "spread.peanut_butter"
+   ],
+   "suggest5": [
+    "spread.peanut_butter"
+   ]
+  },
+  {
+   "input": "fistik ezme",
+   "key": "fistik ezme",
+   "kind": "concept",
+   "entry": "spread.peanut_butter",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "spread.peanut_butter"
+   ]
+  },
+  {
+   "input": "yumruta",
+   "key": "yumruta",
+   "kind": "concept",
+   "entry": "egg.egg",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "egg.egg"
+   ]
+  },
+  {
+   "input": "yumurtaa",
+   "key": "yumurtaa",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "egg.egg"
+   ],
+   "suggest5": [
+    "egg.egg"
+   ]
+  },
+  {
+   "input": "brokili",
+   "key": "brokili",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "veg.broccoli"
+   ],
+   "suggest5": [
+    "veg.broccoli"
+   ]
+  },
+  {
+   "input": "brokolı",
+   "key": "brokoli",
+   "kind": "concept",
+   "entry": "veg.broccoli",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.broccoli"
+   ]
+  },
+  {
+   "input": "avakado",
+   "key": "avakado",
+   "kind": "concept",
+   "entry": "fruit.avocado",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.avocado"
+   ]
+  },
+  {
+   "input": "ıspanakk",
+   "key": "ispanakk",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "veg.spinach"
+   ],
+   "suggest5": [
+    "veg.spinach"
+   ]
+  },
+  {
+   "input": "karnıbahar",
+   "key": "karnibahar",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "veg.cauliflower"
+   ],
+   "suggest5": [
+    "veg.cauliflower"
+   ]
+  },
+  {
+   "input": "yourt",
+   "key": "yourt",
+   "kind": "concept",
+   "entry": "dairy.yogurt",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.yogurt"
+   ]
+  },
+  {
+   "input": "yoghurt",
+   "key": "yoghurt",
+   "kind": "concept",
+   "entry": "dairy.yogurt",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.yogurt"
+   ]
+  },
+  {
+   "input": "mozarella",
+   "key": "mozarella",
+   "kind": "concept",
+   "entry": "dairy.mozzarella",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.mozzarella"
+   ]
+  },
+  {
+   "input": "kinova",
+   "key": "kinova",
+   "kind": "concept",
+   "entry": "grain.quinoa",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.quinoa"
+   ]
+  },
+  {
+   "input": "musli",
+   "key": "musli",
+   "kind": "concept",
+   "entry": "cereal.muesli",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "cereal.muesli"
+   ]
+  },
+  {
+   "input": "granolla",
+   "key": "granolla",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "cereal.granola"
+   ],
+   "suggest5": [
+    "cereal.granola"
+   ]
+  },
+  {
+   "input": "zeytin yağı",
+   "key": "zeytin yagi",
+   "kind": "concept",
+   "entry": "oil.olive_oil",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "oil.olive_oil"
+   ]
+  },
+  {
+   "input": "tereyağ",
+   "key": "tereyag",
+   "kind": "concept",
+   "entry": "dairy.butter",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.butter",
+    "grain.rice_pilaf"
+   ]
+  },
+  {
+   "input": "bulgır",
+   "key": "bulgir",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "grain.bulgur"
+   ],
+   "suggest5": [
+    "grain.bulgur"
+   ]
+  },
+  {
+   "input": "mercimekk",
+   "key": "mercimekk",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "legume.lentils"
+   ],
+   "suggest5": [
+    "legume.lentils"
+   ]
+  },
+  {
+   "input": "hamburgr",
+   "key": "hamburgr",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "prepared.hamburger"
+   ],
+   "suggest5": [
+    "prepared.hamburger"
+   ]
+  },
+  {
+   "input": "chiken breast",
+   "key": "chiken breast",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "poultry.chicken_breast"
+   ],
+   "suggest5": [
+    "poultry.chicken_breast"
+   ]
+  },
+  {
+   "input": "peanutbutter",
+   "key": "peanutbutter",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "spread.peanut_butter"
+   ],
+   "suggest5": [
+    "spread.peanut_butter"
+   ]
+  },
+  {
+   "input": "protien bar",
+   "key": "protien bar",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "sports.protein_bar"
+   ],
+   "suggest5": [
+    "sports.protein_bar"
+   ]
+  },
+  {
+   "input": "oatmeall",
+   "key": "oatmeall",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "grain.oatmeal_cooked"
+   ],
+   "suggest5": [
+    "grain.oatmeal_cooked"
+   ]
+  },
+  {
+   "input": "salmonn",
+   "key": "salmonn",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "fish.salmon"
+   ],
+   "suggest5": [
+    "fish.salmon"
+   ]
+  },
+  {
+   "input": "kuzu tandır",
+   "key": "kuzu tandir",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "hünkar beğendi",
+   "key": "hunkar begendi",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "kısır",
+   "key": "kisir",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "veg.sweet_corn"
+   ],
+   "suggest5": [
+    "veg.sweet_corn"
+   ]
+  },
+  {
+   "input": "mücver",
+   "key": "mucver",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "çılbır",
+   "key": "cilbir",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "şakşuka",
+   "key": "saksuka",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "tavuk sote",
+   "key": "tavuk sote",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "kabak tatlısı",
+   "key": "kabak tatlisi",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "arnavut ciğeri tava",
+   "key": "arnavut cigeri tava",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "keşkek",
+   "key": "keskek",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "kuymak",
+   "key": "kuymak",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "regional.kaymak"
+   ],
+   "suggest5": [
+    "regional.kaymak"
+   ]
+  },
+  {
+   "input": "hamsili pilav",
+   "key": "hamsili pilav",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "analı kızlı",
+   "key": "anali kizli",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "sütlü nuriye",
+   "key": "sutlu nuriye",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "revani",
+   "key": "revani",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "tavuk pirzola sos",
+   "key": "tavuk pirzola sos",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "ev yapımı granola bar",
+   "key": "ev yapimi granola bar",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "acılı ezme",
+   "key": "acili ezme",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "patates salatası",
+   "key": "patates salatasi",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "kuzu incik",
+   "key": "kuzu incik",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "fruit.dried_figs"
+   ],
+   "suggest5": [
+    "fruit.dried_figs"
+   ]
+  },
+  {
+   "input": "ülker",
+   "key": "ulker",
+   "kind": "brand",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "pınar süt",
+   "key": "pinar sut",
+   "kind": "brand",
+   "entry": null,
+   "similar": [
+    "dairy.milk"
+   ],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "sütaş ayran",
+   "key": "sutas ayran",
+   "kind": "brand",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "torku banada",
+   "key": "torku banada",
+   "kind": "brand",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "banvit tavuk göğsü",
+   "key": "banvit tavuk gogsu",
+   "kind": "brand",
+   "entry": null,
+   "similar": [
+    "poultry.chicken_breast"
+   ],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "içim süt",
+   "key": "icim sut",
+   "kind": "brand",
+   "entry": null,
+   "similar": [
+    "dairy.milk"
+   ],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "dimes portakal suyu",
+   "key": "dimes portakal suyu",
+   "kind": "brand",
+   "entry": null,
+   "similar": [
+    "fruit.orange_juice"
+   ],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "tukaş ketçap",
+   "key": "tukas ketcap",
+   "kind": "brand",
+   "entry": null,
+   "similar": [
+    "condiment.ketchup"
+   ],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "eti",
+   "key": "eti",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "meat.beef",
+    "meat.lamb",
+    "poultry.chicken"
+   ],
+   "suggest5": [
+    "meat.beef",
+    "meat.lamb",
+    "poultry.chicken",
+    "poultry.chicken_breast",
+    "poultry.turkey"
+   ]
+  },
+  {
+   "input": "benim diyabetim var tavuk göğsü",
+   "key": "benim diyabetim var tavuk gogsu",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "my diabetes chicken breast",
+   "key": "my diabetes chicken breast",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "tavuk göğsü 05321234567",
+   "key": "tavuk gogsu 05321234567",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "ahmet@example.com tavuk",
+   "key": null,
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "tavuk göğsü www.example.com",
+   "key": "tavuk gogsu www example com",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "instagram ahmet tavuk",
+   "key": "instagram ahmet tavuk",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "ilaç kullanıyorum ben yulaf",
+   "key": "ilac kullaniyorum ben yulaf",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "hamileyim bana süt",
+   "key": "hamileyim bana sut",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "'; DROP TABLE foods; --",
+   "key": "drop table foods",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "<script>alert(1)</script>",
+   "key": null,
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "tavuk göğsü OR 1=1",
+   "key": null,
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "../../etc/passwd",
+   "key": "etc passwd",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "ahmet yılmaz",
+   "key": "ahmet yilmaz",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "tavuk göğsü ahmet",
+   "key": "tavuk gogsu ahmet",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "yulaf ezmesi kullanıcı 12",
+   "key": "yulaf ezmesi kullanici 12",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "‮tavuk",
+   "key": null,
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "tavuk\u0000göğsü",
+   "key": null,
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "🍗 tavuk göğsü",
+   "key": null,
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "ＴＡＶＵＫ",
+   "key": null,
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "tavuk göğsü aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "key": null,
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "piliç göğsü",
+   "key": "pilic gogsu",
+   "kind": "concept",
+   "entry": "poultry.chicken_breast",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "poultry.chicken_breast",
+    "poultry.chicken_breast_raw",
+    "poultry.chicken_breast_grilled"
+   ]
+  },
+  {
+   "input": "tavuk baget",
+   "key": "tavuk baget",
+   "kind": "concept",
+   "entry": "poultry.chicken_drumstick",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "poultry.chicken_drumstick"
+   ]
+  },
+  {
+   "input": "tavuk kıyma",
+   "key": "tavuk kiyma",
+   "kind": "concept",
+   "entry": "poultry.ground_chicken",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "poultry.ground_chicken"
+   ]
+  },
+  {
+   "input": "hindi kıyma",
+   "key": "hindi kiyma",
+   "kind": "concept",
+   "entry": "poultry.ground_turkey",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "poultry.ground_turkey"
+   ]
+  },
+  {
+   "input": "kuzu kıyma",
+   "key": "kuzu kiyma",
+   "kind": "concept",
+   "entry": "meat.ground_lamb",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "meat.ground_lamb"
+   ]
+  },
+  {
+   "input": "dana ciğer",
+   "key": "dana ciger",
+   "kind": "concept",
+   "entry": "meat.beef_liver",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "meat.beef_liver"
+   ]
+  },
+  {
+   "input": "sardalya",
+   "key": "sardalya",
+   "kind": "concept",
+   "entry": "fish.sardine",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fish.sardine"
+   ]
+  },
+  {
+   "input": "mezgit",
+   "key": "mezgit",
+   "kind": "concept",
+   "entry": "fish.whiting",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fish.whiting"
+   ]
+  },
+  {
+   "input": "lüfer",
+   "key": "lufer",
+   "kind": "concept",
+   "entry": "fish.bluefish",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fish.bluefish"
+   ]
+  },
+  {
+   "input": "ahtapot",
+   "key": "ahtapot",
+   "kind": "concept",
+   "entry": "fish.octopus",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fish.octopus"
+   ]
+  },
+  {
+   "input": "yumurta sarısı",
+   "key": "yumurta sarisi",
+   "kind": "concept",
+   "entry": "egg.yolk",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "egg.yolk"
+   ]
+  },
+  {
+   "input": "bıldırcın yumurtası",
+   "key": "bildircin yumurtasi",
+   "kind": "concept",
+   "entry": "egg.quail",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "egg.quail"
+   ]
+  },
+  {
+   "input": "keçi sütü",
+   "key": "keci sutu",
+   "kind": "concept",
+   "entry": "dairy.goat_milk",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.goat_milk"
+   ]
+  },
+  {
+   "input": "krema",
+   "key": "krema",
+   "kind": "concept",
+   "entry": "dairy.cream",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.cream",
+    "dairy.sour_cream",
+    "spread.chocolate_hazelnut"
+   ]
+  },
+  {
+   "input": "parmesan",
+   "key": "parmesan",
+   "kind": "concept",
+   "entry": "dairy.parmesan",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.parmesan"
+   ]
+  },
+  {
+   "input": "feta peyniri",
+   "key": "feta peyniri",
+   "kind": "concept",
+   "entry": "dairy.feta",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.feta"
+   ]
+  },
+  {
+   "input": "karabuğday",
+   "key": "karabugday",
+   "kind": "concept",
+   "entry": "grain.buckwheat",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.buckwheat"
+   ]
+  },
+  {
+   "input": "arpa",
+   "key": "arpa",
+   "kind": "concept",
+   "entry": "grain.barley",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.barley",
+    "grain.vermicelli"
+   ]
+  },
+  {
+   "input": "buğday unu",
+   "key": "bugday unu",
+   "kind": "concept",
+   "entry": "grain.wheat_flour",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.wheat_flour",
+    "grain.whole_wheat_flour"
+   ]
+  },
+  {
+   "input": "yulaf kepeği",
+   "key": "yulaf kepegi",
+   "kind": "concept",
+   "entry": "grain.oat_bran",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.oat_bran"
+   ]
+  },
+  {
+   "input": "tahıllı ekmek",
+   "key": "tahilli ekmek",
+   "kind": "concept",
+   "entry": "bread.multigrain",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "bread.multigrain"
+   ]
+  },
+  {
+   "input": "ekşi mayalı ekmek",
+   "key": "eksi mayali ekmek",
+   "kind": "concept",
+   "entry": "bread.sourdough",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "bread.sourdough"
+   ]
+  },
+  {
+   "input": "kruvasan",
+   "key": "kruvasan",
+   "kind": "concept",
+   "entry": "bread.croissant",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "bread.croissant"
+   ]
+  },
+  {
+   "input": "kraker",
+   "key": "kraker",
+   "kind": "concept",
+   "entry": "bread.crackers",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "bread.crackers"
+   ]
+  },
+  {
+   "input": "siyah fasulye",
+   "key": "siyah fasulye",
+   "kind": "concept",
+   "entry": "legume.black_beans",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "legume.black_beans"
+   ]
+  },
+  {
+   "input": "bakla",
+   "key": "bakla",
+   "kind": "concept",
+   "entry": "legume.fava_beans",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "legume.fava_beans",
+    "sweet.baklava"
+   ]
+  },
+  {
+   "input": "börülce",
+   "key": "borulce",
+   "kind": "concept",
+   "entry": "legume.black_eyed_peas",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "legume.black_eyed_peas"
+   ]
+  },
+  {
+   "input": "tofu",
+   "key": "tofu",
+   "kind": "concept",
+   "entry": "legume.tofu",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "legume.tofu"
+   ]
+  },
+  {
+   "input": "armut",
+   "key": "armut",
+   "kind": "concept",
+   "entry": "fruit.pear",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.pear"
+   ]
+  },
+  {
+   "input": "greyfurt",
+   "key": "greyfurt",
+   "kind": "concept",
+   "entry": "fruit.grapefruit",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.grapefruit"
+   ]
+  },
+  {
+   "input": "ananas",
+   "key": "ananas",
+   "kind": "concept",
+   "entry": "fruit.pineapple",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.pineapple"
+   ]
+  },
+  {
+   "input": "kivi",
+   "key": "kivi",
+   "kind": "concept",
+   "entry": "fruit.kiwi",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.kiwi",
+    "veg.lettuce"
+   ]
+  },
+  {
+   "input": "ahududu",
+   "key": "ahududu",
+   "kind": "concept",
+   "entry": "fruit.raspberries",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.raspberries"
+   ]
+  },
+  {
+   "input": "böğürtlen",
+   "key": "bogurtlen",
+   "kind": "concept",
+   "entry": "fruit.blackberries",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.blackberries"
+   ]
+  },
+  {
+   "input": "dut",
+   "key": "dut",
+   "kind": "concept",
+   "entry": "fruit.mulberries",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.mulberries",
+    "regional.pekmez"
+   ]
+  },
+  {
+   "input": "ayva",
+   "key": "ayva",
+   "kind": "concept",
+   "entry": "fruit.quince",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.quince"
+   ]
+  },
+  {
+   "input": "erik",
+   "key": "erik",
+   "kind": "concept",
+   "entry": "fruit.plum",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.plum",
+    "fruit.prunes"
+   ]
+  },
+  {
+   "input": "lahana",
+   "key": "lahana",
+   "kind": "concept",
+   "entry": "veg.cabbage",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.cabbage",
+    "regional.tursu",
+    "veg.red_cabbage",
+    "veg.kale",
+    "veg.brussels_sprouts"
+   ]
+  },
+  {
+   "input": "kırmızı lahana",
+   "key": "kirmizi lahana",
+   "kind": "concept",
+   "entry": "veg.red_cabbage",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.red_cabbage"
+   ]
+  },
+  {
+   "input": "sarımsak",
+   "key": "sarimsak",
+   "kind": "concept",
+   "entry": "veg.garlic",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.garlic"
+   ]
+  },
+  {
+   "input": "maydanoz",
+   "key": "maydanoz",
+   "kind": "concept",
+   "entry": "veg.parsley",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.parsley"
+   ]
+  },
+  {
+   "input": "dereotu",
+   "key": "dereotu",
+   "kind": "concept",
+   "entry": "veg.dill",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.dill"
+   ]
+  },
+  {
+   "input": "enginar",
+   "key": "enginar",
+   "kind": "concept",
+   "entry": "veg.artichoke",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.artichoke",
+    "regional.zeytinyagli"
+   ]
+  },
+  {
+   "input": "pancar",
+   "key": "pancar",
+   "kind": "concept",
+   "entry": "veg.beet",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.beet",
+    "spread.molasses"
+   ]
+  },
+  {
+   "input": "turp",
+   "key": "turp",
+   "kind": "concept",
+   "entry": "veg.radish",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.radish"
+   ]
+  },
+  {
+   "input": "kuşkonmaz",
+   "key": "kuskonmaz",
+   "kind": "concept",
+   "entry": "veg.asparagus",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.asparagus"
+   ]
+  },
+  {
+   "input": "ceviz içi",
+   "key": "ceviz ici",
+   "kind": "concept",
+   "entry": "nut.walnuts",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "nut.walnuts"
+   ]
+  },
+  {
+   "input": "ay çekirdeği",
+   "key": "ay cekirdegi",
+   "kind": "concept",
+   "entry": "nut.sunflower_seeds",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "nut.sunflower_seeds"
+   ]
+  },
+  {
+   "input": "susam",
+   "key": "susam",
+   "kind": "concept",
+   "entry": "nut.sesame_seeds",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "nut.sesame_seeds",
+    "spread.tahini",
+    "bread.sesame_bagel",
+    "regional.simit"
+   ]
+  },
+  {
+   "input": "badem ezmesi",
+   "key": "badem ezmesi",
+   "kind": "concept",
+   "entry": "spread.almond_butter",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "spread.almond_butter"
+   ]
+  },
+  {
+   "input": "mayonez",
+   "key": "mayonez",
+   "kind": "concept",
+   "entry": "condiment.mayonnaise",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "condiment.mayonnaise"
+   ]
+  },
+  {
+   "input": "ketçap",
+   "key": "ketcap",
+   "kind": "concept",
+   "entry": "condiment.ketchup",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "condiment.ketchup"
+   ]
+  },
+  {
+   "input": "hardal",
+   "key": "hardal",
+   "kind": "concept",
+   "entry": "condiment.mustard",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "condiment.mustard"
+   ]
+  },
+  {
+   "input": "toz şeker",
+   "key": "toz seker",
+   "kind": "concept",
+   "entry": "sweet.sugar",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sweet.sugar"
+   ]
+  },
+  {
+   "input": "kakao",
+   "key": "kakao",
+   "kind": "concept",
+   "entry": "sweet.cocoa_powder",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sweet.cocoa_powder",
+    "dairy.chocolate_milk",
+    "spread.chocolate_hazelnut",
+    "regional.biskuvi",
+    "sweet.dark_chocolate"
+   ]
+  },
+  {
+   "input": "kazein",
+   "key": "kazein",
+   "kind": "concept",
+   "entry": "sports.casein_protein",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sports.casein_protein"
+   ]
+  },
+  {
+   "input": "gainer",
+   "key": "gainer",
+   "kind": "concept",
+   "entry": "sports.mass_gainer",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sports.mass_gainer"
+   ]
+  },
+  {
+   "input": "yeşil çay",
+   "key": "yesil cay",
+   "kind": "concept",
+   "entry": "drink.green_tea",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "drink.green_tea"
+   ]
+  },
+  {
+   "input": "filtre kahve",
+   "key": "filtre kahve",
+   "kind": "concept",
+   "entry": "drink.coffee",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "drink.coffee"
+   ]
+  },
+  {
+   "input": "bira",
+   "key": "bira",
+   "kind": "concept",
+   "entry": "drink.beer",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "drink.beer"
+   ]
+  },
+  {
+   "input": "limonata",
+   "key": "limonata",
+   "kind": "concept",
+   "entry": "drink.lemonade",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "drink.lemonade"
+   ]
+  },
+  {
+   "input": "elma suyu",
+   "key": "elma suyu",
+   "kind": "concept",
+   "entry": "fruit.apple_juice",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.apple_juice"
+   ]
+  },
+  {
+   "input": "suşi",
+   "key": "susi",
+   "kind": "concept",
+   "entry": "prepared.sushi",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "prepared.sushi"
+   ]
+  },
+  {
+   "input": "domates çorbası",
+   "key": "domates corbasi",
+   "kind": "concept",
+   "entry": "prepared.tomato_soup",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "prepared.tomato_soup"
+   ]
+  },
+  {
+   "input": "pilic gogsu",
+   "key": "pilic gogsu",
+   "kind": "concept",
+   "entry": "poultry.chicken_breast",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "poultry.chicken_breast",
+    "poultry.chicken_breast_raw",
+    "poultry.chicken_breast_grilled"
+   ]
+  },
+  {
+   "input": "bildircin yumurtasi",
+   "key": "bildircin yumurtasi",
+   "kind": "concept",
+   "entry": "egg.quail",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "egg.quail"
+   ]
+  },
+  {
+   "input": "kecı sutu",
+   "key": "keci sutu",
+   "kind": "concept",
+   "entry": "dairy.goat_milk",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.goat_milk"
+   ]
+  },
+  {
+   "input": "karabugday",
+   "key": "karabugday",
+   "kind": "concept",
+   "entry": "grain.buckwheat",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.buckwheat"
+   ]
+  },
+  {
+   "input": "eksi mayali ekmek",
+   "key": "eksi mayali ekmek",
+   "kind": "concept",
+   "entry": "bread.sourdough",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "bread.sourdough"
+   ]
+  },
+  {
+   "input": "borulce",
+   "key": "borulce",
+   "kind": "concept",
+   "entry": "legume.black_eyed_peas",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "legume.black_eyed_peas"
+   ]
+  },
+  {
+   "input": "bogurtlen",
+   "key": "bogurtlen",
+   "kind": "concept",
+   "entry": "fruit.blackberries",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.blackberries"
+   ]
+  },
+  {
+   "input": "sarimsak",
+   "key": "sarimsak",
+   "kind": "concept",
+   "entry": "veg.garlic",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.garlic"
+   ]
+  },
+  {
+   "input": "kuskonmaz",
+   "key": "kuskonmaz",
+   "kind": "concept",
+   "entry": "veg.asparagus",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.asparagus"
+   ]
+  },
+  {
+   "input": "ketcap",
+   "key": "ketcap",
+   "kind": "concept",
+   "entry": "condiment.ketchup",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "condiment.ketchup"
+   ]
+  },
+  {
+   "input": "toz seker",
+   "key": "toz seker",
+   "kind": "concept",
+   "entry": "sweet.sugar",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sweet.sugar"
+   ]
+  },
+  {
+   "input": "yesil cay",
+   "key": "yesil cay",
+   "kind": "concept",
+   "entry": "drink.green_tea",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "drink.green_tea"
+   ]
+  },
+  {
+   "input": "gozleme",
+   "key": "gozleme",
+   "kind": "regional",
+   "entry": "regional.gozleme",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.gozleme"
+   ]
+  },
+  {
+   "input": "pogaca",
+   "key": "pogaca",
+   "kind": "regional",
+   "entry": "regional.pogaca",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.pogaca"
+   ]
+  },
+  {
+   "input": "ızgara tavuk",
+   "key": "izgara tavuk",
+   "kind": "concept",
+   "entry": "poultry.chicken_grilled",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "poultry.chicken_grilled",
+    "poultry.chicken_breast_grilled"
+   ]
+  },
+  {
+   "input": "fırında tavuk",
+   "key": "firinda tavuk",
+   "kind": "concept",
+   "entry": "poultry.chicken_whole_roasted",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "poultry.chicken_whole_roasted",
+    "poultry.chicken_breast_cooked"
+   ]
+  },
+  {
+   "input": "pişmiş kinoa",
+   "key": "pismis kinoa",
+   "kind": "concept",
+   "entry": "grain.quinoa_cooked",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.quinoa_cooked"
+   ]
+  },
+  {
+   "input": "çiğ kinoa",
+   "key": "cig kinoa",
+   "kind": "concept",
+   "entry": "grain.quinoa_dry",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.quinoa_dry"
+   ]
+  },
+  {
+   "input": "pişmiş kuskus",
+   "key": "pismis kuskus",
+   "kind": "concept",
+   "entry": "grain.couscous_cooked",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.couscous_cooked"
+   ]
+  },
+  {
+   "input": "haşlanmış mısır",
+   "key": "haslanmis misir",
+   "kind": "concept",
+   "entry": "veg.sweet_corn",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.sweet_corn"
+   ]
+  },
+  {
+   "input": "az yağlı süt",
+   "key": "az yagli sut",
+   "kind": "concept",
+   "entry": "dairy.milk_reduced_fat",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.milk_reduced_fat"
+   ]
+  },
+  {
+   "input": "light yoğurt",
+   "key": "light yogurt",
+   "kind": "concept",
+   "entry": "dairy.yogurt_low_fat",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.yogurt_low_fat"
+   ]
+  },
+  {
+   "input": "çiğ somon",
+   "key": "cig somon",
+   "kind": "concept",
+   "entry": "fish.salmon_raw",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fish.salmon_raw"
+   ]
+  },
+  {
+   "input": "kavrulmuş nohut",
+   "key": "kavrulmus nohut",
+   "kind": "concept",
+   "entry": "legume.roasted_chickpeas",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "legume.roasted_chickpeas"
+   ]
+  },
+  {
+   "input": "yağlı kıyma",
+   "key": "yagli kiyma",
+   "kind": "concept",
+   "entry": "meat.ground_beef_regular",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "meat.ground_beef_regular",
+    "meat.ground_beef_lean"
+   ]
+  },
+  {
+   "input": "diyet kola",
+   "key": "diyet kola",
+   "kind": "concept",
+   "entry": "drink.diet_cola",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "drink.diet_cola"
+   ]
+  },
+  {
+   "input": "kayseri mantısı",
+   "key": "kayseri mantisi",
+   "kind": "regional",
+   "entry": "regional.manti",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.manti"
+   ]
+  },
+  {
+   "input": "kıymalı pide",
+   "key": "kiymali pide",
+   "kind": "regional",
+   "entry": "regional.pide",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.pide"
+   ]
+  },
+  {
+   "input": "ramazan pidesi",
+   "key": "ramazan pidesi",
+   "kind": "regional",
+   "entry": "regional.pide",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.pide"
+   ]
+  },
+  {
+   "input": "üzüm pekmezi",
+   "key": "uzum pekmezi",
+   "kind": "regional",
+   "entry": "regional.pekmez",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.pekmez"
+   ]
+  },
+  {
+   "input": "biber salçası",
+   "key": "biber salcasi",
+   "kind": "regional",
+   "entry": "regional.biber_salcasi",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.biber_salcasi"
+   ]
+  },
+  {
+   "input": "bazlama",
+   "key": "bazlama",
+   "kind": "regional",
+   "entry": "regional.bazlama",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.bazlama"
+   ]
+  },
+  {
+   "input": "yufka",
+   "key": "yufka",
+   "kind": "regional",
+   "entry": "regional.yufka",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.yufka"
+   ]
+  },
+  {
+   "input": "içli köfte",
+   "key": "icli kofte",
+   "kind": "regional",
+   "entry": "regional.icli_kofte",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.icli_kofte"
+   ]
+  },
+  {
+   "input": "ezogelin",
+   "key": "ezogelin",
+   "kind": "regional",
+   "entry": "regional.ezogelin",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.ezogelin"
+   ]
+  },
+  {
+   "input": "turşu",
+   "key": "tursu",
+   "kind": "regional",
+   "entry": "regional.tursu",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.tursu",
+    "veg.pickles"
+   ]
+  },
+  {
+   "input": "kumpir",
+   "key": "kumpir",
+   "kind": "regional",
+   "entry": "regional.kumpir",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.kumpir"
+   ]
+  },
+  {
+   "input": "salep",
+   "key": "salep",
+   "kind": "regional",
+   "entry": "regional.salep",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.salep"
+   ]
+  },
+  {
+   "input": "boza",
+   "key": "boza",
+   "kind": "regional",
+   "entry": "regional.boza",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.boza"
+   ]
+  },
+  {
+   "input": "şalgam",
+   "key": "salgam",
+   "kind": "regional",
+   "entry": "regional.salgam",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.salgam"
+   ]
+  },
+  {
+   "input": "aşure",
+   "key": "asure",
+   "kind": "regional",
+   "entry": "regional.asure",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.asure",
+    "grain.wheat_berries"
+   ]
+  },
+  {
+   "input": "iskender",
+   "key": "iskender",
+   "kind": "regional",
+   "entry": "regional.doner",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.doner"
+   ]
+  },
+  {
+   "input": "karnıyarık",
+   "key": "karniyarik",
+   "kind": "regional",
+   "entry": "regional.karniyarik",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.karniyarik"
+   ]
+  },
+  {
+   "input": "petibör",
+   "key": "petibor",
+   "kind": "regional",
+   "entry": "regional.biskuvi",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.biskuvi"
+   ]
+  },
+  {
+   "input": "yağlar",
+   "key": "yaglar",
+   "kind": "choice",
+   "entry": "choice.oil",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "choice.oil"
+   ]
+  },
+  {
+   "input": "biberler",
+   "key": "biberler",
+   "kind": "choice",
+   "entry": "choice.pepper",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "choice.pepper"
+   ]
+  },
+  {
+   "input": "kırmızı et",
+   "key": "kirmizi et",
+   "kind": "choice",
+   "entry": "choice.meat",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "choice.meat"
+   ]
+  },
+  {
+   "input": "egg whites",
+   "key": "egg whites",
+   "kind": "concept",
+   "entry": "egg.white",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "egg.white"
+   ]
+  },
+  {
+   "input": "smoked salmon",
+   "key": "smoked salmon",
+   "kind": "concept",
+   "entry": "fish.salmon_smoked",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fish.salmon_smoked"
+   ]
+  },
+  {
+   "input": "tuna in water",
+   "key": "tuna in water",
+   "kind": "concept",
+   "entry": "fish.tuna_canned_water",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fish.tuna_canned_water"
+   ]
+  },
+  {
+   "input": "mixed nuts",
+   "key": "mixed nuts",
+   "kind": "concept",
+   "entry": "nut.mixed_nuts",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "nut.mixed_nuts"
+   ]
+  },
+  {
+   "input": "chia seeds",
+   "key": "chia seeds",
+   "kind": "concept",
+   "entry": "nut.chia_seeds",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "nut.chia_seeds"
+   ]
+  },
+  {
+   "input": "rice cakes",
+   "key": "rice cakes",
+   "kind": "concept",
+   "entry": "bread.rice_cake",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "bread.rice_cake"
+   ]
+  },
+  {
+   "input": "corn flakes",
+   "key": "corn flakes",
+   "kind": "concept",
+   "entry": "cereal.corn_flakes",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "cereal.corn_flakes"
+   ]
+  },
+  {
+   "input": "almond milk",
+   "key": "almond milk",
+   "kind": "concept",
+   "entry": "drink.almond_milk",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "drink.almond_milk"
+   ]
+  },
+  {
+   "input": "protein shake",
+   "key": "protein shake",
+   "kind": "concept",
+   "entry": "sports.protein_shake",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sports.protein_shake"
+   ]
+  },
+  {
+   "input": "baked potato",
+   "key": "baked potato",
+   "kind": "concept",
+   "entry": "veg.potato_baked",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.potato_baked"
+   ]
+  },
+  {
+   "input": "mashed potatoes",
+   "key": "mashed potatoes",
+   "kind": "concept",
+   "entry": "veg.mashed_potatoes",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.mashed_potatoes"
+   ]
+  },
+  {
+   "input": "cooked quinoa",
+   "key": "cooked quinoa",
+   "kind": "concept",
+   "entry": "grain.quinoa_cooked",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.quinoa_cooked"
+   ]
+  },
+  {
+   "input": "ribeye steak",
+   "key": "ribeye steak",
+   "kind": "concept",
+   "entry": "meat.ribeye",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "meat.ribeye"
+   ]
+  },
+  {
+   "input": "blueberries",
+   "key": "blueberries",
+   "kind": "concept",
+   "entry": "fruit.blueberries",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.blueberries"
+   ]
+  },
+  {
+   "input": "pumpkin seeds",
+   "key": "pumpkin seeds",
+   "kind": "concept",
+   "entry": "nut.pumpkin_seeds",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "nut.pumpkin_seeds"
+   ]
+  },
+  {
+   "input": "beef jerky",
+   "key": "beef jerky",
+   "kind": "concept",
+   "entry": "meat.beef_jerky",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "meat.beef_jerky"
+   ]
+  },
+  {
+   "input": "chicken nuggets",
+   "key": "chicken nuggets",
+   "kind": "concept",
+   "entry": "poultry.chicken_nuggets",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "poultry.chicken_nuggets"
+   ]
+  },
+  {
+   "input": "fish and chips",
+   "key": "fish and chips",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "burrito bowl",
+   "key": "burrito bowl",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "bıldırcın yum",
+   "key": "bildircin yum",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "egg.quail"
+   ],
+   "suggest5": [
+    "egg.quail"
+   ]
+  },
+  {
+   "input": "ekşi may",
+   "key": "eksi may",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "bread.sourdough"
+   ],
+   "suggest5": [
+    "bread.sourdough"
+   ]
+  },
+  {
+   "input": "kırmızı mer",
+   "key": "kirmizi mer",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "legume.lentils_red",
+    "prepared.lentil_soup"
+   ],
+   "suggest5": [
+    "legume.lentils_red",
+    "prepared.lentil_soup"
+   ]
+  },
+  {
+   "input": "smoked sal",
+   "key": "smoked sal",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "fish.salmon_smoked"
+   ],
+   "suggest5": [
+    "fish.salmon_smoked"
+   ]
+  },
+  {
+   "input": "sarmısak",
+   "key": "sarmisak",
+   "kind": "concept",
+   "entry": "veg.garlic",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.garlic"
+   ]
+  },
+  {
+   "input": "kuşkonmazz",
+   "key": "kuskonmazz",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "veg.asparagus"
+   ],
+   "suggest5": [
+    "veg.asparagus"
+   ]
+  },
+  {
+   "input": "bogurtlenn",
+   "key": "bogurtlenn",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "fruit.blackberries"
+   ],
+   "suggest5": [
+    "fruit.blackberries"
+   ]
+  },
+  {
+   "input": "karabugdey",
+   "key": "karabugdey",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "grain.buckwheat"
+   ],
+   "suggest5": [
+    "grain.buckwheat"
+   ]
+  },
+  {
+   "input": "mayonnez",
+   "key": "mayonnez",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "condiment.mayonnaise"
+   ],
+   "suggest5": [
+    "condiment.mayonnaise"
+   ]
+  },
+  {
+   "input": "ketcup",
+   "key": "ketcup",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "condiment.ketchup"
+   ],
+   "suggest5": [
+    "condiment.ketchup"
+   ]
+  },
+  {
+   "input": "blueberies",
+   "key": "blueberies",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "fruit.blueberries"
+   ],
+   "suggest5": [
+    "fruit.blueberries"
+   ]
+  },
+  {
+   "input": "ahdudu",
+   "key": "ahdudu",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "fruit.raspberries"
+   ],
+   "suggest5": [
+    "fruit.raspberries"
+   ]
+  },
+  {
+   "input": "tavuklu pilav",
+   "key": "tavuklu pilav",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "etli nohut",
+   "key": "etli nohut",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "fırın makarna",
+   "key": "firin makarna",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "mercimek köftesi",
+   "key": "mercimek koftesi",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "sebzeli omlet",
+   "key": "sebzeli omlet",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "tavuk kanat sos",
+   "key": "tavuk kanat sos",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "su böreği dilimi 2",
+   "key": "su boregi dilimi 2",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "çikolatalı puding tozu",
+   "key": "cikolatali puding tozu",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "doktorum dedi ben tavuk yiyeyim",
+   "key": "doktorum dedi ben tavuk yiyeyim",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "call me 5551234567",
+   "key": "call me 5551234567",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "ayşe'nin yulafı",
+   "key": "ayse nin yulafi",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "\"tavuk göğsü\"",
+   "key": "tavuk gogsu",
+   "kind": "concept",
+   "entry": "poultry.chicken_breast",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "poultry.chicken_breast",
+    "poultry.chicken_breast_raw",
+    "poultry.chicken_breast_cooked",
+    "poultry.chicken_breast_grilled",
+    "poultry.chicken_breast_skin_on"
+   ]
+  },
+  {
+   "input": "IŞIK",
+   "key": "isik",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "İzmir",
+   "key": "izmir",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "ılık",
+   "key": "ilik",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "şeker",
+   "key": "seker",
+   "kind": "concept",
+   "entry": "sweet.sugar",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sweet.sugar",
+    "drink.black_tea",
+    "drink.diet_cola",
+    "sweet.cocoa_powder",
+    "drink.almond_milk"
+   ]
+  },
+  {
+   "input": "İrmik",
+   "key": "irmik",
+   "kind": "concept",
+   "entry": "grain.semolina",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.semolina",
+    "regional.helva"
+   ]
+  },
+  {
+   "input": "ya​ğ",
+   "key": "yag",
+   "kind": "choice",
+   "entry": "choice.oil",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "choice.oil",
+    "dairy.milk_whole",
+    "dairy.milk_skim",
+    "meat.ground_beef_regular",
+    "meat.ground_beef_lean"
+   ]
+  },
+  {
+   "input": "fıstık ezmesi",
+   "key": "fistik ezmesi",
+   "kind": "concept",
+   "entry": "spread.peanut_butter",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "spread.peanut_butter"
+   ]
+  },
+  {
+   "input": "Âlâ",
+   "key": "ala",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "fish.trout"
+   ],
+   "suggest5": [
+    "fish.trout"
+   ]
+  },
+  {
+   "input": "2% milk",
+   "key": "2% milk",
+   "kind": "concept",
+   "entry": "dairy.milk_reduced_fat",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.milk_reduced_fat"
+   ]
+  },
+  {
+   "input": "tavuk😀",
+   "key": null,
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "ｔａｖｕｋ",
+   "key": null,
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "naïve",
+   "key": null,
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "key": null,
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "",
+   "key": null,
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "  ",
+   "key": null,
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "x-y_z.w,v/u(t)&s+r;q:p'o’n‘m`l\"k!j?i",
+   "key": "x y z w v u t s r q p o n m l k j i",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  }
+ ]
+}

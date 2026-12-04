@@ -287,7 +287,10 @@ def event_age_limits(policy):
 #: audit without an accepted finite bound is not an approved audit. Binding it
 #: (at most 90 days all copies, minus the verified copy duration) is part of
 #: the activation delta; it is never guessed.
-ADMIN_AUDIT_RETENTION = None
+#: FD-7 (founder, 12-03): 59 days, under the 60-day live ceiling. Bound by the
+#: operational binding overlay (FD-12 packet a0e4c24c §5). Reporting still
+#: refuses until the fence opens and the access plane is bound.
+ADMIN_AUDIT_RETENTION = timedelta(days=59)
 ADMIN_AUDIT_CEILING = timedelta(days=60)
 #: Hard cap on any report window, independent of configuration.
 REPORT_MAX_DAYS = 90

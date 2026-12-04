@@ -93,13 +93,13 @@ The bindings live in `app/services/analytics_bindings/`, outside `product_analyt
 | Component | Module | What it binds |
 |---|---|---|
 | Head | `head_store.DynamoHeadStore` | `fence.HEAD_STORE`: table `axisai-prod-analytics-head` |
-| Journal | `fence.FileAuthority` (unchanged) | `fence.EXTERNAL_AUTHORITY_PATH` = `launch.JOURNAL_PATH` (None) |
+| Journal | `fence.FileAuthority` (unchanged) | `fence.EXTERNAL_AUTHORITY_PATH` = `launch.JOURNAL_PATH` (bound, §7a; applied only when the switch is on) |
 | Custody | `custody_policy.PolicyCustodyController` | `fence.CUSTODY_CONTROLLER` |
 | Backup lifecycle | `scripts/analytics_backup_inventory.py` and `.github/workflows/analytics-backup-lifecycle.yml` | SSM parameter `/axisai/analytics/copy-inventory` |
 | Access plane | `access_plane.StsAccessPlane` | `reporting.ACCESS_PLANE`, `AUTHORIZED_PRINCIPALS = {"yusuf"}` |
 | Reader role | `launch.REPORT_DATABASE_ROLE` | `queries.REPORT_DATABASE_ROLE = axisai_analytics_reader` |
 | Compaction | `pipeline._compact_custody` | Hourly from the worker pass |
-| Statutory evidence | `evidence.S3EvidenceSink` | Existing app bucket (`launch.EVIDENCE_BUCKET`, None), prefix `statutory-evidence/v1/` |
+| Statutory evidence | `evidence.S3EvidenceSink` | Existing app bucket (`launch.EVIDENCE_BUCKET` = `fitx-user-bucket-2026`, §7a), prefix `statutory-evidence/v1/` |
 
 ### Head store
 
@@ -213,6 +213,34 @@ Each step below is one reviewed source change that carries its evidence referenc
    - `EVIDENCE_BUCKET`;
    - `LAUNCH_BINDINGS_ENABLED = True`.
 2. Set `settings.BACKUP_EXPIRY` to the verified all-copy bound from the readback. The policy candidate is 14 days: 60 + 1 + 2 + 14 = 77 ≤ 90. The value is never guessed.
-3. Set `settings.ADMIN_AUDIT_RETENTION = timedelta(days=59)` (FD-7, under the 60-day live ceiling).
-4. Set `fence.APPROVED_NOTICE` to `analytics-first-party-optin-v2` and its approved canonical digest.
+3. ~~Set `settings.ADMIN_AUDIT_RETENTION = timedelta(days=59)`~~ Done in §7a (FD-7).
+4. ~~Set `fence.APPROVED_NOTICE`~~ Done in §7a (L-3, notice v2).
 5. Then reconcile, open the fence and set the flag, each under its own GO.
+
+### 7a. Operational binding overlay (bound in this source, 4 Dec 2026)
+
+FD-12 packet `a0e4c24c` §5, after FD-12 Phase 1 closed (#547 c7413339660). Capture stays OFF and the fence stays closed: `LAUNCH_BINDINGS_ENABLED`, `CAPTURE_EPOCH` and `LIVE_TARGET_REF` are unset, so `launch.apply()` binds nothing.
+
+| Item | Bound value | Evidence |
+|---|---|---|
+| F-PA04-1 | `scripts/analytics_backup_inventory.py` treats a recovery point as native only if its ARN is exactly the `DBSnapshotArn` of a manual or automated snapshot of the same instance in this account and region, the identifier does not start with `awsbackup:`, and it carries no vault, `CreatedBy`, parent or composite member. Everything else, and any `awsbackup` snapshot type, is unknown. All calls stay within the lifecycle role's InventoryRead. | Part A 12-04: 15 + 5 points, all native, vault null |
+| `launch.JOURNAL_PATH` | `/var/lib/axisai/analytics-authority/journal.jsonl` on the LUKS2 filesystem (§5, D-1) | Part A A9 (unencrypted root) → D-1 |
+| `launch.EVIDENCE_BUCKET` | `fitx-user-bucket-2026` | Part A A12 |
+| Host | `deploy/host/axisai-analytics-journal.service` + `axisai-analytics-journal-unlock` (installed in B10) | FD-12 D-1 |
+| Worker mount | read-write bind of `/var/lib/axisai/analytics-authority` in `docker-compose.yml` | §5 |
+| `settings.ADMIN_AUDIT_RETENTION` | 59 days | FD-7 |
+| `fence.APPROVED_NOTICE` | `analytics-first-party-optin-v2`, `612d5413…9d14` | L-3, #547 c7404592187 |
+| `settings.BACKUP_EXPIRY` | **still `None`**. The 14-day candidate is bound only after C5/C6 at this head and the first lifecycle run under the activation GO. | — |
+
+**Web slot mount.** The strict, default-OFF
+`AXISAI_WEB_SLOT_ANALYTICS_JOURNAL` deploy switch is independent of app capture.
+With the switch on, slot preflight requires the exact B10 LUKS2 ext4 mapping,
+`rw,nodev,nosuid,noexec`, trusted ancestors and a mount root owned by
+`10001:10001` with mode `0700`. Candidate verification requires the same device
+inside the slot, the exact private writable bind, and a regular `0600` journal
+accessible as appuser. With the switch off a previous slot with no journal bind
+remains eligible for rollback. A bound slot with an unavailable journal is
+unproven. On either revision the existing Analytics fence requires valid
+journal authority before capture. Qualify B10 and the live worker/slot handoff
+before enabling the switch. C5/C6 do not depend on the web-slot transport.
+

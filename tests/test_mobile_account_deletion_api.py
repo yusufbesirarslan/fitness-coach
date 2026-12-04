@@ -343,7 +343,7 @@ def test_local_purge_failure_is_incomplete_then_recovers_on_retry(
     w = world
     real_purge = cli._purge_user
 
-    def broken(user):
+    def broken(user, **kwargs):
         raise RuntimeError("SELECT secret FROM user_table")
     monkeypatch.setattr(cli, "_purge_user", broken)
     census_a = census(w.a_id)

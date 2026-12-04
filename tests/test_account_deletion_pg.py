@@ -199,10 +199,10 @@ def test_writer_blocked_by_purge_lock_fails_its_foreign_key(
     locked = threading.Event()
     real_purge = cli._purge_user
 
-    def slow_purge(user):
+    def slow_purge(user, **kwargs):
         locked.set()
         assert _wait_for_lock_waiter(app)  # the writer is blocked on our lock
-        return real_purge(user)            # the counts feed the destruction record
+        return real_purge(user, **kwargs)            # the counts feed the destruction record
     monkeypatch.setattr(cli, "_purge_user", slow_purge)
     outcome = {}
 
@@ -329,8 +329,8 @@ def test_login_create_racing_the_purge_waits_for_it_then_sees_the_tombstone(
 
     real_purge = cli._purge_user
 
-    def purge_and_hold(user):
-        rows = real_purge(user)
+    def purge_and_hold(user, **kwargs):
+        rows = real_purge(user, **kwargs)
         db.session.flush()               # tombstone + purge written, not committed
         purged.set()
         go_commit.wait(timeout=10)

@@ -24,10 +24,10 @@ replaying restrictions. Pending restrictions close even a same-target copy
 whose epoch still matches.
 
 Binding: ``EXTERNAL_AUTHORITY_PATH``, ``HEAD_STORE`` and ``APPROVED_NOTICE`` are
-code constants, ``None``. There is no env, config or request channel. While any
-is None the
-fence is CLOSED everywhere (capture, grants, reports); binding them is the
-separately approved activation delta. Account withdrawals, objections and
+code constants. There is no env, config or request channel. ``APPROVED_NOTICE``
+is bound (notice v2, operational binding overlay); the other two stay ``None``
+until ``analytics_bindings.launch.apply`` binds them under the activation GO.
+While any is None the fence is CLOSED everywhere (capture, grants, reports). Account withdrawals, objections and
 deletions proceed even when the external journal is unavailable. A rotation
 requires a durable entry when the journal is bound.
 
@@ -71,7 +71,15 @@ CUSTODY_CONTROLLER = None
 #: The approved, immutable Model C notice: ``{"version": str, "digest": 64 hex,
 #: "evidence_ref": str}`` where ``digest`` is the SHA-256 of the exact EN+TR
 #: bytes the app displays. NONE: no grant, capture or report can open.
-APPROVED_NOTICE = None
+#: L-3 (founder legal disposition, #547 c7404592187): notice v2, canonical
+#: digest of ``AXISAI-ANALYTICS-NOTICE-V2-CANONICAL.json`` (SHA-256 of the
+#: compact sorted-key JSON plus "\n"). Bound by the operational binding overlay;
+#: the fence stays closed until its authority is bound and it is opened.
+APPROVED_NOTICE = {
+    "version": "analytics-first-party-optin-v2",
+    "digest": "612d54136f4744f642fc1da45b5b60ed2115ca30c1e332bb57a7225c9e449d14",
+    "evidence_ref": "#547 c7404592187",
+}
 
 CLOSED = "closed"
 RECONCILED = "reconciled"

@@ -130,11 +130,14 @@ def test_unreleased_journey_is_closed_and_sends_nothing(raw_client, headers, pro
 def test_search_returns_provider_identities(raw_client, headers, provider, released):
     response = raw_client.get("/api/v1/nutrition/foods/search?q=banana", headers=headers)
     assert response.status_code == 200
-    assert response.json == {"foods": [
+    # PD8 adds only the additive ``resolution`` member; ``foods`` is unchanged.
+    assert set(response.json) == {"foods", "resolution"}
+    assert response.json["foods"] == [
         {"provider": "fatsecret", "food_id": "33691", "name": "Banana", "brand": ""},
         {"provider": "fatsecret", "food_id": "4881223", "name": "Banana Chips",
          "brand": "Acme"},
-    ]}
+    ]
+    assert response.json["resolution"]["concept"]["id"] == "fruit.banana"
     assert response.headers["Cache-Control"] == "no-store"
     assert MealLog.query.count() == 0
 
@@ -145,7 +148,8 @@ def test_empty_results_are_an_empty_list(raw_client, headers, provider, released
                         lambda url, **kw: _Response({"foods": {"total_results": "0"}}))
     response = raw_client.get("/api/v1/nutrition/foods/search?q=zzzz", headers=headers)
     assert response.status_code == 200
-    assert response.json == {"foods": []}
+    assert response.json["foods"] == []
+    assert response.json["resolution"]["kind"] == "none"
 
 
 @pytest.mark.parametrize("query", ["a", "x" * 101, "   "])

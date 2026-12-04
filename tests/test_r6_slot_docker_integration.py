@@ -18,6 +18,7 @@ import base64
 import json
 import os
 import re
+import select
 from secrets import token_hex
 import shutil
 import socket
@@ -57,10 +58,11 @@ def sh(*args, check=True, timeout=600, cwd=None, env=None):
     return proc
 
 
-def helper(deploy, *args, main=MAIN, apple_files="0"):
+def helper(deploy, *args, main=MAIN, apple_files="0", analytics_journal="0"):
     proc = sh(sys.executable, str(HELPER), "--deploy-dir", str(deploy),
               "--main-project", main, *args, check=False, timeout=900,
-              env={**os.environ, "AXISAI_WEB_SLOT_APPLE_FILES": apple_files})
+              env={**os.environ, rt.APPLE_FILES_SWITCH: apple_files,
+                   rt.JOURNAL_SWITCH: analytics_journal})
     try:
         payload = json.loads(proc.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError):
@@ -161,7 +163,8 @@ def stack(tmp_path_factory):
     shutil.copy(ROOT / "docker-compose.web-slot.yml", deploy)
     for slot in ("blue", "green"):
         shutil.copy(ROOT / f"deploy/compose/web-slot-{slot}.yml", deploy / "deploy/compose")
-    shutil.copy(ROOT / "deploy/compose/web-slot-apple-files.yml", deploy / "deploy/compose")
+    for overlay in (rt.APPLE_OVERLAY, rt.JOURNAL_OVERLAY):
+        shutil.copy(ROOT / overlay, deploy / overlay)
     key = base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("=")
     (deploy / ".env").write_text("\n".join([
         "SECRET_KEY=r6b-ci-only-secret",
@@ -653,3 +656,99 @@ def test_coach_proof_uses_live_gunicorn_and_cached_rq_on_the_same_schema(stack):
         sh(*main, "up", "-d", "--no-deps", "worker")
         helper(deploy, "remove", "--slot", "blue", "--expected-revision", revision)
         wait_port_released(deploy, "blue")
+
+
+
+def test_b10_journal_uses_one_luks2_inode_and_lock_across_web_and_worker(stack, tmp_path):
+    rev, deploy, main = stack["revision"], stack["deploy"], stack["main"]
+    worker = f"{MAIN}-worker-1"
+    mount = rt.JOURNAL_PATH
+    journal = f"{mount}/journal.jsonl"
+
+    def slot(action, color, *, bind="0", extra=()):
+        return helper(deploy, action, "--slot", color, "--revision", rev,
+                      *extra, analytics_journal=bind)
+
+    def sudo(*args, check=True):
+        return sh("sudo", "-n", *args, check=check)
+
+    def refused_before_start():
+        code, payload = slot("preflight", "blue", bind="1")
+        assert code == 3 and "journal" in payload["detail"], payload
+
+    assert not Path(rt.JOURNAL_DEVICE).exists()
+    assert sh("mountpoint", "-q", mount, check=False).returncode != 0
+    sudo("install", "-d", "-o", "0", "-g", "0", "-m", "0000", mount)
+    refused_before_start()
+    sh("docker", "exec", worker, "python", "-c",
+       "import os,sys; sys.exit(os.access(sys.argv[1], os.W_OK))", mount)
+
+    disk = tmp_path / "disposable-journal.img"
+    with disk.open("wb") as handle:
+        handle.truncate(48 * 1024 * 1024)
+    keyfile = tmp_path / "synthetic-key"
+    keyfile.touch(mode=0o600)
+    keyfile.write_bytes(os.urandom(32))
+    loop = sudo("losetup", "--find", "--show", str(disk)).stdout.strip()
+    probe = None
+    try:
+        code, out = slot("start", "green")
+        assert code == 0 and out["action"] == "started", out
+        code, out = slot("verify", "green", bind="1", extra=("--allow-existing-files",))
+        assert code == 0 and out["action"] == "verified", out
+
+        sudo("mkfs.ext4", "-q", loop)
+        sudo("mount", "-o", "rw,nodev,nosuid,noexec", loop, mount)
+        try:
+            refused_before_start()
+        finally:
+            sudo("umount", mount)
+
+        sudo("modprobe", "dm_crypt")
+        sudo("cryptsetup", "luksFormat", "--batch-mode", "--type", "luks2",
+             "--pbkdf", "pbkdf2", "--iter-time", "10", "--key-file", str(keyfile), loop)
+        sudo("cryptsetup", "open", "--type", "luks2", "--key-file", str(keyfile),
+             loop, rt.JOURNAL_DM_NAME)
+        sudo("mkfs.ext4", "-q", rt.JOURNAL_DEVICE)
+        sudo("mount", "-o", "rw,nodev,nosuid,noexec", rt.JOURNAL_DEVICE, mount)
+        sudo("chown", "10001:10001", mount)
+        sudo("chmod", "0700", mount)
+        sudo("install", "-m", "0600", "-o", "10001", "-g", "10001", "/dev/null", journal)
+        assert rt.journal_device_id() == os.stat(mount).st_dev
+
+        code, out = slot("start", "blue", bind="1")
+        assert code == 0 and out["action"] == "started", out
+        code, out = slot("verify", "blue", bind="1")
+        assert code == 0 and out["action"] == "verified", out
+        code, out = slot("verify", "green", bind="1", extra=("--allow-existing-files",))
+        assert code == 0 and out["action"] == "verified", out
+
+        sh(*main, "up", "-d", "--no-deps", "--force-recreate", "worker")
+        wait_healthy(worker)
+        web = slot_container("blue")["Id"]
+        inode = ["stat", "-c", "%d:%i", journal]
+        assert sh("docker", "exec", web, *inode).stdout == sh("docker", "exec", worker, *inode).stdout
+        probe = subprocess.Popen(
+            ["docker", "exec", "-i", web, "python", "-c",
+             "import fcntl,sys; f=open(sys.argv[1],'r+'); "
+             "fcntl.flock(f,fcntl.LOCK_EX); print('locked',flush=True); sys.stdin.read(1)", journal],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        assert select.select([probe.stdout], [], [], 20)[0] and probe.stdout.readline().strip() == "locked"
+        busy = sh("docker", "exec", worker, "python", "-c",
+                  "import fcntl,sys\nf=open(sys.argv[1],'r+')\n"
+                  "try: fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)\n"
+                  "except BlockingIOError: print('blocked')\n", journal)
+        assert busy.stdout.strip() == "blocked"
+        probe.communicate(input="q", timeout=20)
+        assert probe.returncode == 0
+    finally:
+        if probe and probe.poll() is None:
+            probe.communicate(input="q", timeout=20)
+        for color in ("green", "blue"):
+            helper(deploy, "remove", "--slot", color, "--expected-revision", rev)
+        sh(*main, "stop", "worker", check=False)
+        if sh("mountpoint", "-q", mount, check=False).returncode == 0:
+            sudo("umount", mount)
+        if Path(rt.JOURNAL_DEVICE).exists():
+            sudo("cryptsetup", "close", rt.JOURNAL_DM_NAME)
+        sudo("losetup", "--detach", loop)

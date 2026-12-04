@@ -6,13 +6,15 @@ is no env, config or request channel: turning it on is the reviewed binding
 overlay that follows the founder's FD-12 provisioning GO and the D-day
 readback (``docs/product-analytics-v2/LAUNCH_MVP_BINDINGS.md``).
 
-The three POLICY values are deliberately NOT bound here and stay ``None`` in
-their own modules until separately qualified and approved, each as its own
-reviewed source change carrying its evidence reference:
-``settings.BACKUP_EXPIRY`` (verified all-copy bound), ``settings.ADMIN_AUDIT_
-RETENTION`` (candidate 59 days) and ``fence.APPROVED_NOTICE`` (notice v2 digest).
-While any of them is None capture, grants and reports stay closed even with
-the adapters bound.
+The three POLICY values live in their own modules, each bound by a reviewed
+source change carrying its evidence reference. The operational binding overlay
+(FD-12 packet a0e4c24c §5, #547 c7413339660) binds ``settings.ADMIN_AUDIT_
+RETENTION`` (59 days, FD-7) and ``fence.APPROVED_NOTICE`` (notice v2, L-3).
+``settings.BACKUP_EXPIRY`` stays ``None``: its 14-day candidate is bound only
+after C5/C6 at the overlay head and the first lifecycle run under the
+activation GO. While it is None capture stays closed even with the adapters
+bound. ``LAUNCH_BINDINGS_ENABLED``, ``CAPTURE_EPOCH`` and ``LIVE_TARGET_REF``
+stay unset until the activation binding sequence.
 """
 from datetime import datetime
 
@@ -20,9 +22,11 @@ LAUNCH_BINDINGS_ENABLED = False
 
 ACCOUNT = "852128326881"
 REGION = "eu-central-1"
-#: Journal location. Bound only after the FD-5 readback proves encrypted,
-#: durable, rollback-separated storage (see LAUNCH_MVP_BINDINGS.md §FD-5).
-JOURNAL_PATH = None
+#: Journal location: the LUKS2 filesystem mounted by
+#: ``deploy/host/axisai-analytics-journal.service`` (FD-12 D-1, B10), outside the
+#: RDS rollback domain. Its unmounted directory is ``root 0000``, so a failed
+#: unlock leaves the journal unwritable and the fence closed.
+JOURNAL_PATH = "/var/lib/axisai/analytics-authority/journal.jsonl"
 HEAD_TABLE = "axisai-prod-analytics-head"
 JOURNAL_ID = "prod-journal-v1"
 INVENTORY_PARAMETER = "/axisai/analytics/copy-inventory"
@@ -50,9 +54,9 @@ REPORT_PRINCIPALS = {"axisai-yusuf-dev": "yusuf"}
 GATE_TOPIC_ARN = f"arn:aws:sns:{REGION}:{ACCOUNT}:axisai-prod-analytics-alerts"
 REPORT_DATABASE_ROLE = "axisai_analytics_reader"
 #: FD-9: the app's EXISTING encrypted S3 bucket (``S3_BUCKET_NAME``), one
-#: dedicated prefix. Bound after the readback confirms encryption, versioning
-#: state and the instance role's prefix-scoped access.
-EVIDENCE_BUCKET = None
+#: dedicated prefix. Part A A12 (12-04): SSE-S3 with bucket key, SSE-C blocked,
+#: all public-access blocks on, versioning never enabled, prefix empty.
+EVIDENCE_BUCKET = "fitx-user-bucket-2026"
 
 
 def missing():

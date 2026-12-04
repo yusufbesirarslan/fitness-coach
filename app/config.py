@@ -271,6 +271,13 @@ EMAIL_FROM_ADDRESS = os.getenv("EMAIL_FROM_ADDRESS", "noreply@mail.axisaiapp.com
 EMAIL_REPLY_TO = os.getenv("EMAIL_REPLY_TO", "hello@axisaiapp.com").strip()
 EMAIL_ENABLED = bool(RESEND_API_KEY)
 
+# ── In-app Help & feedback (Support MVP, #547 FD-S2) ──
+# Submissions are stored first-party (app/services/support_inbox.py); nothing
+# about them is emailed. Optional, empty = off: one content-free "a message is
+# waiting" notice per accepted submission to this operator mailbox. It carries
+# no category, reference, account, email or text.
+SUPPORT_NOTIFY_EMAIL = os.getenv("SUPPORT_NOTIFY_EMAIL", "").strip()
+
 
 
 def _enforce_cognito_token_key(is_dev):

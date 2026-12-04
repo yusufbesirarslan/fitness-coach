@@ -191,7 +191,7 @@ Until all four exist, `BACKUP_EXPIRY` stays None and every first-party capture r
 
 ### 9a. Phase 2 durable restore fence (#547 c7351386168 F4)
 
-Status: **source only. The fence is CLOSED in this source**, because `fence.EXTERNAL_AUTHORITY_PATH` and `fence.APPROVED_NOTICE` are `None`. It is qualified on disposable local SQLite/PostgreSQL only. Nothing has been executed on any AWS database, volume or backup. See `docs/product-analytics-v2/PHASE2_INACTIVE.md`.
+Status: **source only. The fence is CLOSED in this source**, because `fence.EXTERNAL_AUTHORITY_PATH` is `None` (`fence.APPROVED_NOTICE` is bound to notice v2 by the operational binding overlay; the journal is bound only under the activation GO). It is qualified on disposable local SQLite/PostgreSQL only. Nothing has been executed on any AWS database, volume or backup. See `docs/product-analytics-v2/PHASE2_INACTIVE.md`.
 
 The Phase 1 residual ("nothing durable marks the database as awaiting reconciliation") is closed in source by two records that must agree:
 - the database row `product_analytics_fence`;
@@ -225,3 +225,51 @@ Failure handling, all fail closed:
 A restriction after a same-target copy's watermark, including a subject rotation, keeps it closed (`restrictions_pending`). A worker pass applies pending restrictions before advancing both records. An older epoch requires operator quarantine and reconciliation. A same-target restore with matching records and no pending restriction needs the external pre-restore close in step 1. Verify this restore interlock before binding production authority.
 
 If the journal append fails during an account restriction, any conflicting control-row lock can prevent the NOWAIT local close. The account restriction still commits. Step 2 withdraws every restored Model C grant. Model L stays closed in this source. The journal storage must prevent silent loss of trailing restrictions that have yet to be checkpointed.
+
+### 9b. In-app Support after a restore (Support founder receipt 10, 4 Dec 2026)
+
+Support stays disabled and web and worker stay quiesced throughout the
+reconciliation. Record the restore point T and the time writes stopped.
+Workspace is outside the database restore. Keep the register and its evidence
+in the existing restricted rights-handling location outside the restore set.
+
+1. Reconcile Support holds from the matter register. Reconcile full-account
+   erasures using section 3 first. For the reviewed, exact-account operator
+   call, use `--restore-support-from-register` with that account's verified
+   `deleted_account` entry on stdin. The command checks it against the locked
+   account before suppressing a duplicate locator. This avoids issuing a second locator
+   under a new operation. Keep health-hold restrictions in effect.
+2. Obtain an independently checked export of the rights register. Reconcile
+   **every** database completion, including the canonical account-deletion
+   audit, through the time writes stopped. Resolve queued or interrupted cases
+   explicitly before certifying completeness. Include all mailbox operations
+   open in the snapshot, even if they began before T, with their current status.
+   The export is one object: `version: 1`, UTC `coverage_from` and
+   `coverage_through`, `verified_complete: true`, and `entries`. Each entry
+   has `operation_ref`, `kind` (`message`, `support_account`,
+   `deleted_account` or `mailbox`), `target` (message reference, internal
+   account ID for Support-only requests, sealed subject fingerprint for full
+   account erasure, or null for mailbox-only). A legacy operator-deleted
+   account with no Cognito subject uses the reviewed local ID recorded
+   privately before the purge. Include `references` (sorted unique
+   references), `mailbox_digest` (keyed digest or null), `mailbox_state`
+   (`pending`, `verified` or `not_applicable`), `database_state`
+   (`completed` or independently `verified`), `completed_at` (actual UTC
+   completion) and `registered_at: null`. A mailbox-only operation uses
+   `database_state: not_applicable`, `completed_at: null`, and its actual
+   UTC `registered_at`; the register separately records sweep verification.
+   These fields are a handoff from the existing register, not a second register.
+3. Run `flask support-inbox reapply-erasures --restore-point T --quiesced-at Q
+   --confirm-offline` with the checked export on stdin via the restricted
+   operator channel. Incomplete dates, invalid or duplicate entries, an
+   unaccounted restored locator, and a full account still awaiting deletion
+   refuse reconciliation. Do not reopen on a refusal. Escalate to the founder
+   and complete the register coverage first. CloudWatch health metrics never
+   select cases for replay.
+4. Verify the re-erasure and locator results against the export. A previously
+   completed sweep removes a restored locator; a pending sweep is recreated
+   using the registered evidence and original age. Run `support-inbox purge`,
+   record `status`, and use `mailbox-check` to escalate overdue work. Sweep
+   pending support and privacy correspondence and Trash or resolve and record
+   any lawful preservation before reopening. Record independent verification
+   in the rights register. A separate GO controls reopening.

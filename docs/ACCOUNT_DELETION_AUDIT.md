@@ -120,7 +120,11 @@ Until (2) is operated, post-restore re-deletion is HOLD (runbook section 2).
 
 A `HealthLegalHold` with `released_at IS NULL` is an active hold. One active
 hold on any category refuses deletion of the whole account, because account
-deletion destroys everything.
+deletion destroys everything. A Support legal hold is NOT an account hold
+(Support founder receipt 10): `flask support-inbox hold` copies only the
+scoped evidence into `support_legal_hold`, which has no owner key, survives
+the deletion and never refuses it (docs/SUPPORT_MESSAGES.md). `_purge_user`
+records a Support mailbox locator in the same transaction.
 
 **Self-service (`account_deletion.delete_account`)**
 

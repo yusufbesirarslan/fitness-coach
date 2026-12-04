@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+F=/var/lib/axisai/analytics-authority.luks; M=/var/lib/axisai/analytics-authority; N=axisai-analytics-journal
+if [ ! -e "/dev/mapper/$N" ]; then
+  aws ssm get-parameter --region eu-central-1 --name /axisai/analytics/journal-key --with-decryption \
+    --query Parameter.Value --output text | tr -d '\n' | cryptsetup open --type luks2 --key-file=- "$F" "$N"
+fi
+mountpoint -q "$M" || mount -o nodev,nosuid,noexec "/dev/mapper/$N" "$M"

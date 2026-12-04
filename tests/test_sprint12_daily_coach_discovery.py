@@ -144,6 +144,8 @@ def test_mobile_api_publishes_only_approved_domain_contracts(
         "/api/v1/ai-consent",
         "/api/v1/account/me",
         "/api/v1/account/language",
+        # Support MVP in-app Help & feedback (default OFF; 404 before auth).
+        "/api/v1/support/messages",
         # LP-03 native onboarding profile write + its LP-12 prefill read
         # (owner = bearer principal).
         "/api/v1/account/profile",
