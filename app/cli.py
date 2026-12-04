@@ -117,6 +117,7 @@ def _user_child_models():
         WeeklyCheckIn, WeeklyLog, WeeklyReviewAdmission, WeeklyWinner,
         WorkoutCompletionDay, WorkoutScheduleCoverage, WorkoutLog,
         WorkoutSession, TrainingSessionOutcome, TrainingStartDecision,
+        SupportMessage,
     )
     return (
         # MON-02-BE-03A: reservations point at buckets; the grant row goes last.
@@ -159,6 +160,8 @@ def _user_child_models():
         WearableWorkoutLog, FeedItemLike, FeedItemComment, FeedItem,
         FeedHide, FeedReport, Notification,
         UserChallengeProgress, UserBadge,
+        # Support MVP: in-app support messages go with the account.
+        SupportMessage,
     )
 
 
@@ -950,7 +953,110 @@ def health_legal_hold_list_cmd():
                                "review_due": hold.review_at <= datetime.utcnow()}))
 
 
+@click.group("support-inbox")
+def support_inbox_cmd():
+    """Founder-only in-app support inbox (Support MVP). Output goes to this
+    terminal only; nothing here is logged except a content-free access line."""
+
+
+def _support_access(action, reference="-"):
+    import logging
+    logging.getLogger("fitx.support_inbox").info(
+        "support_inbox event=%s reference=%s", action, reference)
+
+
+@support_inbox_cmd.command("list")
+@click.option("--status", type=click.Choice(["new", "read", "closed", "held", "all"]),
+              default="new")
+@click.option("--limit", type=click.IntRange(1, 500), default=50)
+def support_inbox_list_cmd(status, limit):
+    """Content-free listing: reference, category, status, age, length."""
+    from app.services import support_inbox
+    _support_access("list")
+    for row in support_inbox.summaries(None if status == "all" else status, limit):
+        click.echo(json.dumps(row, sort_keys=True))
+
+
+@support_inbox_cmd.command("show")
+@click.argument("reference")
+def support_inbox_show_cmd(reference):
+    """Print one message (and the reply-to account email); marks it read."""
+    from app.services import support_inbox
+    shown = support_inbox.open_message(reference)
+    if shown is None:
+        raise click.UsageError("no such reference")
+    _support_access("show", shown["reference"])
+    click.echo(json.dumps(shown, ensure_ascii=False, indent=2, sort_keys=True))
+
+
+@support_inbox_cmd.command("close")
+@click.argument("reference")
+def support_inbox_close_cmd(reference):
+    """Record the final interaction; the 365-day retention counts from now."""
+    from app.services import support_inbox
+    try:
+        closed = support_inbox.close(reference)
+    except support_inbox.MessageHeld:
+        raise click.UsageError("message is under a legal hold; release it first")
+    if not closed:
+        raise click.UsageError("no such reference")
+    _support_access("close", reference)
+    click.echo(json.dumps({"closed": reference}))
+
+
+@support_inbox_cmd.command("delete")
+@click.argument("reference")
+@click.option("--yes", is_flag=True, required=True, help="Confirm the irreversible delete.")
+def support_inbox_delete_cmd(reference, yes):
+    """Earlier deletion on request (or a mistaken submission)."""
+    from app.services import support_inbox
+    try:
+        deleted = support_inbox.delete(reference)
+    except support_inbox.MessageHeld:
+        raise click.UsageError("message is under a legal hold; release it first")
+    if not deleted:
+        raise click.UsageError("no such reference")
+    _support_access("delete", reference)
+    click.echo(json.dumps({"deleted": reference}))
+
+
+@support_inbox_cmd.command("hold")
+@click.argument("reference")
+@click.option("--yes", is_flag=True, required=True,
+              help="Confirm a documented legal hold recorded by the legal owner.")
+def support_inbox_hold_cmd(reference, yes):
+    """Exempt one message from retention, close and delete until released."""
+    from app.services import support_inbox
+    if not support_inbox.hold(reference):
+        raise click.UsageError("no such reference")
+    _support_access("hold", reference)
+    click.echo(json.dumps({"held": reference}))
+
+
+@support_inbox_cmd.command("release")
+@click.argument("reference")
+def support_inbox_release_cmd(reference):
+    """End a legal hold; the message is closed and retention counts from now."""
+    from app.services import support_inbox
+    if not support_inbox.release(reference):
+        raise click.UsageError("no such held reference")
+    _support_access("release", reference)
+    click.echo(json.dumps({"released": reference}))
+
+
+@support_inbox_cmd.command("purge")
+@click.option("--keep", "keep", multiple=True,
+              help="Reference under a documented legal hold (repeat for each).")
+def support_inbox_purge_cmd(keep):
+    """Run the retention purge now (the daily maintenance pass also runs it)."""
+    from app.services import support_inbox
+    removed = support_inbox.purge_expired(keep=keep)
+    _support_access("purge")
+    click.echo(json.dumps({"purged": removed}))
+
+
 def register_cli(app):
+    app.cli.add_command(support_inbox_cmd)
     app.cli.add_command(completion_floor_cmd)
     app.cli.command("ai-allowance-sweep")(ai_allowance_sweep_cmd)
     app.cli.command("apple-subscription-reconcile")(apple_subscription_reconcile_cmd)

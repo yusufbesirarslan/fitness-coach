@@ -421,6 +421,14 @@ barcode paths. Rollback: set the flag to 0 — the three routes answer 404
 `FOOD_SEARCH_UNAVAILABLE` and the app falls back to manual logging; logged rows
 stay and the 24h provider-retention worker keeps expiring them.
 
+`FITX_SUPPORT_MESSAGES_ENABLED=0` is the default. It requires
+`MOBILE_AUTH_ENABLED=1` and migration `61e59cfd56b0` (expand-only), the
+founder's verified support/privacy mailboxes, the approved Privacy Notice
+amendment and a separate activation approval. Abort on any message text or
+account email in a log or provider request, or two rows for one owner and
+key. Rollback: set the flag to 0 — the route 404s, the app falls back to
+email, stored rows stay under their 365-day retention.
+
 `FITX_TRAINING_START_PREVIEW_ENABLED=0` is the default. It requires
 `MOBILE_AUTH_ENABLED=1` and migration `b7d2e9f4a1c3` (expand-only). Enable on
 staging first; production enablement must be paired with a mobile release

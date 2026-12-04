@@ -92,7 +92,7 @@ def test_revision_identity_and_single_head():
     assert migration.expand_contract == "expand"
     from alembic.script import ScriptDirectory
     # The single head is now the subject lifecycle child (final authority binding S2).
-    assert ScriptDirectory(str(ROOT / "migrations")).get_heads() == ["7c22e53a6fbc"]
+    assert ScriptDirectory(str(ROOT / "migrations")).get_heads() == ["61e59cfd56b0"]
 
 
 def test_migration_matches_the_model_and_writes_no_row():

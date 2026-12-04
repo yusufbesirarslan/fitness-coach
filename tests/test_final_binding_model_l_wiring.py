@@ -137,7 +137,7 @@ def test_revision_is_expand_only_single_head_and_writes_no_row():
     assert (migration.revision, migration.down_revision) == ("c4f8a2d61e93", "47742cf2ff11")
     assert migration.expand_contract == "expand"
     from alembic.script import ScriptDirectory
-    assert ScriptDirectory(str(ROOT / "migrations")).get_heads() == ["7c22e53a6fbc"]
+    assert ScriptDirectory(str(ROOT / "migrations")).get_heads() == ["61e59cfd56b0"]
     source = MIGRATION.read_text(encoding="utf-8")
     upgrade = source[source.index("def upgrade"):source.index("def downgrade")]
     assert "INSERT" not in upgrade.upper() and "UPDATE " not in upgrade.upper()

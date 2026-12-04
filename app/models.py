@@ -2639,3 +2639,44 @@ class AIConsentEvent(db.Model):
         db.CheckConstraint("generation > 0", name="ck_ai_consent_event_generation"),
         db.CheckConstraint("action IN ('affirmative_grant', 'revoke')", name="ck_ai_consent_action"),
     )
+
+
+class SupportMessage(db.Model):
+    """One in-app Help & feedback submission (Support MVP, #547 FD-S2).
+
+    Owned by ``app.services.support_inbox`` (the ONE writer/reader). The free
+    text is treated as potentially sensitive: it is never logged, never sent to
+    a provider, never linked to analytics and only shown to the founder through
+    the private ``flask support-inbox`` CLI on the existing host session.
+    ``key_digest`` is SHA-256 of the client's Idempotency-Key, unique per owner,
+    and ``payload_digest`` tells an honest replay (same body) from a conflict.
+    Ordinary retention: purged ``RETENTION_DAYS`` after ``last_activity_at`` by
+    the daily maintenance pass, and with the account (owner FK CASCADE).
+    """
+    __tablename__ = "support_message"
+
+    id = db.Column(db.BigInteger().with_variant(db.Integer(), "sqlite"), primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"),
+                        nullable=False)
+    reference = db.Column(db.String(10), nullable=False)
+    key_digest = db.Column(db.String(64), nullable=False)
+    payload_digest = db.Column(db.String(64), nullable=False)
+    category = db.Column(db.String(16), nullable=False)
+    locale = db.Column(db.String(2), nullable=False)
+    message = db.Column(db.Text, nullable=False)
+    diagnostics = db.Column(db.JSON)
+    status = db.Column(db.String(8), nullable=False, default="new")
+    created_at = db.Column(db.DateTime, nullable=False)
+    last_activity_at = db.Column(db.DateTime, nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint("reference", name="uq_support_message_reference"),
+        db.UniqueConstraint("user_id", "key_digest", name="uq_support_message_owner_key"),
+        db.CheckConstraint("category IN ('suggestion', 'issue', 'complaint', 'help')",
+                           name="ck_support_message_category"),
+        db.CheckConstraint("locale IN ('tr', 'en')", name="ck_support_message_locale"),
+        db.CheckConstraint("status IN ('new', 'read', 'closed', 'held')", name="ck_support_message_status"),
+        db.CheckConstraint("length(message) BETWEEN 1 AND 2000", name="ck_support_message_length"),
+        db.Index("ix_support_message_owner", "user_id"),
+        db.Index("ix_support_message_activity", "last_activity_at"),
+    )

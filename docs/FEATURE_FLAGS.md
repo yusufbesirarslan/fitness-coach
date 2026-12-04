@@ -495,6 +495,14 @@ layer. The worker and `/health?deep=1` proxy probe follow the flag itself
 compiled with `--dart-define=AXISAI_FOOD_SEARCH_ENABLED=true`. Owner:
 @yusufbesirarslan; review by 2026-12-18. Rollback: set the flag to 0.
 
+`FITX_SUPPORT_MESSAGES_ENABLED` (default OFF, blocked) is the Support MVP
+in-app Help & feedback route `POST /api/v1/support/messages`
+(docs/SUPPORT_MESSAGES.md). Submissions are stored first-party in
+`support_message` (migration `61e59cfd56b0`) and read only through `flask
+support-inbox`; nothing is emailed. OFF: 404 before auth and the app offers
+its email fallback. Requires `MOBILE_AUTH_ENABLED`. Owner: @yusufbesirarslan;
+review by 2026-12-31. Rollback: set the flag to 0.
+
 `FITX_TRAINING_START_PREVIEW_ENABLED` (default OFF, shipped_dark) is PD2
 onboarding training start (docs/PD2_TRAINING_START.md): `GET/PUT
 /api/v1/training/start`, `POST /api/v1/training/plans/general/preview`, the
