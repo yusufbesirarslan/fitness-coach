@@ -20,7 +20,7 @@ def _require_policy():
     binding = ai_consent.BINDINGS.get(FEATURE)
     if (not enabled() or binding is None or binding[0] != PURPOSE
             or ai_input_budget.normalize_feature(FEATURE) != FEATURE
-            or allowance.APPROVED_CAMPAIGN is None):
+            or not allowance.campaign_configured()):
         raise ai_consent.ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
     ai_launch.require_runtime()
 

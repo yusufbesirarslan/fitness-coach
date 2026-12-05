@@ -79,7 +79,7 @@ def authorized(pg_app, monkeypatch):
     monkeypatch.setattr(ai_spend_guard, "_get_redis", lambda: redis)
     monkeypatch.setattr(ai_spend_guard, "ENABLED", True)
     monkeypatch.setattr(ai_spend_guard, "WEEKLY_REVIEW_DAILY_ATTEMPT_LIMIT", 20)
-    monkeypatch.setattr(allowance, "APPROVED_CAMPAIGN", allowance.Campaign(date(2026, 11, 25), 3))
+    monkeypatch.setattr(allowance, "APPROVED_CAMPAIGN", allowance.Campaign(date(2026, 11, 25)))
     from app.services.mobile_weekly_checkin import submission
     clock = lambda: datetime(2026, 11, 25, 10)
     monkeypatch.setattr(operations, "_now", clock)
@@ -439,3 +439,92 @@ def test_late_sunday_never_admitted_on_monday(pg_app, authorized, monkeypatch):
     _drain(pg_app)
     assert _get(pg_app, result.json["check_in_id"]).json["status"] == "completed"
     sdk.assert_called_once()
+
+
+def test_beta_cutover_expires_queue_and_keeps_the_shared_week(pg_app, authorized, monkeypatch):
+    from app.services.mobile_weekly_checkin import submission
+
+    sdk, fallback, _ = authorized
+    with pg_app.app_context():
+        owner = _owner().id
+    monkeypatch.setattr(allowance, "APPROVED_BETA_CAMPAIGN",
+                        allowance.BetaCampaign(date(2026, 11, 25), frozenset({owner})))
+    monkeypatch.setattr(allowance, "APPROVED_CAMPAIGN",
+                        allowance.Campaign(date(2026, 11, 27)))
+    now = datetime(2026, 11, 26, 20, 58)
+    monkeypatch.setattr(submission, "server_checked_in_at", lambda: now)
+    monkeypatch.setattr(operations, "_now", lambda: now)
+
+    admitted = _post(pg_app, "pd6-beta-admitted")
+    _drain(pg_app)
+    assert _get(pg_app, admitted.json["check_in_id"]).json["status"] == "completed"
+    queued = _post(pg_app, "pd6-beta-queued")
+    queued_id = queued.json["check_in_id"]
+    with pg_app.app_context():
+        assert db.session.get(WeeklyCheckIn, queued_id).review_context["campaign_window"] == {
+            "campaign": "early_adopter", "window_start": "2026-11-25"}
+
+    now = datetime(2026, 11, 26, 21)
+    public = _post(pg_app, "pd6-public-same-week")
+    public_id = public.json["check_in_id"]
+    _drain(pg_app)
+    with pg_app.app_context():
+        assert db.session.get(WeeklyCheckIn, queued_id).review_failure == "allowance_unavailable"
+        assert db.session.get(WeeklyCheckIn, public_id).review_failure == "weekly_slot_used"
+        admission = WeeklyReviewAdmission.query.one()
+        assert admission.window_start == date(2026, 11, 25)
+        assert admission.state == allowance.CHARGED
+    assert _get(pg_app, public_id, version="2").json["allowance"] == {
+        "state": "none", "remaining": 5, "window_end": "2026-12-27"}
+    sdk.assert_called_once()
+    fallback.assert_not_called()
+
+
+def test_ordinary_save_without_grant_and_no_backfill_on_regrant(pg_app, authorized):
+    sdk, fallback, _ = authorized
+    with pg_app.app_context():
+        _consent(_owner().id, "revoke")
+    saved = _post(pg_app, "pd6-without-grant")
+    assert saved.status_code == 201
+    _drain(pg_app)
+    with pg_app.app_context():
+        _consent(_owner().id)
+    replay = _post(pg_app, "pd6-without-grant")
+    assert replay.status_code == 200 and replay.json == saved.json
+    _drain(pg_app)
+    assert _get(pg_app, saved.json["check_in_id"]).json["status"] == "unavailable"
+    with pg_app.app_context():
+        assert WeeklyReviewAdmission.query.count() == 0
+    sdk.assert_not_called()
+    fallback.assert_not_called()
+
+
+def test_pd6_withdrawal_fences_running_publication_and_preserves_history(
+        pg_app, authorized, monkeypatch):
+    from app.services.mobile_weekly_checkin import submission
+
+    sdk, fallback, _ = authorized
+    completed = _post(pg_app, "pd6-history-completed")
+    _drain(pg_app)
+    completed_id = completed.json["check_in_id"]
+    history = _get(pg_app, completed_id).json
+    assert history["status"] == "completed"
+
+    next_week = datetime(2026, 12, 2, 10)
+    monkeypatch.setattr(submission, "server_checked_in_at", lambda: next_week)
+    monkeypatch.setattr(operations, "_now", lambda: next_week)
+    pending = _post(pg_app, "pd6-withdraw-inflight")
+
+    def revoke_while_running(**kwargs):
+        _consent(_owner().id, "revoke")
+        return sdk.return_value
+
+    sdk.side_effect = revoke_while_running
+    _drain(pg_app)
+    assert _get(pg_app, pending.json["check_in_id"]).json["status"] == "unavailable"
+    assert _get(pg_app, completed_id).json == history
+    with pg_app.app_context():
+        hold = WeeklyReviewAdmission.query.filter_by(week_start=date(2026, 11, 30)).one()
+        assert hold.physical_attempt and hold.state == allowance.RESTORED
+    assert sdk.call_count == 2
+    fallback.assert_not_called()
