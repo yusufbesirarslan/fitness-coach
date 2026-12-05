@@ -117,7 +117,12 @@ def _begin_dispatch(owner, check_in_id, claimed_at, authority):
         _terminalize(row, "checkin_ineligible")
         db.session.commit()
         return False
-    admission, failure = allowance.reserve(owner, week, allowance.window_for(now))
+    window = allowance.window_for(owner, now)
+    if window is None or window.to_context() != (row.review_context or {}).get("campaign_window"):
+        _terminalize(row, "allowance_unavailable")
+        db.session.commit()
+        return False
+    admission, failure = allowance.reserve(owner, week, window)
     if admission is None:
         _terminalize(row, failure)
         db.session.commit()
@@ -142,6 +147,10 @@ def _physical_row(owner, *, lock):
     row = (query.with_for_update() if lock else query).one_or_none()
     admission = allowance.admission_for(row) if row is not None else None
     if admission is None or admission.state != allowance.RESERVED or admission.physical_attempt:
+        raise ai_consent.ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
+    window = allowance.window_for(owner, _now())
+    if (window is None or window.ledger_window_start != admission.window_start
+            or window.to_context() != (row.review_context or {}).get("campaign_window")):
         raise ai_consent.ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
     return admission
 
@@ -307,12 +316,11 @@ def read(owner, check_in_id, version=1):
         state = admission.state if admission is not None else "none"
         if state == allowance.RESERVED and row.review_status == "dispatching":
             payload["status"] = "processing"
-        window = (allowance.window_for(_now())
+        window = (allowance.window_for(owner, _now())
                   if provider.enabled() and row.review_failure != "authorization" else None)
         payload["allowance"] = {
             "state": state,
             "remaining": allowance.remaining(owner, window) if window else None,
-            "window_end": (window + timedelta(days=allowance.WINDOW_DAYS)).isoformat()
-            if window else None,
+            "window_end": window.ends_on.isoformat() if window else None,
         }
     return payload

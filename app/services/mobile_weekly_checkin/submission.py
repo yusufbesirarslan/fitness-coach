@@ -112,6 +112,8 @@ def submit(owner, idempotency_key, command, expected_week_start=None, *, review_
         checked_in_at=checked_in_at,
     )
     if ternary and review_intent is not None:
+        from app.services.weekly_review import allowance
+
         # The intent becomes visible atomically with the row and replay body.
         # The worker is the first consumer and reads in a separate transaction.
         entry.review_updated_at = checked_in_at
@@ -119,9 +121,15 @@ def submit(owner, idempotency_key, command, expected_week_start=None, *, review_
             entry.review_status = "unavailable"
             entry.review_failure = "authorization"
         else:
-            entry.review_status = "pending"
-            language = "tr" if owner.language == "tr" else "en"
-            entry.review_context = dict(review_intent, language=language)
+            window = allowance.window_for(owner_id, checked_in_at)
+            if window is None:
+                entry.review_status = "unavailable"
+                entry.review_failure = "allowance_unavailable"
+            else:
+                entry.review_status = "pending"
+                language = "tr" if owner.language == "tr" else "en"
+                entry.review_context = dict(
+                    review_intent, language=language, campaign_window=window.to_context())
 
     def versioned_response(checkin_id):
         return checkin_payload(checked_in_at, command, checkin_id=checkin_id)

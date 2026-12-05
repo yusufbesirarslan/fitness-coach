@@ -7,3 +7,4 @@ tests/fixtures/r6_nginx/** -text
 # Final authority binding S7: exact candidate disclosure bytes are hash-pinned
 # (founder c7271303104 F2); never newline-convert them.
 app/services/coach_capability_candidate_texts/** -text
+app/services/weekly_review/PD6_DISCLOSURE.*.txt -text
