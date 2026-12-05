@@ -393,16 +393,6 @@ def test_distinct_same_week_saves_and_workers_share_one_slot(pg_app, authorized)
 def test_finite_window_and_original_window_release(pg_app, authorized, monkeypatch):
     from app.services.mobile_weekly_checkin import submission
     sdk, _, _ = authorized
-    with pg_app.app_context():
-        owner = _owner().id
-        window = date(2026, 11, 25)
-        for index in range(5):
-            hold, failure = allowance.reserve(owner, date(2026, 11, 23) + timedelta(weeks=index), window)
-            assert failure is None
-            hold.state = allowance.CHARGED
-            db.session.flush()
-        assert allowance.reserve(owner, date(2026, 12, 28), window)[1] == "allowance_exhausted"
-        db.session.rollback()
     saved_time = datetime(2026, 12, 24, 20, 58)
     monkeypatch.setattr(submission, "server_checked_in_at", lambda: saved_time)
     monkeypatch.setattr(operations, "_now", lambda: saved_time)
@@ -416,7 +406,62 @@ def test_finite_window_and_original_window_release(pg_app, authorized, monkeypat
     balance = _get(pg_app, saved.json["check_in_id"], version="2").json["allowance"]
     assert balance == {"state": "restored", "remaining": 5, "window_end": "2027-01-24"}
     with pg_app.app_context():
-        assert WeeklyReviewAdmission.query.one().window_start == window
+        assert WeeklyReviewAdmission.query.one().window_start == date(2026, 11, 25)
+
+
+@pytest.mark.parametrize("campaign", ["public", "early_adopter"])
+def test_six_istanbul_weeks_allow_only_five_durable_admissions(
+        pg_app, authorized, monkeypatch, campaign):
+    from app.services.mobile_weekly_checkin import submission
+
+    sdk, fallback, _ = authorized
+    start = date(2026, 12, 6)  # Sunday, with the sixth Monday inside the window.
+    with pg_app.app_context():
+        owner = _owner().id
+    if campaign == "early_adopter":
+        monkeypatch.setattr(allowance, "APPROVED_CAMPAIGN", None)
+        monkeypatch.setattr(allowance, "APPROVED_BETA_CAMPAIGN",
+                            allowance.BetaCampaign(start, frozenset({owner})))
+    else:
+        monkeypatch.setattr(allowance, "APPROVED_CAMPAIGN", allowance.Campaign(start))
+    now = datetime(2026, 12, 6, 10)
+    monkeypatch.setattr(submission, "server_checked_in_at", lambda: now)
+    monkeypatch.setattr(operations, "_now", lambda: now)
+
+    sdk.side_effect = ai.ModelRefusal("synthetic refusal")
+    restored = _post(pg_app, "pd6-ceiling-restored")
+    _drain(pg_app)
+    assert _get(pg_app, restored.json["check_in_id"], version="2").json["allowance"] == {
+        "state": "restored", "remaining": 5, "window_end": "2027-01-05"}
+    sdk.side_effect = None
+
+    for day in (7, 14, 21):
+        now = datetime(2026, 12, day, 10)
+        assert _post(pg_app, f"pd6-ceiling-{day}").status_code == 201
+        _drain(pg_app)
+
+    def concurrent_saves_and_workers(prefix):
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            responses = list(pool.map(lambda index: _post(pg_app, f"{prefix}-{index}"), range(3)))
+            assert all(response.status_code == 201 for response in responses)
+            list(pool.map(lambda _: _drain(pg_app), range(3)))
+        ids = [response.json["check_in_id"] for response in responses]
+        with pg_app.app_context():
+            rows = [db.session.get(WeeklyCheckIn, check_in_id) for check_in_id in ids]
+            return {row.review_failure for row in rows}
+
+    now = datetime(2026, 12, 28, 10)
+    assert concurrent_saves_and_workers("pd6-ceiling-fifth") == {None, "weekly_slot_used"}
+    now = datetime(2027, 1, 4, 10)
+    assert concurrent_saves_and_workers("pd6-ceiling-sixth") == {"allowance_exhausted"}
+    with pg_app.app_context():
+        rows = WeeklyReviewAdmission.query.order_by(WeeklyReviewAdmission.week_start).all()
+        assert [row.state for row in rows] == [allowance.RESTORED] + [allowance.CHARGED] * 4
+        assert all(row.physical_attempt for row in rows)
+        assert allowance.remaining(owner, allowance.window_for(owner, now)) == 1
+        assert AiUsageReservation.query.count() == 0
+    assert sdk.call_count == 5
+    fallback.assert_not_called()
 
 
 def test_late_sunday_never_admitted_on_monday(pg_app, authorized, monkeypatch):
@@ -472,11 +517,69 @@ def test_beta_cutover_expires_queue_and_keeps_the_shared_week(pg_app, authorized
         assert db.session.get(WeeklyCheckIn, queued_id).review_failure == "allowance_unavailable"
         assert db.session.get(WeeklyCheckIn, public_id).review_failure == "weekly_slot_used"
         admission = WeeklyReviewAdmission.query.one()
-        assert admission.window_start == date(2026, 11, 25)
+        assert admission.window_start == date(2026, 11, 25) - allowance.BETA_LEDGER_OFFSET
         assert admission.state == allowance.CHARGED
     assert _get(pg_app, public_id, version="2").json["allowance"] == {
         "state": "none", "remaining": 5, "window_end": "2026-12-27"}
     sdk.assert_called_once()
+    fallback.assert_not_called()
+
+
+def test_same_date_cutover_preserves_independent_balances_and_beta_settlement(
+        pg_app, authorized, monkeypatch):
+    from app.services.mobile_weekly_checkin import submission
+
+    sdk, fallback, _ = authorized
+    with pg_app.app_context():
+        owner = _owner().id
+    anchor = date(2026, 11, 25)
+    monkeypatch.setattr(allowance, "APPROVED_CAMPAIGN", None)
+    monkeypatch.setattr(allowance, "APPROVED_BETA_CAMPAIGN",
+                        allowance.BetaCampaign(anchor, frozenset({owner})))
+    now = datetime(2026, 11, 25, 10)
+    monkeypatch.setattr(submission, "server_checked_in_at", lambda: now)
+    monkeypatch.setattr(operations, "_now", lambda: now)
+    beta = allowance.window_for(owner, now)
+
+    sdk.side_effect = TimeoutError("synthetic timeout")
+    admitted_id = _post(pg_app, "pd6-same-anchor-admitted").json["check_in_id"]
+    _drain(pg_app)
+    queued_id = _post(pg_app, "pd6-same-anchor-queued").json["check_in_id"]
+    assert _get(pg_app, admitted_id, version="2").json["allowance"] == {
+        "state": "reserved", "remaining": 4, "window_end": "2026-12-25"}
+
+    # Bind the actual public launch after beta activity on the same date.
+    monkeypatch.setattr(allowance, "APPROVED_CAMPAIGN", allowance.Campaign(anchor))
+    assert _get(pg_app, admitted_id, version="2").json["allowance"] == {
+        "state": "reserved", "remaining": 5, "window_end": "2026-12-25"}
+    now += operations.CLAIM_WINDOW
+    public_id = _post(pg_app, "pd6-same-anchor-public").json["check_in_id"]
+    _drain(pg_app)
+
+    with pg_app.app_context():
+        beta_admission = WeeklyReviewAdmission.query.one()
+        assert beta_admission.window_start == beta.ledger_window_start
+        assert beta_admission.state == allowance.RESTORED and beta_admission.physical_attempt
+        assert db.session.get(WeeklyCheckIn, queued_id).review_failure == "allowance_unavailable"
+        assert db.session.get(WeeklyCheckIn, public_id).review_failure == "weekly_slot_used"
+    assert _get(pg_app, admitted_id).json == {
+        "contract_version": 1, "check_in_id": admitted_id,
+        "status": "unavailable", "evaluation": None}
+    assert _get(pg_app, admitted_id, version="2").json["allowance"] == {
+        "state": "restored", "remaining": 5, "window_end": "2026-12-25"}
+    sdk.assert_called_once()
+
+    sdk.side_effect = None
+    now += timedelta(weeks=1)
+    next_id = _post(pg_app, "pd6-same-anchor-public-next").json["check_in_id"]
+    _drain(pg_app)
+    assert _get(pg_app, next_id, version="2").json["allowance"] == {
+        "state": "charged", "remaining": 4, "window_end": "2026-12-25"}
+    with pg_app.app_context():
+        assert allowance.remaining(owner, beta) == 5
+        public_admission = WeeklyReviewAdmission.query.filter_by(window_start=anchor).one()
+        assert public_admission.state == allowance.CHARGED
+    assert sdk.call_count == 2
     fallback.assert_not_called()
 
 

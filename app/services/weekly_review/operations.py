@@ -122,7 +122,7 @@ def _begin_dispatch(owner, check_in_id, claimed_at, authority):
         _terminalize(row, "allowance_unavailable")
         db.session.commit()
         return False
-    admission, failure = allowance.reserve(owner, week, window.starts_on)
+    admission, failure = allowance.reserve(owner, week, window)
     if admission is None:
         _terminalize(row, failure)
         db.session.commit()
@@ -149,7 +149,7 @@ def _physical_row(owner, *, lock):
     if admission is None or admission.state != allowance.RESERVED or admission.physical_attempt:
         raise ai_consent.ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
     window = allowance.window_for(owner, _now())
-    if (window is None or window.starts_on != admission.window_start
+    if (window is None or window.ledger_window_start != admission.window_start
             or window.to_context() != (row.review_context or {}).get("campaign_window")):
         raise ai_consent.ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
     return admission
@@ -320,7 +320,7 @@ def read(owner, check_in_id, version=1):
                   if provider.enabled() and row.review_failure != "authorization" else None)
         payload["allowance"] = {
             "state": state,
-            "remaining": allowance.remaining(owner, window.starts_on) if window else None,
+            "remaining": allowance.remaining(owner, window) if window else None,
             "window_end": window.ends_on.isoformat() if window else None,
         }
     return payload

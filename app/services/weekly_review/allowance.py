@@ -6,12 +6,14 @@ from sqlalchemy import func, select
 
 from app.extensions import db
 from app.models import WeeklyReviewAdmission
+from app.services.mobile_weekly_checkin.contract import week_start
 from app.timeutil import app_date_of
 
 FAMILY = "weekly_checkin_evaluation"
 LIMIT = 5
 WINDOW_DAYS = 30
 PUBLIC_WINDOWS = 3
+BETA_LEDGER_OFFSET = timedelta(weeks=6)
 RESERVED = "reserved"
 CHARGED = "charged"
 RESTORED = "restored"
@@ -40,6 +42,15 @@ class CampaignWindow:
 
     def to_context(self):
         return {"campaign": self.campaign, "window_start": self.starts_on.isoformat()}
+
+    @property
+    def ledger_window_start(self):
+        # Public rows already store the actual start. For beta, store a date
+        # six weeks earlier. For a shared stored date, beta and public then
+        # have disjoint admission weeks even when a window spans six weeks.
+        if self.campaign == "early_adopter":
+            return self.starts_on - BETA_LEDGER_OFFSET
+        return self.starts_on
 
 
 # The approved cap does not establish a production grant or its dates.
@@ -72,10 +83,19 @@ def window_for(owner, now):
     return CampaignWindow("early_adopter", beta.starts_on, end)
 
 
+def _window_admissions(owner, window):
+    # Count the original 30-day window even if beta was later cut short.
+    return (select(func.count()).select_from(WeeklyReviewAdmission)
+            .filter_by(user_id=owner, window_start=window.ledger_window_start)
+            .where(WeeklyReviewAdmission.week_start >= week_start(window.starts_on),
+                   WeeklyReviewAdmission.week_start < window.starts_on + timedelta(days=WINDOW_DAYS)))
+
+
 def remaining(owner, window):
-    used = db.session.execute(select(func.count()).select_from(WeeklyReviewAdmission)
-        .filter_by(user_id=owner, window_start=window)
-        .where(WeeklyReviewAdmission.state.in_((RESERVED, CHARGED)))).scalar_one()
+    """Return the refundable credit balance in the existing v2 response."""
+    query = _window_admissions(owner, window).where(
+        WeeklyReviewAdmission.state.in_((RESERVED, CHARGED)))
+    used = db.session.execute(query).scalar_one()
     return max(0, LIMIT - used)
 
 
@@ -85,10 +105,10 @@ def reserve(owner, week, window):
         return None, "weekly_slot_used"
     if window is None:
         return None, "allowance_unavailable"
-    if remaining(owner, window) == 0:
+    if db.session.execute(_window_admissions(owner, window)).scalar_one() >= LIMIT:
         return None, "allowance_exhausted"
     admission = WeeklyReviewAdmission(
-        user_id=owner, week_start=week, window_start=window, state=RESERVED)
+        user_id=owner, week_start=week, window_start=window.ledger_window_start, state=RESERVED)
     db.session.add(admission)
     return admission, None
 
