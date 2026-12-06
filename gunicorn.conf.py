@@ -19,6 +19,11 @@ graceful_timeout = 30
 # raw request URI before application-level redaction.
 accesslog = None
 errorlog = "-"
+# Gunicorn 25.1+ opens a management socket at $HOME/.gunicorn/gunicorn.ctl by
+# default. Nothing here uses gunicornc, and the socket would be an extra
+# runtime control surface and unexpected files under /home in the web
+# container. R1 post-deploy check, run 47543574966, failed on exactly that drift.
+control_socket_disable = True
 
 
 def post_worker_init(worker):
