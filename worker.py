@@ -241,12 +241,13 @@ def _start_heartbeat():
         while not stop.is_set():
             last_proxy_sample = _heartbeat_tick(last_proxy_sample,
                                                 time.monotonic())
+            # Observe existing backlog before this iteration adds scheduled work.
+            _monitoring_tick(sampler, time.monotonic())
             last_retention = _retention_tick(last_retention, time.monotonic())
             last_erasure = _health_erasure_tick(last_erasure, time.monotonic())
             last_review = _weekly_review_tick(last_review, time.monotonic())
             last_analytics = _product_analytics_tick(last_analytics, time.monotonic())
             last_maintenance = _daily_maintenance_tick(last_maintenance, time.monotonic())
-            _monitoring_tick(sampler, time.monotonic())
             # The M1 sample must keep its 60 s cadence even if the heartbeat
             # TTL is raised: wake at least once per sampling interval.
             stop.wait(max(min(WORKER_HEARTBEAT_TTL // 2, SAMPLE_INTERVAL_SECONDS, WEEKLY_REVIEW_INTERVAL_SECONDS), 5))
