@@ -82,6 +82,23 @@ def _isolate_source_launch_policy():
         yield
 
 
+@pytest.fixture(autouse=True)
+def _isolate_year_end_coach_capabilities():
+    # Release A opens the Coach capability registries in source. Suites written
+    # against the closed baseline keep it; activation tests opt in below.
+    from tests import year_end_activation_support as activation
+    with pytest.MonkeyPatch.context() as isolated:
+        activation.apply(isolated, activation.CLOSED)
+        yield
+
+
+@pytest.fixture
+def year_end_coach_capabilities(monkeypatch):
+    from tests import year_end_activation_support as activation
+    activation.apply(monkeypatch, activation.SOURCE)
+    return activation.SOURCE
+
+
 @pytest.fixture
 def approved_launch_policy(app, monkeypatch):
     from app.services.ai_allowances import launch_policy

@@ -61,8 +61,12 @@ SPECS = MappingProxyType({
 
 CAPABILITY_PURPOSES = frozenset(spec.purpose for spec in SPECS.values())
 
-# capability -> frozenset of exact approved disclosure versions. EMPTY.
-APPROVED_VERSIONS = MappingProxyType({})
+# capability -> frozenset of exact approved disclosure versions (year-end
+# activation A; confirm-all, DIRECT_APPLY_VERSIONS stays empty).
+APPROVED_VERSIONS = MappingProxyType({
+    TRAINING_PLAN_WRITE: frozenset({"d1-closure03-coach-training-plan-candidate-r3"}),
+    NUTRITION_PLAN_ACCESS: frozenset({"d1-closure03-coach-nutrition-plan-candidate-r2"}),
+})
 
 # Approved capability versions whose disclosure says explicit low-impact
 # reversible Training edits may be saved immediately (F3). EMPTY: every Coach

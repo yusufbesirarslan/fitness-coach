@@ -9,13 +9,13 @@ from typing import Optional
 from app.services import ai_consent
 from .document import EditError
 
-NUTRITION_EDITS_ENABLED = False
+NUTRITION_EDITS_ENABLED = True
 # Coach CONVERSATION versions that may be combined with a separately granted
 # Coach Nutrition Plan capability (#533). Listing a version here never makes
 # its grant cover Nutrition by itself: every edit ALSO needs the owner's own
 # ``coach.nutrition_plan_access`` capability authority (``coach_capabilities``)
-# and the separate ``nutrition.plan`` grant. Empty in this source.
-APPROVED_COACH_EDIT_DISCLOSURES = frozenset()
+# and the separate ``nutrition.plan`` grant. Year-end activation A.
+APPROVED_COACH_EDIT_DISCLOSURES = frozenset({"d1-closure02-coach-candidate-r2"})
 
 
 @dataclass(frozen=True)

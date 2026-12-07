@@ -102,6 +102,24 @@ POLICIES = MappingProxyType({
                ("tr", "fd2f0d2eb34a3d328aa4a12091b9e7b2f917a9d74657ab3ee28bcf9100e5a74f")),
         external_scopes=("public_https_menu_source",),
     ),
+    # Coach capability purposes (B-1 Training r3 confirm-all, B-2 Nutrition r2),
+    # year-end activation A. Never in BINDINGS: a capability opens no dispatch.
+    "d1-closure03-coach-training-plan-candidate-r3": Disclosure(
+        version="d1-closure03-coach-training-plan-candidate-r3",
+        purpose="coach.training_plan_edit",
+        categories=("training_plan_content", "tool_results"),
+        recipients=(("bedrock", "eu.anthropic.claude-sonnet-5-5"), ("bedrock", "eu.anthropic.claude-haiku-5-5")),
+        texts=(("en", "f261be13d69e676dee74904f06c2b9edae458613e777bebe7a4cdd7f094c2f06"),
+               ("tr", "b3d478a9391d84bda43173bf1ea61e98f4f5b6d7622059b4b71daf5b7d82fe90")),
+    ),
+    "d1-closure03-coach-nutrition-plan-candidate-r2": Disclosure(
+        version="d1-closure03-coach-nutrition-plan-candidate-r2",
+        purpose="coach.nutrition_plan_access",
+        categories=("nutrition_plan_content", "food_descriptions", "nutrition_targets", "food_preferences", "tool_results"),
+        recipients=(("bedrock", "eu.anthropic.claude-sonnet-5-5"), ("bedrock", "eu.anthropic.claude-haiku-5-5")),
+        texts=(("en", "87b73a705d367b53bfd41619b95fd49397a1a3fe6bf7824d4c6ced9e0b2cd9a8"),
+               ("tr", "cc876cce0a7bc15c610babf2a86fbe30d34b010456263f02462d6b0984caee19")),
+    ),
     # PD6 Weekly AI evaluation, year-end activation A (founder-approved text).
     "d1-pd6-weekly-checkin-review-v1": Disclosure(
         version="d1-pd6-weekly-checkin-review-v1",
