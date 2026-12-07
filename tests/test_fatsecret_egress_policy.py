@@ -394,7 +394,11 @@ def native(make_user, monkeypatch):
 
 
 @pytest.mark.parametrize("query, rule", [(q, r) for q, r in BLOCK if 2 <= len(q.strip()) <= 100
-                                         and q.strip() == q])
+                                         and q.strip() == q] + [
+    pytest.param("\tkuzu tandır", "control", id="untrimmed-leading-tab"),
+    pytest.param("tavuk göğsü\n", "control", id="untrimmed-trailing-newline"),
+    pytest.param(" " * 100 + "kuzu tandır", "length", id="untrimmed-over-limit"),
+])
 def test_route_withholds_with_the_existing_empty_envelope(
         raw_client, native, transport, slots, query, rule, caplog):
     caplog.set_level(logging.DEBUG)
@@ -414,9 +418,10 @@ def test_route_withholds_with_the_existing_empty_envelope(
             assert fragment not in caplog.text.lower(), fragment
 
 
-def test_route_allowed_query_keeps_the_existing_contract(raw_client, native, transport, slots):
-    # An unrecognised query keeps the Option A free-text path byte-for-byte.
-    response = raw_client.get(PREFIX + "/foods/search", query_string={"q": "kuzu tandır"},
+@pytest.mark.parametrize("query", ["kuzu tandır", "  kuzu tandır  "])
+def test_route_allowed_query_keeps_the_existing_contract(raw_client, native, transport, slots, query):
+    # An unrecognised query keeps the existing trimmed Option A free-text path.
+    response = raw_client.get(PREFIX + "/foods/search", query_string={"q": query},
                               headers=native[1]())
     assert response.status_code == 200
     assert response.get_json()["foods"] == [{"provider": "fatsecret", "food_id": "35755",
