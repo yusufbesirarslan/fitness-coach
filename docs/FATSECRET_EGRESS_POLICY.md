@@ -22,11 +22,14 @@ Everything else returns `None`: bool, zero, negatives, leading zeros, signs, whi
 | bound `length` | more than 100 code points (`len`), checked first |
 | R0 `control` | any `Cc` control character, or the query is not a `str` |
 | R1 `no_letter` | no Unicode letter |
-| R2 `email_or_handle` | an `@` (fullwidth forms included) |
+| R2 `email_or_handle` | an `@` (fullwidth forms included); or, after R3, a letter `.`/`_` letter with no space (`ahmet.yilmaz`, `ayse_fit`), so a handle is withheld before its `@` is typed (FD-3) |
 | R3 `url` | a scheme, `www.` or a domain with a listed TLD |
 | R4 `long_number` | 7 or more digits in one span joined by separators (Unicode digits count) |
 | R5 `contact_keyword` | a term from the closed EN/TR contact list |
 | R6 `first_person_health` | a first-person or close-family marker **and** a term from the closed health lexicon (it includes the Turkish `diyabet` and its inflections, such as `diyabetim`, `diyabetli` and `diyabetik`) |
+| R7 `health_term` | a term from the same lexicon on its own (FD-3). Only for this check, the product-label qualifiers `diyabetik`, `diabetic`, `diyabete uygun`, `diyabet dostu`, `diyabet tatlısı`, `diabetes friendly`, `allergy friendly`, `allergen free` and `alerji dostu` are removed first, so `diyabetik çikolata` still searches; any other lexicon term in the same query still withholds it |
+
+FD-3 (`AXISAI-YEAR-END-PRIVACY-FOUNDER-DECISIONS-02`, WS-C `04_IMPLEMENTATION_CORRECTIONS.md` §A) also narrowed two lexicon stems so brands are not caught on their own: `pill\w*` → `pills?` (Pillsbury), `tani\w*` → `tani(?:[slmny]\w*)?` (Tanita). Cost: a free-text query such as `diabetes`, `şeker hastası`, `pregnancy tea` or `gluten allergy bread` now gets the existing empty answer, and the user logs manually or picks a vocabulary concept.
 
 ## Where it is enforced (before any token, slot, request, retry or fallback)
 
@@ -105,10 +108,13 @@ No migration, flag, config or mobile change.
 Deterministic screening reduces accidental disclosure. It is **not** anonymisation. The following still pass:
 
 - names (they collide with brands);
-- health terms with no first-person marker, and third-person narratives;
+- health words outside the closed lexicon (drug names such as `metformin`), and narratives without one;
+- the listed product-label qualifiers (`diyabetik çikolata`);
 - spelled-out numbers;
-- text typed before a trigger character (`ahmet.yilmaz` before `@`);
+- a name typed before its separator (`ahmet` before `.yilmaz`);
 - identifying context outside the closed rules.
+
+FatSecret receives these from AxisAI's server identity with no user identifier (WS-C `02_CONTROLLER_DETERMINATIONS.md` §2). That is the non-personal basis; the screening itself is not proof of anonymity.
 
 `fitx_mcp/server.py` is the standalone MCP server. It makes its own `requests.get` FatSecret calls outside `_fs_get`. It stays outside this policy because it is excluded from the deployed runtime:
 
@@ -130,4 +136,4 @@ Other residuals:
 - `food_search` (legacy `/api/food/search`) cache-hit DEBUG log now carries only `food_search event=cache_hit id_state=canonical|non_canonical|none`: no query text and no provider ID (approved narrow cleanup, #547 c7267123752 F3; final authority binding S1). No other log site was changed or audited by that cleanup.
 - The nginx error log (R1) and unrouted spellings (R2) are described in `deploy/nginx/README.md`.
 
-Tests: `tests/test_final_delta_fatsecret_residuals.py` (the two residuals), `tests/test_fatsecret_egress_policy.py` (the assessment matrix of 37 withheld, 72 allowed and 22 IDs, plus egress with a fake transport). nginx: `tests/test_priv_log_01_nginx_access_log.py` and `tests/test_priv_log_01_nginx_integration.py`; see also `deploy/nginx/README.md` R2.
+Tests: `tests/test_final_delta_fatsecret_residuals.py` (the two residuals), `tests/test_fatsecret_egress_policy.py` (the assessment matrix of 37 withheld plus 14 FD-3 withheld, 71 allowed and 22 IDs, plus egress with a fake transport). nginx: `tests/test_priv_log_01_nginx_access_log.py` and `tests/test_priv_log_01_nginx_integration.py`; see also `deploy/nginx/README.md` R2.
