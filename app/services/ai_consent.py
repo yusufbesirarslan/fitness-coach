@@ -102,6 +102,15 @@ POLICIES = MappingProxyType({
                ("tr", "fd2f0d2eb34a3d328aa4a12091b9e7b2f917a9d74657ab3ee28bcf9100e5a74f")),
         external_scopes=("public_https_menu_source",),
     ),
+    # PD6 Weekly AI evaluation, year-end activation A (founder-approved text).
+    "d1-pd6-weekly-checkin-review-v1": Disclosure(
+        version="d1-pd6-weekly-checkin-review-v1",
+        purpose="coach.weekly_checkin_review",
+        categories=("body_metrics", "recovery_ratings", "fitness_checkin"),
+        recipients=(("bedrock", "eu.anthropic.claude-sonnet-5-5"),),
+        texts=(("en", "23cb5e93b083a318d689471a4f5683e8afb2b3c8fa0f6cdf0b17a68dc19220eb"),
+               ("tr", "dcf4e26e1adeb02c29e426f0d3f977b1966caf3f3b47445d8d98698b27c4c1de")),
+    ),
 })
 # Purpose projections only: a binding is not a user grant.
 # New category tuples remain inert until exact source disclosures are approved.
@@ -115,6 +124,8 @@ BINDINGS = MappingProxyType({
     "menu_extract": ("qr_menu.analysis", ("menu_content", "food_descriptions")),
     "training_plan": ("training.plan", ("fitness_preferences", "body_metrics", "health_constraints")),
     "nutrition_plan": ("nutrition.plan", ("nutrition_targets", "food_preferences", "personal_free_text")),
+    "coach_weekly_review": ("coach.weekly_checkin_review",
+                            ("body_metrics", "recovery_ratings", "fitness_checkin")),
 })
 
 

@@ -130,16 +130,25 @@ def test_activation_is_not_authorized_and_every_effective_registry_is_closed():
         assert not caps.source_open(capability)
 
 
+# Year-end activation A installs these beside the core five (founder D1/D3).
+YEAR_END_ACTIVATED = {
+    "d1-pd6-weekly-checkin-review-v1": "coach.weekly_checkin_review",
+}
+
+
 def test_the_five_core_d1_contracts_are_byte_identical():
+    expected = {**CORE_FIVE, **YEAR_END_ACTIVATED}
     assert dict(ai_consent_disclosures.LAUNCH_VERSIONS) == {
-        purpose: version for version, purpose in CORE_FIVE.items()}
-    assert set(ai_consent.POLICIES) == set(CORE_FIVE)
+        purpose: version for version, purpose in expected.items()}
+    assert set(ai_consent.POLICIES) == set(expected)
     for (version, locale), digest in CORE_TEXT_SHA.items():
         text = ai_consent_disclosures.PUBLISHED_TEXTS[(version, locale)]
         assert sha256(text.encode("utf-8")).hexdigest() == digest
         assert dict(ai_consent.POLICIES[version].texts)[locale] == digest
     bound = {purpose for purpose, _ in ai_consent.BINDINGS.values()}
-    assert bound == set(CORE_FIVE.values())          # no capability purpose is ever bound
+    # No capability purpose is ever bound; PD6 is a dispatch purpose.
+    assert bound == set(CORE_FIVE.values()) | {"coach.weekly_checkin_review"}
+    assert not bound & caps.CAPABILITY_PURPOSES
 
 
 def test_a_candidate_version_cannot_be_granted_or_captured():

@@ -299,8 +299,9 @@ def _bucket(now, window):
     return int(now // _WINDOW_SECONDS[window])
 
 
-# PD6 source pin waits for independent production spend approval.
-WEEKLY_REVIEW_DAILY_ATTEMPT_LIMIT = None
+# PD6 global ceiling: 200 physical attempts per UTC day (founder-approved
+# PD6 scope, review packet 2026-12-03); every lower guard still applies.
+WEEKLY_REVIEW_DAILY_ATTEMPT_LIMIT = 200
 
 
 def _planned_keys(cls, subject, now, feature=None):

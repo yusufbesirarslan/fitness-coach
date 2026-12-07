@@ -12,11 +12,12 @@ def test_source_candidate_registers_exactly_the_five_approved_disclosures():
     assert set(consent.POLICIES) == {
         "d1-closure01-training-candidate", "d1-closure02-coach-candidate-r2",
         "d1-closure02-nutrition-plan-candidate", "d1-closure02-pump-check-candidate",
-        "d1-closure02-qr-menu-candidate"}
+        "d1-closure02-qr-menu-candidate", "d1-pd6-weekly-checkin-review-v1"}
     assert {p.purpose for p in consent.POLICIES.values()} == {
         "training.plan", "coach.conversation", "nutrition.plan", "pump_check.analysis",
-        "qr_menu.analysis"}
-    assert set(consent.BINDINGS) == {'coach', 'training_plan', 'nutrition_plan', 'vision', 'menu_extract'}
+        "qr_menu.analysis", "coach.weekly_checkin_review"}
+    assert set(consent.BINDINGS) == {'coach', 'training_plan', 'nutrition_plan', 'vision', 'menu_extract',
+                                     'coach_weekly_review'}
 
 
 @pytest.mark.parametrize('record', [None, True, {}, {'version': []},

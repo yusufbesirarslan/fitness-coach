@@ -369,6 +369,62 @@ PUBLISHED_TEXTS = MappingProxyType({
         'diğer yapay zekâ özelliklerini veya onların kullanamadığı verileri kullanma izni '
         'vermez.\n'
     ),
+    # PD6 Weekly AI evaluation (founder-approved text; year-end activation A).
+    ('d1-pd6-weekly-checkin-review-v1', 'en'): (
+        'If you allow Weekly AI evaluation and your Health information permission is active, '
+        'AxisAI can automatically evaluate a new weekly check-in after you save it. To '
+        'summarize what you recorded, show relevant changes and suggest actions for next '
+        'week, AxisAI sends the check-in date, language, weight, training intensity, '
+        'fatigue, sleep quality, nutrition adherence and progressive overload to Amazon Web '
+        'Services (AWS) for processing by its Amazon Bedrock AI service. The request '
+        'includes recorded comparisons where available, such as changes from your previous '
+        'check-in and your weight change. These data can include health information.\n'
+        '\n'
+        'Amazon Bedrock uses Anthropic’s Claude Sonnet 5.5 model for this evaluation. '
+        'Processing can take place in AWS Regions in Germany, Sweden, Italy, Spain, Ireland '
+        'and France. AWS processes the request for AxisAI. AxisAI applies your separate '
+        'explicit consent to this purpose under KVKK Article 5(1) and, for health data, '
+        'Article 6(3)(a). The Privacy Policy explains the transfer safeguards and your '
+        'rights at https://www.axisaiapp.com/privacy.\n'
+        '\n'
+        'You can decline and still save weekly check-ins. You can withdraw this permission '
+        'at any time in Settings → AI sharing permissions → Weekly AI evaluation. Withdrawal '
+        'stops new evaluations and prevents pending evaluations from being published. '
+        'Requests already sent to AWS cannot be recalled. Completed evaluations stay visible '
+        'in your check-in history while your Health information permission is active and the '
+        'associated check-in is retained. If you withdraw your Health information permission '
+        'or delete your account, completed evaluations are removed with the associated '
+        'health records under the deletion rules in the Privacy Policy.\n'
+    ),
+    ('d1-pd6-weekly-checkin-review-v1', 'tr'): (
+        'Haftalık yapay zekâ değerlendirmesine izin verirseniz ve Sağlık bilgisi izniniz '
+        'geçerliyse AxisAI, yeni haftalık check-in’inizi kaydettiğinizde bu kaydı otomatik '
+        'olarak değerlendirebilir. Kaydettiğiniz bilgileri özetlemek, ilgili değişiklikleri '
+        'göstermek ve gelecek hafta için öneriler sunmak amacıyla AxisAI, kayıt tarihini, '
+        'dil bilgisini, kilonuzu, antrenman yoğunluğunuzu, yorgunluk düzeyinizi, uyku '
+        'kalitenizi, beslenme planınıza uyumunuzu ve kademeli yüklenme durumunuzu Amazon Web '
+        'Services’e (AWS) gönderir. AWS bu verileri Amazon Bedrock yapay zekâ hizmetiyle '
+        'işler. Varsa önceki kaydınıza göre değişiklikler ve kilo değişiminiz gibi kayıtlı '
+        'karşılaştırmalar da isteğe eklenir. Bu veriler sağlık bilgisi içerebilir.\n'
+        '\n'
+        'Amazon Bedrock bu değerlendirme için Anthropic’in Claude Sonnet 5.5 modelini '
+        'kullanır. İşleme Almanya, İsveç, İtalya, İspanya, İrlanda ve Fransa’daki AWS '
+        'bölgelerinde gerçekleşebilir. AWS isteği AxisAI adına işler. AxisAI, bu amaçla '
+        'verdiğiniz ayrı açık rızaya KVKK’nın 5. maddesinin birinci fıkrası ve sağlık '
+        'verileri için 6. maddesinin üçüncü fıkrasının (a) bendi uyarınca dayanır. Yurt '
+        'dışına aktarım güvenceleri ve haklarınız için https://www.axisaiapp.com/tr/privacy '
+        'adresindeki Gizlilik Politikası’nı inceleyebilirsiniz.\n'
+        '\n'
+        'İzin vermeseniz de haftalık check-in’lerinizi kaydedebilirsiniz. Bu izni '
+        'dilediğiniz zaman Ayarlar → Yapay zekâ paylaşım izinleri → Haftalık yapay zekâ '
+        'değerlendirmesi bölümünden geri çekebilirsiniz. İzninizi geri çektiğinizde yeni '
+        'değerlendirmeler durur ve bekleyen değerlendirmeler yayımlanmaz. AWS’ye daha önce '
+        'gönderilmiş istekler geri alınamaz. Tamamlanmış değerlendirmeler, Sağlık bilgisi '
+        'izniniz geçerli olduğu ve ilgili kayıt saklandığı sürece haftalık check-in '
+        'geçmişinizde görünür. Sağlık bilgisi izninizi geri çekerseniz veya hesabınızı '
+        'silerseniz tamamlanmış değerlendirmeler, Gizlilik Politikası’ndaki silme kuralları '
+        'uyarınca ilgili sağlık kayıtlarıyla birlikte silinir.\n'
+    ),
 })
 # Exact active versions, selected only by reviewed source after approval.
 # Historical contracts may remain in POLICIES but cannot open new launch work.
@@ -378,6 +434,7 @@ LAUNCH_VERSIONS = MappingProxyType({
     "nutrition.plan": "d1-closure02-nutrition-plan-candidate",
     "pump_check.analysis": "d1-closure02-pump-check-candidate",
     "qr_menu.analysis": "d1-closure02-qr-menu-candidate",
+    "coach.weekly_checkin_review": "d1-pd6-weekly-checkin-review-v1",
 })
 LOCALES = frozenset({"en", "tr"})
 

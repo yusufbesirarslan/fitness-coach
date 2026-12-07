@@ -53,8 +53,10 @@ class CampaignWindow:
         return self.starts_on
 
 
-# The approved cap does not establish a production grant or its dates.
-APPROVED_CAMPAIGN = None
+# First-public campaign, founder decision D3 (2026-12-07): starts on the
+# Europe/Istanbul date 2026-12-09, PUBLIC_WINDOWS x WINDOW_DAYS. If activation
+# misses this date, re-pin to the actual approved start (same duration).
+APPROVED_CAMPAIGN = Campaign(starts_on=date(2026, 12, 9))
 APPROVED_BETA_CAMPAIGN = None
 
 
