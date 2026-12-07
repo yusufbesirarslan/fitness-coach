@@ -66,17 +66,17 @@ ALLOW = [
     "Papa John's", "Annie's mac", "Chef Boyardee", "1000 island dressing", "V8 juice",
     "3 Musketeers", "Act II popcorn", "Mountain Dew Code Red", "Mr. Kipling", "mi goreng",
 ]
-# Documented residual: passes by design or limitation (RESIDUAL_RISK_AND_LEGAL_HANDOFF.md).
+# Documented FD-3 free-text disclosure limits.
 RESIDUAL = ["Ahmet Yılmaz", "ayse yilmaz kadikoy", "beş üç iki bir iki üç",
-            "metformin", "I hate my boss"]
+            "metformin", "I hate my boss", "ali_veli", "a. yilmaz", "call 1234"]
 # WS-C FD-3 (year-end): a closed-lexicon health term alone now withholds, and a
 # letter-dot-letter handle is withheld before any "@". Accepted cost: these food
 # or brand queries return the existing empty result (manual logging stays).
 HEALTH_TERM = ["diyabetik bisküvi", "diabetic friendly chocolate", "allergy friendly cookies",
                "pregnancy tea", "Tanita", "medicine ball", "diabetes", "şeker hastası",
                "chemo diet", "her doctor said rice"]
-DOTTED_HANDLE = ["ahmet.yilmaz", "ayse.k", "Dr.Oetker"]
-FD3_NEGATIVES = ["tavuk göğsü", "ali nazik", "2.5 yağlı süt", "Dr. Pepper", "1.5 lt ayran"]
+DOTTED_HANDLE = ["ahmet.yilmaz", "ayse.k", "a.yilmaz", "Dr.Oetker"]
+FD3_NEGATIVES = ["tavuk göğsü", "ali nazik", "2.5 yağlı süt", "Dr. Pepper", "Dr. Oetker", "1.5 lt ayran"]
 IDS = [
     ("35755", "35755"), (35755, "35755"), ("1", "1"),
     ("9223372036854775807", "9223372036854775807"), ("9223372036854775808", None),
@@ -807,7 +807,7 @@ def test_requests_serializes_valid_params_byte_identically():
     assert prepared.url.endswith("?food_id=abc")
 
 
-# --- T3: Turkish diabetes term, inside the first-person + health conjunction only -------------
+# --- T3: Turkish diabetes terms with and without first-person markers -------------
 
 @pytest.mark.parametrize("query", [
     "diyabetim var ben ne yiyeyim", "benim diyabetim var", "DİYABETİM VAR BENİM",
