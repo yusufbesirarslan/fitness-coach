@@ -498,7 +498,7 @@ def native(make_user, monkeypatch):
 def test_route_withholds_with_the_existing_empty_envelope(
         raw_client, native, transport, slots, query, rule, caplog):
     caplog.set_level(logging.DEBUG)
-    response = raw_client.get(PREFIX + "/foods/search", query_string={"q": query},
+    response = raw_client.post(PREFIX + "/foods/search", json={"q": query},
                               headers=native[1]())
     assert response.status_code == 200
     assert response.get_json() == {"foods": []}
@@ -520,7 +520,7 @@ def test_route_unrecognised_query_answers_locally(raw_client, native, transport,
     # FD-3 vocabulary-only egress: an unrecognised query is answered locally
     # (empty foods, "did you mean" suggestions) and never reaches the provider.
     caplog.set_level(logging.DEBUG)
-    response = raw_client.get(PREFIX + "/foods/search", query_string={"q": query},
+    response = raw_client.post(PREFIX + "/foods/search", json={"q": query},
                               headers=native[1]())
     assert response.status_code == 200
     assert response.get_json()["foods"] == []
@@ -535,7 +535,7 @@ def test_route_unrecognised_query_answers_locally(raw_client, native, transport,
 def test_route_recognised_turkish_query_sends_the_approved_term(raw_client, native, transport,
                                                                  slots):
     # PD8: a recognised whole query sends the AxisAI-authored English term only.
-    response = raw_client.get(PREFIX + "/foods/search", query_string={"q": "tavuk göğsü"},
+    response = raw_client.post(PREFIX + "/foods/search", json={"q": "tavuk göğsü"},
                               headers=native[1]())
     assert response.status_code == 200
     assert response.get_json()["foods"] == [{"provider": "fatsecret", "food_id": "35755",
@@ -549,7 +549,7 @@ def test_route_recognised_turkish_query_sends_the_approved_term(raw_client, nati
 
 @pytest.mark.parametrize("query", ["a", "x" * 101, "  "])
 def test_route_length_check_is_unchanged(raw_client, native, transport, query):
-    response = raw_client.get(PREFIX + "/foods/search", query_string={"q": query},
+    response = raw_client.post(PREFIX + "/foods/search", json={"q": query},
                               headers=native[1]())
     assert response.status_code == 400 and response.get_json()["error"]["code"] == "INVALID_FOOD_QUERY"
     _no_egress(transport)
@@ -964,7 +964,7 @@ def test_flag_on_native_endpoint_is_the_only_token_scope(app, closed_transport):
     from app.services import launch_food_search
     app.config[launch_food_search.FLAG_KEY] = True
     try:
-        with app.test_request_context(PREFIX + "/foods/search?q=tavuk"):
+        with app.test_request_context(PREFIX + "/foods/search", method="POST", json={"q": "tavuk"}):
             assert launch_food_search.available()
             assert fatsecret._get_fatsecret_token() == "warm-synthetic-token"
     finally:
@@ -1010,3 +1010,57 @@ def test_browser_servings_route_valid_id_keeps_its_response(client, auth_user, t
     messages = [r.getMessage() for r in caplog.records if "food_servings event=" in r.getMessage()]
     assert messages == ["food_servings event=called id_state=canonical",
                         "food_servings event=ok id_state=canonical serving_count=1"]
+
+
+# --- F5: typed text travels only in a POST body --------------------------------------------------
+# nginx appends the raw request line to every request-bound error-log entry and that cannot be
+# configured (deploy/nginx/README.md R1). Typed text therefore never rides in a URL.
+
+@pytest.mark.parametrize("query_string", [{"q": "tavuk göğsü"}, {"q": "kuzu tandır"},
+                                          {"q": "tavuk göğsü", "concept": "poultry.chicken"}])
+def test_f5_typed_text_in_the_url_is_refused(raw_client, native, transport, slots, query_string, caplog):
+    caplog.set_level(logging.DEBUG)
+    response = raw_client.get(PREFIX + "/foods/search", query_string=query_string,
+                              headers=native[1]())
+    assert response.status_code == 400
+    assert response.get_json()["error"]["code"] in ("INVALID_FOOD_QUERY", "INVALID_FOOD_CONCEPT")
+    _no_egress(transport)
+    assert slots == []
+    assert query_string["q"] not in caplog.text
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"json": {"q": "tavuk göğsü"}, "query_string": {"q": "tavuk göğsü"}},   # also in the URL
+    {"json": {"q": "tavuk göğsü"}, "query_string": {"page": "2"}},          # any URL argument
+    {"json": {"q": "tavuk göğsü", "concept": "poultry.chicken"}},           # extra member
+    {"json": {"query": "tavuk göğsü"}}, {"json": {"q": ["tavuk"]}}, {"json": {"q": None}},
+    {"json": ["tavuk göğsü"]}, {"json": "tavuk göğsü"},
+    {"data": "q=tavuk", "content_type": "application/x-www-form-urlencoded"},
+    {"data": '{"q": "tavuk göğsü"}', "content_type": "text/plain"},
+    {"json": {"q": "x" * 2000}},                                            # over the body bound
+    {},
+])
+def test_f5_only_an_exact_small_json_body_is_a_query(raw_client, native, transport, slots, kwargs):
+    response = raw_client.post(PREFIX + "/foods/search", headers=native[1](), **kwargs)
+    assert response.status_code == 400
+    assert response.get_json()["error"]["code"] == "INVALID_FOOD_QUERY"
+    _no_egress(transport)
+    assert slots == []
+
+
+def test_f5_body_search_keeps_the_response_contract(raw_client, native, transport, slots):
+    response = raw_client.post(PREFIX + "/foods/search", json={"q": "  tavuk göğsü  "},
+                               headers=native[1]())
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.get_json()["foods"] == [{"provider": "fatsecret", "food_id": "35755",
+                                             "name": "Chicken Breast", "brand": ""}]
+    assert response.get_json()["resolution"]["concept"]["id"] == "poultry.chicken_breast"
+    assert [g[1]["search_expression"] for g in transport.gets] == ["chicken breast"]
+
+
+def test_f5_concept_search_stays_a_get(raw_client, native, transport, slots):
+    response = raw_client.get(PREFIX + "/foods/search", query_string={"concept": "poultry.chicken"},
+                              headers=native[1]())
+    assert response.status_code == 200
+    assert [g[1]["search_expression"] for g in transport.gets] == ["chicken"]

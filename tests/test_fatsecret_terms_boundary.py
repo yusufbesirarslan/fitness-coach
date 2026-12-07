@@ -220,14 +220,15 @@ def test_unavailable_provider_writes_no_diary_row_from_a_stored_payload(
 
 
 @pytest.mark.parametrize("path", [
-    "/api/v1/nutrition/foods/search?q=tavuk",
+    "/api/v1/nutrition/foods/search",   # F5: POST {"q": "tavuk"}
     f"/api/v1/nutrition/foods/fatsecret/{FOOD_ID}/servings",
     f"/api/v1/nutrition/foods/barcode?code={CODE}",
 ])
 def test_unavailable_provider_on_native_is_typed_and_leaks_nothing(
         env_absent, stored_row, native, raw_client, path):
     _, headers = native
-    response = raw_client.get(path, headers=headers)
+    response = (raw_client.post(path, json={"q": "tavuk"}, headers=headers)
+                if path.endswith("/foods/search") else raw_client.get(path, headers=headers))
     assert response.status_code == 503
     assert response.json["error"]["code"] == "FOOD_PROVIDER_UNAVAILABLE"
     assert STORED_NAME not in response.get_data(as_text=True)

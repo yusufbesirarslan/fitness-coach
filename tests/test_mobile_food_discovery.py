@@ -68,8 +68,8 @@ def test_search_is_read_only(raw_client, as_mobile, mobile_user, monkeypatch):
             "name": "Provider Food", "brand": "Provider Brand",
         }])
 
-    response = raw_client.get(
-        "/api/v1/nutrition/foods/search?q=chicken",   # FD-3: a vocabulary concept
+    response = raw_client.post(
+        "/api/v1/nutrition/foods/search", json={"q": "chicken"},   # FD-3 concept; F5 body
         headers=as_mobile(mobile_user))
 
     assert response.status_code == 200

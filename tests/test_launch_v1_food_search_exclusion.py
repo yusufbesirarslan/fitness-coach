@@ -17,6 +17,7 @@ def forbidden(*args, **kwargs):
 
 @pytest.mark.parametrize("method,path", [
     ("GET", "/api/v1/nutrition/foods/search?q=synthetic"),
+    ("POST", "/api/v1/nutrition/foods/search"),
     ("GET", "/api/v1/nutrition/foods/fatsecret/fixture/servings"),
     ("GET", "/api/v1/nutrition/foods/barcode?code=5000159407236"),
     ("GET", "/api/food/search?q=synthetic"),

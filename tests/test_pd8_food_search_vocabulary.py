@@ -294,6 +294,9 @@ def headers(make_user, monkeypatch):
 
 
 def _search(client, headers, **params):
+    # F5: typed text is a POST body; only a concept identifier rides in the URL.
+    if set(params) == {"q"}:
+        return client.post(PREFIX + "/foods/search", json=params, headers=headers)
     return client.get(PREFIX + "/foods/search", query_string=params, headers=headers)
 
 

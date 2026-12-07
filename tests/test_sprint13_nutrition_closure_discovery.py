@@ -427,7 +427,7 @@ def test_mobile_nutrition_route_inventory(api_v1_rules):
     }
     assert nutrition == {
         ("/api/v1/nutrition/diary/today", frozenset({"GET"})),
-        ("/api/v1/nutrition/foods/search", frozenset({"GET"})),
+        ("/api/v1/nutrition/foods/search", frozenset({"GET", "POST"})),   # F5: POST {"q"}; GET ?concept
         ("/api/v1/nutrition/foods/fatsecret/<food_id>/servings",
          frozenset({"GET"})),
         ("/api/v1/nutrition/foods/barcode", frozenset({"GET"})),

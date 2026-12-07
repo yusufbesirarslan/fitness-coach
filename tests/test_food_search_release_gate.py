@@ -115,7 +115,7 @@ def test_flag_defaults_off(app):
 
 
 def test_unreleased_journey_is_closed_and_sends_nothing(raw_client, headers, provider):
-    assert raw_client.get("/api/v1/nutrition/foods/search?q=banana",
+    assert raw_client.post("/api/v1/nutrition/foods/search", json={"q": "banana"},
                           headers=headers).status_code == 404
     assert raw_client.get("/api/v1/nutrition/foods/fatsecret/33691/servings",
                           headers=headers).status_code == 404
@@ -128,7 +128,7 @@ def test_unreleased_journey_is_closed_and_sends_nothing(raw_client, headers, pro
 
 # ── Released: the full journey ─────────────────────────────────────────────
 def test_search_returns_provider_identities(raw_client, headers, provider, released):
-    response = raw_client.get("/api/v1/nutrition/foods/search?q=banana", headers=headers)
+    response = raw_client.post("/api/v1/nutrition/foods/search", json={"q": "banana"}, headers=headers)
     assert response.status_code == 200
     # PD8 adds only the additive ``resolution`` member; ``foods`` is unchanged.
     assert set(response.json) == {"foods", "resolution"}
@@ -146,7 +146,7 @@ def test_empty_results_are_an_empty_list(raw_client, headers, provider, released
                                          monkeypatch):
     monkeypatch.setattr(fatsecret, "_fs_get",
                         lambda url, **kw: _Response({"foods": {"total_results": "0"}}))
-    response = raw_client.get("/api/v1/nutrition/foods/search?q=zzzz", headers=headers)
+    response = raw_client.post("/api/v1/nutrition/foods/search", json={"q": "zzzz"}, headers=headers)
     assert response.status_code == 200
     assert response.json["foods"] == []
     assert response.json["resolution"]["kind"] == "none"
@@ -236,7 +236,7 @@ def test_provider_failure_keeps_manual_logging_working(raw_client, headers, prov
                                                        released, caplog):
     provider.fail = True
     # FD-3: only a recognised concept reaches the provider; its failure is the 503.
-    search = raw_client.get("/api/v1/nutrition/foods/search?q=chicken",
+    search = raw_client.post("/api/v1/nutrition/foods/search", json={"q": "chicken"},
                             headers=headers)
     assert search.status_code == 503
     assert search.json["error"] == {**search.json["error"],

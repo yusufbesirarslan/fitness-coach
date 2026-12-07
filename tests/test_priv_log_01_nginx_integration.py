@@ -15,7 +15,7 @@ from urllib.parse import quote
 import pytest
 
 from test_r6_nginx_integration import (  # noqa: F401  (module skips itself without FITX_R6_NGINX_IT=1)
-    HOST, LIVE, _ctx, backends, boot, nginx, request, sw, wait_for)
+    HOST, LIVE, _ctx, backends, boot, free_port, nginx, request, sw, wait_for)
 import axisai_nginx_log_privacy as privacy  # noqa: E402  (scripts/ is on sys.path via the harness)
 from priv_log_support import TEMPLATE, patch_site  # noqa: E402
 
@@ -140,8 +140,10 @@ def test_rate_limiting_still_applies_and_rejections_stay_observable(nginx):
         ("503", "-", "/api/v1/nutrition/foods/search")}
     # RESIDUAL R1 (deploy/nginx/README.md "Access log"): nginx appends the raw
     # request line to every error-log entry and that cannot be configured, so a
-    # rejected search still writes its query to error.log. Pinned so the
+    # rejected GET with a query still writes it to error.log. Pinned so the
     # documentation stays true; if this starts failing, update the README.
+    # F5 closes this for Food Search by moving typed text into a POST body (the
+    # app refuses GET ?q=); see test_f5_body_search_keeps_typed_text_out_of_both_logs_under_errors.
     assert quote("PRIVLOG01-burst") in ngx.err.read_bytes()[err_offset:].decode("utf-8", "replace")
 
 
@@ -241,3 +243,60 @@ def test_fatsecret_detail_segment_is_masked_and_diagnostics_kept(nginx):
         assert row["us"] != "-" and row["upstream"] != "-" and float(row["rt"]) >= 0
     assert len({r["rid"] for r in detail}) == len(DETAIL_TARGETS)
     assert unrelated["path"] == "/api/v1/nutrition/diary/today" and int(unrelated["status"]) == other
+
+
+def _post_search(ngx, marker, until_status, limit=1000):
+    """POST the F5 body search (the shipped-client transport) until ``until_status`` is seen 5 times."""
+    import json as _json
+    body = _json.dumps({"q": marker}).encode()
+    statuses = []
+    conn = http.client.HTTPSConnection("127.0.0.1", ngx.ports["https"], context=_ctx(), timeout=15)
+    try:
+        while statuses.count(until_status) < 5 and len(statuses) < limit:
+            conn.request("POST", "/api/v1/nutrition/foods/search", body=body,
+                         headers={"Host": HOST, "Content-Type": "application/json",
+                                  "Authorization": "Bearer " + TOKEN})
+            resp = conn.getresponse()
+            resp.read()
+            statuses.append(resp.status)
+    finally:
+        conn.close()
+    return statuses
+
+
+def test_f5_body_search_keeps_typed_text_out_of_both_logs_under_errors(nginx):
+    """F5: typed Food Search text travels only in the POST body, so the error-log
+    request line (R1, not configurable) and the access log carry no query text,
+    while rate limiting and upstream failures stay observable in both logs.
+    Synthetic markers only."""
+    ngx = nginx
+    marker = "PRIVLOG01-F5 tavuk göğsü ahmet"
+    ngx.write_include(ngx.ports["legacy"])
+    ngx.write_site(runnable(ngx, patch_site(MIGRATED)))
+    ngx.start()
+    err_offset = ngx.err.stat().st_size if ngx.err.exists() else 0
+    offset = len(access_log(ngx))
+    limited = _post_search(ngx, marker, 503)          # limit_req rejections (error-level lines)
+    ngx.stop()
+    closed = free_port()                               # nothing listens: every upstream connect fails
+    ngx.write_include(closed)
+    ngx.start()
+    failed = _post_search(ngx, marker, 502, limit=5)  # upstream connect() failures (error-level lines)
+    ngx.stop()
+    assert limited.count(503) >= 5 and limited[0] == 200, limited[:5]
+    assert failed == [502] * 5, failed
+
+    err = ngx.err.read_bytes()[err_offset:].decode("utf-8", "replace")
+    log = access_log(ngx)[offset:].decode("utf-8", "replace")
+    for text in (err, log):
+        assert "PRIVLOG01-F5" not in text and quote("PRIVLOG01-F5") not in text
+        assert "ahmet" not in text and "q=" not in text
+    # Diagnostics kept: both error classes are still written, with the query-free request line.
+    assert err.count("limiting requests") >= 5
+    assert err.count("connect() failed") >= 5
+    assert err.count('request: "POST /api/v1/nutrition/foods/search HTTP/1.1"') >= 10
+    rows = [LINE.match(line).groupdict() for line in log.splitlines()]
+    assert len(rows) == len(limited) + len(failed)
+    assert {(r["method"], r["path"]) for r in rows} == {("POST", "/api/v1/nutrition/foods/search")}
+    assert sum(r["lr"] == "REJECTED" for r in rows) == limited.count(503)
+    assert sum(r["status"] == "502" for r in rows) == 5

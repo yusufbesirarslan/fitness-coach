@@ -13,7 +13,7 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import pytest
 import sentry_sdk
@@ -101,7 +101,9 @@ def test_food_lookup_failure_envelope_has_no_query_text(
 
     monkeypatch.setattr(mobile_food_discovery, "search", failing_provider)
     monkeypatch.setattr(mobile_food_discovery, "barcode_lookup", failing_provider)
-    response = raw_client.get(route + "?" + params, headers={
+    send = (lambda **kw: raw_client.post(route, json={"q": unquote(params[2:])}, **kw)) \
+        if route.endswith("/foods/search") else (lambda **kw: raw_client.get(route + "?" + params, **kw))
+    response = send(headers={
         "Authorization": "Bearer synthetic-token",
         "Referer": "https://public.example/page?" + REFERER_QUERY})
     assert response.status_code == 503
@@ -112,7 +114,7 @@ def test_food_lookup_failure_envelope_has_no_query_text(
     event = errors[-1]
     # Diagnostics survive: method, query-free URL, request id, the logged
     # failure line and the provider breadcrumb with method and status.
-    assert event["request"]["method"] == "GET"
+    assert event["request"]["method"] == ("POST" if route.endswith("/foods/search") else "GET")
     assert event["request"]["url"].endswith(route)
     assert "query_string" not in event["request"]
     assert len(event["tags"]["request_id"]) == 16

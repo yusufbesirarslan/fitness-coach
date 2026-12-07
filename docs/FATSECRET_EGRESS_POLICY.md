@@ -33,7 +33,7 @@ Everything else returns `None`: bool, zero, negatives, leading zeros, signs, whi
 
 | Path | Check | Answer when withheld or invalid |
 |---|---|---|
-| `GET /api/v1/nutrition/foods/search` | the submitted text, after validating the trimmed length of 2–100; then PD8 resolution, and **only a recognised concept** is searched, with its approved term (FD-3 vocabulary-only egress) | 200 `{"foods": []}`, plus one log line `mobile_nutrition event=food_query_withheld rule=<label> request_id=<id>` (never the text); a non-concept outcome answers 200 `{"foods": [], "resolution": …}` locally, logged as `event=food_query_resolved kind=<kind>` |
+| `POST /api/v1/nutrition/foods/search` (body `{"q"}`, F5; `GET ?q=` is refused with 400) | the submitted text, after validating the trimmed length of 2–100; then PD8 resolution, and **only a recognised concept** is searched, with its approved term (FD-3 vocabulary-only egress) | 200 `{"foods": []}`, plus one log line `mobile_nutrition event=food_query_withheld rule=<label> request_id=<id>` (never the text); a non-concept outcome answers 200 `{"foods": [], "resolution": …}` locally, logged as `event=food_query_resolved kind=<kind>` |
 | `mobile_food_discovery.search` | R0–R6 and `approved_search_term`, before `blocking_concurrency_slot` | `[]` |
 | `mobile_food_discovery.servings` (detail route, save-time refetch, LiveNames, barcode cache) | before the slot | `None`: 404 `FOOD_NOT_FOUND`, `ProviderFoodNotFound` or a placeholder |
 | `LiveNames._food` | before the cache read and lookup budget | placeholder; budget not spent; `_failed` not set |

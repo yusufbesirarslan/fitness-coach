@@ -31,7 +31,7 @@ Unambiguous searches are never asked to confirm. The automatic search and its
 |---|---|
 | `app/services/food_search_assets/vocabulary_v1.json` | The vocabulary artifact (canonical JSON, SHA-256 pinned) |
 | `app/services/food_search_vocabulary.py` | Normalisation, validation, lookup, suggestions, resolution, loader (pin + canonical form + validation), wire projection |
-| `app/blueprints/mobile_nutrition.py` | `GET /api/v1/nutrition/foods/search`: `q` is resolved by the server; new `?concept=<id>`; additive `resolution` member |
+| `app/blueprints/mobile_nutrition.py` | `POST /api/v1/nutrition/foods/search` with body `{"q"}` (F5; `GET ?q=` is refused): `q` is resolved by the server; `GET ?concept=<id>`; additive `resolution` member |
 | `scripts/food_search_vocabulary.py` | `check`, `digest`, `stats`, `canonicalize`, `emit-dart` |
 | `scripts/food_search_vocabulary_authoring/author_vocabulary_v1.py` | The human-edited source. It reproduces the pinned JSON byte for byte (tested) |
 | `qualification/food_search_localization/` | Corpus (dev + holdout), runner, cross-runtime golden, wire fixtures |

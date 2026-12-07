@@ -94,16 +94,48 @@ def _concept_search(concept_id):
                     "resolution": food_search_vocabulary.wire(resolution)})
 
 
-@bp.get("/nutrition/foods/search")
+# F5: a JSON body of one small string; anything larger is not a food query.
+MAX_SEARCH_BODY_BYTES = 1024
+
+
+def _invalid_query():
+    return mobile_error("INVALID_FOOD_QUERY", "Invalid food query.", 400, False)
+
+
+def _body_query():
+    """The typed text of a ``POST`` search: exactly ``{"q": "<text>"}``, else ``None``.
+
+    F5: typed text travels only in the request body. nginx writes the raw
+    request line (path and query string) into every request-bound error-log
+    entry and that cannot be configured, so a query string is never accepted
+    for free text; the body is never logged by nginx, Gunicorn, the app or
+    Sentry (``max_request_body_size="never"``).
+    """
+    if request.args or request.content_length is None or \
+            request.content_length > MAX_SEARCH_BODY_BYTES:
+        return None
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or set(body) != {"q"} or type(body["q"]) is not str:
+        return None
+    return body["q"]
+
+
+@bp.route("/nutrition/foods/search", methods=["GET", "POST"])
 @require_mobile_auth
 def nutrition_food_search():
-    concept_id = request.args.get("concept")
-    if concept_id is not None:
-        return _concept_search(concept_id)
-    raw_query = request.args.get("q", "")
+    if request.method == "GET":
+        # Only an AxisAI concept identifier may be in the URL. Typed text in
+        # ``?q=`` is refused (F5) so no client can put it back in a URL.
+        concept_id = request.args.get("concept")
+        if concept_id is not None:
+            return _concept_search(concept_id)
+        return _invalid_query()
+    raw_query = _body_query()
+    if raw_query is None:
+        return _invalid_query()
     query = raw_query.strip()
     if not 2 <= len(query) <= fatsecret_egress_policy.MAX_QUERY_CHARS:
-        return mobile_error("INVALID_FOOD_QUERY", "Invalid food query.", 400, False)
+        return _invalid_query()
     # Screen the submitted text so that trimming cannot hide control characters.
     rule = fatsecret_egress_policy.withheld_search_rule(raw_query)
     if rule is not None:
