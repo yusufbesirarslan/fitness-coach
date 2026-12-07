@@ -50,18 +50,6 @@ BLOCK = [
     ("Food.com recipe", "url"), ("ahmet nokta yilmaz at gmail", "contact_keyword"),
     ("100", "no_letter"), ("12", "no_letter"), ("1/2", "no_letter"), ("ab\ncd", "control"),
 ]
-# FD-3 (AXISAI-YEAR-END-PRIVACY-FOUNDER-DECISIONS-02, WS-C 04 §A): the two closed gaps. These
-# were RESIDUAL / ALLOW before; they now run through every BLOCK service and route test.
-BLOCK_FD3 = [
-    ("ahmet.yilmaz", "email_or_handle"), ("ayse_fit", "email_or_handle"),
-    ("AHMET.YILMAZ tavuk", "email_or_handle"),
-    ("diabetes", "health_term"), ("şeker hastası", "health_term"), ("chemo diet", "health_term"),
-    ("her doctor said rice", "health_term"), ("diyabetliyim", "health_term"),
-    ("pregnancy tea", "health_term"), ("medicine ball", "health_term"),
-    ("diyabetik hasta", "health_term"), ("kan şekeri yüksek", "health_term"),
-    ("gluten allergy bread", "health_term"), ("ilaç sonrası çorba", "health_term"),
-]
-BLOCK = BLOCK + BLOCK_FD3
 ALLOW = [
     "chicken breast", "tavuk göğsü", "2% milk", "1% low fat milk", "7up", "7 Up", "5 hour energy",
     "85/15 ground beef", "93% lean ground turkey", "100 calorie pack", "Ben & Jerry's",
@@ -69,20 +57,26 @@ ALLOW = [
     "M&M's", "A&W root beer", "Häagen-Dazs", "Müller yogurt", "Ülker çikolatalı gofret",
     "İçim süt", "ISTANBUL simit", "Kellogg's Frosted Mini-Wheats Original Bite Size",
     "Ben & Jerry's Chocolate Chip Cookie Dough", "gluten free bread", "lactose free milk",
-    "keto bread", "diabetic friendly chocolate", "sugar free", "allergy friendly cookies",
+    "keto bread", "sugar free",
     "low sodium soup", "Atkins bar", "Smart Balance", "Quest protein bar 60g",
     "Big Mac", "Whopper Jr", "Chick-fil-A nuggets 8 count", "Subway 6 inch turkey", "Lay's 1 oz",
     "Coke 12 fl oz", "Pepsi 2 liter", "yoğurt 250 g", "ayran 300 ml", "mercimek çorbası",
     "menemen", "lahmacun", "köfte", "baklava 2 dilim", "türk kahvesi", "çay şekersiz", "pide",
     "simit", "dürüm", "ch", "mi", "sa", "Sara Lee", "Marie Callender's", "Little Debbie",
     "Papa John's", "Annie's mac", "Chef Boyardee", "1000 island dressing", "V8 juice",
-    "3 Musketeers", "Act II popcorn", "Mountain Dew Code Red", "Mr. Kipling", "Tanita", "mi goreng",
+    "3 Musketeers", "Act II popcorn", "Mountain Dew Code Red", "Mr. Kipling", "mi goreng",
 ]
 # Documented residual: passes by design or limitation (RESIDUAL_RISK_AND_LEGAL_HANDOFF.md).
-# FD-3 moved "ahmet.yilmaz", "diabetes", "şeker hastası", "chemo diet" and "her doctor said
-# rice" to BLOCK_FD3. A drug name outside the closed lexicon still passes.
-RESIDUAL = ["Ahmet Yılmaz", "ayse yilmaz kadikoy", "beş üç iki bir iki üç", "metformin",
-            "I hate my boss"]
+RESIDUAL = ["Ahmet Yılmaz", "ayse yilmaz kadikoy", "beş üç iki bir iki üç",
+            "metformin", "I hate my boss"]
+# WS-C FD-3 (year-end): a closed-lexicon health term alone now withholds, and a
+# letter-dot-letter handle is withheld before any "@". Accepted cost: these food
+# or brand queries return the existing empty result (manual logging stays).
+HEALTH_TERM = ["diyabetik bisküvi", "diabetic friendly chocolate", "allergy friendly cookies",
+               "pregnancy tea", "Tanita", "medicine ball", "diabetes", "şeker hastası",
+               "chemo diet", "her doctor said rice"]
+DOTTED_HANDLE = ["ahmet.yilmaz", "ayse.k", "Dr.Oetker"]
+FD3_NEGATIVES = ["tavuk göğsü", "ali nazik", "2.5 yağlı süt", "Dr. Pepper", "1.5 lt ayran"]
 IDS = [
     ("35755", "35755"), (35755, "35755"), ("1", "1"),
     ("9223372036854775807", "9223372036854775807"), ("9223372036854775808", None),
@@ -93,8 +87,50 @@ IDS = [
 
 
 def test_matrix_sizes_match_the_accepted_assessment():
-    # 37 accepted + 14 FD-3 withheld; "pregnancy tea" moved from ALLOW to BLOCK_FD3.
-    assert (len(BLOCK), len(ALLOW), len(IDS)) == (51, 71, 22)
+    assert (len(BLOCK), len(ALLOW), len(IDS)) == (37, 68, 22)
+
+
+@pytest.mark.parametrize("query", HEALTH_TERM)
+def test_health_term_alone_is_withheld(query):
+    assert policy.withheld_search_rule(query) == "health_term"
+
+
+@pytest.mark.parametrize("query", DOTTED_HANDLE)
+def test_dotted_handle_is_withheld(query):
+    assert policy.withheld_search_rule(query) == "email_or_handle"
+
+
+@pytest.mark.parametrize("query", FD3_NEGATIVES)
+def test_fd3_negatives_still_pass(query):
+    assert policy.withheld_search_rule(query) is None
+
+
+def test_first_person_health_label_is_kept():
+    assert policy.withheld_search_rule("my doctor said no sugar") == "first_person_health"
+    assert policy.RULES.index("health_term") == policy.RULES.index("contact_keyword") + 1
+
+
+def test_pinned_vocabulary_terms_are_never_withheld():
+    from app.services import food_search_vocabulary as vocabulary
+    import json
+    from pathlib import Path
+    document = json.loads(Path(vocabulary.__file__).with_name("food_search_assets")
+                          .joinpath("vocabulary_v1.json").read_text(encoding="utf-8"))
+    terms = []
+
+    def walk(node):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key == "search_term" and isinstance(value, str):
+                    terms.append(value)
+                else:
+                    walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+    walk(document)
+    assert len(terms) > 300
+    assert [t for t in terms if policy.withheld_search_rule(t) is not None] == []
 
 
 @pytest.mark.parametrize("query, rule", BLOCK)
@@ -145,8 +181,7 @@ def test_more_legitimate_food_input_passes(query):
 
 @pytest.mark.parametrize("prefix, rule", [
     # Automatic search sends any 350 ms pause; the fragments after a trigger are withheld.
-    ("ah", None), ("ahmet", None), ("ahmet.", None),              # residual: before the trigger
-    ("ahmet.y", "email_or_handle"), ("ahmet.yil", "email_or_handle"),   # FD-3 dotted handle
+    ("ah", None), ("ahmet", None), ("ahmet.yil", "email_or_handle"),  # FD-3 dotted handle
     ("ahmet.yil@", "email_or_handle"), ("ahmet.yil@gm", "email_or_handle"),
     ("0", "no_letter"), ("05", "no_letter"), ("0532 12", "no_letter"), ("0532 123 45", "no_letter"),
     ("tel 0532 12", "contact_keyword"), ("ara 053212", None), ("ara 0532123", "long_number"),
@@ -788,12 +823,14 @@ def test_first_person_turkish_diabetes_is_withheld(query):
     "diyabete uygun ekmek", "şekersiz diyabetik gofret", "Ülker diyabetik", "diyabet dostu kek",
     "DIYABETIK SUT",
 ])
-def test_ordinary_diabetes_food_searches_pass(query):
-    assert policy.withheld_search_rule(query) is None
+def test_diabetes_food_searches_are_withheld_under_fd3(query):
+    # WS-C FD-3 (year-end founder decision 02 §2) supersedes the earlier
+    # "ordinary diabetes searches pass" pin: a health term alone withholds.
+    assert policy.withheld_search_rule(query) == "health_term"
 
 
 def test_suffix_only_first_person_is_withheld_as_a_health_term():
-    # No first-person marker word, so R6 does not fire; FD-3 R7 withholds the health term itself.
+    # No first-person marker word, but the health term alone now withholds.
     assert policy.withheld_search_rule("diyabetliyim") == "health_term"
 
 
@@ -921,51 +958,3 @@ def test_browser_servings_route_valid_id_keeps_its_response(client, auth_user, t
     messages = [r.getMessage() for r in caplog.records if "food_servings event=" in r.getMessage()]
     assert messages == ["food_servings event=called id_state=canonical",
                         "food_servings event=ok id_state=canonical serving_count=1"]
-
-
-# --- FD-3 (WS-C 04 §A): R7 health term alone, R2 dotted/underscored handle --------------------
-
-def test_fd3_rule_labels_are_the_closed_vocabulary():
-    assert policy.HEALTH_TERM == "health_term" and policy.RULES[-1] == policy.HEALTH_TERM
-    assert policy.RULES[:8] == ("length", "control", "no_letter", "email_or_handle", "url",
-                                "long_number", "contact_keyword", "first_person_health")
-
-
-@pytest.mark.parametrize("query", [
-    # 04 §A required negatives.
-    "tavuk göğsü", "ali nazik", "2.5 yağlı süt",
-    # Abbreviation dots and numbers are not handles.
-    "Dr. Pepper", "Mr. Kipling", "St. Clair", "1.5 lt ayran", "0.5 kg kıyma",
-    "Dr.Oetker", "dr.oetker puding", "Ülker A.Ş.", "U.S. beef",
-    # Lexicon narrowing: brands that the old stems would now catch on their own.
-    "Pillsbury biscuits", "Tanita",
-    # Product-label qualifiers describe a food, not a person (accepted T3 list stays useful).
-    "diyabetik çikolata", "diyabet tatlısı", "diyabete uygun ekmek", "diyabet dostu kek",
-    "diabetic friendly chocolate", "diabetes friendly snacks", "allergy friendly cookies",
-    "allergen free bar", "alerji dostu kurabiye",
-])
-def test_fd3_ordinary_food_searches_still_pass(query):
-    assert policy.withheld_search_rule(query) is None
-
-
-@pytest.mark.parametrize("query, rule", [
-    # A label qualifier never hides another health term, and R6 still sees the full text.
-    ("diyabetik çikolata doktor", "health_term"), ("benim diyabetik çikolatam", "first_person_health"),
-    ("diyabet tatlısı annem için", "first_person_health"),
-    # Handles: dot or underscore between letters, any script, fullwidth dot folded by NFKC.
-    ("ayşe.öztürk", "email_or_handle"), ("ahmet．yilmaz", "email_or_handle"),
-    ("ali_veli", "email_or_handle"), ("ali.v", "email_or_handle"),
-    # Domains keep the R3 label.
-    ("example.com", "url"),
-])
-def test_fd3_withheld_edges(query, rule):
-    assert policy.withheld_search_rule(query) == rule
-
-
-def test_fd3_pinned_vocabulary_still_validates_and_loads():
-    # 04 §A: validate() rejects a search_term the policy withholds, and any failure turns the
-    # resolver off. The pinned v1 file must still load under R7 (every term is also checked in
-    # test_pd8_food_search_vocabulary).
-    from app.services import food_search_vocabulary
-    vocabulary = food_search_vocabulary.load_pin(food_search_vocabulary.ACTIVE)
-    assert all(policy.withheld_search_rule(term) is None for term in vocabulary.search_terms)

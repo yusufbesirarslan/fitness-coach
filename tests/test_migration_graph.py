@@ -50,12 +50,10 @@ def test_alembic_migrations_have_single_head():
     # FATSECRET-RETENTION-PHASE1 adds provider provenance on top of F01.
     # G4 (#530) records independent cardio-session outcomes after C1.
     # Product analytics v2 consent/outbox/erasure tables follow PD6; retention + PD6 allowance follow analytics.
-    assert heads == ["863578d8217f"]
-    # FD-4 Support health-consent version follows the Support store.
-    assert parents[heads[0]] == "61e59cfd56b0"
+    assert heads == ["61e59cfd56b0"]
     # Support MVP in-app message store (#547 FD-S2) follows the analytics
     # restore fence.
-    assert parents["61e59cfd56b0"] == "7c22e53a6fbc"
+    assert parents[heads[0]] == "7c22e53a6fbc"
     # Analytics restore fence control record (#547 c7351386168) follows the
     # first-party analytics event store + access audit (#547 c7284587020),
     # which follows the Model L subject lifecycle.
@@ -121,8 +119,7 @@ def test_pr4_canonical_exercise_authority_adds_no_migration():
     # Retention + PD6 allowance adds completion-day/schedule-coverage/admission tables, no exercise schema.
     # Model L adds the owner-keyed analytics preference table, no exercise schema.
     # The analytics restore fence adds one control table, no exercise schema.
-    # The Support store adds three tables and FD-4 one Support column, no exercise schema.
-    assert len(revision_files) == 81
+    assert len(revision_files) == 80
     assert [name for name in revision_files if "exercise" in name] == [
         "e2f3a4b5c6d7_persistent_exercise_notes.py",
         "e5b27aa4101c_owner_private_exercises.py",

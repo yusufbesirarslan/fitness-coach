@@ -466,8 +466,8 @@ def _assert_chain_head_and_parity():
     from alembic.migration import MigrationContext
     from alembic.autogenerate import compare_metadata
     scripts = ScriptDirectory(str(Path(__file__).parents[1] / 'migrations'))
-    assert scripts.get_heads() == ['863578d8217f']
-    assert len(list(scripts.walk_revisions())) == 81
+    assert scripts.get_heads() == ['61e59cfd56b0']
+    assert len(list(scripts.walk_revisions())) == 80
     assert scripts.get_revision('61e59cfd56b0').down_revision == '7c22e53a6fbc'
     assert scripts.get_revision('a4d6f8b0c2e1').down_revision == 'd7e3a9c1f5b8'
     assert scripts.get_revision('d7e3a9c1f5b8').down_revision == 'f9c6d0a1b2e3'
@@ -481,7 +481,7 @@ def _assert_chain_head_and_parity():
     assert scripts.get_revision('c2b9d0e1f2a3').down_revision == 'b1a8c9d0e1f2'
     with db.engine.connect() as conn:
         context = MigrationContext.configure(conn, opts={'compare_type': True})
-        assert context.get_current_heads() == ('863578d8217f',)
+        assert context.get_current_heads() == ('61e59cfd56b0',)
         assert compare_metadata(context, db.metadata) == []
         checks = conn.execute(sa.text(
             "SELECT conname, convalidated FROM pg_constraint WHERE conrelid IN "

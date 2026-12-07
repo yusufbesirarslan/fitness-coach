@@ -6,7 +6,7 @@ retry, method fallback or concurrency slot:
 * ``canonical_food_id`` — the provider documents ``food_id`` as a Long. Only a
   positive signed-64-bit ASCII decimal (``[1-9][0-9]{0,18}``, at most
   ``2**63 - 1``) may leave AxisAI. Anything else is a miss, never a request.
-* ``withheld_search_rule`` — block-only rules R0–R7 for ``search_expression``.
+* ``withheld_search_rule`` — block-only rules R0–R6 for ``search_expression``.
   A hit means the query is not sent at all; the caller answers with its
   existing empty result. The query is NEVER rewritten: normalisation below is
   for detection only, and an allowed query leaves byte-for-byte as given.
@@ -21,12 +21,9 @@ normalised form or the matched substring.
 
 This reduces accidental disclosure in a free-text food search. It is not
 anonymisation and does not guarantee that personal or health data never
-leaves. Founder decision FD-3 (AXISAI-YEAR-END-PRIVACY-FOUNDER-DECISIONS-02)
-closed two gaps: R7 withholds a health-lexicon term on its own, and R2 also
-withholds a dotted or underscored handle typed before any ``@``. What still
-passes: names, spelled-out numbers, health words outside the closed lexicon
-(drug names such as metformin), and the few product-label qualifiers in
-``_FOOD_LABEL`` (``diyabetik`` chocolate, ``diyabete uygun`` bread).
+leaves (names, third-person narratives without a listed health term,
+spelled-out numbers and identifying context outside the closed rules still
+pass).
 """
 import re
 import unicodedata
@@ -46,20 +43,15 @@ EMAIL_OR_HANDLE = "email_or_handle"          # R2
 URL = "url"                                  # R3
 LONG_NUMBER = "long_number"                  # R4
 CONTACT_KEYWORD = "contact_keyword"          # R5
+HEALTH_TERM = "health_term"                  # R5b (WS-C FD-3): health term alone
 FIRST_PERSON_HEALTH = "first_person_health"  # R6
-HEALTH_TERM = "health_term"                  # R7 (FD-3)
 RULES = (LENGTH, CONTROL, NO_LETTER, EMAIL_OR_HANDLE, URL, LONG_NUMBER,
-         CONTACT_KEYWORD, FIRST_PERSON_HEALTH, HEALTH_TERM)
+         CONTACT_KEYWORD, HEALTH_TERM, FIRST_PERSON_HEALTH)
 LONG_NUMBER_DIGITS = 7
 
 _URL = re.compile(
     r"(?:\b[a-z][a-z0-9+.-]*://|\bwww\.|"
     r"\b[a-z0-9-]+\.(?:com|net|org|info|io|app|ai|me|ly|co|tr|edu|gov)(?:\.tr)?(?:/|\b))")
-# R2 (FD-3): a handle or the local part of an e-mail typed before the ``@``
-# appears (``ahmet.yilmaz``, ``ayse_fit``): three letters, ``.`` or ``_``, a
-# letter, with no space. Abbreviations keep searching (``Dr.Oetker``,
-# ``Dr. Pepper``, ``A.Ş.``), and so do numbers (``2.5``).
-_HANDLE = re.compile(r"[^\W\d_]{3}[._][^\W\d_]")
 _DIGIT_SPAN = re.compile(r"\+?\d(?:[\d\s().\-/]*\d)?")
 _CONTACT = re.compile(
     r"\b(?:e-?mail|e-?posta|mail adresi|tel|telefon|phone|gsm|cep (?:tel\w*|no|numara\w*)|"
@@ -68,17 +60,15 @@ _CONTACT = re.compile(
 _FIRST_PERSON = re.compile(
     r"\b(?:i|i'm|im|i've|ive|my|me|myself|ben|benim|bana|beni|bende|bence|annem|babam|esim|oglum|kizim)\b")
 _HEALTH = re.compile(
-    r"\b(?:diabet\w*|diyabet\w*|doctor|doktor\w*|diagnos\w*|teshis\w*|tani(?:[slmny]\w*)?|disease|hastalig\w*|hasta\w*|"
-    r"medication\w*|medicine|ilac\w*|pills?|insulin|insulin\w*|blood sugar|kan sekeri\w*|"
+    r"\b(?:diabet\w*|diyabet\w*|doctor|doktor\w*|diagnos\w*|teshis\w*|tani\w*|disease|hastalig\w*|hasta\w*|"
+    r"medication\w*|medicine|ilac\w*|pill\w*|insulin|insulin\w*|blood sugar|kan sekeri\w*|"
     r"pregnan\w*|hamile\w*|allerg\w*|alerji\w*|surgery|ameliyat\w*|treatment|tedavi\w*|"
     r"prescri\w*|recete\w*|mg/dl|mmol|chemo\w*|kemoterapi\w*|hiv|cancer|kanser\w*|"
     r"depress\w*|depresyon\w*)\b")
-# R7 (FD-3) exception: product-label qualifiers that describe a food, never a
-# person. They are removed for the R7 check only; R6 still sees the full text,
-# and any other health term in the query still withholds it.
-_FOOD_LABEL = re.compile(
-    r"\b(?:diyabetik|diabetic|diyabete uygun|diyabet dostu|diyabet tatlis\w*|"
-    r"diabetes friendly|allergy friendly|allergen free|alerji dostu)\b")
+# A letter, a dot and a letter with no space: the start of an e-mail address
+# or a handle typed before any "@" (WS-C FD-3), e.g. "ahmet.yilmaz".
+# Digits are not letters, so "2.5 yagli sut" passes.
+_DOTTED_HANDLE = re.compile(r"[^\W\d_]\.[^\W\d_]")
 _TR_ASCII = str.maketrans({"ş": "s", "ğ": "g", "ü": "u", "ö": "o", "ç": "c"})
 
 
@@ -130,16 +120,17 @@ def withheld_search_rule(query):
     folded_ascii = folded.translate(_TR_ASCII)
     if _URL.search(folded_ascii):
         return URL
-    # After R3 so a domain keeps its ``url`` label.
-    if _HANDLE.search(folded):
+    if _DOTTED_HANDLE.search(folded):
         return EMAIL_OR_HANDLE
     for span in _DIGIT_SPAN.findall(folded):
         if sum(ch.isdigit() for ch in span) >= LONG_NUMBER_DIGITS:
             return LONG_NUMBER
     if _CONTACT.search(folded_ascii):
         return CONTACT_KEYWORD
-    if _FIRST_PERSON.search(folded_ascii) and _HEALTH.search(folded_ascii):
-        return FIRST_PERSON_HEALTH
-    if _HEALTH.search(_FOOD_LABEL.sub(" ", folded_ascii)):
+    if _HEALTH.search(folded_ascii):
+        # WS-C FD-3: a health term alone withholds. The first-person label is
+        # kept for the combination so existing diagnostics stay comparable.
+        if _FIRST_PERSON.search(folded_ascii):
+            return FIRST_PERSON_HEALTH
         return HEALTH_TERM
     return None
