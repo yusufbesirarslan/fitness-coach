@@ -132,6 +132,14 @@ _LOCATOR_COLUMNS = {"id", "operation_ref", "reason", "email_digest", "reference_
 
 def _verify(inspector):
     columns = {column["name"]: column for column in inspector.get_columns(TABLE)}
+    # Current models can install the later FD-4 column before Alembic runs.
+    # The original revision still creates only its own columns.
+    consent = columns.pop("health_consent_version", None)
+    if consent is not None and (
+        not consent["nullable"] or not isinstance(consent["type"], sa.VARCHAR)
+        or consent["type"].length != 40
+    ):
+        raise RuntimeError(f"{TABLE} schema mismatch")
     if set(columns) != _EXPECTED_COLUMNS:
         raise RuntimeError(f"{TABLE} schema mismatch")
     if any(column["nullable"] is not (name in _NULLABLE)

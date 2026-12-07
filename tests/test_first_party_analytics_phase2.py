@@ -277,7 +277,7 @@ def test_one_expand_only_child_of_d879a3276c53_is_the_single_head():
     from scripts import migration_expand_contract as gate
     migration = _load(MIGRATION, "restore_fence")
     assert (migration.revision, migration.down_revision) == ("7c22e53a6fbc", "d879a3276c53")
-    assert ScriptDirectory(str(ROOT / "migrations")).get_heads() == ["61e59cfd56b0"]
+    assert ScriptDirectory(str(ROOT / "migrations")).get_heads() == ["b4e32c7d9a61"]
     source = MIGRATION.read_text(encoding="utf-8")
     assert gate.check_source(source) == ("7c22e53a6fbc", "expand", [])
     upgrade = source[source.index("def upgrade"):source.index("def downgrade")]

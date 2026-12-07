@@ -2674,6 +2674,8 @@ class SupportMessage(db.Model):
     last_substantive_at = db.Column(db.DateTime, nullable=False)
     retain_until = db.Column(db.DateTime, nullable=False)
 
+    health_consent_version = db.Column(db.String(40), nullable=True)
+
     __table_args__ = (
         db.UniqueConstraint("reference", name="uq_support_message_reference"),
         db.UniqueConstraint("user_id", "key_digest", name="uq_support_message_owner_key"),
