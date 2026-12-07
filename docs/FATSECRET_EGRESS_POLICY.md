@@ -101,15 +101,24 @@ The native release endpoints screen before the token on every path (layers A–C
 
 No migration, flag, config or mobile change.
 
-## Not covered (residual)
+## FD-3 free-text disclosure limits
 
-Deterministic screening reduces accidental disclosure. It is **not** anonymisation. The following still pass:
+The rules screen for known patterns. A permitted free-text query may still
+carry personal or health information to the provider:
 
-- names (they collide with brands);
-- third-person narratives that use no listed health term;
-- spelled-out numbers;
-- handles without a dot typed before a trigger character;
-- identifying context outside the closed rules.
+- Names and location hints can pass, such as `ayse yilmaz kadikoy`.
+- Health context can pass when it uses terms outside the closed EN/TR lexicon,
+  such as `metformin`, misspellings or an unlisted language.
+- Spelled-out or short numbers can pass. A number span needs at least seven digits.
+- Handles can pass without an `@` or contiguous letter-dot-letter pattern,
+  such as `ali_veli` or `a. yilmaz`, when no other rule matches.
+- The provider can receive permitted text as submitted after the existing trim.
+  This screening does not anonymise the input or identify its author.
+
+The same patterns can withhold legitimate free text such as
+`diyabetik bisküvi` or `Dr.Oetker`. Ordinary food text, decimal quantities
+and spaced brands such as `Dr. Oetker` still search. The Food Search vocabulary
+continues to use its pinned provider terms.
 
 `fitx_mcp/server.py` is the standalone MCP server. It makes its own `requests.get` FatSecret calls outside `_fs_get`. It stays outside this policy because it is excluded from the deployed runtime:
 
@@ -131,4 +140,4 @@ Other residuals:
 - `food_search` (legacy `/api/food/search`) cache-hit DEBUG log now carries only `food_search event=cache_hit id_state=canonical|non_canonical|none`: no query text and no provider ID (approved narrow cleanup, #547 c7267123752 F3; final authority binding S1). No other log site was changed or audited by that cleanup.
 - The nginx error log (R1) and unrouted spellings (R2) are described in `deploy/nginx/README.md`.
 
-Tests: `tests/test_final_delta_fatsecret_residuals.py` (the two residuals), `tests/test_fatsecret_egress_policy.py` (the assessment matrix of 37 withheld, 72 allowed and 22 IDs, plus egress with a fake transport). nginx: `tests/test_priv_log_01_nginx_access_log.py` and `tests/test_priv_log_01_nginx_integration.py`; see also `deploy/nginx/README.md` R2.
+Tests: `tests/test_final_delta_fatsecret_residuals.py` (the two residuals), `tests/test_fatsecret_egress_policy.py` (the term and identifier matrices, FD-3 residuals and egress with a fake transport). nginx: `tests/test_priv_log_01_nginx_access_log.py` and `tests/test_priv_log_01_nginx_integration.py`; see also `deploy/nginx/README.md` R2.
