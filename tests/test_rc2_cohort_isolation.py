@@ -254,6 +254,7 @@ def test_ai_stays_closed_for_the_named_account_after_purchase_setup(client, wind
         "nutrition.plan": "d1-closure02-nutrition-plan-candidate",
         "pump_check.analysis": "d1-closure02-pump-check-candidate",
         "qr_menu.analysis": "d1-closure02-qr-menu-candidate",
+        "coach.weekly_checkin_review": "d1-pd6-weekly-checkin-review-v1",   # Release A: PD6
     }
     with pytest.raises(ai_consent.ConsentDenied):
         ai_launch.require_runtime()

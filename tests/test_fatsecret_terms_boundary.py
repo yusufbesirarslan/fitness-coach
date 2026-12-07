@@ -259,7 +259,8 @@ def test_health_reports_unconfigured_without_failing(env_absent, client):
 # rule directly. docs/compliance/fatsecret-launch-boundary.md records the basis.
 
 D1_PURPOSES = {"training.plan", "coach.conversation", "nutrition.plan",
-               "pump_check.analysis", "qr_menu.analysis"}
+               "pump_check.analysis", "qr_menu.analysis",
+               "coach.weekly_checkin_review"}   # Release A: PD6 activated
 
 
 def _no_provider(*_a, **_k):

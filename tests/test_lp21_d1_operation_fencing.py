@@ -18,7 +18,7 @@ def _authority(owner=7, feature="training_plan", generation=3, version="syntheti
 
 def test_source_training_policy_is_immutable_and_five_bindings_are_exact():
     assert isinstance(ai_consent.POLICIES, MappingProxyType)
-    assert {p.purpose for p in ai_consent.POLICIES.values()} == {"training.plan", "coach.conversation", "nutrition.plan", "pump_check.analysis", "qr_menu.analysis"}
+    assert {p.purpose for p in ai_consent.POLICIES.values()} == {"training.plan", "coach.conversation", "nutrition.plan", "pump_check.analysis", "qr_menu.analysis", "coach.weekly_checkin_review"}
     assert dict(ai_consent.BINDINGS) == {
         "coach": ("coach.conversation", ("personal_free_text", "fitness_preferences",
             "training_history", "workout_state", "nutrition_activity", "nutrition_targets",
@@ -27,6 +27,8 @@ def test_source_training_policy_is_immutable_and_five_bindings_are_exact():
         "menu_extract": ("qr_menu.analysis", ("menu_content", "food_descriptions")),
         "training_plan": ("training.plan", ("fitness_preferences", "body_metrics", "health_constraints")),
         "nutrition_plan": ("nutrition.plan", ("nutrition_targets", "food_preferences", "personal_free_text")),
+        # Release A: PD6 Weekly AI evaluation (founder PD6 v1 contract).
+        "coach_weekly_review": ("coach.weekly_checkin_review", ("body_metrics", "recovery_ratings", "fitness_checkin")),
     }
 
 

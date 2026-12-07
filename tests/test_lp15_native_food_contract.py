@@ -167,12 +167,21 @@ def test_bounded_query(raw_client, native, upstream, query):
     assert upstream == []
 
 
-@pytest.mark.parametrize("query", ["  Çığ şiş  ", "x" * 100, "'&method=food.get?food_id=B"])
+@pytest.mark.parametrize("query", ["  Çığ şiş  ", "x" * 100, "'&method=food_get?food_id=B"])
 def test_query_passed_as_data(raw_client, native, upstream, query):
     response = raw_client.get(PREFIX + "/foods/search", query_string={"q": query}, headers=native[1])
     assert response.status_code == 200
     assert upstream == [{"method": "foods.search", "search_expression": query.strip(),
                          "format": "json", "max_results": 8}]
+
+
+def test_dotted_injection_shape_never_leaves(raw_client, native, upstream):
+    # FD-3 (efb7dff4): a contiguous letter-dot-letter token is withheld before egress,
+    # so the dotted form of the same injection payload never reaches the provider.
+    response = raw_client.get(PREFIX + "/foods/search",
+                              query_string={"q": "'&method=food.get?food_id=B"}, headers=native[1])
+    assert response.status_code == 200
+    assert upstream == []
 
 
 def test_search_bound_and_no_cursor(raw_client, native, upstream, monkeypatch):

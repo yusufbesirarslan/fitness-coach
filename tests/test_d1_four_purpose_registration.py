@@ -95,7 +95,8 @@ def test_contract_digests_are_pinned():
 def test_available_disclosures_publish_exactly_the_five_purposes():
     published = {d["purpose"]: d["version"] for d in copy.available_disclosures()}
     assert published == dict(copy.LAUNCH_VERSIONS)
-    assert len(published) == 5
+    # Release A: the five core purposes plus the activated PD6 purpose.
+    assert len(published) == 6 and published["coach.weekly_checkin_review"] == "d1-pd6-weekly-checkin-review-v1"
 
 
 @pytest.mark.parametrize("feature", ["coach", "nutrition_plan", "vision", "training_plan"])
