@@ -13,12 +13,17 @@ RETENTION`` (59 days, FD-7) and ``fence.APPROVED_NOTICE`` (notice v2, L-3).
 ``settings.BACKUP_EXPIRY`` stays ``None``: its 14-day candidate is bound only
 after C5/C6 at the overlay head and the first lifecycle run under the
 activation GO. While it is None capture stays closed even with the adapters
-bound. ``LAUNCH_BINDINGS_ENABLED``, ``CAPTURE_EPOCH`` and ``LIVE_TARGET_REF``
-stay unset until the activation binding sequence.
+bound.
+
+Year-end activation A (founder D4, 2026-12-07): ``LAUNCH_BINDINGS_ENABLED`` is
+True and ``CAPTURE_EPOCH`` is 2026-12-09T18:00:00Z. ``LIVE_TARGET_REF`` (H1 host
+read) and ``settings.BACKUP_EXPIRY`` (fresh C5/C6 receipt) are bound before
+the seal; until then ``apply`` logs ``bindings_incomplete`` and binds nothing,
+and ``tests/test_year_end_activation_seal.py`` fails (fail closed).
 """
 from datetime import datetime
 
-LAUNCH_BINDINGS_ENABLED = False
+LAUNCH_BINDINGS_ENABLED = True
 
 ACCOUNT = "852128326881"
 REGION = "eu-central-1"
@@ -44,9 +49,12 @@ PROTECTED_SNAPSHOTS = (
     "predeploy-e7bfa139b470d6e7ecef1a7ba2caf307a203a3cc-09fe8abe133645cfb713f6e2a068f7dc",
 )
 #: The activation instant (UTC, naive). Copies whose content predates it hold
-#: no analytics rows. Set in the overlay to the approved activation GO time.
-CAPTURE_EPOCH = None
+#: no analytics rows. Founder D4: 2026-12-09T18:00:00Z, after the activation
+#: deploy completes; the flag is read at container start, so a later deploy
+#: captures nothing before its own worker starts.
+CAPTURE_EPOCH = datetime(2026, 12, 9, 18, 0, 0)
 #: ``fence.target_ref()`` of the approved live database, read on the host.
+#: SEAL PLACEHOLDER: bound from the founder H1 read after watch2 (never guessed).
 LIVE_TARGET_REF = None
 REPORTER_ROLE = "axisai-prod-analytics-reporter"
 #: Role session name (forced to the IAM user name by the trust policy) -> label.

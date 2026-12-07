@@ -189,6 +189,8 @@ DESTINATION = FIRST_PARTY
 #: every first-party capture refuses (``first_party_bounded`` False, Model L
 #: ``decide`` sees no raw budget). Binding it is a reviewed source change that
 #: carries the read-back evidence reference; it is never guessed.
+#: SEAL PLACEHOLDER (year-end activation A): timedelta(days=14) with the fresh
+#: C5/C6 receipt sha + #547 record, bound before the seal.
 BACKUP_EXPIRY = None
 #: Live-copy slack after the subject's own age: the event-age backstop runs at
 #: most once per pass, so a row can outlive its cutoff by this margin.
