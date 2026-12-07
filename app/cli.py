@@ -1058,6 +1058,8 @@ def support_inbox_show_cmd(reference):
         raise click.UsageError("no such reference")
     _support_access("show", shown["reference"])
     click.echo(json.dumps(shown, ensure_ascii=False, indent=2, sort_keys=True))
+    # FD-4 handling rule (WS-C 02 §3), to the terminal only.
+    click.echo(support_inbox.HANDLING[shown["health_consent"]], err=True)
 
 
 @support_inbox_cmd.command("close")
@@ -1195,7 +1197,7 @@ def support_inbox_locator_done_cmd(locator_id, yes, register_ref):
 @click.option("--release-trigger", required=True)
 @click.option("--field", "fields", multiple=True, required=True,
               type=click.Choice(["category", "locale", "created_at", "message", "diagnostics",
-                                 "account_id", "reply_to"]),
+                                 "account_id", "reply_to", "health_consent"]),
               help="Only what the matter needs; repeat for each field.")
 def support_inbox_hold_cmd(reference, matter, legal_basis, reviewer, release_trigger, fields):
     """Copy only the named fields into restricted evidence for one matter. The

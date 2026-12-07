@@ -33,7 +33,8 @@ health-boundary SAFE: works without health or analytics consent).
 | | |
 |---|---|
 | Header | `Idempotency-Key`: `^[A-Za-z0-9._:-]{16,64}$` (client mints `support:` + 32 hex) |
-| Body | exactly `category` (`suggestion\|issue\|complaint\|help`), `message`, `locale` (`tr\|en`), optional `diagnostics` |
+| Body | exactly `category` (`suggestion\|issue\|complaint\|help`), `message`, `locale` (`tr\|en`), optional `diagnostics`, optional `health_consent` |
+| Health consent (FD-4) | optional; only the exact string `support-health-consent-v1`, sent when the user ticks the optional, unticked box (WS-B mobile successor build). Any other value is 400. Absent = no consent; the key is added to the canonical fields only when present, so an unticked body keeps its pre-FD-4 payload digest. Part of the idempotent payload: the same key with the opposite tick is a 409 |
 | Message | NFC, CRLF→LF, C0/C1 controls (except LF/TAB) removed, trimmed; 1–2,000 code points; at least one letter or digit; **no minimum length** |
 | Diagnostics | optional, non-empty, exact allowlist: `app_version`, `build`, `platform` (`ios\|android`), `feature` (`coach\|food_search\|plan\|workout\|settings\|account`), `error_code` (`^[a-z0-9_]{1,64}$`), `request_id` (16 hex). Client: OFF by default, every value shown before sending |
 | 202 | `{"support_message":{"reference":"S-XXXXXXXX","accepted_at":"…Z"}}` — committed to the support store; **not** "delivered to a mailbox" |
@@ -79,6 +80,11 @@ place (same id and parent) while it had never run outside disposable CI
 databases; its `_verify` refuses a database holding the earlier shape, so it
 can never stamp one.
 
+Migration `b4e32c7d9a61` adds nullable `support_message.health_consent_version`
+(String(40), FD-4). Existing rows and unchecked submissions have a null
+value. The version is erased with the message. Downgrade refuses while any
+consent is recorded.
+
 `app/services/support_inbox.py` is the ONE owner of all three tables.
 
 ## Privacy rules (FD-S3; Support founder receipt 10, 4 Dec 2026)
@@ -89,6 +95,17 @@ can never stamp one.
   diagnostic values (tested).
 * No link to product analytics: the route emits nothing, the client sends it
   on the plain protected transport, no analytics identifier is stored.
+* Health information (FD-4, WS-C `02_CONTROLLER_DETERMINATIONS.md` §3).
+  Ordinary Support needs no consent. `list` and `show` print
+  `health_consent` (`v1` or `none`), and `show` prints the handling rule to
+  the terminal (`support_inbox.HANDLING`): with `v1`, use the health
+  information only to answer that request, never quote, forward or copy it;
+  with `none`, answer without it, ask for a resend with the box ticked if it
+  is needed, and erase a message that contains health information early
+  (`delete … --register-ref … --yes`) once it is answered or resent. The
+  consent value is never logged. Track each message in the rights register.
+  Receiving unsolicited health information
+  without the tick stays a minimised compliance residual, not a cured one.
 
 ### Retention: 12 calendar months, traffic-independent
 
@@ -173,7 +190,7 @@ can never stamp one.
   owner. `flask support-inbox hold S-… --matter … --legal-basis … --reviewer
   … --release-trigger … --field <f> [--field …]` copies ONLY the named
   fields (`category`, `locale`, `created_at`, `message`, `diagnostics`,
-  `account_id`, `reply_to`; the reference is always kept) into
+  `account_id`, `reply_to`, `health_consent`; the reference is always kept) into
   `support_legal_hold`, under the owner's exclusive health authority.
 * The copy has no owner foreign key: it **survives account erasure, request
   erasure and the message's own retention, and blocks none of them**. The
@@ -224,8 +241,8 @@ fact of a message and the operator address).
 
 | Command | Effect |
 |---|---|
-| `list [--status new\|read\|closed\|all] [--limit N]` | content-free summaries with `retain_until` |
-| `show S-XXXXXXXX` | full text, account id, reply-to address and deadline in the terminal; marks `new` → `read` (deadline unchanged) |
+| `list [--status new\|read\|closed\|all] [--limit N]` | content-free summaries with `retain_until` and `health_consent` (`v1\|none`) |
+| `show S-XXXXXXXX` | full text, account id, reply-to address, deadline and `health_consent` in the terminal, plus the FD-4 handling rule on stderr; marks `new` → `read` (deadline unchanged) |
 | `close S-XXXXXXXX` | administrative close (deadline unchanged) |
 | `communicated S-XXXXXXXX [--at ISO]` | record a substantive communication; deadline = 12 calendar months after it |
 | `delete S-XXXXXXXX --register-ref … --yes` / `erase-account --user-id N --register-ref … --yes` | earlier erasure on request; leaves a mailbox locator |

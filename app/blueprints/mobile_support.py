@@ -5,7 +5,8 @@
         {"category": "suggestion"|"issue"|"complaint"|"help",
          "message": "<1..2000 chars, at least one letter or digit>",
          "locale": "tr"|"en",
-         "diagnostics": {optional, exact allowlist, see support_inbox}}
+         "diagnostics": {optional, exact allowlist, see support_inbox},
+         "health_consent": "support-health-consent-v1"   (optional, FD-4 tick only)}
     202 {"support_message": {"reference": "S-XXXXXXXX", "accepted_at": "<UTC ISO>"}}
         (a same-key, same-body retry answers the ORIGINAL receipt)
 

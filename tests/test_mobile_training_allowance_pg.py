@@ -622,8 +622,8 @@ def test_post_d1_full_chain_has_no_drift_and_preserves_authorities(migrate_engin
     cfg = Config()
     cfg.set_main_option("script_location", str(ROOT / "migrations"))
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_heads() == ["61e59cfd56b0"]
-    assert len(list(script.walk_revisions())) == 80
+    assert script.get_heads() == ["b4e32c7d9a61"]
+    assert len(list(script.walk_revisions())) == 81
     assert script.get_revision("61e59cfd56b0").down_revision == "7c22e53a6fbc"
     assert script.get_revision("a4d6f8b0c2e1").down_revision == "d7e3a9c1f5b8"
     assert script.get_revision("d7e3a9c1f5b8").down_revision == "f9c6d0a1b2e3"
@@ -663,7 +663,7 @@ def test_post_d1_full_chain_has_no_drift_and_preserves_authorities(migrate_engin
         upgrade()
         check()  # model/schema comparison against the actual full chain
         with db.engine.connect() as conn:
-            assert conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "61e59cfd56b0"
+            assert conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "b4e32c7d9a61"
             for name, (columns, rows) in before.items():
                 projection = ','.join('"' + c + '"' for c in columns)
                 assert conn.exec_driver_sql(f'SELECT {projection} FROM "{name}"').all() == rows

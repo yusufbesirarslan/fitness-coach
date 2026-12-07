@@ -165,7 +165,7 @@ def test_one_expand_only_child_of_c4f8a2d61e93_is_the_single_head():
     assert (migration.revision, migration.down_revision) == ("d879a3276c53", "c4f8a2d61e93")
     assert migration.expand_contract == "expand"
     # Phase 2 (#547 c7351386168) adds exactly one expand-only child.
-    assert ScriptDirectory(str(ROOT / "migrations")).get_heads() == ["61e59cfd56b0"]
+    assert ScriptDirectory(str(ROOT / "migrations")).get_heads() == ["b4e32c7d9a61"]
     source = MIGRATION.read_text(encoding="utf-8")
     assert gate.check_source(source) == ("d879a3276c53", "expand", [])
     upgrade = source[source.index("def upgrade"):source.index("def downgrade")]
