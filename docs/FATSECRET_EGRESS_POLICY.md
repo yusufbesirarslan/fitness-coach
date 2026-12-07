@@ -22,11 +22,10 @@ Everything else returns `None`: bool, zero, negatives, leading zeros, signs, whi
 | bound `length` | more than 100 code points (`len`), checked first |
 | R0 `control` | any `Cc` control character, or the query is not a `str` |
 | R1 `no_letter` | no Unicode letter |
-| R2 `email_or_handle` | an `@` (fullwidth forms included), or a letter, `.` and a letter with no space (`ahmet.yilmaz`; digits such as `2.5` pass) |
+| R2 `email_or_handle` | an `@` (fullwidth forms included) |
 | R3 `url` | a scheme, `www.` or a domain with a listed TLD |
 | R4 `long_number` | 7 or more digits in one span joined by separators (Unicode digits count) |
 | R5 `contact_keyword` | a term from the closed EN/TR contact list |
-| R5b `health_term` | a term from the closed health lexicon with no first-person marker (WS-C FD-3, year-end): for example `diyabetik bisküvi` returns the empty result |
 | R6 `first_person_health` | a first-person or close-family marker **and** a term from the closed health lexicon (it includes the Turkish `diyabet` and its inflections, such as `diyabetim`, `diyabetli` and `diyabetik`) |
 
 ## Where it is enforced (before any token, slot, request, retry or fallback)
@@ -106,9 +105,9 @@ No migration, flag, config or mobile change.
 Deterministic screening reduces accidental disclosure. It is **not** anonymisation. The following still pass:
 
 - names (they collide with brands);
-- third-person narratives that use no listed health term;
+- health terms with no first-person marker, and third-person narratives;
 - spelled-out numbers;
-- handles without a dot typed before a trigger character;
+- text typed before a trigger character (`ahmet.yilmaz` before `@`);
 - identifying context outside the closed rules.
 
 `fitx_mcp/server.py` is the standalone MCP server. It makes its own `requests.get` FatSecret calls outside `_fs_get`. It stays outside this policy because it is excluded from the deployed runtime:

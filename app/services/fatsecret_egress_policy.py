@@ -21,9 +21,8 @@ normalised form or the matched substring.
 
 This reduces accidental disclosure in a free-text food search. It is not
 anonymisation and does not guarantee that personal or health data never
-leaves (names, third-person narratives without a listed health term,
-spelled-out numbers and identifying context outside the closed rules still
-pass).
+leaves (names, health terms without a first-person marker, spelled-out
+numbers and text typed before a trigger character still pass).
 """
 import re
 import unicodedata
@@ -43,10 +42,9 @@ EMAIL_OR_HANDLE = "email_or_handle"          # R2
 URL = "url"                                  # R3
 LONG_NUMBER = "long_number"                  # R4
 CONTACT_KEYWORD = "contact_keyword"          # R5
-HEALTH_TERM = "health_term"                  # R5b (WS-C FD-3): health term alone
 FIRST_PERSON_HEALTH = "first_person_health"  # R6
 RULES = (LENGTH, CONTROL, NO_LETTER, EMAIL_OR_HANDLE, URL, LONG_NUMBER,
-         CONTACT_KEYWORD, HEALTH_TERM, FIRST_PERSON_HEALTH)
+         CONTACT_KEYWORD, FIRST_PERSON_HEALTH)
 LONG_NUMBER_DIGITS = 7
 
 _URL = re.compile(
@@ -65,10 +63,6 @@ _HEALTH = re.compile(
     r"pregnan\w*|hamile\w*|allerg\w*|alerji\w*|surgery|ameliyat\w*|treatment|tedavi\w*|"
     r"prescri\w*|recete\w*|mg/dl|mmol|chemo\w*|kemoterapi\w*|hiv|cancer|kanser\w*|"
     r"depress\w*|depresyon\w*)\b")
-# A letter, a dot and a letter with no space: the start of an e-mail address
-# or a handle typed before any "@" (WS-C FD-3), e.g. "ahmet.yilmaz".
-# Digits are not letters, so "2.5 yagli sut" passes.
-_DOTTED_HANDLE = re.compile(r"[^\W\d_]\.[^\W\d_]")
 _TR_ASCII = str.maketrans({"ş": "s", "ğ": "g", "ü": "u", "ö": "o", "ç": "c"})
 
 
@@ -120,17 +114,11 @@ def withheld_search_rule(query):
     folded_ascii = folded.translate(_TR_ASCII)
     if _URL.search(folded_ascii):
         return URL
-    if _DOTTED_HANDLE.search(folded):
-        return EMAIL_OR_HANDLE
     for span in _DIGIT_SPAN.findall(folded):
         if sum(ch.isdigit() for ch in span) >= LONG_NUMBER_DIGITS:
             return LONG_NUMBER
     if _CONTACT.search(folded_ascii):
         return CONTACT_KEYWORD
-    if _HEALTH.search(folded_ascii):
-        # WS-C FD-3: a health term alone withholds. The first-person label is
-        # kept for the combination so existing diagnostics stay comparable.
-        if _FIRST_PERSON.search(folded_ascii):
-            return FIRST_PERSON_HEALTH
-        return HEALTH_TERM
+    if _FIRST_PERSON.search(folded_ascii) and _HEALTH.search(folded_ascii):
+        return FIRST_PERSON_HEALTH
     return None
