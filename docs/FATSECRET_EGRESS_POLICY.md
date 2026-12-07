@@ -15,7 +15,7 @@ Nothing is activated. The Food Search release switch (`launch_food_search`) is t
 
 Everything else returns `None`: bool, zero, negatives, leading zeros, signs, whitespace (including a trailing newline), Unicode digits, decimals and free text.
 
-**`withheld_search_rule(query)`.** These are block-only rules. A hit means no request. A query longer than `MAX_QUERY_CHARS` = 100 code points is withheld as `length` before any normalisation, regex or other screening runs. 100 is the native search contract: the route answers 400 `INVALID_FOOD_QUERY` above it, so no reachable caller sends a longer query. The bound keeps the work per call finite for service and transport callers. The query is never truncated. Detection normalises the text only: NFKC, `Cf` removed, a Turkish-aware casefold (`İ/I/ı` → `i`), and an ASCII fold of `ş ğ ü ö ç` for the keyword rules. An allowed query leaves exactly as typed.
+**`withheld_search_rule(query)`.** These are block-only rules. A hit means no request. A query longer than `MAX_QUERY_CHARS` = 100 code points is withheld as `length` before any normalisation or regex. The native route validates its existing 2–100 trimmed length contract with `400 INVALID_FOOD_QUERY`, then screens the submitted text so trimming cannot hide an edge control character or an over-limit submission. A passing query still uses the trimmed text for vocabulary resolution or free-text search. Screening only normalises for detection, using NFKC, removal of `Cf`, a Turkish-aware casefold (`İ/I/ı` → `i`), and an ASCII fold of `ş ğ ü ö ç` for the keyword rules.
 
 | Rule | Withholds when the query has |
 |---|---|
@@ -32,7 +32,7 @@ Everything else returns `None`: bool, zero, negatives, leading zeros, signs, whi
 
 | Path | Check | Answer when withheld or invalid |
 |---|---|---|
-| `GET /api/v1/nutrition/foods/search` | the route, after the 2–100 length check | 200 `{"foods": []}`, plus one log line `mobile_nutrition event=food_query_withheld rule=<label> request_id=<id>` (never the text) |
+| `GET /api/v1/nutrition/foods/search` | the submitted text, after validating the trimmed length of 2–100 | 200 `{"foods": []}`, plus one log line `mobile_nutrition event=food_query_withheld rule=<label> request_id=<id>` (never the text) |
 | `mobile_food_discovery.search` | before `blocking_concurrency_slot` | `[]` |
 | `mobile_food_discovery.servings` (detail route, save-time refetch, LiveNames, barcode cache) | before the slot | `None`: 404 `FOOD_NOT_FOUND`, `ProviderFoodNotFound` or a placeholder |
 | `LiveNames._food` | before the cache read and lookup budget | placeholder; budget not spent; `_failed` not set |

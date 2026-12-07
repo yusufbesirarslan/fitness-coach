@@ -100,10 +100,12 @@ def nutrition_food_search():
     concept_id = request.args.get("concept")
     if concept_id is not None:
         return _concept_search(concept_id)
-    query = request.args.get("q", "").strip()
-    if not 2 <= len(query) <= 100:
+    raw_query = request.args.get("q", "")
+    query = raw_query.strip()
+    if not 2 <= len(query) <= fatsecret_egress_policy.MAX_QUERY_CHARS:
         return mobile_error("INVALID_FOOD_QUERY", "Invalid food query.", 400, False)
-    rule = fatsecret_egress_policy.withheld_search_rule(query)
+    # Screen the submitted text so that trimming cannot hide control characters.
+    rule = fatsecret_egress_policy.withheld_search_rule(raw_query)
     if rule is not None:
         # Egress policy: no FatSecret request. The existing empty answer, so
         # every shipped client shows its no-match copy and manual logging.

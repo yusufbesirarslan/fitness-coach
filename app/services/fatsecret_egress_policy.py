@@ -30,10 +30,8 @@ import unicodedata
 LONG_MAX = 2 ** 63 - 1
 _FOOD_ID = re.compile(r"[1-9][0-9]{0,18}")
 
-# The native search route accepts 2–100 characters (``len`` of the stripped
-# query) and rejects anything longer with 400 before this policy. No caller
-# reachable in the release sends a longer query, so the same bound keeps the
-# screening cost finite for every service-level and transport caller.
+# The native route validates the stripped query's length (2–100), then
+# screens the submitted text. The same bound limits work for every caller.
 MAX_QUERY_CHARS = 100
 
 # Rule labels (the only diagnostic vocabulary).
