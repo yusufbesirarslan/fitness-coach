@@ -57,19 +57,26 @@ ALLOW = [
     "M&M's", "A&W root beer", "Häagen-Dazs", "Müller yogurt", "Ülker çikolatalı gofret",
     "İçim süt", "ISTANBUL simit", "Kellogg's Frosted Mini-Wheats Original Bite Size",
     "Ben & Jerry's Chocolate Chip Cookie Dough", "gluten free bread", "lactose free milk",
-    "keto bread", "diabetic friendly chocolate", "sugar free", "allergy friendly cookies",
-    "low sodium soup", "pregnancy tea", "Atkins bar", "Smart Balance", "Quest protein bar 60g",
+    "keto bread", "sugar free",
+    "low sodium soup", "Atkins bar", "Smart Balance", "Quest protein bar 60g",
     "Big Mac", "Whopper Jr", "Chick-fil-A nuggets 8 count", "Subway 6 inch turkey", "Lay's 1 oz",
     "Coke 12 fl oz", "Pepsi 2 liter", "yoğurt 250 g", "ayran 300 ml", "mercimek çorbası",
     "menemen", "lahmacun", "köfte", "baklava 2 dilim", "türk kahvesi", "çay şekersiz", "pide",
     "simit", "dürüm", "ch", "mi", "sa", "Sara Lee", "Marie Callender's", "Little Debbie",
     "Papa John's", "Annie's mac", "Chef Boyardee", "1000 island dressing", "V8 juice",
-    "3 Musketeers", "Act II popcorn", "Mountain Dew Code Red", "Mr. Kipling", "Tanita", "mi goreng",
+    "3 Musketeers", "Act II popcorn", "Mountain Dew Code Red", "Mr. Kipling", "mi goreng",
 ]
 # Documented residual: passes by design or limitation (RESIDUAL_RISK_AND_LEGAL_HANDOFF.md).
-RESIDUAL = ["Ahmet Yılmaz", "ayse yilmaz kadikoy", "ahmet.yilmaz", "beş üç iki bir iki üç",
-            "diabetes", "şeker hastası", "metformin", "I hate my boss", "chemo diet",
-            "her doctor said rice"]
+RESIDUAL = ["Ahmet Yılmaz", "ayse yilmaz kadikoy", "beş üç iki bir iki üç",
+            "metformin", "I hate my boss"]
+# WS-C FD-3 (year-end): a closed-lexicon health term alone now withholds, and a
+# letter-dot-letter handle is withheld before any "@". Accepted cost: these food
+# or brand queries return the existing empty result (manual logging stays).
+HEALTH_TERM = ["diyabetik bisküvi", "diabetic friendly chocolate", "allergy friendly cookies",
+               "pregnancy tea", "Tanita", "medicine ball", "diabetes", "şeker hastası",
+               "chemo diet", "her doctor said rice"]
+DOTTED_HANDLE = ["ahmet.yilmaz", "ayse.k", "Dr.Oetker"]
+FD3_NEGATIVES = ["tavuk göğsü", "ali nazik", "2.5 yağlı süt", "Dr. Pepper", "1.5 lt ayran"]
 IDS = [
     ("35755", "35755"), (35755, "35755"), ("1", "1"),
     ("9223372036854775807", "9223372036854775807"), ("9223372036854775808", None),
@@ -80,7 +87,50 @@ IDS = [
 
 
 def test_matrix_sizes_match_the_accepted_assessment():
-    assert (len(BLOCK), len(ALLOW), len(IDS)) == (37, 72, 22)
+    assert (len(BLOCK), len(ALLOW), len(IDS)) == (37, 68, 22)
+
+
+@pytest.mark.parametrize("query", HEALTH_TERM)
+def test_health_term_alone_is_withheld(query):
+    assert policy.withheld_search_rule(query) == "health_term"
+
+
+@pytest.mark.parametrize("query", DOTTED_HANDLE)
+def test_dotted_handle_is_withheld(query):
+    assert policy.withheld_search_rule(query) == "email_or_handle"
+
+
+@pytest.mark.parametrize("query", FD3_NEGATIVES)
+def test_fd3_negatives_still_pass(query):
+    assert policy.withheld_search_rule(query) is None
+
+
+def test_first_person_health_label_is_kept():
+    assert policy.withheld_search_rule("my doctor said no sugar") == "first_person_health"
+    assert policy.RULES.index("health_term") == policy.RULES.index("contact_keyword") + 1
+
+
+def test_pinned_vocabulary_terms_are_never_withheld():
+    from app.services import food_search_vocabulary as vocabulary
+    import json
+    from pathlib import Path
+    document = json.loads(Path(vocabulary.__file__).with_name("food_search_assets")
+                          .joinpath("vocabulary_v1.json").read_text(encoding="utf-8"))
+    terms = []
+
+    def walk(node):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key == "search_term" and isinstance(value, str):
+                    terms.append(value)
+                else:
+                    walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+    walk(document)
+    assert len(terms) > 300
+    assert [t for t in terms if policy.withheld_search_rule(t) is not None] == []
 
 
 @pytest.mark.parametrize("query, rule", BLOCK)
@@ -123,7 +173,7 @@ def test_normalisation_edges(query, rule):
     "chi​cken",                       # zero-width inside a food: detection only, still a food
     "ＣＨＩＣＫＥＮ breast", "Çiğ köfte", "IĞDIR kayısısı", "100 g pirinç", "2 x 100 g rice",
     "6 inch sub", "12 fl oz 355 ml", "1,5 lt ayran", "%0 yağ süt", "Coca-Cola 330ml",
-    "1 1/2 cup oats", "ice cream", "my/mo", "ben", "medicine ball",
+    "1 1/2 cup oats", "ice cream", "my/mo", "ben",
 ])
 def test_more_legitimate_food_input_passes(query):
     assert policy.withheld_search_rule(query) is None
@@ -131,7 +181,7 @@ def test_more_legitimate_food_input_passes(query):
 
 @pytest.mark.parametrize("prefix, rule", [
     # Automatic search sends any 350 ms pause; the fragments after a trigger are withheld.
-    ("ah", None), ("ahmet", None), ("ahmet.yil", None),          # residual: before the trigger
+    ("ah", None), ("ahmet", None), ("ahmet.yil", "email_or_handle"),  # FD-3 dotted handle
     ("ahmet.yil@", "email_or_handle"), ("ahmet.yil@gm", "email_or_handle"),
     ("0", "no_letter"), ("05", "no_letter"), ("0532 12", "no_letter"), ("0532 123 45", "no_letter"),
     ("tel 0532 12", "contact_keyword"), ("ara 053212", None), ("ara 0532123", "long_number"),
@@ -773,13 +823,15 @@ def test_first_person_turkish_diabetes_is_withheld(query):
     "diyabete uygun ekmek", "şekersiz diyabetik gofret", "Ülker diyabetik", "diyabet dostu kek",
     "DIYABETIK SUT",
 ])
-def test_ordinary_diabetes_food_searches_pass(query):
-    assert policy.withheld_search_rule(query) is None
+def test_diabetes_food_searches_are_withheld_under_fd3(query):
+    # WS-C FD-3 (year-end founder decision 02 §2) supersedes the earlier
+    # "ordinary diabetes searches pass" pin: a health term alone withholds.
+    assert policy.withheld_search_rule(query) == "health_term"
 
 
-def test_suffix_only_first_person_stays_a_documented_residual():
-    # No first-person marker word: the approved conjunction does not fire.
-    assert policy.withheld_search_rule("diyabetliyim") is None
+def test_suffix_only_first_person_is_withheld_as_a_health_term():
+    # No first-person marker word, but the health term alone now withholds.
+    assert policy.withheld_search_rule("diyabetliyim") == "health_term"
 
 
 @pytest.mark.parametrize("strict", [True, False])
