@@ -16,18 +16,18 @@ founder approval, after the worker that publishes the metrics is serving.
 
 - **Namespace:** `FitX/Runtime`, dimension `Service=worker`.
 - **Switch:** `RUNTIME_METRICS_ENABLED`. The worker reads the same host `.env` as web, and web already publishes `FitX/Runtime` in production.
-- **Zero traffic:** every signal is driven by the worker's own timers: the 60 s sample, the retention enqueue (`RETENTION_INTERVAL_SECONDS`), and the hourly erasure enqueue. None depends on requests.
+- **Zero traffic:** the 60 s sample runs before that heartbeat iteration's recurring enqueues. The enqueues are retention (300 s), erasure retry (hourly), weekly review (15 s, unique, TTL 60 s), analytics (60 s, unique, TTL 60 s), and daily maintenance (hourly).
 
 ## Why these shapes
 
 - **M1 fails safe.** A dead worker, a dead heartbeat thread, unreachable Redis, metrics switched off, or a broken IAM or network path all look the same: no datapoint, so ALARM.
-- **M2 uses depth for a hung worker.** The retention job is enqueued with `ttl=300`. When the worker hangs, expired job hashes vanish, so the oldest *live* job's age cycles back to zero at every job ttl and never stays high. `LLEN` keeps counting those ids until a worker pops them, so the queue never drains. `Minimum` over each alarm period (`Period: 300`) ignores the one-minute sample that legitimately catches a fresh enqueue.
+- **M2 uses depth for a hung worker.** The retention job is enqueued with `ttl=300`. When the worker hangs, expired job hashes vanish, so the oldest *live* job's age cycles back to zero at every job ttl and never stays high. `LLEN` keeps counting those ids until a worker pops them, so the queue never drains. With `Minimum` over each five-minute period, one empty sample makes that period healthy.
 - **M3 respects the 22h/24h margin.** Values are removed at 22h. A pass missing for 30 minutes still leaves ≥ 90 minutes before any value reaches 24h. Any value actually past 24h pages at once.
 - **No acknowledgement API exists.** CloudWatch has none. "Acknowledged" means the founder records it in the incident log. "Not resolved within an hour" is the escalation alarm.
   - It fires when the heartbeat was missing in 50 of the last 60 one-minute periods: about 50 minutes after a continuous outage starts, wherever it starts.
   - A crash-looping worker that is up less than about 10 minutes per hour also escalates; brief heartbeats cannot reset it.
   - It notifies `EscalationTopicArn`, which a stack rule forces to be a different topic from the primary page.
-- **The longest legitimate job is the erasure retry** (timeout 900 s). The not-draining window (25 min) and the age threshold (1200 s) are both longer, so it does not page.
+- **Erasure retry and daily maintenance can each run for up to 900 s.** The not-draining window (25 min) and the age threshold (1200 s) are both longer.
 
 ## Production resources (exact, nothing else)
 

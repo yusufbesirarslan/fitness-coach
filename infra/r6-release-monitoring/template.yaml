@@ -93,15 +93,17 @@ Resources:
       OKActions: [!Ref EscalationTopicArn]
 
   # ── M2 queue health ───────────────────────────────────────────────────────
-  # The worker enqueues the retention pass every 300 s (ttl 300) and the
-  # erasure retry hourly, so the queue carries work with zero user traffic.
+  # The heartbeat thread samples before this iteration's enqueues: retention
+  # (300 s), erasure retry (hourly), weekly review (15 s, unique, ttl 60 s),
+  # analytics (60 s, unique, ttl 60 s), and daily maintenance (hourly).
+  # These jobs give the worker work even with zero user traffic.
   # Missing data is covered by M1, hence notBreaching here (no double page).
   #
   # Depth is the stuck-worker signal: QueueDepth is LLEN, which still counts
   # ids whose job hash expired (the retention pass is enqueued with ttl 300),
   # so a worker that stops consuming never lets it reach 0 again. A healthy
-  # worker drains within seconds. The longest legitimate job is the erasure
-  # retry (timeout 900 s), during which later enqueues wait, so the window is
+  # worker drains within seconds. Erasure retry and daily maintenance each
+  # have a 900 s timeout, during which later enqueues wait, so the window is
   # 25 minutes: "never empty at any 1-minute sample for 25 minutes" is a hang
   # (or a sustained backlog, also worth a page).
   QueueNotDraining:

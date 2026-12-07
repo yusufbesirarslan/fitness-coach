@@ -16,12 +16,17 @@ Three layers:
    SetAlarmState drill listed in the README (founder-approved step).
 """
 import math
+from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
+from rq.exceptions import DuplicateJobError
 
+import worker
+from app import jobs
 from app.services import release_monitoring as rm
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -51,6 +56,9 @@ class FakeConnection:
         if not self.up:
             raise ConnectionError("redis down")
         return True
+
+    def get(self, key):
+        return None
 
 
 class FakeQueue:
@@ -375,6 +383,173 @@ def _evaluate(alarm, points, now):
         else:
             breaching += _COMPARE[alarm["ComparisonOperator"]](value, alarm["Threshold"])
     return "ALARM" if breaching >= alarm["DatapointsToAlarm"] else "OK"
+
+
+def test_worker_samples_after_heartbeat_and_before_all_recurring_enqueues(monkeypatch):
+    order = ["_heartbeat_tick", "_monitoring_tick", "_retention_tick",
+             "_health_erasure_tick", "_weekly_review_tick", "_product_analytics_tick",
+             "_daily_maintenance_tick"]
+    calls = []
+
+    def record(name):
+        def tick(previous, now):
+            calls.append(name)
+            return now
+        return tick
+
+    for name in order:
+        monkeypatch.setattr(worker, name, record(name))
+
+    done = False
+
+    def wait(seconds):
+        nonlocal done
+        done = True
+
+    stop = SimpleNamespace(is_set=lambda: done, wait=wait)
+    monkeypatch.setattr(worker, "threading", SimpleNamespace(
+        Event=lambda: stop, Thread=lambda target, **kwargs: SimpleNamespace(start=target)))
+    worker._start_heartbeat()
+    assert calls == order
+
+
+class ScheduledQueue:
+    """Fake RQ list and job hashes, driven by the actual scheduler ticks."""
+
+    def __init__(self, clock):
+        self.clock = clock
+        self.ids = deque()
+        self.expires = {}
+        self.enqueued = []
+        self.expired_skipped = 0
+        self.busy_until = 0
+        self.long_job_started = None
+
+    @property
+    def count(self):
+        return len(self.ids)  # LLEN includes ids with expired hashes.
+
+    def get_job_ids(self, offset, length):
+        return [job_id for job_id, _ in list(self.ids)[offset:offset + length]]
+
+    def enqueue_call(self, task, *, ttl, job_id=None, unique=False, **kwargs):
+        now = self.clock()
+        if unique and self.expires.get(job_id, 0) > now:
+            raise DuplicateJobError
+        if job_id is None:
+            job_id = str(len(self.enqueued))
+        self.ids.append((job_id, task.__name__))
+        self.expires[job_id] = now + ttl
+        self.enqueued.append((now, task.__name__))
+
+    def drain(self, long_job_at):
+        now = self.clock()
+        while self.ids and now >= self.busy_until:
+            job_id, task_name = self.ids.popleft()
+            if self.expires.pop(job_id, 0) <= now:
+                self.expired_skipped += 1
+                continue
+            if (task_name == "run_scheduled_daily_maintenance"
+                    and now >= long_job_at and self.long_job_started is None):
+                self.long_job_started = now
+                self.busy_until = now + 900
+
+
+@pytest.fixture
+def scheduled_worker(monkeypatch, enabled, no_queue_reads):
+    """Run the heartbeat loop and sampler synchronously, without Redis or AWS."""
+    def run(seconds, *, stall_at=math.inf, long_job_at=math.inf):
+        now = 7
+        end = now + seconds
+        depths_after_enqueue = {}
+        queue = ScheduledQueue(lambda: now)
+        redis = FakeConnection()
+        enabled.clock = lambda: now
+
+        def wait(seconds):
+            nonlocal now
+            depths_after_enqueue[now] = queue.count
+            if now < stall_at:
+                queue.drain(long_job_at)
+            now += seconds
+
+        stop = SimpleNamespace(is_set=lambda: now >= end, wait=wait)
+        monkeypatch.setattr(worker, "threading", SimpleNamespace(
+            Event=lambda: stop, Thread=lambda target, **kwargs: SimpleNamespace(start=target)))
+        monkeypatch.setattr(worker, "time", SimpleNamespace(monotonic=lambda: now, time=lambda: now))
+        monkeypatch.setattr(worker, "_heartbeat_tick", lambda previous, now: now)
+        monkeypatch.setattr(jobs, "get_queue", lambda: queue)
+        monkeypatch.setattr(jobs, "_rq_connection", lambda: redis)
+        worker._start_heartbeat()
+
+        samples = [point for point in enabled.points if point[1] == rm.QUEUE_DEPTH]
+        return queue, samples, depths_after_enqueue
+
+    return run
+
+
+def test_healthy_worker_samples_empty_queue_over_25_hours(scheduled_worker):
+    queue, samples, after_enqueue = scheduled_worker(25 * 3600)
+    alarm = _alarms()["QueueNotDraining"]
+    assert alarm["Statistic"] == "Minimum"
+    assert alarm["Period"] == 300
+    assert alarm["EvaluationPeriods"] == alarm["DatapointsToAlarm"] == 5
+    assert alarm["Threshold"] == 1
+    period = alarm["Period"]
+    assert len(samples) == 25 * 60
+    assert {depth for _, _, depth, _ in samples} == {0}
+    assert all(_evaluate(alarm, samples, end) == "OK"
+               for end in range(period, 25 * 3600 + 1, period))
+    assert {name for _, name in queue.enqueued} == {
+        "expire_provider_nutrition", "retry_health_erasures", "process_weekly_checkin_reviews",
+        "run_product_analytics_pass", "run_scheduled_daily_maintenance",
+    }
+    # Replay the old ordering with one job already popped by the consumer.
+    old_samples = [(at, metric, after_enqueue[at] - 1, dimensions)
+                   for at, metric, _, dimensions in samples]
+    assert {depth for _, _, depth, _ in old_samples} == {1, 2, 4}
+    assert _evaluate(alarm, old_samples, 25 * 60) == "ALARM"
+
+
+@pytest.mark.parametrize("offset", range(0, 300, 15))
+def test_scheduled_worker_stall_still_alarms_within_31_minutes(scheduled_worker, offset):
+    stall_at = 2 * 3600 + offset + 0.5
+    queue, samples, _ = scheduled_worker(3 * 3600, stall_at=stall_at)
+    alarm = _alarms()["QueueNotDraining"]
+    period = alarm["Period"]
+    assert _evaluate(alarm, samples, stall_at) == "OK"
+    ends = range((int(stall_at) // period + 1) * period, int(stall_at + 31 * 60) + 1, period)
+    assert any(_evaluate(alarm, samples, end) == "ALARM" for end in ends)
+    depths = [depth for at, _, depth, _ in samples if at >= stall_at]
+    assert depths == sorted(depths)
+    # Unique jobs can enqueue again after their hashes expire even though LLEN
+    # still includes the earlier ids. The consumer has stopped removing ids.
+    assert sum(at >= stall_at and name == "process_weekly_checkin_reviews"
+               for at, name in queue.enqueued) > 1
+
+
+def test_scheduled_worker_allows_one_900_second_job(scheduled_worker):
+    queue, samples, _ = scheduled_worker(2 * 3600, long_job_at=3600)
+    alarm = _alarms()["QueueNotDraining"]
+    period = alarm["Period"]
+    started = queue.long_job_started
+    assert started is not None
+    assert any(depth > 0 for at, _, depth, _ in samples if started < at < started + 900)
+    assert any(depth == 0 for at, _, depth, _ in samples if at > started + 900)
+    assert queue.expired_skipped > 0
+    assert all(_evaluate(alarm, samples, end) == "OK"
+               for end in range(period, 2 * 3600 + 1, period))
+
+
+def test_aligned_weekly_review_and_analytics_do_not_bias_samples(scheduled_worker):
+    queue, samples, after_enqueue = scheduled_worker(300, stall_at=0)
+    at, _, depth, _ = samples[1]  # t=67: both unique hashes from startup have expired.
+    assert at == 67
+    assert depth == after_enqueue[7]  # report the waiting startup jobs, including expired ids
+    assert after_enqueue[at] == depth + 2
+    assert {name for ts, name in queue.enqueued if ts == at} == {
+        "process_weekly_checkin_reviews", "run_product_analytics_pass",
+    }
 
 
 class World:
