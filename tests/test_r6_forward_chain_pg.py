@@ -20,6 +20,7 @@ retired, see app/retired_revisions.py):
         -> d879a3276c53 (first-party analytics event store)
         -> 7c22e53a6fbc (analytics restore fence control record)
         -> 61e59cfd56b0 (in-app support message store)
+        -> 863578d8217f (Support health-consent version, FD-4)
 
 Each migration has its own isolated test on synthetic tables. This module is
 the CHAIN qualification on a database built only by the real Alembic history:
@@ -88,7 +89,7 @@ R6_CHAIN = ("d8f1a3c5e7b9", "f01c0a1e0001", "e1a5f0c3d2b4", "f01e2a5e0002")
 CHAIN = R6_CHAIN + ("f01a4e000003", "ad17de1e0001", "e5b27aa4101c", "19cb998acd2f",
                     "5cc5aa7e47ba", "a7d3c9e1f2b4", "b7d2e9f4a1c3", "c8e1f3a5b702", "e6a4b91d702c",
                     "6e25ecb68c09", "f14209ba73c6", "47742cf2ff11", "c4f8a2d61e93", "d879a3276c53",
-                    "7c22e53a6fbc", "61e59cfd56b0")
+                    "7c22e53a6fbc", "61e59cfd56b0", "863578d8217f")
 HEAD = CHAIN[-1]
 FLOOR_REVISION = "e" * 40
 PREV_SHA = "a" * 40

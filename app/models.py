@@ -2673,6 +2673,10 @@ class SupportMessage(db.Model):
     created_at = db.Column(db.DateTime, nullable=False)
     last_substantive_at = db.Column(db.DateTime, nullable=False)
     retain_until = db.Column(db.DateTime, nullable=False)
+    # FD-4: the optional health consent ticked with this message (a 1:1 row in
+    # ``support_health_consent``), or None. Erased with the message.
+    health_consent = db.relationship("SupportHealthConsent", uselist=False,
+                                     passive_deletes=True)
 
     __table_args__ = (
         db.UniqueConstraint("reference", name="uq_support_message_reference"),
@@ -2686,6 +2690,30 @@ class SupportMessage(db.Model):
                            name="ck_support_message_deadline"),
         db.Index("ix_support_message_owner", "user_id"),
         db.Index("ix_support_message_deadline", "retain_until"),
+    )
+
+
+class SupportHealthConsent(db.Model):
+    """The optional Support health consent (FD-4, migration 863578d8217f).
+
+    One row per message whose sender ticked the optional box: specific explicit
+    consent (KVKK Art. 6(3)(a)) to use health information in that message only
+    to answer that request. ``version`` names the consent text shown. No row
+    means no consent. A separate table so the deployed ``support_message``
+    schema (revision 61e59cfd56b0) is unchanged; the message FK CASCADE erases
+    the consent with the message, on schedule, on request or with the account.
+    Written only by ``app.services.support_inbox``.
+    """
+    __tablename__ = "support_health_consent"
+
+    message_id = db.Column(db.BigInteger().with_variant(db.Integer(), "sqlite"),
+                           db.ForeignKey("support_message.id", ondelete="CASCADE"),
+                           primary_key=True, autoincrement=False)
+    version = db.Column(db.String(40), nullable=False)
+
+    __table_args__ = (
+        db.CheckConstraint("version IN ('support-health-consent-v1')",
+                           name="ck_support_health_consent_version"),
     )
 
 

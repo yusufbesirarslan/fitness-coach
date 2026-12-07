@@ -31,6 +31,14 @@ Founder disposition AXISAI-LAUNCH-SUPPORT-AND-FEEDBACK-IMPLEMENTATION-02:
   ``release_hold`` deletes it.
 * FD-S4 - an acceptance means "committed to the support store", which is
   exactly what the 202 says; no reply time is promised.
+* FD-4 (AXISAI-YEAR-END-PRIVACY-FOUNDER-DECISIONS-02) - ordinary Support needs
+  no consent. An optional, unticked box lets a user who needs to include
+  health information give specific explicit consent (KVKK Art. 6(3)(a)),
+  limited to answering that request. A ticked box sends ``health_consent`` =
+  ``HEALTH_CONSENT_VERSION``; the version is stored with the message and
+  shown to the founder, who handles the message by ``HANDLING`` (WS-C 02 §3):
+  without consent, answer without the health information and erase the
+  message early. The value is never logged.
 
 Idempotency is owner-scoped and lasts as long as the row: a retry with the
 same key and the same body returns the original receipt (never a second row),
@@ -54,7 +62,8 @@ from flask import current_app
 from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
-from app.models import SupportErasureLocator, SupportLegalHold, SupportMessage
+from app.models import (SupportErasureLocator, SupportHealthConsent, SupportLegalHold,
+                        SupportMessage)
 
 _log = logging.getLogger(__name__)
 
@@ -70,8 +79,21 @@ LOCALES = ("tr", "en")
 STATUSES = ("new", "read", "closed")
 #: Fields a hold may copy as evidence; ``reference`` is always kept.
 HOLD_FIELDS = ("category", "locale", "created_at", "message", "diagnostics", "account_id",
-               "reply_to")
+               "reply_to", "health_consent")
 FEATURES = ("coach", "food_search", "plan", "workout", "settings", "account")
+#: The only accepted value of the optional ``health_consent`` key (FD-4). A new
+#: consent text needs a new version here and in the mobile build.
+HEALTH_CONSENT_VERSION = "support-health-consent-v1"
+#: The founder's handling rule per consent state (WS-C 02 §3), shown by the CLI.
+HANDLING = {
+    "v1": ("Health consent v1: use any health information only to answer this request. "
+           "Do not quote it back, forward it or copy it into another system, Coach or "
+           "analytics."),
+    "none": ("No health consent: answer without using any health information in this "
+             "message. If it is needed, ask the user to resend with the optional consent "
+             "box ticked. If the message contains health information, erase it early "
+             "(support-inbox delete with a register entry) once it is answered or resent."),
+}
 
 _KEY_RE = re.compile(r"^[A-Za-z0-9._:-]{16,64}$")
 _REFERENCE_RE = re.compile(r"^S-[0-9A-F]{8}$")
@@ -85,7 +107,7 @@ _DIAGNOSTICS = {
     "error_code": re.compile(r"^[a-z0-9_]{1,64}$"),
     "request_id": re.compile(r"^[0-9a-f]{16}$"),
 }
-_REQUEST_KEYS = frozenset({"category", "message", "locale", "diagnostics"})
+_REQUEST_KEYS = frozenset({"category", "message", "locale", "diagnostics", "health_consent"})
 _REQUIRED_KEYS = frozenset({"category", "message", "locale"})
 
 
@@ -146,8 +168,22 @@ def parse(body):
                        for key, value in diagnostics.items())):
             raise InvalidSubmission("diagnostics")
         diagnostics = dict(sorted(diagnostics.items()))
-    return {"category": category, "locale": locale, "message": message,
-            "diagnostics": diagnostics}
+    fields = {"category": category, "locale": locale, "message": message,
+              "diagnostics": diagnostics}
+    if "health_consent" in body:
+        # Exact value only; absent means no consent. The key is added ONLY when
+        # present, so an unticked body keeps the pre-FD-4 payload digest and a
+        # replay from builds 101125/101126 still matches its original receipt.
+        if type(body["health_consent"]) is not str \
+                or body["health_consent"] != HEALTH_CONSENT_VERSION:
+            raise InvalidSubmission("health_consent")
+        fields["health_consent"] = HEALTH_CONSENT_VERSION
+    return fields
+
+
+def _consent_state(row):
+    consent = row.health_consent
+    return "v1" if consent is not None and consent.version == HEALTH_CONSENT_VERSION else "none"
 
 
 def _digest(value):
@@ -182,6 +218,9 @@ def submit(owner_id, key, fields, now=None):
             locale=fields["locale"], message=fields["message"],
             diagnostics=fields["diagnostics"], status="new", created_at=now,
             last_substantive_at=now, retain_until=deadline(now))
+        if fields.get("health_consent") is not None:
+            # Same transaction as the message: both commit or neither does.
+            row.health_consent = SupportHealthConsent(version=fields["health_consent"])
         db.session.add(row)
         try:
             db.session.commit()
@@ -256,7 +295,8 @@ def summaries(status=None, limit=50):
     return [{"reference": row.reference, "category": row.category, "locale": row.locale,
              "status": row.status, "created_at": row.created_at.isoformat(timespec="seconds"),
              "retain_until": row.retain_until.isoformat(timespec="seconds"),
-             "chars": len(row.message), "has_diagnostics": bool(row.diagnostics)}
+             "chars": len(row.message), "has_diagnostics": bool(row.diagnostics),
+             "health_consent": _consent_state(row)}
             for row in rows]
 
 
@@ -276,7 +316,8 @@ def open_message(reference):
             "last_substantive_at": row.last_substantive_at.isoformat(timespec="seconds"),
             "retain_until": row.retain_until.isoformat(timespec="seconds"),
             "account_id": row.user_id, "reply_to": owner.email if owner else None,
-            "diagnostics": row.diagnostics, "message": row.message}
+            "diagnostics": row.diagnostics, "health_consent": _consent_state(row),
+            "message": row.message}
 
 
 def deadline(anchor):
@@ -615,7 +656,7 @@ def place_hold(reference, *, matter, legal_basis, reviewer, release_trigger, fie
         values = {"category": row.category, "locale": row.locale,
                   "created_at": row.created_at.isoformat(timespec="seconds"),
                   "message": row.message, "diagnostics": row.diagnostics,
-                  "account_id": row.user_id}
+                  "account_id": row.user_id, "health_consent": _consent_state(row)}
         if "reply_to" in scope:
             values["reply_to"] = _owner_email(owner)
         evidence = {"reference": row.reference}

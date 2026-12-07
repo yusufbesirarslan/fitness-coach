@@ -313,3 +313,49 @@ def test_two_concurrent_erasures_of_one_message_erase_it_once(pg_app, monkeypatc
     with pg_app.app_context():
         assert SupportErasureLocator.query.count() == 1
         assert _rows(pg_app, owner) == []
+
+
+def _fd4_migration():
+    import importlib.util
+    from pathlib import Path
+    path = Path(__file__).resolve().parents[1] / "migrations/versions/863578d8217f_support_health_consent.py"
+    spec = importlib.util.spec_from_file_location("support_migration_863578d8217f", path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    return migration
+
+
+@pytest.mark.parametrize("ddl", [
+    "ALTER TABLE support_health_consent DROP CONSTRAINT ck_support_health_consent_version",
+    "ALTER TABLE support_health_consent DROP CONSTRAINT support_health_consent_message_id_fkey",
+    "ALTER TABLE support_health_consent ALTER COLUMN version DROP NOT NULL",
+])
+def test_fd4_migration_verifies_the_consent_table(pg_app, ddl):
+    """Migration 863578d8217f ``_verify``: the consent must be erased with its
+    message (FK CASCADE), and only the v1 text version is storable."""
+    from app.extensions import db
+    migration = _fd4_migration()
+    with pg_app.app_context():
+        migration._verify(sa.inspect(db.engine))                   # the model schema passes
+        with db.engine.begin() as connection:
+            connection.exec_driver_sql(ddl)
+        with pytest.raises(RuntimeError, match="schema mismatch"):
+            migration._verify(sa.inspect(db.engine))
+
+
+def test_fd4_consent_cascades_with_the_message_and_rejects_other_versions(pg_app):
+    from app.extensions import db
+    from app.models import SupportHealthConsent, SupportMessage
+    from app.services import support_inbox
+    owner = _owner(pg_app, "support_fd4_cascade")
+    with pg_app.app_context():
+        receipt = support_inbox.submit(owner, "support:fd4-cascade-key-0001", support_inbox.parse(
+            dict(BODY, health_consent=support_inbox.HEALTH_CONSENT_VERSION)))
+        message_id = SupportMessage.query.filter_by(reference=receipt.reference).one().id
+        with pytest.raises(sa.exc.IntegrityError):
+            with db.engine.begin() as connection:
+                connection.exec_driver_sql(
+                    "UPDATE support_health_consent SET version = 'support-health-consent-v2'")
+        with db.engine.begin() as connection:     # a bulk delete, as the retention purge does
+            connection.exec_driver_sql(f"DELETE FROM support_message WHERE id = {message_id}")
+        assert SupportHealthConsent.query.count() == 0
