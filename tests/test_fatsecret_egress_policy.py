@@ -936,6 +936,7 @@ def test_fd3_rule_labels_are_the_closed_vocabulary():
     "tavuk göğsü", "ali nazik", "2.5 yağlı süt",
     # Abbreviation dots and numbers are not handles.
     "Dr. Pepper", "Mr. Kipling", "St. Clair", "1.5 lt ayran", "0.5 kg kıyma",
+    "Dr.Oetker", "dr.oetker puding", "Ülker A.Ş.", "U.S. beef",
     # Lexicon narrowing: brands that the old stems would now catch on their own.
     "Pillsbury biscuits", "Tanita",
     # Product-label qualifiers describe a food, not a person (accepted T3 list stays useful).
@@ -952,7 +953,8 @@ def test_fd3_ordinary_food_searches_still_pass(query):
     ("diyabetik çikolata doktor", "health_term"), ("benim diyabetik çikolatam", "first_person_health"),
     ("diyabet tatlısı annem için", "first_person_health"),
     # Handles: dot or underscore between letters, any script, fullwidth dot folded by NFKC.
-    ("ayşe.öztürk", "email_or_handle"), ("ahmet．yilmaz", "email_or_handle"), ("x_y", "email_or_handle"),
+    ("ayşe.öztürk", "email_or_handle"), ("ahmet．yilmaz", "email_or_handle"),
+    ("ali_veli", "email_or_handle"), ("ali.v", "email_or_handle"),
     # Domains keep the R3 label.
     ("example.com", "url"),
 ])

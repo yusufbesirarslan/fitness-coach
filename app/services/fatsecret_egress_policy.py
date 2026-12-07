@@ -56,9 +56,10 @@ _URL = re.compile(
     r"(?:\b[a-z][a-z0-9+.-]*://|\bwww\.|"
     r"\b[a-z0-9-]+\.(?:com|net|org|info|io|app|ai|me|ly|co|tr|edu|gov)(?:\.tr)?(?:/|\b))")
 # R2 (FD-3): a handle or the local part of an e-mail typed before the ``@``
-# appears (``ahmet.yilmaz``, ``ayse_fit``): a letter, ``.`` or ``_``, a letter,
-# with no space. ``Dr. Pepper`` and ``2.5`` do not match.
-_HANDLE = re.compile(r"[^\W\d_][._][^\W\d_]")
+# appears (``ahmet.yilmaz``, ``ayse_fit``): three letters, ``.`` or ``_``, a
+# letter, with no space. Abbreviations keep searching (``Dr.Oetker``,
+# ``Dr. Pepper``, ``A.Ş.``), and so do numbers (``2.5``).
+_HANDLE = re.compile(r"[^\W\d_]{3}[._][^\W\d_]")
 _DIGIT_SPAN = re.compile(r"\+?\d(?:[\d\s().\-/]*\d)?")
 _CONTACT = re.compile(
     r"\b(?:e-?mail|e-?posta|mail adresi|tel|telefon|phone|gsm|cep (?:tel\w*|no|numara\w*)|"

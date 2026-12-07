@@ -22,7 +22,7 @@ Everything else returns `None`: bool, zero, negatives, leading zeros, signs, whi
 | bound `length` | more than 100 code points (`len`), checked first |
 | R0 `control` | any `Cc` control character, or the query is not a `str` |
 | R1 `no_letter` | no Unicode letter |
-| R2 `email_or_handle` | an `@` (fullwidth forms included); or, after R3, a letter `.`/`_` letter with no space (`ahmet.yilmaz`, `ayse_fit`), so a handle is withheld before its `@` is typed (FD-3) |
+| R2 `email_or_handle` | an `@` (fullwidth forms included); or, after R3, three letters, `.` or `_`, then a letter, with no space (`ahmet.yilmaz`, `ayse_fit`), so a handle is withheld before its `@` is typed (FD-3). Abbreviations such as `Dr.Oetker` and `A.Ş.` still search |
 | R3 `url` | a scheme, `www.` or a domain with a listed TLD |
 | R4 `long_number` | 7 or more digits in one span joined by separators (Unicode digits count) |
 | R5 `contact_keyword` | a term from the closed EN/TR contact list |
@@ -111,7 +111,7 @@ Deterministic screening reduces accidental disclosure. It is **not** anonymisati
 - health words outside the closed lexicon (drug names such as `metformin`), and narratives without one;
 - the listed product-label qualifiers (`diyabetik çikolata`);
 - spelled-out numbers;
-- a name typed before its separator (`ahmet` before `.yilmaz`);
+- a name typed before its separator (`ahmet` before `.yilmaz`), and a handle whose first part has under three letters (`ab.cd`);
 - identifying context outside the closed rules.
 
 FatSecret receives these from AxisAI's server identity with no user identifier (WS-C `02_CONTROLLER_DETERMINATIONS.md` §2). That is the non-personal basis; the screening itself is not proof of anonymity.
