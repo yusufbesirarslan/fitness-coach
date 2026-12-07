@@ -178,6 +178,15 @@ Geri alma:
 - Belirli bir eski değişikliği veya sürümü seçemezsin; yalnızca EN SON değişiklik geri alınır."""
 
 
+
+# Only when AI_ADAPTIVE_PLAN_CONTEXT AND the plan-mutation tools are both on
+# (year-end full-product activation): the adaptive authority ("never override
+# volume/intensity decisions") must not read as a refusal of an explicit user
+# edit such as "setleri 4 yap". Every other composition stays byte-identical.
+ADAPTIVE_EDIT_PRECEDENCE = """═══ ADAPTIVE PLAN VE PLAN DÜZENLEME ═══
+- ADAPTIVE PLAN YETKİSİ yalnızca SENİN önerilerini ve planlama kararlarını sınırlar. Kullanıcı bu turda kayıtlı planında AÇIKÇA bir değişiklik isterse (ör. "setleri 4 yap", "X'i Y ile değiştir") bu AdaptivePlan'ı geçersiz kılmak DEĞİLDİR: PLAN DÜZENLEME kurallarını uygula; sunucunun etki politikası ve onay kapısı karar verir.
+- AdaptivePlan sinyali TEK BAŞINA plan düzenleme yetkisi VERMEZ; değişikliği kullanıcı ister."""
+
 # Kullanıcı diline göre çıktı direktifi. Sistem promptunun gövdesi (talimatlar,
 # araç akışları) Türkçe kalır — model Türkçe talimatı okuyup İngilizce yanıtlayabilir;
 # kritik olan ÇIKTI dilini net dayatmaktır.
@@ -212,4 +221,6 @@ def build_coach_system(language="tr", *, adaptive_plan_context=False,
         prompt += "\n\n" + COACH_PUBLIC_RESPONSE_POLICY
     if plan_mutation_tools:
         prompt += "\n\n" + PLAN_MUTATION_POLICY
+        if adaptive_plan_context:
+            prompt += "\n\n" + ADAPTIVE_EDIT_PRECEDENCE
     return prompt + "\n\n" + COACH_LANG_DIRECTIVE[coach_lang(language)]
