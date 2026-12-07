@@ -83,8 +83,9 @@ def _authenticate(monkeypatch, make_user):
 
 
 @pytest.mark.parametrize("route, params, provider_params, secret", [
-    ("/api/v1/nutrition/foods/search", "q=" + quote(SEARCH),
-     "method=foods.search&search_expression=" + quote(SEARCH) + "&format=json", SEARCH),
+    # FD-3: only a recognised vocabulary query reaches the provider, with the approved term.
+    ("/api/v1/nutrition/foods/search", "q=" + quote("tavuk göğsü"),
+     "method=foods.search&search_expression=" + quote("chicken breast") + "&format=json", "tavuk göğsü"),
     ("/api/v1/nutrition/foods/barcode", "code=" + BARCODE,
      "method=food.find_id_for_barcode&barcode=" + BARCODE + "&format=json", BARCODE),
 ])

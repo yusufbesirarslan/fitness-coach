@@ -33,15 +33,15 @@ Everything else returns `None`: bool, zero, negatives, leading zeros, signs, whi
 
 | Path | Check | Answer when withheld or invalid |
 |---|---|---|
-| `GET /api/v1/nutrition/foods/search` | the submitted text, after validating the trimmed length of 2–100 | 200 `{"foods": []}`, plus one log line `mobile_nutrition event=food_query_withheld rule=<label> request_id=<id>` (never the text) |
-| `mobile_food_discovery.search` | before `blocking_concurrency_slot` | `[]` |
+| `GET /api/v1/nutrition/foods/search` | the submitted text, after validating the trimmed length of 2–100; then PD8 resolution, and **only a recognised concept** is searched, with its approved term (FD-3 vocabulary-only egress) | 200 `{"foods": []}`, plus one log line `mobile_nutrition event=food_query_withheld rule=<label> request_id=<id>` (never the text); a non-concept outcome answers 200 `{"foods": [], "resolution": …}` locally, logged as `event=food_query_resolved kind=<kind>` |
+| `mobile_food_discovery.search` | R0–R6 and `approved_search_term`, before `blocking_concurrency_slot` | `[]` |
 | `mobile_food_discovery.servings` (detail route, save-time refetch, LiveNames, barcode cache) | before the slot | `None`: 404 `FOOD_NOT_FOUND`, `ProviderFoodNotFound` or a placeholder |
 | `LiveNames._food` | before the cache read and lookup budget | placeholder; budget not spent; `_failed` not set |
 | `fatsecret._food_get_raw` (every `food.get`: native, legacy web, barcode) | before `_get_fatsecret_token` | `None`, like provider error 106: no retry, no v4→v2→v1 fallback |
-| `fatsecret._food_search_raw` | before the token | strict `[]`, legacy `None` |
+| `fatsecret._food_search_raw` | R0–R6, then `approved_search_term` (label `not_vocabulary`), before the token | strict `[]`, legacy `None` |
 | `fatsecret._fs_get` (transport backstop) | after the release switch, before the session | raises `ProviderRequestWithheld` (a `FoodProviderUnavailable`) |
 
-The backstop screens `food_id` and `search_expression` in both `params` and the URL query. It fails closed on any shape it cannot screen exactly:
+The backstop screens `food_id` and `search_expression` in both `params` and the URL query. A `search_expression` must also be exactly an approved term of the loaded, digest-checked vocabulary (`food_search_vocabulary.approved_search_term`); without the vocabulary every search is refused (FD-3 vocabulary-only egress). It fails closed on any shape it cannot screen exactly:
 
 - params other than `None`, a mapping or a list/tuple of 2-item pairs (a raw `str` or `bytes` query, a generator, a set);
 - a parameter name that is not a plain `str`. `requests` sends a `bytes` name as is, so `b"food_id"` would otherwise leave unscreened;
@@ -101,10 +101,29 @@ The native release endpoints screen before the token on every path (layers A–C
 
 No migration, flag, config or mobile change.
 
-## FD-3 free-text disclosure limits
+## FD-3 vocabulary-only egress (founder FD3_VOCABULARY_ONLY=ACCEPTED)
 
-The rules screen for known patterns. A permitted free-text query may still
-carry personal or health information to the provider:
+Only the AxisAI-authored `search_term` of an active concept in the pinned
+vocabulary is ever sent as a `search_expression`. Nothing the user typed leaves
+AxisAI: an unrecognised query (`none`), and every `choice`, `regional` and
+`brand` outcome, is answered locally with `{"foods": []}` and the PD8
+`resolution` member ("did you mean" suggestions included). This is enforced
+three times: at the route, in `mobile_food_discovery.search` and
+`_food_search_raw` before any slot or token, and in the `_fs_get` backstop for
+every present or future caller. An unavailable vocabulary fails closed (no
+search), not open. R0–R6 still run first and keep their labels.
+
+Coverage cost (PD8 corpora, synthetic and single-author): queries outside the
+vocabulary no longer return provider results. About half of them recover with
+one tap on a correct "did you mean" suggestion; the rest (dishes such as
+`caesar salad`, international brands, Turkish home dishes) show the
+no-results copy and manual logging. Vocabulary expansion is data-only.
+
+### Superseded: FD-3 free-text disclosure limits (before vocabulary-only egress)
+
+Before vocabulary-only egress, the rules screened for known patterns and a
+permitted free-text query could still carry personal or health information to
+the provider:
 
 - Names and location hints can pass, such as `ayse yilmaz kadikoy`.
 - Health context can pass when it uses terms outside the closed EN/TR lexicon,

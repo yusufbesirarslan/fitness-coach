@@ -311,7 +311,18 @@ def test_withheld_search_makes_no_token_or_provider_request(app, transport, quer
     assert query not in caplog.text
 
 
-@pytest.mark.parametrize("query", ALLOW)
+# FD-3 vocabulary-only egress: the only search expressions that may leave are
+# the AxisAI-authored terms of the pinned vocabulary.
+APPROVED = ["chicken breast", "lentil soup", "peanut butter", "tuna", "ground beef 80% lean",
+            "boneless skinless chicken thigh"]
+
+
+def _vocabulary_terms():
+    from app.services import food_search_vocabulary
+    return food_search_vocabulary.load_pin(food_search_vocabulary.ACTIVE).search_terms
+
+
+@pytest.mark.parametrize("query", APPROVED)
 def test_allowed_search_sends_byte_identical_parameters(app, transport, query):
     with app.app_context():
         foods = fatsecret._food_search_raw(query, strict=True)
@@ -319,6 +330,40 @@ def test_allowed_search_sends_byte_identical_parameters(app, transport, query):
     assert len(transport.posts) == 1
     assert transport.gets == [(fatsecret.FATSECRET_API_URL, {
         "method": "foods.search", "search_expression": query, "format": "json", "max_results": 8})]
+
+
+@pytest.mark.parametrize("query", [q for q in ALLOW + RESIDUAL if q not in _vocabulary_terms()])
+@pytest.mark.parametrize("strict", [True, False])
+def test_screened_free_text_never_leaves(app, transport, query, strict, caplog):
+    # FD-3: text that passes R0–R6 but is not an approved term is withheld
+    # before any token or request; the log carries the label only.
+    caplog.set_level(logging.DEBUG)
+    with app.app_context():
+        assert fatsecret._food_search_raw(query, strict=strict) == ([] if strict else None)
+    _no_egress(transport)
+    assert "rule=not_vocabulary" in caplog.text
+    if len(query) >= 4:
+        assert query not in caplog.text
+
+
+@pytest.mark.parametrize("query", ["kuzu tandır", "Ahmet Yılmaz", "metformin", "chicken breast "])
+def test_backstop_refuses_a_screened_but_unapproved_search_expression(app, transport, query):
+    with app.app_context():
+        with pytest.raises(fatsecret.ProviderRequestWithheld):
+            fatsecret._fs_get(fatsecret.FATSECRET_API_URL, params={
+                "method": "foods.search", "search_expression": query})
+    _no_egress(transport)
+
+
+def test_backstop_fails_closed_without_the_vocabulary(app, transport, monkeypatch):
+    from app.services import food_search_vocabulary
+    monkeypatch.setattr(food_search_vocabulary, "_loaded", False)
+    with app.app_context():
+        with pytest.raises(fatsecret.ProviderRequestWithheld):
+            fatsecret._fs_get(fatsecret.FATSECRET_API_URL, params={
+                "method": "foods.search", "search_expression": "chicken breast"})
+        assert fatsecret._food_search_raw("chicken breast", strict=True) == []
+    _no_egress(transport)
 
 
 @pytest.mark.parametrize("value, _expected", [i for i in IDS if i[1] is None])
@@ -386,7 +431,7 @@ def test_backstop_also_reads_a_query_in_the_url(app, transport, url):
 @pytest.mark.parametrize("params", [
     {"method": "food.get.v4", "food_id": "35755", "format": "json"},
     {"method": "food.get.v4", "food_id": 35755, "format": "json"},
-    {"method": "foods.search", "search_expression": "tavuk göğsü", "max_results": 5},
+    {"method": "foods.search", "search_expression": "chicken breast", "max_results": 5},
     {"method": "food.find_id_for_barcode", "barcode": "0012345678905"},
     None,
 ])
@@ -409,8 +454,9 @@ def test_switch_off_still_refuses_before_the_backstop(app, monkeypatch):
 def test_legacy_menu_search_helper_is_backstopped(app, transport):
     with app.app_context():
         assert fatsecret._fs_search_foods("ahmet@gmail.com", "synthetic-token") == []
-        assert fatsecret._fs_search_foods("mercimek çorbası", "synthetic-token") != []
-    assert [g[1]["search_expression"] for g in transport.gets] == ["mercimek çorbası"]
+        assert fatsecret._fs_search_foods("mercimek çorbası", "synthetic-token") == []   # FD-3
+        assert fatsecret._fs_search_foods("lentil soup", "synthetic-token") != []
+    assert [g[1]["search_expression"] for g in transport.gets] == ["lentil soup"]
 
 
 def test_legacy_barcode_name_lookup_never_sends_a_non_canonical_provider_id(app, transport):
@@ -468,18 +514,22 @@ def test_route_withholds_with_the_existing_empty_envelope(
             assert fragment not in caplog.text.lower(), fragment
 
 
-@pytest.mark.parametrize("query", ["kuzu tandır", "  kuzu tandır  "])
-def test_route_allowed_query_keeps_the_existing_contract(raw_client, native, transport, slots, query):
-    # An unrecognised query keeps the existing trimmed Option A free-text path.
+@pytest.mark.parametrize("query", ["kuzu tandır", "  kuzu tandır  ", "Ahmet Yılmaz",
+                                   "tavuk göğsü ahmet", "yulaf ezmesi kullanıcı 12", "ayşe'nin yulafı"])
+def test_route_unrecognised_query_answers_locally(raw_client, native, transport, slots, query, caplog):
+    # FD-3 vocabulary-only egress: an unrecognised query is answered locally
+    # (empty foods, "did you mean" suggestions) and never reaches the provider.
+    caplog.set_level(logging.DEBUG)
     response = raw_client.get(PREFIX + "/foods/search", query_string={"q": query},
                               headers=native[1]())
     assert response.status_code == 200
-    assert response.get_json()["foods"] == [{"provider": "fatsecret", "food_id": "35755",
-                                             "name": "Chicken Breast", "brand": ""}]
+    assert response.get_json()["foods"] == []
     assert response.get_json()["resolution"]["kind"] == "none"
-    assert slots == [1] and len(transport.posts) == 1
-    assert transport.gets[0][1] == {"method": "foods.search", "search_expression": "kuzu tandır",
-                                    "format": "json", "max_results": 8}
+    _no_egress(transport)
+    assert slots == []
+    resolved = [r.getMessage() for r in caplog.records if "food_query_resolved" in r.getMessage()]
+    assert len(resolved) == 1 and "kind=none request_id=" in resolved[0]
+    assert query.strip() not in caplog.text
 
 
 def test_route_recognised_turkish_query_sends_the_approved_term(raw_client, native, transport,
@@ -624,7 +674,9 @@ def test_discovery_search_is_screened_before_the_slot_for_any_caller(app, transp
 
 def test_discovery_search_allowed_query_takes_one_slot(app, transport, slots):
     with app.test_request_context():
-        assert [f["food_id"] for f in mobile_food_discovery.search("simit")] == ["35755"]
+        assert mobile_food_discovery.search("simit") == []                 # FD-3: not a term
+        assert slots == [] and transport.gets == []
+        assert [f["food_id"] for f in mobile_food_discovery.search("chicken breast")] == ["35755"]
     assert slots == [1] and len(transport.gets) == 1
 
 
@@ -706,11 +758,11 @@ def test_backstop_withholds_an_overlong_search_expression(app, transport):
 
 
 @pytest.mark.parametrize("query", [("tavuk göğsü " * 9)[:100], "x" * 100, "ş" * 100])
-def test_query_at_the_bound_is_sent_byte_identical(app, transport, query):
+def test_query_at_the_bound_never_leaves(app, transport, query):
+    # FD-3: free text at the bound is screened and then withheld as not_vocabulary.
     with app.app_context():
-        assert fatsecret._food_search_raw(query, strict=True)
-    assert transport.gets == [(fatsecret.FATSECRET_API_URL, {
-        "method": "foods.search", "search_expression": query, "format": "json", "max_results": 8})]
+        assert fatsecret._food_search_raw(query, strict=True) == []
+    _no_egress(transport)
 
 
 # --- T2: the transport backstop fails closed on unsupported representations ------------------
@@ -776,7 +828,7 @@ def test_backstop_refuses_a_get_body(app, transport, body):
 
 
 @pytest.mark.parametrize("params", [
-    [("method", "foods.search"), ("search_expression", "tavuk göğsü"), ("max_results", 5)],
+    [("method", "foods.search"), ("search_expression", "chicken breast"), ("max_results", 5)],
     (("method", "food.get.v4"), ("food_id", "35755"), ("format", "json")),
     [["method", "food.get.v4"], ["food_id", 35755]],
     {"method": "food.find_id_for_barcode", "barcode": "0012345678905", "format": "json"},
@@ -868,9 +920,9 @@ def test_service_policy_checks_run_before_the_switch_but_nothing_leaves(app, clo
         assert fatsecret._food_get_raw("abc") is None
         assert "rule=non_canonical_food_id" in caplog.text
         # Layer D: a valid query reaches the token gate, which refuses (warm cache too).
-        assert fatsecret._food_search_raw("tavuk göğsü") is None
+        assert fatsecret._food_search_raw("chicken breast") is None   # an approved term reaches the switch
         with pytest.raises(fatsecret.FoodProviderUnavailable):
-            fatsecret._food_search_raw("tavuk göğsü", strict=True)
+            fatsecret._food_search_raw("chicken breast", strict=True)
         assert fatsecret._food_get_raw("35755") is None
         # Layer B: discovery checks the switch before its policy check.
         with pytest.raises(launch_food_search.FoodSearchExcluded):

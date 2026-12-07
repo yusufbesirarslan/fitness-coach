@@ -49,7 +49,7 @@ def test_bracket_aliases_in_the_url_query_are_refused(app, transport, query):  #
 
 @pytest.mark.parametrize("params", [
     {"method": "food.get.v4", "food_id": "35755", "format": "json"},
-    {"method": "foods.search", "search_expression": "tavuk göğsü", "max_results": 5},
+    {"method": "foods.search", "search_expression": "chicken breast", "max_results": 5},
     {"method": "food.find_id_for_barcode", "barcode": "0012345678905"},
     {"method": "foods.search", "search_expression": "egg", "region[]": "TR"},  # unscreened name
 ])

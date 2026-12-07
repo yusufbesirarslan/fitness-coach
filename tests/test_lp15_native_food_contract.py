@@ -16,7 +16,7 @@ from app.services import fatsecret, mobile_auth
 pytestmark = pytest.mark.usefixtures("provider_persistence_permitted")
 
 PREFIX = "/api/v1/nutrition"
-READS = ["/foods/search?q=food", "/foods/fatsecret/1001/servings",
+READS = ["/foods/search?q=chicken", "/foods/fatsecret/1001/servings",
          "/foods/barcode?code=012345678905"]
 NUTRITION = {"energy_kcal": 120.0, "protein_g": 4.0,
              "carbohydrate_g": 20.0, "fat_g": 3.0}
@@ -93,16 +93,16 @@ def error(response, status, code, retryable=False):
 
 def test_duplicate_name_identity(raw_client, native, upstream):
     user, headers = native
-    first = raw_client.get(PREFIX + "/foods/search?q=şiş", headers=headers)
+    first = raw_client.get(PREFIX + "/foods/search?q=tavuk", headers=headers)
     assert first.status_code == 200
     assert first.json["foods"] == [
         {"provider": "fatsecret", "food_id": identity,
          "name": "Aynı yemek Çığ Şiş", "brand": "Brand"}
         for identity in ("1001", "1002")]
-    assert first.json["resolution"]["kind"] == "none"   # PD8 additive member
+    assert first.json["resolution"]["kind"] == "concept"   # PD8 additive member
     user.language = "en"
     db.session.commit()
-    refresh = raw_client.get(PREFIX + "/foods/search?q=şiş",
+    refresh = raw_client.get(PREFIX + "/foods/search?q=tavuk",
                              headers=dict(headers, **{"Accept-Language": "tr"}))
     assert refresh.json == first.json
     for identity in ("1001", "1002"):
@@ -167,12 +167,22 @@ def test_bounded_query(raw_client, native, upstream, query):
     assert upstream == []
 
 
-@pytest.mark.parametrize("query", ["  Çığ şiş  ", "x" * 100, "'&method=food_get?food_id=B"])
+@pytest.mark.parametrize("query", ["  tavuk göğsü  ", "TAVUK GÖĞSÜ", "chicken breast"])
 def test_query_passed_as_data(raw_client, native, upstream, query):
+    # FD-3: a recognised query sends only the concept's AxisAI-authored term.
     response = raw_client.get(PREFIX + "/foods/search", query_string={"q": query}, headers=native[1])
     assert response.status_code == 200
-    assert upstream == [{"method": "foods.search", "search_expression": query.strip(),
+    assert upstream == [{"method": "foods.search", "search_expression": "chicken breast",
                          "format": "json", "max_results": 8}]
+
+
+@pytest.mark.parametrize("query", ["  Çığ şiş  ", "x" * 100, "'&method=food_get?food_id=B"])
+def test_unrecognised_query_never_leaves(raw_client, native, upstream, query):
+    # FD-3: injection-shaped or unrecognised text is answered locally, never sent.
+    response = raw_client.get(PREFIX + "/foods/search", query_string={"q": query}, headers=native[1])
+    assert response.status_code == 200
+    assert response.json["foods"] == [] and response.json["resolution"]["kind"] == "none"
+    assert upstream == []
 
 
 def test_dotted_injection_shape_never_leaves(raw_client, native, upstream):
@@ -192,7 +202,7 @@ def test_search_bound_and_no_cursor(raw_client, native, upstream, monkeypatch):
         return Response({"foods": {"food": [food(str(i)) for i in range(20)]}})
 
     monkeypatch.setattr(fatsecret, "_fs_get", get)
-    response = raw_client.get(PREFIX + "/foods/search?q=food&cursor=malformed&limit=999999&page=9",
+    response = raw_client.get(PREFIX + "/foods/search?q=chicken&cursor=malformed&limit=999999&page=9",
                               headers=native[1])
     assert response.status_code == 200
     assert len(response.json["foods"]) == 8
@@ -244,7 +254,7 @@ def test_true_empty_and_not_found(raw_client, native, upstream, monkeypatch, pat
         error(response, status, code)
     else:
         assert response.status_code == 200 and response.json["foods"] == []
-        assert response.json["resolution"]["kind"] == "none"   # PD8 additive
+        assert response.json["resolution"]["kind"] == "concept"   # PD8 additive (FD-3: a concept)
 
 
 @pytest.mark.parametrize("path", READS)

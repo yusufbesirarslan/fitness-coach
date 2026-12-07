@@ -20,7 +20,7 @@ does not, the unchanged Option A free-text path runs, exactly as before.
 | `choice`   | **no**                          | "“Yağ” can mean different foods. Choose one:" plus option chips |
 | `regional` | **no**                          | "Simit has no exact equivalent in this database." Similar foods are labelled *not exact*; manual entry is offered |
 | `brand`    | **no**                          | "Branded products aren't searched in this database." Generic similar food if the rest of the query is one; manual entry |
-| `none`     | yes, the unchanged Option A path | provider results or the existing no-results copy; "Did you mean" chips if a near alias exists |
+| `none`     | **no** (FD-3 vocabulary-only egress) | the existing no-results copy and manual logging; "Did you mean" chips if a near alias exists (a tap searches that concept) |
 
 Unambiguous searches are never asked to confirm. The automatic search and its
 350 ms debounce are unchanged. Local autocomplete is immediate and offline.
@@ -125,19 +125,19 @@ used **only for suggestions and never auto-resolves**.
 * **Order** is unchanged up to the new step: release gate (404 before auth) →
   auth → length → Option A `withheld_search_rule` (withheld returns
   `{"foods": []}` with no resolution) → **resolve** → provider call.
-* **No fragment forwarding.** The outbound `search_expression` is either the
-  approved `search_term` of the resolved concept, or the user's query
-  unchanged on the `none` path, exactly as before PD8. It is never a mix and
-  never a fragment. `choice`, `regional` and `brand` make **no** provider
-  call. A seeded property test over 150 generated queries enforces this.
+* **No fragment forwarding.** The outbound `search_expression` is only ever
+  the approved `search_term` of the resolved concept (FD-3 vocabulary-only
+  egress). `none`, `choice`, `regional` and `brand` make **no** provider
+  call, and an unavailable vocabulary fails closed. A seeded property test
+  over 150 generated queries enforces this.
 * **Logs**: nothing new carries query text. An unavailable vocabulary logs
   `food_search_vocabulary event=unavailable error_type=…`.
 * **Analytics and support**: no unmatched-query collection. The optional
   "Suggest a missing food" entry is user-initiated, hidden unless the Support
   MVP passes a callback, and never prefilled with the query.
-* **Not claimed**: deterministic mapping is **not anonymisation**. It does
-  not resolve D3/LI-5 or KVKK Art. 9. On the `none` path the user's text still
-  reaches FatSecret under Option A, exactly as today.
+* **Egress**: under FD-3 vocabulary-only egress the user's text never reaches
+  FatSecret on any path; only AxisAI-authored terms do. The text still
+  reaches AxisAI's server, where it is matched in memory and not stored.
 
 ## 7. Integrity, failure and rollback
 
@@ -219,8 +219,8 @@ dolma, Hamsi tava, Zeytinyağlı sebze yemeği, Karnıyarık.
 
 Some carry *similar, not exact* concepts, for example simit → sesame bagel.
 Turkish brands (28 tokens) are never searched. Home dishes outside the
-vocabulary (kuzu tandır, kısır, mücver…) fall back to free text or manual
-entry.
+vocabulary (kuzu tandır, kısır, mücver…) get the no-results copy and manual
+entry (FD-3 vocabulary-only egress).
 
 ## 11. Real-provider smoke matrix: planned, needs a separate GO
 
@@ -242,7 +242,7 @@ names or values.
 | S9 | `simit` | regional, **0 provider calls** |
 | S10 | `yağ` | choice, **0 provider calls** |
 | S11 | `banana` | concept, results unchanged from the 21/21 baseline |
-| S12 | `kuzu tandır` | none: free-text path exactly as Option A |
+| S12 | `kuzu tandır` | none: **0 provider calls** (FD-3 vocabulary-only egress) |
 
 ## 12. Wire
 

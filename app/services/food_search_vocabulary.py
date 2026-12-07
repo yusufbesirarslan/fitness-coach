@@ -497,6 +497,14 @@ def resolve(query):
     return resolve_with(vocabulary, query)
 
 
+def approved_search_term(value):
+    """Whether ``value`` is exactly the search term of an active concept of the
+    loaded, digest-checked vocabulary. False when the vocabulary is unavailable."""
+    vocabulary = current()
+    return (vocabulary is not None and type(value) is str
+            and value in vocabulary.search_terms)
+
+
 def concept(cid):
     vocabulary = current()
     return vocabulary.concept(cid) if vocabulary is not None else None

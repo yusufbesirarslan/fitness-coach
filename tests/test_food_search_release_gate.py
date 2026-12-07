@@ -235,13 +235,14 @@ def test_barcode_sourced_provider_log_stays_refused(raw_client, headers, provide
 def test_provider_failure_keeps_manual_logging_working(raw_client, headers, provider,
                                                        released, caplog):
     provider.fail = True
-    search = raw_client.get("/api/v1/nutrition/foods/search?q=secret-query",
+    # FD-3: only a recognised concept reaches the provider; its failure is the 503.
+    search = raw_client.get("/api/v1/nutrition/foods/search?q=chicken",
                             headers=headers)
     assert search.status_code == 503
     assert search.json["error"] == {**search.json["error"],
                                     "code": "FOOD_PROVIDER_UNAVAILABLE",
                                     "retryable": True}
-    assert "secret-query" not in caplog.text
+    assert "q=chicken" not in caplog.text
     assert "fixture-token" not in caplog.text
 
     provider_log = _log(raw_client, headers, "release-log-key-4")

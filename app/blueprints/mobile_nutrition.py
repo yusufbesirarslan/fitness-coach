@@ -114,18 +114,21 @@ def nutrition_food_search():
             "mobile_nutrition event=food_query_withheld rule=%s request_id=%s",
             rule, current_request_id())
         return jsonify({"foods": []})
-    # PD8 whole-query vocabulary resolution. A recognised concept searches
-    # its AxisAI-authored term (never the user's text); choice, regional and
-    # brand outcomes answer locally with no provider call; ``none`` keeps the
-    # unchanged Option A free-text path for the screened query.
+    # PD8 whole-query vocabulary resolution (FD-3 vocabulary-only egress).
+    # Only a recognised concept reaches the provider, and only with its
+    # AxisAI-authored search term. Every other outcome (choice, regional,
+    # brand, and ``none`` with its "did you mean" suggestions) answers locally:
+    # the user's text never leaves AxisAI. An unavailable vocabulary resolves
+    # to ``none`` and therefore also fails closed. Outcome kind only in logs.
     resolution = food_search_vocabulary.resolve(query)
-    if resolution.kind in ("choice", "regional", "brand"):
+    current_app.logger.info(
+        "mobile_nutrition event=food_query_resolved kind=%s request_id=%s",
+        resolution.kind, current_request_id())
+    if resolution.kind != "concept":
         return jsonify({"foods": [],
                         "resolution": food_search_vocabulary.wire(resolution)})
-    outbound = (resolution.entry["search_term"] if resolution.kind == "concept"
-                else query)
     try:
-        foods = mobile_food_discovery.search(outbound)
+        foods = mobile_food_discovery.search(resolution.entry["search_term"])
     except Exception as error:
         return _discovery_failure(error)
     return jsonify({"foods": foods,
