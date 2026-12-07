@@ -7,16 +7,19 @@ pending-confirmation hint without parsing model prose. Kept out of
 vocabulary the model sees.
 """
 from app.extensions import db
-from app.services.plan_confirmation import get_pending
+from app.services import coach_conversation_scope
+from app.services.plan_confirmation import binding_verdict, get_pending
+
+from .proposals import is_training_proposal
 
 from .executor import (
     _settle_transaction,
-    plan_changed_this_turn,
     plan_mutation_tools_enabled,
+    training_plan_changed_this_turn,
 )
 
 
-def turn_plan_effects(user_id):
+def turn_plan_effects(user_id, language=None):
     """``{"changed", "pending_confirmation", "proposal_id"}``.
 
     ``changed`` is this request's own durable evidence (applied/replayed only;
@@ -27,13 +30,22 @@ def turn_plan_effects(user_id):
     ``proposal_id`` (B2) is that proposal's opaque owner-scoped public id, the
     only handle the native Confirm/Cancel button may send; ``None`` otherwise.
     """
-    changed = plan_changed_this_turn()
+    changed = training_plan_changed_this_turn()
     if not plan_mutation_tools_enabled():
         return {"changed": changed, "pending_confirmation": False,
                 "proposal_id": None}
     try:
         row = get_pending(user_id)
-        pending = row is not None
+        pending = is_training_proposal(row)
+        if pending:
+            # Coach conversations Phase 1 (contract §7): only a proposal bound
+            # to THIS conversation (and current D1 generation) is pending here.
+            verdict = binding_verdict(user_id, row)
+            if verdict == coach_conversation_scope.OTHER:
+                coach_conversation_scope.elsewhere(
+                    user_id, (row.command_payload or {}).get(
+                        coach_conversation_scope.PAYLOAD_KEY), "training_plan")
+            pending = verdict == coach_conversation_scope.CURRENT
         proposal_id = row.public_id if pending else None
     except Exception:
         try:
@@ -43,5 +55,18 @@ def turn_plan_effects(user_id):
         pending, proposal_id = None, None
     finally:
         _settle_transaction()
-    return {"changed": changed, "pending_confirmation": pending,
-            "proposal_id": proposal_id}
+    effects = {"changed": changed, "pending_confirmation": pending,
+               "proposal_id": proposal_id}
+    # C2: additive, and present ONLY while the Nutrition boundary is available
+    # (closed in this source), so the production wire is unchanged.
+    from .nutrition import turn_effects as nutrition_effects
+    nutrition = nutrition_effects(user_id, language)
+    if nutrition is not None:
+        effects["nutrition_plan"] = nutrition
+    # #533 D-1: additive, only when this Coach turn asked for a capability the
+    # owner can still be offered (re-verified now, in the same operation).
+    from .capability_request import turn_effect as capability_effect
+    capability = capability_effect(user_id)
+    if capability is not None:
+        effects["capability_request"] = capability
+    return effects

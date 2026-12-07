@@ -1,5 +1,9 @@
 # Feature flags — inventory and lifecycle
 
+`FITX_WEEKLY_CHECKIN_AI_REVIEW_ENABLED` defaults OFF. It records an evaluation
+intent as part of each new native v2 check-in and lets the worker scan for
+committed intents. See the [PD6 contract and activation gates](PD6_WEEKLY_CHECKIN_EVALUATION.md).
+
 `AI_PREMIUM_ALLOWANCE_ENFORCEMENT_ENABLED` (MON-BE-PREMIUM-ALLOWANCE-ENFORCEMENT-01)
 defaults OFF, shipped_dark. It requires the ledger, native Training enforcement,
 Apple entitlement verification and a complete explicitly installed five-family
@@ -490,3 +494,48 @@ layer. The worker and `/health?deep=1` proxy probe follow the flag itself
 `FATSECRET_BASE_URL` with allowlisted egress, staging E2E, and a mobile build
 compiled with `--dart-define=AXISAI_FOOD_SEARCH_ENABLED=true`. Owner:
 @yusufbesirarslan; review by 2026-12-18. Rollback: set the flag to 0.
+
+`FITX_SUPPORT_MESSAGES_ENABLED` (default OFF, blocked) is the Support MVP
+in-app Help & feedback route `POST /api/v1/support/messages`
+(docs/SUPPORT_MESSAGES.md). Submissions are stored first-party in
+`support_message` (migration `61e59cfd56b0`) and read only through `flask
+support-inbox`; nothing is emailed. OFF: 404 before auth and the app offers
+its email fallback. Requires `MOBILE_AUTH_ENABLED`. Owner: @yusufbesirarslan;
+review by 2026-12-31. Rollback: set the flag to 0.
+
+`FITX_TRAINING_START_PREVIEW_ENABLED` (default OFF, shipped_dark) is PD2
+onboarding training start (docs/PD2_TRAINING_START.md): `GET/PUT
+/api/v1/training/start`, `POST /api/v1/training/plans/general/preview`, the
+`?preview=1` opt-in on `POST /api/v1/training/plans` and `POST
+/api/v1/training/plans/preview/{accept,discard}`. OFF: every new route answers
+404 before auth, `?preview=1` is refused 404 (never ignored), and `If-Match` on
+the general create is refused 428; the legacy creation contracts are
+byte-identical. Requires `MOBILE_AUTH_ENABLED` and migration `b7d2e9f4a1c3`.
+Owner: @yusufbesirarslan; review by 2026-12-31. Rollback: set the flag to 0.
+
+`FITX_PRODUCT_ANALYTICS_ENABLED` defaults OFF. ON exposes `GET|PUT /api/v1/analytics/consent`
+and `POST /api/v1/analytics/events` and lets canonical writers stage server-authoritative
+analytics events into a consent-fenced outbox. Dispatch runs only in the worker pass and only
+with complete PostHog EU configuration (none exists; missing config = no vendor call). Vendor
+erasure also runs while OFF when erasure credentials exist.
+Requires `MOBILE_AUTH_ENABLED` and migration `6e25ecb68c09`. See
+[product analytics v2](product-analytics-v2/README.md).
+Owner: @yusufbesirarslan; review by 2026-12-31. Rollback: set the flag to 0.
+
+## Coach conversations Phase 1 (#547 c7303802308)
+
+`FITX_COACH_CONVERSATIONS_ENABLED` defaults OFF and depends on
+`MOBILE_AUTH_ENABLED`. OFF: `GET|POST /api/v1/coach/conversations`,
+`POST .../<id>/open` and `DELETE .../<id>` answer 404
+`COACH_CONVERSATIONS_UNAVAILABLE` before auth; send/history/plan-confirmation
+keep legacy behaviour without Phase 1 parameters. A send with an explicit
+`conversation_id` returns the legacy 400 `COACH_INVALID_REQUEST`. Remembered
+conversation-bound state is unavailable through the legacy paths during
+rollback. ON: conversation list/new/open/delete and conversation-bound pending
+changes (zero model calls).
+
+`AI_COACH_CONVERSATION_CONTEXT` defaults OFF (lifecycle `blocked`): when ON,
+the turn's own conversation is replayed to the provider within the bounded,
+provenance- and consent-epoch-checked window (2000 estimated tokens, ≤8
+messages). Independent of `AI_MEMORY_ENABLED`. Effective activation needs
+counsel confirmation (FD-2). Contract: docs/COACH_CONVERSATIONS_PHASE1_CONTRACT.md.

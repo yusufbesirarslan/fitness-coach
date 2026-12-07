@@ -71,8 +71,8 @@ def get_or_create_active_conversation(user_id):
             .order_by(CoachConversation.id.asc())
             .first())
     if conv is None:
-        conv = CoachConversation(user_id=user_id)
-        db.session.add(conv)
+        from app.services.coach_conversations import new_conversation
+        conv = new_conversation(user_id)
     db.session.commit()  # kilidi bırak (conv varsa da yeni yaratıldıysa da)
     return conv
 
@@ -110,7 +110,7 @@ def recent_messages(user_id, limit=50):
 
 
 def record_turn(conversation, question, answer, usage=None, interrupted=False,
-                *, assistant_memory_eligible=False):
+                *, assistant_memory_eligible=False, display_kind=None, proposal_public_id=None):
     """Bir user+assistant turunu kalıcılaştır. usage: sağlayıcı yanıtındaki
     gerçek token sayıları ({'prompt_tokens': .., 'completion_tokens': ..}).
 
@@ -125,9 +125,17 @@ def record_turn(conversation, question, answer, usage=None, interrupted=False,
     # D1 (LP21): a turn persisted inside an AI operation is its published
     # result; fenced FIRST (owner lock before any conversation row), so a
     # revoke acknowledged earlier keeps the reply out of the conversation.
-    from app.services import ai_consent
+    from app.services import ai_consent, coach_conversation_scope
+    from app.services.plan_owner_lock import lock_plan_owner
+
+    binding = coach_conversation_scope.current()
+    owner_id = binding.owner if binding is not None else conversation.user_id
     try:
-        ai_consent.fence_active(conversation.user_id)
+        operation = ai_consent.fence_active(owner_id)
+        if binding is not None:
+            if operation is None:
+                lock_plan_owner(owner_id)
+            coach_conversation_scope.require_live_origin(db.session.connection(), owner_id)
     except ai_consent.ConsentDenied:
         db.session.rollback()
         raise
@@ -149,8 +157,106 @@ def record_turn(conversation, question, answer, usage=None, interrupted=False,
     if assistant_memory_eligible is True:
         eligible_rows.append(assistant_message)
     mark_turn(conversation, eligible_rows)
+    _mark_conversation_context(conversation, user_message, assistant_message,
+                               interrupted=interrupted,
+                               assistant_memory_eligible=assistant_memory_eligible,
+                               display_kind=display_kind,
+                               proposal_public_id=proposal_public_id)
+    owner_id, reply_id = conversation.user_id, assistant_message.id
     db.session.commit()
+    if not interrupted:
+        # Product analytics v2: Coach adoption = committed, complete reply.
+        # No prompt, reply, topic or model data. No-op unless the flag is ON.
+        from app.services.product_analytics.emit import emit_authoritative
+        emit_authoritative(owner_id, "axis_v2_coach_reply_completed", f"coach_message:{reply_id}")
     return user_message, assistant_message
+
+
+
+def _mark_conversation_context(conversation, user_message, assistant_message, *,
+                               interrupted, assistant_memory_eligible, display_kind,
+                               proposal_public_id=None):
+    """Coach conversations Phase 1: sign this turn for conversation-context
+    replay. Only while AI_COACH_CONVERSATION_CONTEXT is ON and only inside a
+    D1 Coach operation for this owner (its generation and the capabilities
+    the turn captured are bound into the signature). An interrupted reply is
+    never signed; display-only copy is signed as its marker kind, never as
+    replayable text."""
+    from flask import current_app
+    if not current_app.config.get("AI_COACH_CONVERSATION_CONTEXT", False):
+        return
+    from app.services import ai_consent
+    operation = ai_consent.current_operation()
+    if (operation is None or operation.feature != "coach"
+            or operation.owner != conversation.user_id):
+        return
+    from app.services.coach_memory_provenance import MARKER_KINDS, mark_context
+    entries = [(user_message, "user")]
+    if not interrupted:
+        if assistant_memory_eligible is True:
+            entries.append((assistant_message, "reply", _read_ref()))
+        elif display_kind in MARKER_KINDS:
+            ref = (_proposal_ref(conversation, operation.generation, proposal_public_id)
+                   if display_kind == "proposal" else None)
+            entries.append((assistant_message, display_kind, ref))
+    mark_context(conversation, entries, operation.generation,
+                 ai_consent.turn_capabilities_used())
+
+
+def _read_ref():
+    """#547 F-RBR-02: the saved plans this turn successfully read (domains)."""
+    from app.services import coach_confirmation
+    domains = coach_confirmation.turn_read_domains()
+    return {"reads": domains} if domains else None
+
+
+def _proposal_ref(conversation, generation, public_id):
+    """#547 F-RBR-01: delegated to the Coach-turn lifecycle module (the
+    proposal store is read only by Coach-turn machinery)."""
+    from app.services import coach_conversation_lifecycle
+    return coach_conversation_lifecycle.bind_ref(conversation, generation, public_id)
+
+
+def record_resolution_note(user_id, text, conversation_id=None):
+    """Persist a direct Confirm/Cancel's terminal answer as ONE assistant row.
+
+    #547 F-FQA-10. The button resolves a pending change without a Coach turn,
+    so before this the conversation ended on the proposal's question even after
+    the change was applied (and after a reload). ``text`` is the server's own
+    deterministic, localized resolution copy (never model output). Display
+    persistence only: no user row, no provenance mark (not memory-eligible),
+    no usage, no analytics event, no summary. Written to the owner's EXISTING
+    active conversation only (a proposal implies one); never creates one.
+    The caller invokes it once, for a first resolution (never on a replay).
+    Returns the row, or ``None`` when there is nothing to write into.
+    """
+    from app.extensions import db
+    from app.models import CoachConversation, CoachMessage
+
+    if not isinstance(text, str) or not text.strip():
+        return None
+    from app.services import ai_consent
+    operation = ai_consent.fence_active(user_id)
+    if conversation_id is not None:
+        if operation is None:
+            from app.services.plan_owner_lock import lock_plan_owner
+            lock_plan_owner(user_id)
+        # Coach conversations Phase 1: the note belongs to the conversation
+        # the proposal was made in (it may not be the open one any more).
+        conversation = (CoachConversation.query
+                        .filter_by(user_id=user_id, id=conversation_id).first())
+    else:
+        conversation = (CoachConversation.query
+                        .filter_by(user_id=user_id, archived_at=None)
+                        .order_by(CoachConversation.id.asc()).first())
+    if conversation is None:
+        db.session.rollback()
+        return None
+    row = CoachMessage(conversation_id=conversation.id, role="assistant",
+                       content=text, token_estimate=estimate_tokens(text))
+    db.session.add(row)
+    db.session.commit()
+    return row
 
 
 def _normalize_context_budget(budget):

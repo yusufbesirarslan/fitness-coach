@@ -1,0 +1,209 @@
+{
+ "vocabulary_sha256": "4046da210b045ad5e41341f13eaebdfc2686ebf82d183487ae6d5e0ec5b14dd3",
+ "examples": [
+  {
+   "query": "tavuk göğsü",
+   "resolution": {
+    "vocabulary_version": 1,
+    "kind": "concept",
+    "concept": {
+     "id": "poultry.chicken_breast",
+     "kind": "concept",
+     "label": {
+      "tr": "Tavuk göğsü",
+      "en": "Chicken breast"
+     },
+     "match": "exact",
+     "search_term": "chicken breast"
+    },
+    "refine": [
+     {
+      "id": "poultry.chicken_breast_raw",
+      "kind": "concept",
+      "label": {
+       "tr": "Tavuk göğsü (çiğ)",
+       "en": "Chicken breast (raw)"
+      },
+      "match": "exact"
+     },
+     {
+      "id": "poultry.chicken_breast_grilled",
+      "kind": "concept",
+      "label": {
+       "tr": "Izgara tavuk göğsü",
+       "en": "Grilled chicken breast"
+      },
+      "match": "exact"
+     },
+     {
+      "id": "poultry.chicken_breast_boiled",
+      "kind": "concept",
+      "label": {
+       "tr": "Haşlanmış tavuk göğsü",
+       "en": "Boiled chicken breast"
+      },
+      "match": "exact"
+     },
+     {
+      "id": "poultry.chicken_breast_skin_on",
+      "kind": "concept",
+      "label": {
+       "tr": "Derili tavuk göğsü",
+       "en": "Chicken breast with skin"
+      },
+      "match": "exact"
+     }
+    ]
+   }
+  },
+  {
+   "query": "pilav",
+   "resolution": {
+    "vocabulary_version": 1,
+    "kind": "concept",
+    "concept": {
+     "id": "grain.rice_pilaf",
+     "kind": "concept",
+     "label": {
+      "tr": "Pirinç pilavı",
+      "en": "Rice pilaf"
+     },
+     "match": "similar",
+     "search_term": "rice pilaf"
+    },
+    "refine": []
+   }
+  },
+  {
+   "query": "yağ",
+   "resolution": {
+    "vocabulary_version": 1,
+    "kind": "choice",
+    "entry": {
+     "id": "choice.oil",
+     "kind": "choice",
+     "label": {
+      "tr": "Yağ",
+      "en": "Oil / fat"
+     }
+    },
+    "options": [
+     {
+      "id": "oil.olive_oil",
+      "kind": "concept",
+      "label": {
+       "tr": "Zeytinyağı",
+       "en": "Olive oil"
+      },
+      "match": "exact"
+     },
+     {
+      "id": "oil.sunflower_oil",
+      "kind": "concept",
+      "label": {
+       "tr": "Ayçiçek yağı",
+       "en": "Sunflower oil"
+      },
+      "match": "exact"
+     },
+     {
+      "id": "dairy.butter",
+      "kind": "concept",
+      "label": {
+       "tr": "Tereyağı",
+       "en": "Butter"
+      },
+      "match": "exact"
+     },
+     {
+      "id": "oil.margarine",
+      "kind": "concept",
+      "label": {
+       "tr": "Margarin",
+       "en": "Margarine"
+      },
+      "match": "exact"
+     }
+    ]
+   }
+  },
+  {
+   "query": "simit",
+   "resolution": {
+    "vocabulary_version": 1,
+    "kind": "regional",
+    "entry": {
+     "id": "regional.simit",
+     "kind": "regional",
+     "label": {
+      "tr": "Simit",
+      "en": "Simit (Turkish sesame bread ring)"
+     }
+    },
+    "similar": [
+     {
+      "id": "bread.sesame_bagel",
+      "kind": "concept",
+      "label": {
+       "tr": "Susamlı bagel",
+       "en": "Sesame bagel"
+      },
+      "match": "exact"
+     }
+    ]
+   }
+  },
+  {
+   "query": "pınar süt",
+   "resolution": {
+    "vocabulary_version": 1,
+    "kind": "brand",
+    "similar": [
+     {
+      "id": "dairy.milk",
+      "kind": "concept",
+      "label": {
+       "tr": "Süt",
+       "en": "Milk"
+      },
+      "match": "exact"
+     }
+    ]
+   }
+  },
+  {
+   "query": "karnıbahar",
+   "resolution": {
+    "vocabulary_version": 1,
+    "kind": "none",
+    "suggestions": [
+     {
+      "id": "veg.cauliflower",
+      "kind": "concept",
+      "label": {
+       "tr": "Karnabahar",
+       "en": "Cauliflower"
+      },
+      "match": "exact"
+     }
+    ]
+   }
+  },
+  {
+   "query": "kuzu tandır",
+   "resolution": {
+    "vocabulary_version": 1,
+    "kind": "none",
+    "suggestions": []
+   }
+  },
+  {
+   "query": "zzzz",
+   "resolution": {
+    "vocabulary_version": 1,
+    "kind": "none",
+    "suggestions": []
+   }
+  }
+ ]
+}

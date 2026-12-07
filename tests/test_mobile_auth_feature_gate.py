@@ -71,7 +71,10 @@ def test_disabled_mobile_routes_are_unavailable(monkeypatch):
         ("get", "/api/v1/account/me"),
         ("get", "/api/v1/account/profile"),
         ("put", "/api/v1/account/profile"),
+        ("get", "/api/v1/account/calorie-target"),
+        ("put", "/api/v1/account/goal-pace"),
         ("put", "/api/v1/account/language"),
+        ("post", "/api/v1/support/messages"),
         ("post", "/api/v1/coach/messages"),
         ("get", "/api/v1/coach/history"),
         ("post", "/api/v1/coach/plan-confirmation"),
@@ -94,11 +97,20 @@ def test_disabled_mobile_routes_are_unavailable(monkeypatch):
         ("get", "/api/v1/progress/summary"),
         ("post", "/api/v1/progress/check-ins"),
         ("get", "/api/v1/progress/check-ins"),
+        ("get", "/api/v1/progress/check-ins/42/evaluation?contract_version=1"),
         ("get", "/api/v1/today"),
         ("get", "/api/v1/today/guidance"),
         ("get", "/api/v1/training/preferences"),
         ("get", "/api/v1/training/plans/current"),
+        ("get", "/api/v1/training/editor"),
+        ("get", "/api/v1/training/exercise-catalog"),
+        ("get", "/api/v1/training/exercise-families"),
+        ("get", "/api/v1/training/private-exercises"),
+        ("post", "/api/v1/training/private-exercises"),
+        ("post", "/api/v1/training/editor/add"),
         ("get", "/api/v1/training/workouts/AAAAAAAAAAAAAAAAAAAAAAAA"),
+        ("post", "/api/v1/training/sessions/AAAAAAAAAAAAAAAAAAAAAAAA/complete"),
+        ("post", "/api/v1/training/sessions/AAAAAAAAAAAAAAAAAAAAAAAA/skip"),
         ("get", "/api/v1/training/workout-execution-capabilities"),
         ("get", "/api/v1/training/exercise-history-capabilities"),
         ("get", "/api/v1/training/exercises/ex_barbell_back_squat/performance-history"),
@@ -110,6 +122,7 @@ def test_disabled_mobile_routes_are_unavailable(monkeypatch):
         ("put", "/api/v1/training/workout-sessions/abc/checkpoint"),
         ("post", "/api/v1/training/workout-sessions/abc/abandon"),
         ("post", "/api/v1/training/workout-sessions/abc/complete"),
+        ("post", "/api/v1/training/workout-sessions/finish"),
     ):
         headers = post_headers if method in ("post", "put", "patch", "delete") else None
         assert getattr(client, method)(path, headers=headers).status_code == 404
@@ -181,14 +194,29 @@ def test_enabled_startup_exposes_only_approved_mobile_routes(monkeypatch):
         ("/api/v1/auth/password/reset", ("POST",)),
         ("/api/v1/account/me", ("GET",)),
         ("/api/v1/account/language", ("PUT",)),
+        # Support MVP in-app Help & feedback (default OFF -> 404 before auth).
+        ("/api/v1/support/messages", ("POST",)),
         # LP-03 native onboarding profile write, and its LP-12 read (the
         # prefill of that write; its own rule). Bearer-only, on this blueprint
         # so both share its gate, envelope, no-store and 429 handler.
         ("/api/v1/account/profile", ("PUT",)),
         ("/api/v1/account/profile", ("GET",)),
+        # PD1 (#547) canonical daily calorie target read + goal-pace edit.
+        # Bearer-only, health-consent gated like the profile.
+        ("/api/v1/account/calorie-target", ("GET",)),
+        ("/api/v1/account/goal-pace", ("PUT",)),
         # LP-11 native account deletion. Bearer-only, on this blueprint so it
         # shares its gate, envelope, no-store and 429 handler.
         ("/api/v1/account", ("DELETE",)),
+        # Product analytics v2 (default OFF -> 404 before auth). Consent is
+        # an independent optional purpose; events are strict observations.
+        ("/api/v1/analytics/consent", ("GET",)),
+        ("/api/v1/analytics/consent", ("PUT",)),
+        ("/api/v1/analytics/events", ("POST",)),
+        # Model L owner Settings (closed -> 404 before auth; health-safe).
+        ("/api/v1/settings/product-analytics", ("GET",)),
+        ("/api/v1/settings/product-analytics/objection", ("PUT",)),
+        ("/api/v1/settings/product-analytics/notice-displayed", ("POST",)),
             # Sprint 9 backend prerequisite. Product routes live on this blueprint
             # too, so the allow-list keeps covering every /api/v1 route there is.
             ("/api/v1/nutrition/diary/today", ("GET",)),
@@ -229,6 +257,7 @@ def test_enabled_startup_exposes_only_approved_mobile_routes(monkeypatch):
             # LP16-A canonical service. Bearer-only, same gate/envelope/no-store.
             ("/api/v1/progress/check-ins", ("POST",)),
             ("/api/v1/progress/check-ins", ("GET",)),
+            ("/api/v1/progress/check-ins/<int:check_in_id>/evaluation", ("GET",)),
             # LP-09 native Coach. Bearer-only transport over the web Coach
             # pipeline (same memory, grounding, quota bucket and provider);
             # on this blueprint for its gate, envelope and no-store.
@@ -237,6 +266,13 @@ def test_enabled_startup_exposes_only_approved_mobile_routes(monkeypatch):
             # Adaptive Coach B2: deterministic Confirm/Cancel of the one
             # pending plan change. No model, no allowance; same gate/envelope.
             ("/api/v1/coach/plan-confirmation", ("POST",)),
+            # Coach conversations Phase 1: list/new/open/delete of the owner's
+            # own conversations; default-OFF FITX_COACH_CONVERSATIONS_ENABLED
+            # (404 before auth while OFF), registered unconditionally.
+            ("/api/v1/coach/conversations", ("GET",)),
+            ("/api/v1/coach/conversations", ("POST",)),
+            ("/api/v1/coach/conversations/<conversation_id>/open", ("POST",)),
+            ("/api/v1/coach/conversations/<conversation_id>", ("DELETE",)),
             # Sprint 12 PR3. Canonical Today read; on this blueprint so it cannot
             # become an ungated parallel mobile surface.
             ("/api/v1/today", ("GET",)),
@@ -251,10 +287,28 @@ def test_enabled_startup_exposes_only_approved_mobile_routes(monkeypatch):
             ("/api/v1/training/plans", ("POST",)),
             # LP21 non-AI general first plan; no provider, no D1 gate.
             ("/api/v1/training/plans/general", ("POST",)),
+            # PD2 training start: pure general preview, AI preview accept /
+            # discard (no provider, no D1 gate) and the Skip decision. All
+            # behind default-OFF FITX_TRAINING_START_PREVIEW_ENABLED (404
+            # before auth while OFF), registered unconditionally.
+            ("/api/v1/training/plans/general/preview", ("POST",)),
+            ("/api/v1/training/plans/preview/accept", ("POST",)),
+            ("/api/v1/training/plans/preview/discard", ("POST",)),
+            ("/api/v1/training/start", ("GET",)),
+            ("/api/v1/training/start", ("PUT",)),
             ("/api/v1/training/plans/replacement-proposals", ("POST",)),
             ("/api/v1/training/plans/replacement/confirm", ("POST",)),
             ("/api/v1/training/plans/current", ("GET",)),
+            ("/api/v1/training/editor", ("GET",)),
+            ("/api/v1/training/exercise-catalog", ("GET",)),
+            ("/api/v1/training/exercise-families", ("GET",)),
+            ("/api/v1/training/private-exercises", ("GET",)),
+            ("/api/v1/training/private-exercises", ("POST",)),
+            ("/api/v1/training/editor/<any(add,remove,replace,prescription,undo):operation>", ("POST",)),
             ("/api/v1/training/workouts/<workout_reference>", ("GET",)),
+            # G4 (#530): one explicit answer for today's cardio session.
+            ("/api/v1/training/sessions/<session_reference>/complete", ("POST",)),
+            ("/api/v1/training/sessions/<session_reference>/skip", ("POST",)),
             # Mobile Training session contracts; behind
             # FITX_WORKOUT_SESSIONS_ENABLED at request time, but the ROUTES are
             # registered unconditionally, so they belong in this allow-list.
@@ -276,6 +330,8 @@ def test_enabled_startup_exposes_only_approved_mobile_routes(monkeypatch):
             ("/api/v1/training/workout-sessions/<session_reference>/abandon",
              ("POST",)),
             ("/api/v1/training/workout-sessions/<session_reference>/complete",
+             ("POST",)),
+            ("/api/v1/training/workout-sessions/finish",
              ("POST",)),
         }
 

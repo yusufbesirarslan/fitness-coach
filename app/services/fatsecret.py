@@ -3,8 +3,11 @@ import os
 import re
 import threading
 import time
+import unicodedata
 import requests as http_requests_lib
-from app.services import launch_food_search, nutrition_pipeline
+from collections.abc import Mapping
+from urllib.parse import parse_qsl, urlsplit
+from app.services import fatsecret_egress_policy, launch_food_search, nutrition_pipeline
 from concurrent.futures import ThreadPoolExecutor
 from flask import current_app
 from requests.adapters import HTTPAdapter
@@ -39,9 +42,96 @@ def _get_fs_session():
         return _fs_session
 
 
+# The only parameter names whose values the egress policy screens.
+_SCREENED_NAMES = ("food_id", "search_expression")
+# One or more trailing ``[...]`` groups (PHP/Rails-style array parameters).
+_BRACKET_SUFFIX = re.compile(r"(?:\s*\[[^\[\]]*\])+\s*$")
+# GET request-body arguments: a body is never screened, so a GET has none.
+_GET_BODY_ARGUMENTS = ("data", "json", "files")
+
+
+def _screened_params(url, params):
+    """Every (name, value) a GET would send, or ProviderRequestWithheld.
+
+    Only the shapes the callers use are accepted: ``None``, a mapping, or a
+    list/tuple of 2-item list/tuple pairs. A raw ``str``/``bytes`` query
+    string, a generator, a set or any other iterable is refused, because it
+    cannot be screened without consuming or re-implementing its encoding.
+    """
+    if not isinstance(url, str):
+        raise ProviderRequestWithheld  # a bytes URL parses to bytes names
+    pairs = parse_qsl(urlsplit(url).query, keep_blank_values=True)
+    if params is None:
+        return pairs
+    if isinstance(params, Mapping):
+        items = list(params.items())
+    elif isinstance(params, (list, tuple)):
+        items = []
+        for pair in params:
+            if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+                raise ProviderRequestWithheld
+            items.append(tuple(pair))
+    else:
+        raise ProviderRequestWithheld  # str, bytes, generator, set, other
+    return pairs + items
+
+
+def _screened_name(name):
+    """The policy-screened name ``name`` spells, or ``None`` for any other.
+
+    ``requests`` sends a ``bytes`` name as is and ``str()``s other types, so
+    only a plain ``str`` name is supported. A spelling that folds to a
+    screened name but is not exactly it (case, width, whitespace, control or
+    format characters) is refused: it would leave unscreened under a name the
+    provider may still read.
+    """
+    if type(name) is not str:
+        raise ProviderRequestWithheld
+    if name in _SCREENED_NAMES:
+        return name
+    folded = "".join(ch for ch in unicodedata.normalize("NFKC", name)
+                     if unicodedata.category(ch) not in ("Cc", "Cf"))
+    folded = folded.strip().casefold()
+    if folded in _SCREENED_NAMES:
+        raise ProviderRequestWithheld
+    # #575 residual (final legal delta): a bracket/array alias of a screened
+    # name (``food_id[]``, ``search_expression[0]``, ``food_id[a][]``) is
+    # refused too. Whether a provider parser reads it as the plain name is not
+    # ours to rely on; the value would leave unscreened under it.
+    if _BRACKET_SUFFIX.sub("", folded).strip() in _SCREENED_NAMES:
+        raise ProviderRequestWithheld
+    return None
+
+
+def _require_screened(url, params):
+    """Fail-closed transport backstop of the egress policy.
+
+    The canonical callers screen before any token or slot; this catches any
+    other present or future caller. It raises before the session is touched,
+    so no request, retry or fallback can follow. No value is ever logged.
+    Values must be exactly a ``str`` or an ``int`` (what the callers send);
+    a subclass (``bool``, or one overriding ``__str__``/``encode``, which
+    could screen one value and send another), a list, ``bytes``, ``None`` or
+    any other value type is refused.
+    """
+    for name, value in _screened_params(url, params):
+        screened = _screened_name(name)
+        if type(value) not in (str, int):
+            raise ProviderRequestWithheld
+        if screened == "food_id":
+            if fatsecret_egress_policy.canonical_food_id(value) is None:
+                raise ProviderRequestWithheld
+        elif screened == "search_expression":
+            if fatsecret_egress_policy.withheld_search_rule(value) is not None:
+                raise ProviderRequestWithheld
+
+
 def _fs_get(url, **kwargs):
     """GET request to FatSecret API."""
     launch_food_search.require_available()
+    if any(kwargs.get(argument) is not None for argument in _GET_BODY_ARGUMENTS):
+        raise ProviderRequestWithheld
+    _require_screened(url, kwargs.get("params"))
     kwargs.setdefault("timeout", 10)
     return _get_fs_session().get(url, **kwargs)
 
@@ -185,6 +275,10 @@ class FoodProviderUnavailable(Exception):
     """Sanitized native discovery failure; never contains upstream detail."""
 
 
+class ProviderRequestWithheld(FoodProviderUnavailable):
+    """A FatSecret request refused by the egress policy at the transport."""
+
+
 def _native_payload(response):
     if not 200 <= response.status_code < 300:
         raise FoodProviderUnavailable from None
@@ -196,6 +290,13 @@ def _native_payload(response):
 
 def _food_get_raw(food_id, *, strict=False):
     """Fetch provider food data without applying legacy serving semantics."""
+    food_id = fatsecret_egress_policy.canonical_food_id(food_id)
+    if food_id is None:
+        # Same as provider error 106 (invalid ID), in strict and legacy mode:
+        # a miss, before any token, request, retry or method fallback.
+        current_app.logger.info(
+            "fatsecret event=food_id_withheld rule=non_canonical_food_id")
+        return None
     try:
         token = _get_fatsecret_token()
     except Exception as error:
@@ -389,6 +490,11 @@ def _food_find_by_barcode(code):
 
 def _food_search_raw(q, *, strict=False):
     """Fetch search matches without parsing provider description text."""
+    rule = fatsecret_egress_policy.withheld_search_rule(q)
+    if rule is not None:
+        # The existing empty answer of each mode, before any token or request.
+        current_app.logger.info("fatsecret event=food_query_withheld rule=%s", rule)
+        return [] if strict else None
     try:
         token = _get_fatsecret_token()
     except Exception:

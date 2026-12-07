@@ -584,7 +584,11 @@ def test_conversation_plain_answer(auth_user, monkeypatch):
     assert answer == "Protein hedefin 150g."
     sent = llm.calls[0]["messages"]
     assert sent[0]["role"] == "system"
-    assert "[KULLANICI VERİSİ]" in sent[1]["content"]
+    # #547 F-RB-01/04: server-owned reply guidance + app day sit between the
+    # static prompt and the user-data block, never inside it.
+    assert sent[1]["role"] == "system"
+    assert "[GÜNCEL UYGULAMA TARİHİ — SUNUCU]" in sent[1]["content"]
+    assert "[KULLANICI VERİSİ]" in sent[2]["content"]
     assert sent[-1] == {"role": "user", "content": "protein hedefim?"}
 
 

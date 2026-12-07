@@ -1,0 +1,145 @@
+{
+  "contract": "coach-conversations-phase1",
+  "contract_version": 1,
+  "doc": "docs/COACH_CONVERSATIONS_PHASE1_CONTRACT.md",
+  "flags": {
+    "conversations": "FITX_COACH_CONVERSATIONS_ENABLED",
+    "context": "AI_COACH_CONVERSATION_CONTEXT",
+    "defaults": {"FITX_COACH_CONVERSATIONS_ENABLED": false, "AI_COACH_CONVERSATION_CONTEXT": false}
+  },
+  "limits": {
+    "list_page_size": 20,
+    "history_page_size": 50,
+    "title_max_code_points": 48,
+    "id_max_length": 64,
+    "cursor_max_length": 64,
+    "management_rate_limit": "60 per minute"
+  },
+  "routes": {
+    "list": {"method": "GET", "path": "/api/v1/coach/conversations", "query": ["cursor"]},
+    "create": {"method": "POST", "path": "/api/v1/coach/conversations", "body_keys": []},
+    "open": {"method": "POST", "path": "/api/v1/coach/conversations/{id}/open", "body_keys": []},
+    "delete": {"method": "DELETE", "path": "/api/v1/coach/conversations/{id}"},
+    "history": {"method": "GET", "path": "/api/v1/coach/history", "query": ["conversation_id", "before", "include_conversation"]},
+    "send": {"method": "POST", "path": "/api/v1/coach/messages", "body_keys": ["message", "handoff", "conversation_id"], "required": ["message"]},
+    "plan_confirmation": {"method": "POST", "path": "/api/v1/coach/plan-confirmation", "body_keys": ["proposal_id", "decision", "conversation_id"], "required": ["proposal_id", "decision"]}
+  },
+  "examples": {
+    "conversation_open_empty": {
+      "id": "Q2xhdWRlQ29udm8xMjM0NTZh", "title": null, "title_source": null,
+      "last_activity_at": "2026-12-01T09:00:00Z", "is_open": true, "message_count": 0
+    },
+    "conversation_archived": {
+      "id": "dGVzdGNvbnZvYmJiYmJiYmJi", "title": "Bugün göğüs antrenmanımı nasıl hafifletebilirim…",
+      "title_source": "derived", "last_activity_at": "2026-12-01T08:41:12Z", "is_open": false, "message_count": 6
+    },
+    "list_200": {
+      "contract_version": 1,
+      "conversations": [
+        {"id": "Q2xhdWRlQ29udm8xMjM0NTZh", "title": null, "title_source": null,
+         "last_activity_at": "2026-12-01T09:00:00Z", "is_open": true, "message_count": 0},
+        {"id": "dGVzdGNvbnZvYmJiYmJiYmJi", "title": "Bugün göğüs antrenmanımı nasıl hafifletebilirim…",
+         "title_source": "derived", "last_activity_at": "2026-12-01T08:41:12Z", "is_open": false, "message_count": 6}
+      ],
+      "next_cursor": null
+    },
+    "create_201": {
+      "contract_version": 1,
+      "conversation": {"id": "Q2xhdWRlQ29udm8xMjM0NTZh", "title": null, "title_source": null,
+                       "last_activity_at": "2026-12-01T09:00:00Z", "is_open": true, "message_count": 0},
+      "messages": [],
+      "next_cursor": null
+    },
+    "open_200": {
+      "contract_version": 1,
+      "conversation": {"id": "dGVzdGNvbnZvYmJiYmJiYmJi", "title": "What should I eat after training?",
+                       "title_source": "derived", "last_activity_at": "2026-12-01T08:41:12Z", "is_open": true, "message_count": 2},
+      "messages": [
+        {"id": "bXNnaWQwMDAwMDAwMDAwMDAx", "role": "user", "text": "What should I eat after training?",
+         "created_at": "2026-12-01T08:41:05Z", "interrupted": false},
+        {"id": "bXNnaWQwMDAwMDAwMDAwMDAy", "role": "assistant", "text": "A protein-rich meal within a couple of hours…",
+         "created_at": "2026-12-01T08:41:12Z", "interrupted": false}
+      ],
+      "next_cursor": null
+    },
+    "history_legacy_200": {
+      "contract_version": 1,
+      "messages": []
+    },
+    "history_with_conversation_200": {
+      "contract_version": 1,
+      "messages": [],
+      "conversation": {"id": "Q2xhdWRlQ29udm8xMjM0NTZh", "title": null, "title_source": null,
+                       "last_activity_at": "2026-12-01T09:00:00Z", "is_open": true, "message_count": 0},
+      "next_cursor": null
+    },
+    "history_no_open_conversation_200": {
+      "contract_version": 1,
+      "messages": [],
+      "conversation": null,
+      "next_cursor": null
+    },
+    "send_request": {"message": "3x10", "conversation_id": "dGVzdGNvbnZvYmJiYmJiYmJi"},
+    "send_200_with_conversation": {
+      "contract_version": 1,
+      "messages": [
+        {"id": "bXNnaWQwMDAwMDAwMDAwMDAz", "role": "user", "text": "3x10",
+         "created_at": "2026-12-01T08:42:00Z", "interrupted": false},
+        {"id": "bXNnaWQwMDAwMDAwMDAwMDA0", "role": "assistant", "text": "I can add that. Confirm to apply it.",
+         "created_at": "2026-12-01T08:42:03Z", "interrupted": false}
+      ],
+      "plan_effects": {
+        "training_plan": {"changed": false, "pending_confirmation": true, "proposal_id": "cHJvcG9zYWwtaWQtb3BhcXVl"},
+        "pending_elsewhere": null
+      },
+      "conversation": {"id": "dGVzdGNvbnZvYmJiYmJiYmJi", "title": "Add bench press on Monday",
+                       "title_source": "derived", "last_activity_at": "2026-12-01T08:42:03Z", "is_open": true, "message_count": 4}
+    },
+    "send_200_pending_elsewhere": {
+      "contract_version": 1,
+      "messages": [
+        {"id": "bXNnaWQwMDAwMDAwMDAwMDA1", "role": "user", "text": "Remove squats on Friday",
+         "created_at": "2026-12-01T08:50:00Z", "interrupted": false},
+        {"id": "bXNnaWQwMDAwMDAwMDAwMDA2", "role": "assistant", "text": "<server copy: a change is waiting in another chat>",
+         "created_at": "2026-12-01T08:50:01Z", "interrupted": false}
+      ],
+      "plan_effects": {
+        "training_plan": {"changed": false, "pending_confirmation": false, "proposal_id": null},
+        "pending_elsewhere": {"conversation_id": "dGVzdGNvbnZvYmJiYmJiYmJi", "domain": "training_plan"}
+      },
+      "conversation": {"id": "Q2xhdWRlQ29udm8xMjM0NTZh", "title": "Remove squats on Friday",
+                       "title_source": "derived", "last_activity_at": "2026-12-01T08:50:01Z", "is_open": true, "message_count": 2}
+    },
+    "send_200_unsaved_after_delete": {
+      "contract_version": 1,
+      "messages": [
+        {"id": null, "role": "user", "text": "hello", "created_at": null, "interrupted": false},
+        {"id": null, "role": "assistant", "text": "Hi!", "created_at": null, "interrupted": false}
+      ],
+      "plan_effects": {
+        "training_plan": {"changed": false, "pending_confirmation": false, "proposal_id": null},
+        "pending_elsewhere": null
+      },
+      "conversation": null
+    },
+    "plan_confirmation_request": {"proposal_id": "cHJvcG9zYWwtaWQtb3BhcXVl", "decision": "confirm",
+                                  "conversation_id": "dGVzdGNvbnZvYmJiYmJiYmJi"}
+  },
+  "errors": {
+    "COACH_CONVERSATIONS_UNAVAILABLE": {"status": 404, "retryable": false},
+    "COACH_CONVERSATION_NOT_FOUND": {"status": 404, "retryable": false},
+    "COACH_INVALID_REQUEST": {"status": 400, "retryable": false},
+    "COACH_INVALID_CURSOR": {"status": 400, "retryable": false},
+    "COACH_PLAN_CONFIRMATION_OTHER_CONVERSATION": {"status": 409, "retryable": false},
+    "COACH_PLAN_CONFIRMATION_STALE": {"status": 409, "retryable": false},
+    "COACH_RATE_LIMITED": {"status": 429, "retryable": true},
+    "COACH_CONVERSATIONS_TEMPORARILY_UNAVAILABLE": {"status": 503, "retryable": true}
+  },
+  "error_envelope_example": {
+    "error": {"code": "COACH_CONVERSATION_NOT_FOUND", "message": "Conversation not found.",
+              "retryable": false, "request_id": "a1b2c3d4e5f60718"}
+  },
+  "conversation_keys": ["id", "title", "title_source", "last_activity_at", "is_open", "message_count"],
+  "message_keys": ["id", "role", "text", "created_at", "interrupted"],
+  "pending_elsewhere_domains": ["training_plan", "nutrition_plan", "log"]
+}

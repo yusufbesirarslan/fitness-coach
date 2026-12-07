@@ -194,7 +194,7 @@ def test_independent_p1_serialized_sdk_reproduction(app, make_user, monkeypatch,
 
 
 @pytest.mark.parametrize('source', ['workout_proposal', 'plan_proposal', 'plan_applied', 'plan_clarification'])
-def test_raw_confirmation_formatters_classify_before_signing(app, make_user, source):
+def test_raw_confirmation_formatters_classify_before_signing(app, make_user, source, monkeypatch):
     from app.services import coach_confirmation as confirmation
     user = make_user('formatter_owner')
     raw = {'exercise': CANARY, 'replacement': CANARY, 'day': CANARY,
@@ -206,6 +206,13 @@ def test_raw_confirmation_formatters_classify_before_signing(app, make_user, sou
     elif source == 'plan_applied':
         reply = confirmation._format_plan_applied({'change': raw, 'operation': 'add_exercise'}, 'en')
     else:
+        # A clarification is published only for the server's own live record
+        # (#547 Phase 1); the raw values below are that record's.
+        from app.services.coach_plan_tools import clarifications
+        monkeypatch.setattr(clarifications, '_redis', lambda: None)
+        monkeypatch.setattr(clarifications, '_MEMORY', {})
+        clarifications.remember(user.id, {'reason': 'missing_prescription', 'operation': 'add_exercise',
+                                          'day': CANARY, 'exercise': CANARY})
         reply = confirmation._format_plan_clarification({'change': raw, 'reason': 'missing_prescription',
                                                          'detail': CANARY}, 'en', user.id)
     assert isinstance(reply, provenance.DisplayOnlyReply) and CANARY in reply

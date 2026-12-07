@@ -21,7 +21,8 @@ from app.extensions import db
 from app.mobile_auth_middleware import require_mobile_auth
 from app.observability import current_request_id
 from app.services import mobile_nutrition
-from app.services import mobile_food_discovery
+from app.services import (fatsecret_egress_policy, food_search_vocabulary,
+                          mobile_food_discovery)
 from app.services.barcode import normalize_barcode
 from app.services import meal_idempotency, mobile_log_food
 from app.services import mobile_diary_mutation
@@ -69,16 +70,64 @@ def _discovery_failure(error):
         "Food discovery is temporarily unavailable.", 503, True)
 
 
+def _invalid_concept():
+    return mobile_error("INVALID_FOOD_CONCEPT", "Invalid food concept.", 400, False)
+
+
+def _concept_search(concept_id):
+    """Search one AxisAI concept chosen by the user (PD8).
+
+    The provider receives only the concept's AxisAI-authored search term;
+    nothing from the request but the validated identifier is used.
+    """
+    if "q" in request.args or not food_search_vocabulary.valid_concept_id(concept_id):
+        return _invalid_concept()
+    entry = food_search_vocabulary.concept(concept_id)
+    if entry is None:
+        return _invalid_concept()
+    resolution = food_search_vocabulary.Resolution("concept", entry, [], [])
+    try:
+        foods = mobile_food_discovery.search(entry["search_term"])
+    except Exception as error:
+        return _discovery_failure(error)
+    return jsonify({"foods": foods,
+                    "resolution": food_search_vocabulary.wire(resolution)})
+
+
 @bp.get("/nutrition/foods/search")
 @require_mobile_auth
 def nutrition_food_search():
+    concept_id = request.args.get("concept")
+    if concept_id is not None:
+        return _concept_search(concept_id)
     query = request.args.get("q", "").strip()
     if not 2 <= len(query) <= 100:
         return mobile_error("INVALID_FOOD_QUERY", "Invalid food query.", 400, False)
+    rule = fatsecret_egress_policy.withheld_search_rule(query)
+    if rule is not None:
+        # Egress policy: no FatSecret request. The existing empty answer, so
+        # every shipped client shows its no-match copy and manual logging.
+        # Rule label only: never the query or any part of it.
+        current_app.logger.info(
+            "mobile_nutrition event=food_query_withheld rule=%s request_id=%s",
+            rule, current_request_id())
+        return jsonify({"foods": []})
+    # PD8 whole-query vocabulary resolution. A recognised concept searches
+    # its AxisAI-authored term (never the user's text); choice, regional and
+    # brand outcomes answer locally with no provider call; ``none`` keeps the
+    # unchanged Option A free-text path for the screened query.
+    resolution = food_search_vocabulary.resolve(query)
+    if resolution.kind in ("choice", "regional", "brand"):
+        return jsonify({"foods": [],
+                        "resolution": food_search_vocabulary.wire(resolution)})
+    outbound = (resolution.entry["search_term"] if resolution.kind == "concept"
+                else query)
     try:
-        return jsonify({"foods": mobile_food_discovery.search(query)})
+        foods = mobile_food_discovery.search(outbound)
     except Exception as error:
         return _discovery_failure(error)
+    return jsonify({"foods": foods,
+                    "resolution": food_search_vocabulary.wire(resolution)})
 
 
 @bp.get("/nutrition/foods/fatsecret/<food_id>/servings")

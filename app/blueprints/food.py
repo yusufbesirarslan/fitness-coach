@@ -8,6 +8,7 @@ from app.extensions import _user_or_ip_key, limiter
 from app.services.ai_coach import _coach_search_food
 from app.services.ai_gate import BlockingConcurrencyLimit, blocking_concurrency_slot
 from app.services import barcode as barcode_svc
+from app.services.fatsecret_egress_policy import canonical_food_id
 from app.services.fatsecret import _food_get_servings, _fs_relevant_candidates, _get_fatsecret_token
 from app.services.foodcache import _cache_food_id, _get_cached_food_id, _get_cached_macros
 from app.services.gamification import complete_quest_for_user
@@ -48,7 +49,10 @@ def food_search():
     cached = hits.get(q)
     if cached:
         cached_fid = _get_cached_food_id(q)
-        current_app.logger.debug("food_search cache hit for '%s', food_id=%s", q, cached_fid or "(none)")
+        # Approved narrow cleanup (#547 c7267123752 F3): no query text and no
+        # provider ID at any level, only a closed event and the ID's state.
+        current_app.logger.debug("food_search event=cache_hit id_state=%s",
+                                 _id_state(cached_fid) if cached_fid else "none")
         return jsonify({"results": [{
             "name": q, "brand": "",
             "food_id": cached_fid,
@@ -196,19 +200,27 @@ def barcode_add_to_diary():
 @require_auth
 @limiter.limit(FOOD_SEARCH_RATELIMIT, key_func=_user_or_ip_key)
 def food_servings(food_id):
-    current_app.logger.info("food_servings called with food_id=%s", food_id)
+    # The path argument is caller text: diagnostics name only whether it is a
+    # canonical provider ID, never the value itself (egress policy T6).
+    id_state = ("canonical" if canonical_food_id(food_id) is not None
+                else "non_canonical")
+    current_app.logger.info("food_servings event=called id_state=%s", id_state)
     try:
         with blocking_concurrency_slot():
             servings = _food_get_servings(food_id)
     except BlockingConcurrencyLimit:
         return _fatsecret_busy_response("food_servings")
     if servings:
-        current_app.logger.info("Servings OK for food_id=%s: %d options, first=%s",
-                        food_id, len(servings), servings[0].get("serving_description", "?"))
+        current_app.logger.info("food_servings event=ok id_state=%s serving_count=%d",
+                                id_state, len(servings))
         return jsonify({"servings": servings})
     else:
-        current_app.logger.warning("No servings for food_id=%s", food_id)
+        current_app.logger.warning("food_servings event=no_servings id_state=%s", id_state)
         return jsonify({"servings": [], "debug": "no_servings_returned"})
+
+
+def _id_state(food_id):
+    return "canonical" if canonical_food_id(food_id) is not None else "non_canonical"
 
 
 @bp.route("/api/food/servings-by-name")
@@ -222,7 +234,10 @@ def food_servings_by_name():
     # Check food_id cache first (populated by previous FatSecret searches)
     cached_fid = _get_cached_food_id(name) or None
     if cached_fid:
-        current_app.logger.info("servings-by-name: cache hit food_id=%s for '%s'", cached_fid, name)
+        # Closed legacy route (#575 residual): diagnostics carry no caller text
+        # and no provider ID, only a closed event and the ID's canonical state.
+        current_app.logger.info("servings_by_name event=cache_hit id_state=%s",
+                                _id_state(cached_fid))
         try:
             with blocking_concurrency_slot():
                 servings = _food_get_servings(cached_fid)
@@ -262,19 +277,22 @@ def food_servings_by_name():
             candidates = _fs_relevant_candidates(name, english, token)
             if candidates:
                 fid = candidates[0].get("food_id", "")
-                current_app.logger.info("servings-by-name: relevant food_id=%s for '%s'", fid, name)
+                current_app.logger.info("servings_by_name event=relevant_match id_state=%s",
+                                        _id_state(fid))
                 if fid:
                     servings = _food_get_servings(fid)
                     if servings:
                         _cache_food_id(name, fid)  # yalnızca porsiyonlar da geldiyse önbelleğe al
                         return jsonify({"servings": servings, "food_id": fid})
-                    current_app.logger.warning("servings-by-name: food.get returned no servings for id=%s", fid)
+                    current_app.logger.warning("servings_by_name event=no_servings id_state=%s",
+                                               _id_state(fid))
             else:
-                current_app.logger.info("servings-by-name: no relevant match for '%s'", name)
+                current_app.logger.info("servings_by_name event=no_match")
     except BlockingConcurrencyLimit:
         # Aşağıdaki geniş `except Exception` bunu sessizce boş sonuca çevirirdi;
         # kapasite reddi bir "besin bulunamadı" DEĞİLDİR → açık 503 + Retry-After.
         return _fatsecret_busy_response("food_servings_by_name")
     except Exception as e:
-        current_app.logger.warning("servings-by-name failed for '%s': %s", name, type(e).__name__)
+        current_app.logger.warning("servings_by_name event=failed error_type=%s",
+                                   type(e).__name__)
     return jsonify({"servings": [], "food_id": ""})

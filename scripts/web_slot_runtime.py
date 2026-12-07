@@ -57,6 +57,95 @@ APPLE_FILES_SWITCH = "AXISAI_WEB_SLOT_APPLE_FILES"
 APPLE_HOST_ROOT = Path("/etc/axisai/apple/web-slots")
 APPLE_CONTAINER_ROOT = "/run/secrets/axisai/apple"
 APPLE_FILE_NAMES = ("private-key.p8", "root-g2.cer", "root-g3.cer")
+JOURNAL_SWITCH = "AXISAI_WEB_SLOT_ANALYTICS_JOURNAL"
+JOURNAL_OVERLAY = "deploy/compose/web-slot-analytics-journal.yml"
+JOURNAL_PATH = "/var/lib/axisai/analytics-authority"
+JOURNAL_DEVICE = "/dev/mapper/axisai-analytics-journal"
+JOURNAL_MOUNT = {"type": "bind", "source": JOURNAL_PATH,
+                 "target": JOURNAL_PATH, "read_only": False,
+                 "bind": {"create_host_path": False}}
+
+
+JOURNAL_DM_NAME = "axisai-analytics-journal"
+JOURNAL_UID = 10001
+JOURNAL_OPTIONS = frozenset({"rw", "nodev", "nosuid", "noexec"})
+
+
+def _journal_mount_record(path):
+    matches = []
+    with Path("/proc/self/mountinfo").open(encoding="utf-8") as mountinfo:
+        for line in mountinfo:
+            left, separator, right = line.partition(" - ")
+            fields = left.split()
+            if len(fields) < 6 or fields[4] != path:
+                continue
+            tail = right.split()
+            if not separator or len(tail) != 3:
+                raise Refused("analytics journal mount metadata malformed")
+            matches.append((fields[2], fields[3], set(fields[5].split(",")), *tail))
+    if len(matches) != 1:
+        raise Refused("analytics journal requires the B10 mount")
+    return matches[0]
+
+
+def journal_device_id():
+    """Read-only proof of the B10 LUKS2 ext4 mount, not its locked stub."""
+    try:
+        for parent in Path(JOURNAL_PATH).parents:
+            ancestor = parent.lstat()
+            if (not stat.S_ISDIR(ancestor.st_mode) or ancestor.st_uid != 0
+                    or ancestor.st_mode & 0o022):
+                raise Refused("analytics journal ancestor violates ownership contract")
+        mount = os.lstat(JOURNAL_PATH)
+        device = os.stat(JOURNAL_DEVICE)
+        number, root, options, filesystem, source, super_options = _journal_mount_record(JOURNAL_PATH)
+        dev = f"{os.major(device.st_rdev)}:{os.minor(device.st_rdev)}"
+        if source != JOURNAL_DEVICE and not re.fullmatch(r"/dev/dm-\d+", source):
+            raise Refused("analytics journal mount source violates contract")
+        mounted_device = os.stat(source)
+        if (not stat.S_ISBLK(device.st_mode) or not stat.S_ISBLK(mounted_device.st_mode)
+                or mounted_device.st_rdev != device.st_rdev or mount.st_dev != device.st_rdev
+                or number != dev or root != "/" or filesystem != "ext4"
+                or not JOURNAL_OPTIONS <= options or "rw" not in super_options.split(",")):
+            raise Refused("analytics journal mount violates B10 device or filesystem contract")
+        uuid = (Path("/sys/dev/block") / dev / "dm/uuid").read_text(encoding="ascii").strip()
+        if not re.fullmatch(r"CRYPT-LUKS2-[0-9a-f]{32}-" + JOURNAL_DM_NAME, uuid):
+            raise Refused("analytics journal mapper is not the B10 LUKS2 mapping")
+        if (not stat.S_ISDIR(mount.st_mode) or (mount.st_uid, mount.st_gid) != (JOURNAL_UID, JOURNAL_UID)
+                or stat.S_IMODE(mount.st_mode) != 0o700):
+            raise Refused("analytics journal mount root violates appuser ownership contract")
+    except (OSError, UnicodeError):
+        raise Refused("analytics journal B10 mount metadata unavailable") from None
+    return mount.st_dev
+
+
+# Executed inside the candidate as its normal user. No journal bytes are read or
+# written, including during rollback verification.
+_JOURNAL_CONTAINER_PROBE = """
+import os
+import stat
+import sys
+
+root = sys.argv[1]
+uid = gid = 10001
+expected_owner = (uid, gid)
+mount = os.lstat(root)
+path = os.path.join(root, "journal.jsonl")
+journal = os.lstat(path)
+if (
+    (os.geteuid(), os.getegid()) != expected_owner
+    or not stat.S_ISDIR(mount.st_mode)
+    or (mount.st_uid, mount.st_gid) != expected_owner
+    or stat.S_IMODE(mount.st_mode) != 0o700
+    or not stat.S_ISREG(journal.st_mode)
+    or (journal.st_uid, journal.st_gid) != expected_owner
+    or stat.S_IMODE(journal.st_mode) != 0o600
+    or journal.st_dev != mount.st_dev
+    or not os.access(path, os.R_OK | os.W_OK)
+):
+    sys.exit(1)
+print(mount.st_dev)
+"""
 
 
 def apple_environment():
@@ -286,7 +375,7 @@ def _bytes(value):
     return None
 
 
-def validate_rendered(doc, slot, revision, network, *, apple_files=False):
+def validate_rendered(doc, slot, revision, network, *, apple_files=False, analytics_journal=False):
     """The rendered model must be exactly one loopback-only web slot."""
     problems = []
     project = slot_project(slot)
@@ -315,12 +404,15 @@ def validate_rendered(doc, slot, revision, network, *, apple_files=False):
         problems.append("build/container_name/depends_on present")
     volumes = web.get("volumes") or []
     expected = apple_volumes(revision) if apple_files else []
+    if analytics_journal:
+        expected.append(JOURNAL_MOUNT)
+    # Compose may omit the default read_only=false on the writable bind.
+    if isinstance(volumes, list):
+        volumes = [{"read_only": False, **mount} if isinstance(mount, dict)
+                   else mount for mount in volumes]
     if (not isinstance(volumes, list) or len(volumes) != len(expected)
-            or any(not isinstance(mount, dict) or mount.get("read_only") is not True
-                   or (mount.get("bind") or {}).get("create_host_path") is not False
-                   or mount not in expected for mount in volumes)
             or any(volumes.count(mount) != 1 for mount in expected)):
-        problems.append("Apple file mounts")
+        problems.append("slot file mounts")
     file_access_keys = ("secrets", "configs", "volumes_from", "tmpfs",
                         "devices", "device_cgroup_rules", "privileged")
     if any(doc.get(key) or web.get(key) for key in file_access_keys):
@@ -440,6 +532,10 @@ class SlotRuntime:
         if switch not in ("0", "1"):
             raise InvalidInput("Apple files switch must be 0 or 1")
         self.apple_files = switch == "1"
+        switch = self._environ.get(JOURNAL_SWITCH, "0")
+        if switch not in ("0", "1"):
+            raise InvalidInput("analytics journal switch must be 0 or 1")
+        self.analytics_journal = switch == "1"
 
     # docker plumbing
     def _docker(self, *args, timeout=DOCKER_TIMEOUT_SECONDS, env=None, ok=True):
@@ -461,6 +557,8 @@ class SlotRuntime:
         definitions = [BASE_FILE, OVERLAY_TEMPLATE.format(slot=validate_slot(slot))]
         if self.apple_files:
             definitions.append(APPLE_OVERLAY)
+        if self.analytics_journal:
+            definitions.append(JOURNAL_OVERLAY)
         for rel in definitions:
             path = self.deploy_dir / rel
             if not path.is_file():
@@ -486,7 +584,8 @@ class SlotRuntime:
         finally:
             result = None
         try:
-            validate_rendered(doc, slot, revision, self.network, apple_files=self.apple_files)
+            validate_rendered(doc, slot, revision, self.network, apple_files=self.apple_files,
+                              analytics_journal=self.analytics_journal)
         finally:
             redact_rendered_environment(doc)
         return doc
@@ -587,15 +686,26 @@ class SlotRuntime:
 
     def _validate_container_files(self, container, revision, *, allow_existing=False):
         mounts = container.get("Mounts") or []
-        enabled = bool(mounts) if allow_existing else self.apple_files
+        if any(m.get("Destination") == JOURNAL_PATH and m.get("Propagation") != "rprivate"
+               for m in mounts):
+            raise Refused("slot journal propagation must be rprivate")
+        if allow_existing:
+            enabled = any(m.get("Destination") in {v["target"] for v in apple_volumes(revision)}
+                          for m in mounts)
+            journal = any(m.get("Destination") == JOURNAL_PATH for m in mounts)
+        else:
+            enabled = self.apple_files
+            journal = self.analytics_journal
         env = dict(item.split("=", 1) for item in
                    (container.get("Config") or {}).get("Env", []) if "=" in item)
         if not enabled and any(env.get(key) == "1" for key in
                                ("APPLE_NOTIFICATIONS_ENABLED", "APPLE_SUBSCRIPTIONS_ENABLED")):
             raise Refused("enabled Apple state requires revision-bound credential transport")
         expected = apple_volumes(revision) if enabled else []
+        if journal:
+            expected.append(JOURNAL_MOUNT)
         actual = [{"type": m.get("Type"), "source": m.get("Source"),
-                   "target": m.get("Destination"), "read_only": m.get("RW") is False,
+                   "target": m.get("Destination"), "read_only": {True: False, False: True}.get(m.get("RW")),
                    "bind": {"create_host_path": False}} for m in mounts]
         if (len(actual) != len(expected) or any(m not in expected for m in actual)
                 or any(actual.count(m) != 1 for m in expected)):
@@ -605,11 +715,14 @@ class SlotRuntime:
                        (container.get("Config") or {}).get("Env", []) if "=" in item)
             if any(env.get(k) != v for k, v in apple_environment().items()):
                 raise Refused("slot container Apple paths violate contract")
+        return journal
 
     # lifecycle
     def preflight(self, slot, revision, host_reserve_mib):
         validate_slot(slot)
         validate_revision(revision)
+        if self.analytics_journal:
+            journal_device_id()
         containers = self.slot_containers(slot)
         for container in containers:
             self._validate_container_files(container, revision)
@@ -663,7 +776,8 @@ class SlotRuntime:
         info = None
         for _ in range(HEALTH_WAIT_POLLS):
             container = self._single(slot)
-            self._validate_container_files(container, revision, allow_existing=allow_existing_files)
+            journal = self._validate_container_files(
+                container, revision, allow_existing=allow_existing_files)
             info = self._describe(container)
             if not self._matches(info, slot, revision):
                 raise VerificationFailed("slot container identity does not match "
@@ -676,6 +790,12 @@ class SlotRuntime:
         else:
             raise VerificationFailed("candidate never became healthy")
         cid = container["Id"]
+        if journal:
+            host_device = journal_device_id()
+            live_device = self._docker(
+                "exec", cid, "python", "-c", _JOURNAL_CONTAINER_PROBE, JOURNAL_PATH, ok=False)
+            if live_device.returncode != 0 or live_device.stdout.strip() != str(host_device):
+                raise VerificationFailed("slot journal is not on the provisioned mapper")
         baked = self._docker("exec", cid, "cat", "/app/BUILD_REVISION")
         if baked.stdout.strip() != revision:
             raise VerificationFailed("baked BUILD_REVISION mismatch")

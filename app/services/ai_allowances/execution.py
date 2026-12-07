@@ -41,6 +41,24 @@ PHYSICAL_FEATURES = {
     "pump_check": frozenset({"vision"}),
     "qr_menu": frozenset({"menu_extract", "nutrition"}),
 }
+# C2: a Coach-initiated Nutrition Plan edit re-estimates the affected meal
+# inside the SAME Coach unit (shared attempt/cost ceiling and spend guard).
+# Only while the owner's separate nutrition.plan D1 authority is the current
+# operation; D1 independently refuses any nutrition_plan dispatch without it.
+COACH_NESTED_NUTRITION_EDIT = "nutrition_plan"
+
+
+def physical_allowed(family, feature, owner):
+    """Whether a logical ``family`` action may fund this physical ``feature``."""
+    if feature in PHYSICAL_FEATURES.get(family, ()):
+        return True
+    if family != "coach" or feature != COACH_NESTED_NUTRITION_EDIT:
+        return False
+    authority = ai_consent.current_operation()
+    return (isinstance(authority, ai_consent.OperationAuthority)
+            and authority.owner == owner and authority.feature == "nutrition_plan")
+
+
 CONSENT_FEATURE = {"coach": "coach", "training_generation": "training_plan",
                    "nutrition_generation": "nutrition_plan", "pump_check": "vision",
                    "qr_menu": "menu_extract"}
@@ -48,6 +66,13 @@ CONSENT_FEATURE = {"coach": "coach", "training_generation": "training_plan",
 
 class ExecutionRefused(AllowanceError, ai_spend_guard.AISpendLimitExceeded):
     """Existing allowance catalogue AND terminal provider refusal semantics."""
+    #: Set ONLY by ``provider_refused`` for a swallowed spend-guard WINDOW
+    #: refusal (the exact ``AISpendLimitExceeded`` raised by ``charge()``):
+    #: its scope ("user" | "global" | "feature" | "backend"). Never set for an
+    #: allowance, consent, physical-budget, input-budget or model-policy
+    #: refusal. See ``answer_spend_refusal`` (#547 F-TCQA-01).
+    spend_scope = None
+
     def __init__(self, code, **details):
         self.code, self.details = code, details
         self.status, self.retryable = CATALOG[code]
@@ -79,18 +104,29 @@ def require_ready():
     it, as approved). Apple OFF is never sufficient: every other gate below
     and in D1 (signed cohort, consent, spend guard, physical budgets) stays.
     """
+    code = _readiness_refusal()
+    if code is not None:
+        _refuse(code)
+
+
+def _readiness_refusal():
+    """The ONE readiness rule of ``require_ready``, without its side effects.
+
+    None = ready (or enforcement OFF, where ``require_ready`` is a no-op).
+    """
     if not enabled():
-        return
+        return None
     if any(current_app.config.get(key) is not True for key in (
         "AI_ALLOWANCE_LEDGER_ENABLED", "AI_TRAINING_ALLOWANCE_ENFORCEMENT_ENABLED",
     )):
-        _refuse("AI_ALLOWANCE_TEMPORARILY_UNAVAILABLE")
+        return "AI_ALLOWANCE_TEMPORARILY_UNAVAILABLE"
     policy = current_app.config.get("AI_ALLOWANCE_POLICY")
     if (not isinstance(policy, AllowancePolicy) or policy.premium is None
             or set(policy.premium.allowances) != set(SUPPORTED_FEATURES)):
-        _refuse("AI_ALLOWANCE_POLICY_UNCONFIGURED")
+        return "AI_ALLOWANCE_POLICY_UNCONFIGURED"
     if current_app.config.get("APPLE_SUBSCRIPTIONS_ENABLED") is not True and not policy.campaign_ready:
-        _refuse("AI_ALLOWANCE_TEMPORARILY_UNAVAILABLE")
+        return "AI_ALLOWANCE_TEMPORARILY_UNAVAILABLE"
+    return None
 
 
 def fingerprint(owner, action, value):
@@ -168,6 +204,7 @@ def canonical_within(owner):
     ).values(canonical_committed=True).execution_options(synchronize_session=False)).rowcount
     if changed != 1:
         _refuse("AI_ALLOWANCE_TEMPORARILY_UNAVAILABLE")
+    action.canonical_marked = True
 
 
 def provider_refused(error):
@@ -176,8 +213,98 @@ def provider_refused(error):
     if action is not None:
         with action._lock:
             if action.refusal is None:
-                action.refusal = (error if isinstance(error, ai_consent.ConsentDenied)
-                    else ExecutionRefused('AI_ALLOWANCE_TEMPORARILY_UNAVAILABLE'))
+                if isinstance(error, ai_consent.ConsentDenied):
+                    action.refusal = error
+                else:
+                    refusal = ExecutionRefused('AI_ALLOWANCE_TEMPORARILY_UNAVAILABLE')
+                    if type(error) is ai_spend_guard.AISpendLimitExceeded:
+                        refusal.spend_scope = error.scope
+                    action.refusal = refusal
+
+
+#: Request-local marker: the route answered THIS request with its own
+#: existing spend-refusal contract (``answer_spend_refusal``).
+_SPEND_ANSWER = "allowance_spend_answer"
+
+
+def answer_spend_refusal(response):
+    """Declare ``response`` the route's own answer to a spend-window refusal.
+
+    #547 F-TCQA-01. With the ledger and premium enforcement ON, a spend-guard
+    refusal swallowed inside a logical action (``provider_refused``) made
+    ``typed_refusal`` replace the route's answer with the generic
+    ``AI_ALLOWANCE_TEMPORARILY_UNAVAILABLE`` + a constant ``Retry-After: 30``,
+    so the Coach's own ``COACH_UNAVAILABLE`` + exact own-window Retry-After
+    (F-CQA-05) never reached a client. A route that renders that pre-existing
+    contract marks its response here; ``typed_refusal`` then keeps it ONLY if
+    every refusal in the request is a spend-guard window refusal, no
+    allowance refusal exists, no action succeeded or marked a canonical
+    write, and the answer is a non-streamed 503 — or, #547 F-RB-06, a
+    non-streamed 429 whose refusals are ALL the account's own windows
+    (``_keeps_spend_answer``).
+    Everything else (allowance exhaustion, consent, physical/input budget,
+    model policy, a committed plan tool) is replaced exactly as before. The
+    refusal itself is never cleared: success/canonical writes still refuse
+    and settlement is unchanged.
+    """
+    if has_request_context():
+        setattr(g, _SPEND_ANSWER, response)
+    return response
+
+
+#: Logical actions whose routes may record a pre-reservation terminal receipt.
+PRE_RESERVATION_RECEIPT_FEATURES = frozenset({"coach"})
+
+
+def record_refused_before_reservation(owner, feature, command):
+    """Server-authoritative terminal receipt for THIS refused request (#547 F-FSRQ-01).
+
+    Called only by a route that has itself refused the current request
+    BEFORE its logical action (no reservation, provider door, tool, proposal
+    or plan write ran), with the exact canonical ``command`` that action
+    would have fingerprinted. Requires enforcement ON and ready, the
+    authenticated request owner, a well-formed ``Idempotency-Key`` and an
+    owner with no row for that key (``service.record_refused_before_reservation``).
+
+    Never raises and never changes the route's own answer: no refusal is
+    attached to ``g`` (``typed_refusal`` sees nothing), a failure or a
+    missing/invalid key records nothing (the client keeps its key, exactly as
+    before). Returns True only when the receipt was committed by this call.
+    """
+    if (feature not in PRE_RESERVATION_RECEIPT_FEATURES or not enabled()
+            or _readiness_refusal() is not None or not has_request_context()):
+        return False
+    try:
+        _check_owner(owner)
+        return ledger.record_refused_before_reservation(
+            owner, feature, request.headers.get("Idempotency-Key"),
+            fingerprint(owner, feature, command), ATTEMPT_LIMITS[feature])
+    except Exception as error:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        current_app.logger.info(
+            "ai_allowance event=pre_reservation_receipt_skipped feature=%s reason=%s",
+            feature, getattr(error, "code", type(error).__name__))
+        return False
+
+
+def _keeps_spend_answer(result):
+    if g.get(_SPEND_ANSWER) is not result or g.get("allowance_refusal") is not None:
+        return False
+    if result.status_code not in (503, 429) or result.is_streamed:
+        return False
+    actions = g.get("allowance_actions", [])
+    refusals = [action.refusal for action in actions if action.refusal is not None]
+    # #547 F-RB-06: a marked 429 (COACH_RATE_LIMITED) is kept only when every
+    # refusal is the account's OWN window ("user"); a 503 keeps any window.
+    scopes = ({"user"} if result.status_code == 429 else None)
+    return (bool(refusals)
+            and all(isinstance(refusal, ExecutionRefused) and refusal.spend_scope
+                    and (scopes is None or refusal.spend_scope in scopes)
+                    for refusal in refusals)
+            and not any(action.successful or action.canonical_marked for action in actions))
 
 
 def current_action():
@@ -211,6 +338,7 @@ class Action:
     failure_outcome: str = "provider_error"
     refusal: object = None
     result_known: bool = False
+    canonical_marked: bool = False
     _lock: object = field(default_factory=threading.Lock)
 
     def bind_within(self):
@@ -390,6 +518,14 @@ def exempt_operation(name):
 
 def check_provider(owner, feature):
     """Run OUTSIDE D1's separate-connection user lock. No provider authority."""
+    if feature == "coach_weekly_review":
+        from app.services.weekly_review.operations import check_physical_binding
+        if not enabled():
+            _refuse("AI_ALLOWANCE_TEMPORARILY_UNAVAILABLE")
+        _check_owner(owner)
+        require_ready()
+        check_physical_binding(owner)
+        return
     if not enabled():
         if _ACTIVE.get() is not None:
             _refuse("AI_ALLOWANCE_TEMPORARILY_UNAVAILABLE")
@@ -400,7 +536,8 @@ def check_provider(owner, feature):
         return
     action = _ACTIVE.get()
     if action is not None:
-        if action.owner != owner or feature not in PHYSICAL_FEATURES[action.feature] or not action.reference:
+        if (action.owner != owner or not physical_allowed(action.feature, feature, owner)
+                or not action.reference):
             _refuse("AI_ALLOWANCE_IDEMPOTENCY_CONFLICT")
         if action.refusal is not None:
             raise action.refusal
@@ -433,6 +570,12 @@ def _exempt_feature(feature):
 
 def before_attempt(owner, feature, *, provider, payload):
     """Inside D1: row-only committed evidence, never an account lock."""
+    if feature == "coach_weekly_review":
+        from app.services.weekly_review.operations import mark_physical_attempt
+        if not enabled():
+            _refuse("AI_ALLOWANCE_TEMPORARILY_UNAVAILABLE")
+        mark_physical_attempt(owner)
+        return
     native = _NATIVE.get()
     # This scope is entered only for an originally metered operation. A flag
     # change cannot erase its durable dispatch obligation while it is running.
@@ -459,7 +602,7 @@ def before_attempt(owner, feature, *, provider, payload):
         except AllowanceError as error:
             _refuse(error.code)
         return
-    if action.owner != owner or feature not in PHYSICAL_FEATURES[action.feature]:
+    if action.owner != owner or not physical_allowed(action.feature, feature, owner):
         _refuse("AI_ALLOWANCE_IDEMPOTENCY_CONFLICT")
     # Serializes joined menu workers locally; PostgreSQL arbitrates processes.
     with action._lock:
@@ -503,6 +646,8 @@ def install(app):
         if error is None:
             error = next((a.refusal for a in g.get("allowance_actions", []) if a.refusal), None)
         if error:
+            if _keeps_spend_answer(result):
+                return result
             result.close()
             return response(error)
         actions = g.get("allowance_actions", [])

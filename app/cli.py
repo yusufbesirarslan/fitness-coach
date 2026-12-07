@@ -5,6 +5,7 @@ from datetime import datetime
 from collections import Counter
 
 import click
+from flask import current_app
 from flask.cli import AppGroup
 
 from app.extensions import db
@@ -103,27 +104,36 @@ def _user_child_models():
         Activity, AiAllowanceBucket, AiStarterGrant, AiUsageReservation, AppleAccountAssociation, AppleSubscription, CoachConversation, CognitoSession, CustomMeal, DailyActivity, ExerciseNote,
         FeedHide, FeedItem, FeedItemComment, FeedItemLike, FeedReport,
         MealLog, MealLogRetainedTotal, MealPhotoCleanup, MobileAuthSession, Notification,
-        NutritionPlan, PendingAction,
-        PlanMutationRecord, TrainingPlanConfirmationProposal,
+        NutritionPlan, NutritionPlanEditOperation, NutritionPlanMutationRecord, PendingAction,
+        PlanMutationRecord, PrivateExercise, TrainingPlanConfirmationProposal,
         TrainingAllowanceCompensation, TrainingPlanGenerationAllowance, TrainingPlanGenerationOperation,
         TrainingPlanReplacementGenerationOperation, TrainingPlanReplacementProposal,
         TrainingPlanReplacementReceipt, PumpCheck,
         PumpCheckComment, PumpCheckComparison, PumpCheckComparisonRequest,
-        PumpCheckLike, Supplement, TrainingPlan,
+        PumpCheckLike, ProductAnalyticsConsent, ProductAnalyticsOutbox,
+        ProductAnalyticsPreference, Supplement, TrainingPlan,
         UserBadge, UserChallengeProgress, UserQuestProgress, UserSession,
         UserWearableConnection, WaterLog,
         WearableActivityLog, WearableSleepLog, WearableWorkoutLog,
-        WeeklyCheckIn, WeeklyLog, WeeklyWinner, WorkoutCompletionDay, WorkoutLog,
-        WorkoutSession,
+        WeeklyCheckIn, WeeklyLog, WeeklyReviewAdmission, WeeklyWinner,
+        WorkoutCompletionDay, WorkoutScheduleCoverage, WorkoutLog,
+        WorkoutSession, TrainingSessionOutcome, TrainingStartDecision,
+        SupportMessage,
     )
     return (
         # MON-02-BE-03A: reservations point at buckets; the grant row goes last.
         TrainingAllowanceCompensation, AiUsageReservation, AiAllowanceBucket, AiStarterGrant,
-        AppleSubscription, AppleAccountAssociation, ExerciseNote, UserSession, CognitoSession, MobileAuthSession, WeeklyLog, WeeklyCheckIn, NutritionPlan,
+        # Product analytics v2: the purge enqueues vendor erasure for the live
+        # pseudonym (no user FK) BEFORE these mapping rows are deleted.
+        ProductAnalyticsOutbox, ProductAnalyticsConsent,
+        # Model L owner objection/notice state (owner FK CASCADE as well).
+        ProductAnalyticsPreference,
+        AppleSubscription, AppleAccountAssociation, ExerciseNote, UserSession, CognitoSession, MobileAuthSession, WeeklyLog, WeeklyCheckIn, WeeklyReviewAdmission,
+        NutritionPlanEditOperation, NutritionPlanMutationRecord, NutritionPlan,
         # PlanMutationRecord before TrainingPlan: the journal describes plan
         # history, so nothing should ever observe entries for a plan that is
         # already gone.
-        PlanMutationRecord, TrainingPlanConfirmationProposal,
+        PlanMutationRecord, TrainingPlanConfirmationProposal, WorkoutScheduleCoverage,
         TrainingPlanReplacementReceipt, TrainingPlanReplacementProposal,
         # BE-03B-01B: the allowance binding points at its generation operation.
         TrainingPlanReplacementGenerationOperation, TrainingPlanGenerationAllowance,
@@ -144,13 +154,16 @@ def _user_child_models():
         # ledger, then comparison, then the sources below.
         PumpCheckComparisonRequest, PumpCheckComparison,
         PumpCheck, Activity, Supplement, UserQuestProgress, WeeklyWinner,
-        WaterLog, WorkoutCompletionDay, WorkoutLog, WorkoutSession, DailyActivity,
-        CustomMeal,
+        WaterLog, WorkoutCompletionDay, TrainingSessionOutcome, TrainingStartDecision, WorkoutLog, WorkoutSession, DailyActivity,
+        CustomMeal, PrivateExercise,
         CoachConversation,
         UserWearableConnection, WearableSleepLog, WearableActivityLog,
         WearableWorkoutLog, FeedItemLike, FeedItemComment, FeedItem,
         FeedHide, FeedReport, Notification,
         UserChallengeProgress, UserBadge,
+        # Support MVP: in-app support messages go with the account (their
+        # mailbox locator is recorded first, in _purge_user).
+        SupportMessage,
     )
 
 
@@ -183,7 +196,7 @@ _USER_FK_MANUAL_CLEANUP = frozenset({
 })
 
 
-def _purge_user(user):
+def _purge_user(user, *, support_operation=None, restore_support_from_register=False):
     """Bir kullanıcıyı ve ona bağlı tüm satırları FK-güvenli sırada sil.
 
     FK'lerde artık ON DELETE CASCADE var (migration a1b2c3d4e5f6 + model ondelete),
@@ -199,10 +212,15 @@ def _purge_user(user):
     before any delete) an owner with an unreleased legal hold; the caller holds
     the owner row lock, which a hold INSERT's foreign key must also pass.
     """
-    from app.services import health_erasure
+    from app.services import health_erasure, support_inbox
     if health_erasure.active_hold(user.id):
         raise health_erasure.LegalHoldActive()
     counts = {}
+    # Support: the mailbox locator (references + email digest) commits with
+    # this purge or not at all; held Support evidence has no owner key and
+    # survives it. The rows themselves go in the child-model loop below.
+    if not restore_support_from_register:
+        support_inbox.record_account_erasure(user, operation_ref=support_operation)
 
     def _deleted(model, rows):
         name = model if isinstance(model, str) else model.__tablename__
@@ -287,6 +305,16 @@ def _purge_user(user):
     from app.services import legacy_activity_clap
     _deleted("activity_clap", legacy_activity_clap.delete_for_user(uid))
 
+    # Product analytics v2: the durable vendor-erasure job for the live
+    # pseudonym commits atomically with this purge, before the child-model
+    # loop below deletes the only account-to-pseudonym mapping.
+    # Model L (final authority binding S3): the live L pseudonym's erasure job
+    # first, preference row lock before the Model C consent row lock.
+    from app.services.product_analytics import consent as analytics_consent
+    from app.services.product_analytics import preference as analytics_preference
+    analytics_preference.enqueue_account_erasure(uid)
+    analytics_consent.enqueue_account_erasure(uid)
+
     for Model in _USER_CHILD_MODELS:
         _deleted(Model, Model.query.filter_by(user_id=uid).delete(synchronize_session=False))
 
@@ -310,7 +338,9 @@ def _purge_user(user):
 @click.option("--pattern", default=None,
               help="Özel regex (verilmezse varsayılan test/seed kalıbı kullanılır).")
 @click.option("--yes", is_flag=True, help="Onayla ve gerçekten sil (yoksa kuru çalışma).")
-def cleanup_test_users(username, pattern, yes):
+@click.option("--restore-support-from-register", is_flag=True,
+              help="Use only for a reviewed, single-account offline restore reconciliation.")
+def cleanup_test_users(username, pattern, yes, restore_support_from_register=False):
     """Sızıntı kalan test/seed hesaplarını (ör. 'test') sil.
 
     Varsayılan KURU ÇALIŞMA — sadece eşleşenleri listeler. Silmek için --yes ekleyin:
@@ -325,6 +355,10 @@ def cleanup_test_users(username, pattern, yes):
     """
     from app.models import User
     from app.services import deletion_audit, health_erasure
+    import secrets
+    if restore_support_from_register and (not username or pattern or not yes
+            or current_app.config.get("FITX_SUPPORT_MESSAGES_ENABLED")):
+        raise click.UsageError("registered restore requires offline Support and one exact account")
 
     if username:
         users = User.query.filter(
@@ -348,6 +382,9 @@ def cleanup_test_users(username, pattern, yes):
         db.session.rollback()
         return
 
+    if restore_support_from_register and len(users) != 1:
+        raise click.UsageError("registered restore requires one unambiguous account")
+
     # Lock every owner row first (id order), then decide. A hold INSERT needs
     # a key-share lock on the same row, so it either committed before (and is
     # seen here) or waits and fails its foreign key after this commit.
@@ -363,14 +400,30 @@ def cleanup_test_users(username, pattern, yes):
                    + ". Nothing was deleted. Release the hold first "
                      "(health-legal-hold-release).")
         raise SystemExit(2)
+    if restore_support_from_register:
+        import sys
+        from app.services import deleted_identity, support_rights_register
+        try:
+            if len(users) != 1:
+                raise ValueError
+            user = users[0]
+            identity = (deleted_identity.fingerprint(user.cognito_sub)
+                        if user.cognito_sub else user.id)
+            support_rights_register.read_verified_account(sys.stdin, identity)
+        except ValueError:
+            db.session.rollback()
+            raise click.ClickException(
+                "restore refused: verify the locked account in the rights register") from None
     audits = []
     try:
         for u in users:
             subject = u.cognito_sub
-            rows = _purge_user(u)
+            operation = secrets.token_hex(16)
+            rows = _purge_user(u, support_operation=operation,
+                               restore_support_from_register=restore_support_from_register)
             audits.append(deletion_audit.receipt(deletion_audit.record(
                 channel=deletion_audit.OPERATOR_CLEANUP,
-                identity_step="not_attempted", subject=subject,
+                identity_step="not_attempted", subject=subject, operation_ref=operation,
                 counts={"rows": rows, "objects_released": None,
                         "unmanaged_references": None,
                         "health_erasures_closed": None})))
@@ -756,6 +809,114 @@ def health_erasure_run_cmd(limit):
     click.echo(json.dumps(health_erasure.run_pending(limit), sort_keys=True))
 
 
+def product_analytics_run_cmd():
+    """Run ONE product analytics pass (cleanup, first-party capture); prints counts."""
+    from app.services.product_analytics.pipeline import run_pass
+    click.echo(json.dumps(run_pass(), sort_keys=True))
+
+
+@click.option("--confirm", required=True,
+              help="Must be exactly 'restored-database' (this database was restored).")
+def product_analytics_restore_quarantine_cmd(confirm):
+    """RESTORED database only: fail-closed analytics quarantine (retire every
+    restored pseudonym, clear restored Model L notices, withdraw restored
+    Model C grants, delete all outbox and stored event rows). Refused while
+    capture is ON. Prints counts. See docs/BACKUP_RESTORE_REDELETION_RUNBOOK.md."""
+    from app.services.product_analytics import fence, restore
+    try:
+        if fence.authority() is not None:
+            # Phase 2: close (new external epoch) -> quarantine -> replay every
+            # journaled restriction -> verify empty -> ``reconciled``. Never opens.
+            stats = fence.reconcile(confirm=confirm)
+        else:
+            stats = restore.quarantine_restored_database(confirm=confirm)
+            stats["fence"] = "authority_unbound"     # closed everywhere anyway
+    except (restore.RestoreQuarantineRefused, fence.FenceRefused) as refused:
+        click.echo(json.dumps({"refused": str(refused)}))
+        raise SystemExit(2)
+    click.echo(json.dumps(stats, sort_keys=True))
+
+
+@click.argument("action", type=click.Choice(["status", "close", "open", "compact-custody"]))
+@click.option("--evidence-ref", default=None,
+              help="open only: the recorded separate founder GO / evidence reference.")
+def product_analytics_fence_cmd(action, evidence_ref):
+    """Analytics restore fence (Phase 2). ``status`` prints codes and counters;
+    ``close`` closes capture, grants and reports everywhere (run BEFORE any
+    restore, clone or PITR); ``open`` needs a reconciled target, the approved
+    notice, verified retention and a separate founder GO. Compact-custody
+    expires covered references only when the independent custody plane is bound
+    (refused in this
+    source: nothing is bound). Reconcile = product-analytics-restore-quarantine."""
+    import os
+    from collections import ChainMap
+    from flask import current_app
+    from app.services.product_analytics import fence, settings
+    try:
+        if action == "status":
+            result = fence.describe()
+        elif action == "close":
+            result = fence.close("operator_close")
+        elif action == "compact-custody":
+            bound = fence.authority()
+            if bound is None:
+                raise fence.FenceRefused("authority_unbound")
+            result = bound.compact()
+        else:
+            result = fence.open_target(
+                evidence_ref=evidence_ref,
+                policy=settings.retention_policy(ChainMap(current_app.config, os.environ)))
+    except (fence.FenceRefused, fence.AuthorityUnavailable) as refused:
+        click.echo(json.dumps({"refused": str(refused)}))
+        raise SystemExit(2)
+    click.echo(json.dumps(result, sort_keys=True))
+
+
+@click.argument("view", type=click.Choice(
+    ["overview", "journeys_list", "journey_view", "funnels", "adoption", "retention"]))
+@click.option("--from", "first_day", default=None, help="First Istanbul day (YYYY-MM-DD).")
+@click.option("--to", "last_day", default=None, help="Last Istanbul day (YYYY-MM-DD).")
+@click.option("--handle", default=None, help="journey_view only: a 16-hex journey handle.")
+@click.option("--after", default=None, help="journeys_list only: page after this handle.")
+@click.option("--proof-stdin", is_flag=True, default=False,
+              help="Read ONE access proof line from stdin (bound access plane only).")
+def analytics_report_cmd(view, first_day, last_day, handle, after, proof_stdin=False):
+    """Founder-only pseudonymous analytics report (Phase 2, CLOSED). Every
+    request is authenticated by the approved access plane, authorized, audited
+    BEFORE output and fenced; refused here because nothing is bound. Prints
+    bounded JSON to this terminal only (never logged)."""
+    import os
+    from collections import ChainMap
+    from datetime import date
+    from flask import current_app
+    from app.services.product_analytics import reporting, settings
+    try:
+        first = date.fromisoformat(first_day) if first_day else None
+        last = date.fromisoformat(last_day) if last_day else None
+    except ValueError:
+        click.echo(json.dumps({"refused": "range_invalid"}))
+        raise SystemExit(2)
+    if proof_stdin:
+        import sys
+        plane = reporting.ACCESS_PLANE
+        try:
+            if plane is None or not hasattr(plane, "load"):
+                raise ValueError("access_plane_unbound")
+            plane.load(sys.stdin.readline(8192))
+        except Exception as refused:      # fixed codes only, never the proof
+            code = str(refused) if str(refused).replace("_", "").isalpha() else "proof_refused"
+            click.echo(json.dumps({"refused": code}))
+            raise SystemExit(2)
+    try:
+        reporting.report(
+            view, settings.retention_policy(ChainMap(current_app.config, os.environ)),
+            first_day=first, last_day=last, handle=handle, after=after,
+            deliver=lambda result: click.echo(json.dumps(result, sort_keys=True)))
+    except reporting.ReportingRefused as refused:
+        click.echo(json.dumps({"refused": str(refused)}))
+        raise SystemExit(2)
+
+
 @click.option("--user-id", required=True, type=int)
 @click.option("--matter", required=True, help="Documented claim/request reference (no health content).")
 @click.option("--review-date", required=True, help="YYYY-MM-DD: when the hold must be reviewed.")
@@ -824,7 +985,322 @@ def health_legal_hold_list_cmd():
                                "review_due": hold.review_at <= datetime.utcnow()}))
 
 
+@click.group("support-inbox")
+def support_inbox_cmd():
+    """Founder-only in-app support inbox (Support MVP). Output goes to this
+    terminal only; nothing here is logged except a content-free access line."""
+
+
+def _support_access(action, reference="-"):
+    import logging
+    logging.getLogger("fitx.support_inbox").info(
+        "support_inbox event=%s reference=%s", action, reference)
+
+
+def _support_time(raw):
+    """Naive UTC from an ISO time (a zone, if given, is converted)."""
+    from datetime import timezone
+    try:
+        moment = datetime.fromisoformat(raw)
+    except ValueError:
+        raise click.UsageError("time must be ISO 8601, e.g. 2027-03-01T14:05:00Z") from None
+    if moment.tzinfo is not None:
+        moment = moment.astimezone(timezone.utc).replace(tzinfo=None)
+    return moment
+
+
+def _registered_operation(_ctx, _param, value):
+    from app.services.support_rights_register import OPERATION
+    if value is None or not OPERATION.fullmatch(value):
+        raise click.BadParameter("use the opaque reference from the pre-recorded register entry")
+    return value
+
+
+def _support_queued(operation_ref, kind, target=None):
+    import sys
+    from app.services import support_rights_register
+    try:
+        return support_rights_register.read_queued(sys.stdin, operation_ref, kind, target)
+    except ValueError as error:
+        raise click.ClickException(str(error)) from None
+
+
+def _support_completion(result, kind, target):
+    """Private CLI receipt. The operator must file it in the external register."""
+    receipt = {**result, "kind": kind, "target": target,
+               "references": result.get("erased", []),
+               "registered_at": result.get("registered_at"),
+               "completed_at": result.get("completed_at")}
+    click.echo(json.dumps({**receipt,
+                           "register_state": "completion_record_required"}, sort_keys=True))
+    click.echo("Record completion in the restricted rights register now. "
+               "Mailbox verification is a separate step.", err=True)
+
+
+@support_inbox_cmd.command("list")
+@click.option("--status", type=click.Choice(["new", "read", "closed", "all"]), default="new")
+@click.option("--limit", type=click.IntRange(1, 500), default=50)
+def support_inbox_list_cmd(status, limit):
+    """Content-free listing: reference, category, status, age, deadline, length."""
+    from app.services import support_inbox
+    _support_access("list")
+    for row in support_inbox.summaries(None if status == "all" else status, limit):
+        click.echo(json.dumps(row, sort_keys=True))
+
+
+@support_inbox_cmd.command("show")
+@click.argument("reference")
+def support_inbox_show_cmd(reference):
+    """Print one message (and the reply-to account email); marks it read."""
+    from app.services import support_inbox
+    shown = support_inbox.open_message(reference)
+    if shown is None:
+        raise click.UsageError("no such reference")
+    _support_access("show", shown["reference"])
+    click.echo(json.dumps(shown, ensure_ascii=False, indent=2, sort_keys=True))
+
+
+@support_inbox_cmd.command("close")
+@click.argument("reference")
+def support_inbox_close_cmd(reference):
+    """Administrative close. The 12-month deadline does not move."""
+    from app.services import support_inbox
+    if not support_inbox.close(reference):
+        raise click.UsageError("no such reference")
+    _support_access("close", reference)
+    click.echo(json.dumps({"closed": reference}))
+
+
+@support_inbox_cmd.command("communicated")
+@click.argument("reference")
+@click.option("--at", "at", default=None,
+              help="Send/receipt time of the substantive mail (ISO, UTC); default now.")
+def support_inbox_communicated_cmd(reference, at):
+    """Record a substantive communication (a manual reply sent from the support
+    mailbox, or a substantive follow-up). Only its time is stored; the deadline
+    becomes 12 calendar months after it."""
+    from app.services import support_inbox
+    try:
+        until = support_inbox.record_communication(
+            reference, at=_support_time(at) if at else None)
+    except support_inbox.InvalidCommunication:
+        raise click.UsageError("time must be after the current anchor and not in the future")
+    if until is None:
+        raise click.UsageError("no such reference")
+    _support_access("communicated", reference)
+    click.echo(json.dumps({"reference": reference,
+                           "retain_until": until.isoformat(timespec="seconds")}))
+
+
+@support_inbox_cmd.command("delete")
+@click.argument("reference")
+@click.option("--register-ref", required=True, callback=_registered_operation)
+@click.option("--yes", is_flag=True, required=True, help="Confirm the irreversible erasure.")
+def support_inbox_delete_cmd(reference, yes, register_ref):
+    """Earlier erasure of one message (a request or a mistaken submission).
+    Leaves a mailbox locator; held evidence, if any, is reported and kept."""
+    from app.services import support_inbox
+    _support_queued(register_ref, "message", reference)
+    result = support_inbox.erase(reference, operation_ref=register_ref)
+    if result is None:
+        raise click.UsageError("no such reference")
+    _support_completion(result, "message", reference)
+
+
+@support_inbox_cmd.command("erase-account")
+@click.option("--user-id", required=True, type=int)
+@click.option("--register-ref", required=True, callback=_registered_operation)
+@click.option("--yes", is_flag=True, required=True, help="Confirm the irreversible erasure.")
+def support_inbox_erase_account_cmd(user_id, yes, register_ref):
+    """Erase every support message of one account on a granted erasure request
+    (the account itself stays). Always leaves a mailbox locator."""
+    from app.services import support_inbox
+    _support_queued(register_ref, "support_account", user_id)
+    result = support_inbox.erase_owner(user_id, operation_ref=register_ref)
+    if result is None:
+        raise click.UsageError("no such account")
+    _support_completion(result, "support_account", user_id)
+
+
+@support_inbox_cmd.command("erase-mailbox")
+@click.option("--register-ref", required=True, callback=_registered_operation)
+@click.option("--verified-sender", is_flag=True, required=True)
+def support_inbox_erase_mailbox_cmd(register_ref, verified_sender):
+    """Hand off a verified fallback-only request using the sender on stdin."""
+    from app.services import support_inbox
+    email = _support_queued(register_ref, "mailbox")
+    locator = support_inbox.queue_mailbox_only_erasure(email, register_ref)
+    _support_completion(locator, "mailbox", None)
+
+
+@support_inbox_cmd.command("locators")
+def support_inbox_locators_cmd():
+    """Open mailbox erasures: references to search for, reason and age."""
+    from app.services import support_inbox
+    _support_access("locators")
+    for row in support_inbox.locators():
+        click.echo(json.dumps(row, sort_keys=True))
+
+
+@support_inbox_cmd.command("locate")
+def support_inbox_locate_cmd():
+    """Which open locators match the mailbox sender/recipient addresses read
+    from stdin, one per line (kept out of shell history; not stored here)."""
+    from app.services import support_inbox
+    import sys
+    emails = [line.strip() for line in sys.stdin if line.strip()]
+    _support_access("locate")
+    for row in support_inbox.locate(emails):
+        click.echo(json.dumps(row, sort_keys=True))
+
+
+@support_inbox_cmd.command("locator-register-evidence")
+@click.option("--register-ref", required=True, callback=_registered_operation)
+def support_inbox_locator_register_evidence_cmd(register_ref):
+    """Private export for the full-account destruction audit's register entry."""
+    from app.services import support_inbox
+    evidence = support_inbox.locator_register_evidence(register_ref)
+    if evidence is None:
+        raise click.ClickException("no pending locator for that operation")
+    click.echo(json.dumps(evidence, sort_keys=True))
+
+
+@support_inbox_cmd.command("locator-done")
+@click.argument("locator_id", type=int)
+@click.option("--register-ref", required=True, callback=_registered_operation)
+@click.option("--yes", is_flag=True, required=True,
+              help="Confirm active copies and Trash were erased in every mailbox.")
+def support_inbox_locator_done_cmd(locator_id, yes, register_ref):
+    """Delete the locator after recorded verification of active mail and Trash."""
+    import sys
+    from app.services import support_inbox, support_rights_register
+    try:
+        verified_at = support_rights_register.read_mailbox_verification(sys.stdin, register_ref)
+    except ValueError as error:
+        raise click.ClickException(str(error)) from None
+    if not support_inbox.complete_locator(
+            locator_id, operation_ref=register_ref,
+            verified_at=support_rights_register.utc(verified_at)):
+        raise click.UsageError("no matching locator")
+    _support_access("locator_done")
+    click.echo(json.dumps({"mailbox_state": "verified", "operation_ref": register_ref,
+                           "mailbox_verified_at": verified_at}))
+
+
+@support_inbox_cmd.command("hold")
+@click.argument("reference")
+@click.option("--matter", required=True, help="Documented claim/obligation reference.")
+@click.option("--legal-basis", required=True)
+@click.option("--reviewer", required=True)
+@click.option("--release-trigger", required=True)
+@click.option("--field", "fields", multiple=True, required=True,
+              type=click.Choice(["category", "locale", "created_at", "message", "diagnostics",
+                                 "account_id", "reply_to"]),
+              help="Only what the matter needs; repeat for each field.")
+def support_inbox_hold_cmd(reference, matter, legal_basis, reviewer, release_trigger, fields):
+    """Copy only the named fields into restricted evidence for one matter. The
+    message keeps its deadline; the copy survives account erasure."""
+    from app.services import support_inbox
+    try:
+        hold_id = support_inbox.place_hold(
+            reference, matter=matter, legal_basis=legal_basis, reviewer=reviewer,
+            release_trigger=release_trigger, fields=fields)
+    except support_inbox.InvalidHold:
+        raise click.UsageError("matter, legal basis, reviewer and release trigger are required")
+    except support_inbox.DuplicateHold:
+        raise click.UsageError("evidence for this matter is already held")
+    if hold_id is None:
+        raise click.UsageError("no such reference")
+    _support_access("hold", reference)
+    click.echo(json.dumps({"hold_id": hold_id, "reference": reference}))
+
+
+@support_inbox_cmd.command("holds")
+def support_inbox_holds_cmd():
+    """Content-free listing of held evidence."""
+    from app.services import support_inbox
+    _support_access("holds")
+    for row in support_inbox.holds():
+        click.echo(json.dumps(row, sort_keys=True))
+
+
+@support_inbox_cmd.command("hold-show")
+@click.argument("hold_id", type=int)
+def support_inbox_hold_show_cmd(hold_id):
+    """Print one held record for the legal owner."""
+    from app.services import support_inbox
+    shown = support_inbox.hold_evidence(hold_id)
+    if shown is None:
+        raise click.UsageError("no such hold")
+    _support_access("hold_show", shown["reference"])
+    click.echo(json.dumps(shown, ensure_ascii=False, indent=2, sort_keys=True))
+
+
+@support_inbox_cmd.command("release")
+@click.argument("hold_id", type=int)
+def support_inbox_release_cmd(hold_id):
+    """End a hold: the evidence copy is deleted now; the message keeps its
+    original deadline."""
+    from app.services import support_inbox
+    reference = support_inbox.release_hold(hold_id)
+    if reference is None:
+        raise click.UsageError("no such hold")
+    _support_access("release", reference)
+    click.echo(json.dumps({"released": hold_id, "reference": reference}))
+
+
+@support_inbox_cmd.command("purge")
+def support_inbox_purge_cmd():
+    """Run the retention purge now (the scheduled daily maintenance also runs it)."""
+    from app.services import support_inbox
+    removed = support_inbox.purge_expired()
+    _support_access("purge")
+    click.echo(json.dumps({"purged": removed}))
+
+
+@support_inbox_cmd.command("status")
+def support_inbox_status_cmd():
+    """Content-free schedule health: past-deadline count, next deadline, open locators."""
+    from app.services import support_inbox
+    _support_access("status")
+    click.echo(json.dumps(support_inbox.status(), sort_keys=True))
+
+
+@support_inbox_cmd.command("mailbox-check")
+def support_inbox_mailbox_check_cmd():
+    """Nonzero status directs the founder to recover missed mailbox sweeps."""
+    from app.services import support_inbox
+    overdue = support_inbox.status()["overdue_locators"]
+    click.echo(json.dumps({"overdue_locators": overdue}))
+    if overdue:
+        raise click.ClickException("mailbox sweep overdue: recover now or escalate in the register")
+
+
+@support_inbox_cmd.command("reapply-erasures")
+@click.option("--restore-point", required=True)
+@click.option("--quiesced-at", required=True)
+@click.option("--confirm-offline", is_flag=True, required=True)
+def support_inbox_reapply_cmd(restore_point, quiesced_at, confirm_offline):
+    """Replay a verified, restricted rights-register export on stdin."""
+    import sys
+    from app.services import support_inbox, support_rights_register
+    if current_app.config.get("FITX_SUPPORT_MESSAGES_ENABLED"):
+        raise click.ClickException("disable Support before restore reconciliation")
+    try:
+        point = support_rights_register.utc(restore_point)
+        end = support_rights_register.utc(quiesced_at)
+        entries = support_rights_register.read_export(sys.stdin, point, end)
+        removed = support_inbox.apply_registered_erasures(entries, point)
+    except ValueError:
+        db.session.rollback()
+        raise click.ClickException(
+            "restore refused: reconcile rights-register coverage and keep Support closed") from None
+    _support_access("reapply_erasures")
+    click.echo(json.dumps({"reapplied": removed, "mailbox_reconciled": True}))
+
+
 def register_cli(app):
+    app.cli.add_command(support_inbox_cmd)
     app.cli.add_command(completion_floor_cmd)
     app.cli.command("ai-allowance-sweep")(ai_allowance_sweep_cmd)
     app.cli.command("apple-subscription-reconcile")(apple_subscription_reconcile_cmd)
@@ -837,6 +1313,11 @@ def register_cli(app):
     app.cli.command("account-deletion-audit-export")(account_deletion_audit_export_cmd)
     app.cli.command("account-deletion-reconcile")(account_deletion_reconcile_cmd)
     app.cli.command("health-erasure-run")(health_erasure_run_cmd)
+    app.cli.command("product-analytics-run")(product_analytics_run_cmd)
+    app.cli.command("product-analytics-restore-quarantine")(
+        product_analytics_restore_quarantine_cmd)
+    app.cli.command("product-analytics-fence")(product_analytics_fence_cmd)
+    app.cli.command("analytics-report")(analytics_report_cmd)
     app.cli.command("health-legal-hold-add")(health_legal_hold_add_cmd)
     app.cli.command("health-legal-hold-release")(health_legal_hold_release_cmd)
     app.cli.command("health-legal-hold-list")(health_legal_hold_list_cmd)

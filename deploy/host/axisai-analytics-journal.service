@@ -1,0 +1,14 @@
+[Unit]
+Description=AxisAI analytics journal (LUKS2 unlock and mount)
+Wants=network-online.target
+After=network-online.target
+Before=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=120
+ExecStart=/usr/local/sbin/axisai-analytics-journal-unlock
+
+[Install]
+WantedBy=multi-user.target

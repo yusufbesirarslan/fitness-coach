@@ -265,6 +265,12 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
+      - name: Prepare disposable LUKS2 test tools
+        run: |
+          if ! command -v cryptsetup >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends -y cryptsetup-bin
+          fi
       - name: Two web slots on one Docker host
         env:
           FITX_R6_DOCKER_IT: "1"
@@ -430,6 +436,23 @@ jobs:
           tests/test_r6_forward_chain_pg.py
           tests/test_r6_forward_recovery_pg.py
           tests/test_r6_adult_runtime_pg.py
+          tests/test_mobile_training_editor_pg.py
+          tests/test_g4_cardio_sessions_pg.py
+          tests/test_lp16b_native_checkin_pg.py
+          tests/test_weekly_review_pg.py
+          tests/test_product_analytics_v2_pg.py
+          tests/test_final_delta_model_l_persistence_pg.py
+          tests/test_final_binding_model_l_wiring_pg.py
+          tests/test_consolidated_delta_f_fsrq_01_pg.py
+          tests/test_first_party_analytics_phase1_pg.py
+          tests/test_first_party_analytics_phase2_pg.py
+          tests/test_analytics_finite_custody_pg.py
+          tests/test_coach_conversations_phase1_pg.py
+          tests/test_coach_lifecycle_context_pg.py
+          tests/test_f_rb_06_coach_rate_limit_pg.py
+          tests/test_ai_consent_pg.py
+          --deselect tests/test_ai_consent_pg.py::test_fresh_empty_postgres_complete_chain_has_no_implicit_grants
+          --deselect tests/test_ai_consent_pg.py::test_existing_merged_main_upgrade_preserves_all_rows_and_schema
 
   mobile-pg-concurrency:
     name: PostgreSQL concurrency
@@ -499,6 +522,8 @@ jobs:
           tests/test_mobile_pump_check_comparison_pg.py
           tests/test_mobile_pump_check_history_pg.py
           tests/test_plan_mutation_history_pg.py
+          tests/test_mobile_training_editor_pg.py
+          tests/test_g4_cardio_sessions_pg.py
           tests/test_pa06_privacy_pg.py
           tests/test_ai_consent_pg.py
           tests/test_health_consent_pg.py
@@ -507,6 +532,8 @@ jobs:
           tests/test_d1_launch_integration_pg.py
           tests/test_f01_training_source_candidate_pg.py
           tests/test_d1_four_purpose_registration_pg.py
+          tests/test_coach_capability_authority_pg.py
+          tests/test_coach_capability_request_pg.py
           tests/test_launch_usable_result_pg.py
           tests/test_lp21_d1_operation_fencing_pg.py
           tests/test_tr_minor_training_ai_pg.py
@@ -515,9 +542,12 @@ jobs:
           tests/test_coach_publication_transport_pg.py
           tests/test_training_plan_replacement_pg.py
           tests/test_lp21_general_training_plan_pg.py
+          tests/test_pd2_training_start_pg.py
           tests/test_lp18_b0_pg.py
           tests/test_lp18_b1_pg.py
           tests/test_plan_confirmation_pg.py
+          tests/test_nutrition_plan_edit_pg.py
+          tests/test_adaptive_coach_c2_nutrition_pg.py
           tests/test_diary_provider_truth_pg.py
           tests/test_fatsecret_retention_pg.py
           tests/test_mobile_workout_sessions_pg.py
@@ -529,10 +559,12 @@ jobs:
           tests/test_nutrition_vnext_pr7_pg.py
           tests/test_account_deletion_pg.py
           tests/test_account_deletion_audit_pg.py
+          tests/test_support_messages_pg.py
           tests/test_progress_pump_check_completion_pg.py
           tests/test_checkin_integrity_pg.py
           tests/test_lp16a_weekly_checkin_pg.py
           tests/test_lp16b_native_checkin_pg.py
+          tests/test_weekly_review_pg.py
           tests/test_lp16r4_week_precondition_pg.py
           tests/test_sprint14_workout_execution_reliability_pg.py
           tests/test_ti01a_execution_context_pg.py
@@ -545,6 +577,16 @@ jobs:
           tests/test_quest_challenge_commit_pg.py
           tests/test_r6_dual_revision_pg.py
           tests/test_r6_forward_chain_pg.py
+          tests/test_product_analytics_v2_pg.py
+          tests/test_final_delta_model_l_persistence_pg.py
+          tests/test_final_binding_model_l_wiring_pg.py
+          tests/test_consolidated_delta_f_fsrq_01_pg.py
+          tests/test_first_party_analytics_phase1_pg.py
+          tests/test_first_party_analytics_phase2_pg.py
+          tests/test_analytics_finite_custody_pg.py
+          tests/test_coach_conversations_phase1_pg.py
+          tests/test_coach_lifecycle_context_pg.py
+          tests/test_f_rb_06_coach_rate_limit_pg.py
           tests/test_r6_forward_recovery_pg.py
           tests/test_r6_adult_runtime_pg.py
       - name: Completion fence everywhere (activated floor)
@@ -568,6 +610,7 @@ jobs:
           tests/test_progress_pump_check_completion_pg.py
           tests/test_account_deletion_pg.py
           tests/test_account_deletion_audit_pg.py
+          tests/test_support_messages_pg.py
           tests/test_mobile_pump_check_pg.py
           tests/test_ti01a_execution_context_pg.py
           tests/test_ti03_pg.py

@@ -81,6 +81,7 @@ from dataclasses import dataclass
 
 from flask import current_app
 
+import secrets
 import s3_helper
 from app.extensions import db
 from app.models import MealLog, MealPhotoCleanup, PumpCheck, User
@@ -323,11 +324,12 @@ def _purge_if_released(user_id, sub, released, identity_step):
     closed = HealthErasure.query.filter_by(owner_id=user_id, completed_at=None).update(
         {"completed_at": datetime.utcnow(), "summary": {"account_deleted": True}},
         synchronize_session=False)
-    rows = _purge_user(owner)
+    operation = secrets.token_hex(16)
+    rows = _purge_user(owner, support_operation=operation)
     # The destruction record commits WITH the purge or not at all.
     audit = deletion_audit.receipt(deletion_audit.record(
         channel=deletion_audit.SELF_SERVICE, identity_step=identity_step,
-        subject=sub, request_id=current_request_id(),
+        subject=sub, request_id=current_request_id(), operation_ref=operation,
         counts={"rows": rows, "objects_released": len(released),
                 "unmanaged_references": inventory.unmanaged,
                 "health_erasures_closed": closed}))

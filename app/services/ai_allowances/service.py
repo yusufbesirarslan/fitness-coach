@@ -21,7 +21,7 @@ from datetime import datetime, timedelta, timezone
 
 import sqlalchemy as sa
 from flask import current_app
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 
 from app.extensions import db
 from app.models import AiAllowanceBucket, AiStarterGrant, AiUsageReservation, User
@@ -486,6 +486,102 @@ def reserve_dispatch_within(user_id, feature, idempotency_key, fingerprint,
         return hold
     except SQLAlchemyError:
         raise AllowanceError("AI_ALLOWANCE_TEMPORARILY_UNAVAILABLE") from None
+
+
+#: The only outcome a pre-reservation terminal receipt may carry (#547 F-FSRQ-01).
+PRE_RESERVATION_REFUSAL = "refused_before_provider"
+#: Abuse bound on receipt rows per owner and hour (each is kept 90 days). Well
+#: above legitimate use (30 admitted turns/h); past it nothing is recorded and
+#: the client keeps its key exactly as before the receipt existed.
+PRE_RESERVATION_RECEIPTS_PER_HOUR = 120
+
+
+def record_refused_before_reservation(user_id, feature, idempotency_key, fingerprint,
+                                      attempt_limit, *, now=None):
+    """Durable TERMINAL receipt for a request DEFINITELY refused before any
+    reservation or dispatch (#547 F-FSRQ-01, founder Option B).
+
+    The caller is the route that refused THIS request itself, before it
+    reached ``reserve_dispatch_within`` (no hold, no provider door, no tool).
+    Under the same owner lock and ``uq_ai_usage_reservation_key`` that fence
+    admission, it inserts ONE settled row only while the owner has NO row for
+    this key: ``RELEASED`` / ``refused_before_provider`` /
+    ``CONFIRMED_NOT_BILLED`` with zero attempts and the canonical fingerprint.
+    No bucket unit is held, used or released (no ``_move``), and no physical
+    budget is initialized, so the row can never authorize a provider entry.
+
+    Any existing row (PENDING, SUCCEEDED or TERMINAL, the same or another
+    feature or fingerprint, a lost race) is never read as permission and never
+    rewritten: the call returns False and the existing receipt answers. The
+    owner lock is taken NOWAIT (PG also a 200 ms lock timeout): a busy owner,
+    e.g. D1 holding it through a provider call, records nothing instead of
+    making a refusal wait; so does an owner past
+    ``PRE_RESERVATION_RECEIPTS_PER_HOUR``. Once
+    the row exists, ``reserve_dispatch_within`` refuses this key exactly like
+    any other retained terminal key, which also fences an admission of the
+    same key still racing towards its reservation. Returns True only when
+    this call committed the receipt.
+    """
+    _require_enabled()
+    feature, digest = _feature(feature), _digest(idempotency_key)
+    if (not isinstance(fingerprint, str) or re.fullmatch(r"[0-9a-f]{64}", fingerprint) is None
+            or type(attempt_limit) is not int or not 1 <= attempt_limit <= 100):
+        raise AllowanceError("AI_ALLOWANCE_INVALID_REQUEST")
+    policy, now = _policy(), _now(now)
+    try:
+        if db.engine.dialect.name == "postgresql":
+            # A refusal must never queue behind work: D1 holds the owner row
+            # through a provider call. Contended -> record nothing (review F1).
+            db.session.execute(sa.text("SET LOCAL lock_timeout = '200ms'"))
+        owner = _lock_owner(user_id, nowait=True)
+        subscription = _dispatch_subscription(owner.id, policy)
+        existing = db.session.execute(sa.select(AiUsageReservation.id).where(
+            AiUsageReservation.user_id == user_id,
+            AiUsageReservation.key_digest == digest)).first()
+        if existing is not None or _recent_pre_reservation_receipts(user_id, now) >= (
+                PRE_RESERVATION_RECEIPTS_PER_HOUR):
+            db.session.rollback()
+            return False
+        # The bucket the same request's admission would have used; the row
+        # only references it. Nothing is reserved or consumed from it. Like an
+        # admission at this instant, ``_authorize`` may lazily create the
+        # current period bucket or the once-per-account Starter grant.
+        bucket, _scope = _authorize(owner, policy, subscription, feature, now)
+        db.session.add(AiUsageReservation(
+            public_id=secrets.token_hex(16), user_id=owner.id, bucket_id=bucket.id,
+            feature=feature, key_digest=digest, state=RELEASED,
+            outcome=PRE_RESERVATION_REFUSAL, provider_billed=False,
+            billing_evidence=BILLING_CONFIRMED_NOT_BILLED, request_fingerprint=fingerprint,
+            physical_attempts=0, physical_attempt_limit=attempt_limit,
+            canonical_committed=False, created_at=now, expires_at=now, finalized_at=now))
+        db.session.flush()
+        db.session.commit()
+        return True
+    except (IntegrityError, OperationalError):
+        # A concurrent admission or receipt won the key (its row answers), or
+        # the owner is busy (lock not available): record nothing.
+        db.session.rollback()
+        return False
+    except AllowanceError:
+        db.session.rollback()
+        raise
+    except SQLAlchemyError:
+        db.session.rollback()
+        raise AllowanceError("AI_ALLOWANCE_TEMPORARILY_UNAVAILABLE") from None
+
+
+def _recent_pre_reservation_receipts(user_id, now):
+    """Pre-reservation receipts this owner got in the last hour (abuse bound).
+
+    Only those rows are created settled at their own instant
+    (``created_at == expires_at == finalized_at``) with zero attempts.
+    """
+    row = AiUsageReservation
+    return db.session.execute(sa.select(sa.func.count(row.id)).where(
+        row.user_id == user_id, row.state == RELEASED,
+        row.expires_at >= now - timedelta(hours=1),
+        row.created_at == row.expires_at, row.physical_attempts == 0,
+        row.outcome == PRE_RESERVATION_REFUSAL)).scalar_one()
 
 
 def record_dispatch_attempt(user_id, reference, *, now=None):

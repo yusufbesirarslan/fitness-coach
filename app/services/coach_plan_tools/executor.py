@@ -29,7 +29,7 @@ from flask import current_app, g
 
 from app.extensions import db
 from app.observability import current_request_id
-from app.services import ai_consent
+from app.services import ai_consent, coach_conversation_scope, coach_privacy
 from app.services.coach_plan_policy import (
     APPLY_NOW,
     CANCEL,
@@ -47,6 +47,7 @@ from app.services.plan_confirmation import (
     STATUS_PENDING,
     STATUS_STALE,
     PendingConfirmationConflict,
+    binding_verdict,
     cancel_pending,
     create_or_reuse_pending,
     get_pending,
@@ -60,6 +61,8 @@ from app.services.plan_mutation import (
     MutationContext,
     PlanMutationResult,
     PlanMutationError,
+    PlanNotFound,
+    PlanStateConflict,
     apply_plan_mutation,
     undo_last_change,
 )
@@ -69,19 +72,27 @@ from app.services.plan_mutation.journal import (
     KIND_UNDO,
     OUTCOME_APPLIED,
     find_by_key,
+    is_reverted,
 )
+from app.services.plan_owner_lock import lock_plan_owner
+from app.services.plan_session_transition import lock_plan_session_transition
 from app.services.today_facts import get_active_plan
 
 from . import results
 from .identity import (
     TurnIdentityUnavailable,
     confirmation_operation_key,
+    current_turn_id,
     mutation_operation_key,
     undo_operation_key,
 )
 from .parser import ToolArgumentError, build_command
+from .prescriptions import POLICY_VERSION, validate_coach_prescription
 from .proposals import (
+    POLICY_KEY,
+    PREVIEW_KEY,
     binding_matches,
+    is_training_proposal,
     decode_command,
     encode_command,
     plan_binding,
@@ -128,6 +139,10 @@ _BUDGET_ATTR = "_coach_plan_operation_keys"
 #: turn identity — applies the same edit a second time. Same placement and
 #: lifetime as the budget: on ``g``, so it dies with the request.
 _CHANGED_ATTR = "_coach_plan_change_applied"
+#: C2: ``_CHANGED_ATTR`` now means "any plan domain moved" (degraded-reply copy,
+#: COACH_REPLY_INCOMPLETE). The Training transport fact needs its own marker so
+#: a Nutrition change is never reported as ``training_plan.changed``.
+_TRAINING_CHANGED_ATTR = "_coach_training_plan_change_applied"
 _PROPOSAL_ATTR = "_coach_plan_proposal_created"
 _NEW_PROPOSAL_ATTR = "_coach_plan_new_proposal_created"
 _INTENT_ATTR = "_coach_plan_confirmation_intent"
@@ -136,11 +151,17 @@ _PLAN_TOOL_ATTEMPTED_ATTR = "_coach_plan_tool_attempted"
 #: ``execute_direct_confirmation``; its presence also means "no Coach turn, no
 #: active operation — re-enter the proposing authority before any write".
 _DIRECT_PROPOSAL_ATTR = "_coach_plan_direct_proposal"
+_TYPED_PROPOSAL_ATTR = "_coach_plan_typed_proposal"
 
 
 _USER_MSG_ATTR = "_coach_plan_user_message"
 _HISTORY_ATTR = "_coach_plan_history"
 _USER_ID_ATTR = "_coach_plan_user_id"
+#: The turn's captured Training WRITE capability authority (#533 / #547 F3).
+_CAPABILITY_ATTR = "_coach_plan_training_write_capability"
+_CAPABILITY_UNSET = object()
+#: Outside any AI operation (first-party/non-AI callers): no capability applies.
+NOT_IN_AI_OPERATION = object()
 
 
 def begin_turn(user_message="", history=None, user_id=None):
@@ -163,10 +184,17 @@ def begin_turn(user_message="", history=None, user_id=None):
         setattr(g, _PROPOSAL_ATTR, False)
         setattr(g, _NEW_PROPOSAL_ATTR, False)
         setattr(g, _INTENT_ATTR, parse_confirmation_intent(user_message))
+        setattr(g, _TYPED_PROPOSAL_ATTR, None)
         setattr(g, _PLAN_TOOL_ATTEMPTED_ATTR, False)
         setattr(g, _USER_MSG_ATTR, user_message or "")
         setattr(g, _HISTORY_ATTR, list(history or ()))
         setattr(g, _USER_ID_ATTR, user_id)
+        setattr(g, _TRAINING_CHANGED_ATTR, False)
+        setattr(g, _CAPABILITY_ATTR, _CAPABILITY_UNSET)
+        from .nutrition import reset_turn
+        reset_turn()
+        from .capability_request import reset_turn as reset_capability_request
+        reset_capability_request()
         from .grounding import refresh_clarification_for_turn
         refresh_clarification_for_turn(user_message, user_id=user_id)
     except RuntimeError:
@@ -222,6 +250,14 @@ def published_plan_tool_defs(user_id=None):
     """
     if not plan_mutation_tools_enabled():
         return ()
+    if user_id is None and ai_consent.current_operation() is not None:
+        return ()  # no owner to capture a capability for: nothing published
+    if user_id is not None and not training_write_authorized(user_id):
+        # No separately granted Coach plan-editing capability: the whole
+        # plan-write family stays absent; ordinary chat and the read tool
+        # are unaffected (#533). A pending proposal can still be cancelled
+        # through the native endpoint.
+        return ()
     try:
         pending = get_pending(user_id) if user_id else None
     except Exception:
@@ -231,6 +267,8 @@ def published_plan_tool_defs(user_id=None):
         if intent in (CONFIRM, CANCEL):
             return ()
         return PLAN_MUTATION_TOOL_DEFS
+    if not is_training_proposal(pending):
+        return ()
     if new_proposal_created_this_turn():
         # Staged this turn: the user has not seen it yet. Confirm/cancel
         # belong to a later authenticated turn.
@@ -258,6 +296,38 @@ def plan_changed_this_turn():
         return bool(getattr(g, _CHANGED_ATTR, False))
     except RuntimeError:
         return False
+
+
+def training_plan_changed_this_turn():
+    """Like ``plan_changed_this_turn`` but Training only (transport fact)."""
+    try:
+        return bool(getattr(g, _TRAINING_CHANGED_ATTR, False))
+    except RuntimeError:
+        return False
+
+
+def _mark_shared_change():
+    """C2: another plan domain durably changed in this turn."""
+    try:
+        setattr(g, _CHANGED_ATTR, True)
+    except RuntimeError:
+        pass
+
+
+def _mark_shared_proposal():
+    """C2: another plan domain staged a proposal awaiting confirmation."""
+    try:
+        setattr(g, _PROPOSAL_ATTR, True)
+        setattr(g, _NEW_PROPOSAL_ATTR, True)
+    except RuntimeError:
+        pass
+
+
+def _mark_plan_tool_attempted_any():
+    try:
+        setattr(g, _PLAN_TOOL_ATTEMPTED_ATTR, True)
+    except RuntimeError:
+        pass
 
 
 def plan_tool_attempted_this_turn():
@@ -394,17 +464,99 @@ def invalid_arguments_result(detail):
     return results.error_result(results.ERROR_INVALID_ARGUMENTS, detail)
 
 
-def execute_plan_read(user_id):
-    """Run the read-only ``get_current_training_plan`` tool (Foundation V1 B1).
+def training_write_authority(user_id):
+    """This turn's Coach Training WRITE capability authority.
 
-    Same gate as the write family: OFF means the tool is neither published nor
-    executable. Never raises for a storage fault — the model is told the plan is
-    unreadable instead of being handed a guess — and never leaves a read
-    transaction open across the provider call that follows.
+    Outside an AI operation the capability does not apply (first-party and
+    non-AI callers are unchanged): ``NOT_IN_AI_OPERATION``. Inside a Coach
+    operation the owner's own separately granted, source-approved
+    ``coach.training_plan_edit`` capability is captured ONCE per turn at the
+    operation's generation (``ai_consent.capture_capability``); refused or
+    unavailable -> ``None`` (fail closed). An r2 Coach grant never implies it.
+    """
+    operation = ai_consent.current_operation()
+    if operation is None:
+        return NOT_IN_AI_OPERATION
+    try:
+        cached = getattr(g, _CAPABILITY_ATTR, _CAPABILITY_UNSET)
+    except RuntimeError:
+        return None
+    if cached is not _CAPABILITY_UNSET:
+        if cached is None:
+            return None
+        if (cached.owner == user_id and cached.generation == operation.generation):
+            return cached
+    from app.services.coach_capabilities import TRAINING_PLAN_WRITE
+    authority = None
+    try:
+        authority = ai_consent.capture_capability(user_id, TRAINING_PLAN_WRITE)
+    except ai_consent.ConsentDenied:
+        # D1 reads on its own connection; the request session is untouched,
+        # so nothing is rolled back here (no second transaction authority).
+        authority = None
+    try:
+        setattr(g, _CAPABILITY_ATTR, authority)
+    except RuntimeError:
+        pass
+    return authority
+
+
+def training_write_authorized(user_id):
+    return training_write_authority(user_id) is not None
+
+
+def _capability_scope(authority):
+    from contextlib import nullcontext
+    if isinstance(authority, ai_consent.CapabilityAuthority):
+        return ai_consent.capability_scope(authority)
+    return nullcontext()
+
+
+def stored_training_capability(user_id, pending):
+    """The Training WRITE capability a proposal was staged under, or a refusal."""
+    from app.services.coach_capabilities import TRAINING_PLAN_WRITE
+    stored = (pending.command_payload or {}).get(ai_consent.PAYLOAD_CAPABILITY_KEY)
+    matches = [entry for entry in stored if isinstance(entry, dict)
+               and entry.get("capability") == TRAINING_PLAN_WRITE] if isinstance(stored, list) else []
+    if len(matches) != 1:
+        raise ai_consent.ConsentDenied("AI_CAPABILITY_CONSENT_REQUIRED")
+    return ai_consent.CapabilityAuthority.from_context(user_id, matches[0], TRAINING_PLAN_WRITE)
+
+
+def training_plan_read_authorized(user_id):
+    """Whether the saved Training Plan READ (B1) is open for this turn.
+
+    Final legal delta (#547 c7255836571 F2): the saved plan is read only under
+    the SEPARATE combined Coach Training READ/WRITE capability
+    (``coach.training_plan_edit``), captured for this Coach operation at its
+    generation, in addition to the r2 Coach read categories. The r2 grant
+    alone never opens it. Closed in this source (no approved capability
+    version), so the tool is neither published nor executed. Ordinary r2
+    chat, the current-workout context and permitted history are unaffected.
+    """
+    coach_privacy.assert_principal(user_id)
+    if not ai_consent.authorize_coach_read(
+            user_id, "training_history", "fitness_preferences", "tool_results"):
+        return False
+    return _training_read_capability(user_id) is not None
+
+
+def _training_read_capability(user_id):
+    capability = training_write_authority(user_id)
+    return capability if isinstance(capability, ai_consent.CapabilityAuthority) else None
+
+
+def execute_plan_read(user_id):
+    """Read the plan under current D1 authority and settle the read transaction.
+
+    Saved-plan content is published to the model only after a publication-time
+    recheck of the turn's Training capability (``authorize_capabilities``): a
+    withdrawal acknowledged during the read raises ``ConsentDenied`` (the
+    turn ends) and never forwards plan content.
     """
     from .plan_read import ERROR_PLAN_UNREADABLE, READ_PLAN_TOOL, read_current_training_plan
 
-    if not plan_mutation_tools_enabled():
+    if not training_plan_read_authorized(user_id):
         payload = results.error_result(results.ERROR_CAPABILITY_DISABLED)
     else:
         try:
@@ -418,6 +570,12 @@ def execute_plan_read(user_id):
                        "error": ERROR_PLAN_UNREADABLE}
         finally:
             _settle_transaction()
+        # Same rule as the saved Nutrition Plan READ: a refused recheck ends
+        # the turn (ConsentDenied propagates); content is never published.
+        capability = _training_read_capability(user_id)
+        if capability is None:
+            raise ai_consent.ConsentDenied("AI_CAPABILITY_CONSENT_REQUIRED")
+        ai_consent.authorize_capabilities(capability)
     _log(READ_PLAN_TOOL, _outcome_of(payload))
     return payload
 
@@ -467,8 +625,26 @@ def execute_direct_confirmation(user_id, proposal_id, decision):
         return results.error_result(
             results.ERROR_INVALID_ARGUMENTS, "geçersiz onay isteği")
     _begin_direct_turn(user_id, intent, proposal_id)
+    from . import nutrition
+    if (plan_mutation_tools_enabled() and nutrition.tools_enabled()
+            and nutrition.owns_proposal(user_id, proposal_id)):
+        # C2: a named Nutrition quote resolves through C1 only, under its
+        # stored original authorities. Training ids never reach this branch.
+        return nutrition.execute_resolution(user_id, proposal_id, decision)
     name = CONFIRM_TOOL if intent == CONFIRM else CANCEL_PENDING_TOOL
-    return execute_plan_tool(user_id, name, {})
+    result = execute_plan_tool(user_id, name, {})
+    if (intent == CANCEL and plan_mutation_tools_enabled()
+            and result.get("error") == results.ERROR_NO_PENDING_CONFIRMATION):
+        released = nutrition.release_stranded(user_id, proposal_id)
+        if released:
+            # Closed boundary: an owned Nutrition quote can still be cancelled,
+            # never applied (only after the Training path found nothing, so a
+            # Training cancel pays no extra read). A repeated tap is marked so
+            # the transport never records a second terminal answer.
+            if released == nutrition.STRANDED_REPLAYED:
+                return dict(nutrition.cancelled_result(), replayed=True)
+            return nutrition.cancelled_result()
+    return result
 
 
 def _begin_direct_turn(user_id, intent, proposal_id):
@@ -481,6 +657,26 @@ def _begin_direct_turn(user_id, intent, proposal_id):
     setattr(g, _PLAN_TOOL_ATTEMPTED_ATTR, False)
     setattr(g, _USER_ID_ATTR, user_id)
     setattr(g, _DIRECT_PROPOSAL_ATTR, proposal_id)
+    setattr(g, _TRAINING_CHANGED_ATTR, False)
+    setattr(g, _CAPABILITY_ATTR, _CAPABILITY_UNSET)
+    from .nutrition import reset_turn
+    reset_turn()
+    from .capability_request import reset_turn as reset_capability_request
+    reset_capability_request()
+
+
+def bind_typed_confirmation(proposal_id):
+    """Bind a chat decision to the proposal the interceptor observed.
+
+    A chat decision with no observed proposal must never pick up a new one
+    from a later provider round. The native endpoint uses its own named ID.
+    """
+    setattr(g, _TYPED_PROPOSAL_ATTR, proposal_id or False)
+
+
+def _confirmation_target():
+    direct = _direct_proposal_id()
+    return direct if direct is not None else getattr(g, _TYPED_PROPOSAL_ATTR, None)
 
 
 def _direct_proposal_id():
@@ -501,6 +697,7 @@ def _mark_plan_changed(payload):
         return
     try:
         setattr(g, _CHANGED_ATTR, True)
+        setattr(g, _TRAINING_CHANGED_ATTR, True)
         from .clarifications import clear
         clear(reason="mutation_applied")
     except RuntimeError:
@@ -545,6 +742,17 @@ def _execute(user_id, name, arguments):
         # user 1's plan.
         return results.error_result(results.ERROR_INTERNAL)
 
+    capability = training_write_authority(user_id)
+    if capability is None and name != CANCEL_PENDING_TOOL:
+        # Inside a Coach operation without the separately granted editing
+        # capability: refuse before any read or write (cancel stays open,
+        # it withdraws a proposal and never changes the plan).
+        return results.error_result(results.ERROR_CAPABILITY_DISABLED)
+    with _capability_scope(capability):
+        return _execute_authorized(user_id, name, arguments)
+
+
+def _execute_authorized(user_id, name, arguments):
     try:
         if name in CONFIRMATION_TOOL_NAMES:
             return _execute_confirmation_tool(user_id, name, arguments)
@@ -554,6 +762,8 @@ def _execute(user_id, name, arguments):
         # request leaves the previous one armed for the next "Monday"/"yes".
         from .grounding import supersede_stale_clarification
         supersede_stale_clarification(user_id, name, arguments)
+        if name == UNDO_TOOL:
+            lock_plan_session_transition(user_id)
         pending = get_pending(user_id)
         if pending is not None:
             return _reuse_or_block_pending(pending, name, arguments)
@@ -608,23 +818,63 @@ def _context(operation_key):
 
 def _execute_mutation(user_id, name, arguments):
     command = build_command(name, arguments)
+    original_plan = get_active_plan(user_id)
+    binding = plan_binding(original_plan) if original_plan is not None else None
     from .grounding import ground_command
     grounded = ground_command(user_id, command)
     if not grounded.ready:
         return grounded.result
     command = grounded.command
-    plan, _document, changed = preview_command(user_id, command)
+    validate_coach_prescription(command)
+    # Keep a session start or native edit from invalidating the impact decision.
+    lock_plan_session_transition(user_id)
+    pending = get_pending(user_id)
+    if pending is not None:
+        return _reuse_or_block_pending(pending, name, arguments)
+    if original_plan is not None:
+        db.session.expire(original_plan)
+    plan, preview, changed = preview_command(user_id, command)
+    # A newer snapshot can change what a grounded workout target means.
+    if binding is None or binding != plan_binding(plan):
+        raise PlanStateConflict("the plan changed during Coach grounding")
     if not changed:
-        return _apply_typed(user_id, command)
+        return _apply_typed(user_id, command, binding)
     facts = session_impact_facts(user_id, command)
     decision = decide_plan_mutation_impact(command, facts)
     if decision.verdict == REFUSE_UNSUPPORTED:
         return results.error_result(results.ERROR_UNSUPPORTED_IMPACT)
     if decision.verdict == REQUIRE_CONFIRMATION:
-        return _stage_proposal(user_id, plan, command, decision)
+        if _direct_apply_low_impact(user_id, plan, command, facts):
+            # #547 F3: an explicit low-impact reversible edit under an
+            # approved capability disclosure that permits it (none in this
+            # source). Same canonical writer, binding, journal and Undo.
+            return _apply_typed(user_id, command, binding)
+        return _stage_proposal(user_id, binding, command, decision, preview=preview)
     if decision.verdict != APPLY_NOW:
         return results.error_result(results.ERROR_UNSUPPORTED_IMPACT)
-    return _apply_typed(user_id, command)
+    return _apply_typed(user_id, command, binding)
+
+
+def _direct_apply_low_impact(user_id, plan, command, facts):
+    from app.services import coach_capabilities
+    from app.services.coach_plan_policy import is_direct_apply_eligible
+    from .proposals import changed_document_leaves
+    if not coach_capabilities.direct_apply_allowed(
+            ai_consent.active_capability(user_id, coach_capabilities.TRAINING_PLAN_WRITE)):
+        return False
+    # "Explicit": the set count must be the USER's own typed value for this
+    # turn (or the server-owned clarification it completes), never a value
+    # the model chose; a user-typed rep target always confirms.
+    from .grounding import user_owned_intent
+    try:
+        intent = user_owned_intent(user_id=user_id)
+    except Exception:
+        return False
+    stated = intent.get("prescription") if intent.get("has_user_text") else None
+    return is_direct_apply_eligible(
+        command, facts, changed_document_leaves(plan, command),
+        stated_sets=getattr(stated, "sets", None),
+        stated_reps=getattr(stated, "reps", None))
 
 
 def _execute_undo(user_id, arguments):
@@ -632,40 +882,48 @@ def _execute_undo(user_id, arguments):
     # ignored, because a model that thinks it can pass "which change" needs to
     # learn it cannot (brief §31).
     build_undo_arguments(arguments)
+    plan = get_active_plan(user_id)
+    if plan is None:
+        raise PlanNotFound("no active training plan")
+    binding = plan_binding(plan)
     facts = session_impact_facts(user_id, UNDO_LAST_CHANGE)
     decision = decide_plan_mutation_impact(UNDO_LAST_CHANGE, facts)
     if decision.verdict == REFUSE_UNSUPPORTED:
         return results.error_result(results.ERROR_UNSUPPORTED_IMPACT)
     if decision.verdict == REQUIRE_CONFIRMATION:
-        plan = get_active_plan(user_id)
-        from app.services.plan_mutation.errors import PlanNotFound
         from app.services.plan_mutation.journal import latest_reversible
-        if plan is None:
-            raise PlanNotFound("no active training plan")
+        db.session.expire(plan)
+        current = get_active_plan(user_id)
+        if current is None or plan_binding(current) != binding:
+            raise PlanStateConflict("the plan changed during Coach Undo preview")
         if latest_reversible(user_id, plan.lineage_id) is None:
-            return _apply_undo(user_id)
-        return _stage_proposal(user_id, plan, UNDO_LAST_CHANGE, decision)
-    return _apply_undo(user_id)
+            return _apply_undo(user_id, binding)
+        return _stage_proposal(user_id, binding, UNDO_LAST_CHANGE, decision)
+    return _apply_undo(user_id, binding)
 
 
-def _apply_typed(user_id, command):
+def _apply_typed(user_id, command, binding):
     operation_key = mutation_operation_key(command)
     if not _charge_budget(operation_key):
         return results.error_result(results.ERROR_MUTATION_BUDGET_EXHAUSTED)
-    result = apply_plan_mutation(user_id, command, _context(operation_key))
+    result = apply_plan_mutation(
+        user_id, command, _context(operation_key), expected_binding=binding)
     return results.mutation_result(command, result)
 
 
-def _apply_undo(user_id):
+def _apply_undo(user_id, binding):
     operation_key = undo_operation_key()
     if not _charge_budget(operation_key):
         return results.error_result(results.ERROR_MUTATION_BUDGET_EXHAUSTED)
-    result = undo_last_change(user_id, _context(operation_key))
+    result = undo_last_change(
+        user_id, _context(operation_key), expected_binding=binding)
     return results.undo_result(result)
 
 
 def _reuse_or_block_pending(pending, name, arguments):
     """Same still-valid command reuses the proposal; anything else is blocked."""
+    if binding_verdict(pending.user_id, pending) != coach_conversation_scope.CURRENT:
+        return results.error_result(results.ERROR_PENDING_CONFIRMATION_EXISTS)
     if name == UNDO_TOOL:
         build_undo_arguments(arguments)
         command = UNDO_LAST_CHANGE
@@ -678,9 +936,13 @@ def _reuse_or_block_pending(pending, name, arguments):
     return results.error_result(results.ERROR_PENDING_CONFIRMATION_EXISTS)
 
 
-def _stage_proposal(user_id, plan, command, decision):
+def _stage_proposal(user_id, binding, command, decision, *, preview=None):
+    current_turn_id()
     kind, payload, fingerprint = encode_command(command)
-    binding = plan_binding(plan)
+    if kind not in (UNDO_COMMAND_TYPE, "remove_exercise"):
+        payload[POLICY_KEY] = POLICY_VERSION
+    if preview:
+        payload[PREVIEW_KEY] = preview
     try:
         _row, reused = create_or_reuse_pending(
             user_id,
@@ -726,15 +988,22 @@ def _confirm_pending(user_id):
         return results.error_result(results.ERROR_CONFIRMATION_NOT_AUTHORIZED)
     if new_proposal_created_this_turn():
         return results.error_result(results.ERROR_CONFIRMATION_NOT_AUTHORIZED)
-    public_id = _direct_proposal_id()
+    public_id = _confirmation_target()
+    if public_id is False:
+        return results.error_result(results.ERROR_NO_PENDING_CONFIRMATION)
     if public_id is None:
         pending = get_pending(user_id)
         if pending is None:
             return results.error_result(results.ERROR_NO_PENDING_CONFIRMATION)
         public_id = pending.public_id
+    lock_plan_owner(user_id)
     row = lock_proposal(user_id, public_id)
-    if row is None:
+    if not is_training_proposal(row):
+        db.session.rollback()
         return results.error_result(results.ERROR_NO_PENDING_CONFIRMATION)
+    refusal = _check_resolution_origin(user_id, row)
+    if refusal is not None:
+        return refusal
     key = confirmation_operation_key(row.public_id)
     already = find_by_key(user_id, key)
     if row.status != STATUS_PENDING:
@@ -748,10 +1017,17 @@ def _confirm_pending(user_id):
             return results.error_result(results.ERROR_PENDING_CONFIRMATION_STALE)
         return results.error_result(results.ERROR_NO_PENDING_CONFIRMATION)
     plan = get_active_plan(user_id)
+    payload = row.command_payload or {}
+    preview = payload.get(PREVIEW_KEY) or {}
     if already is None and (
             plan is None
             or plan.lineage_id != row.plan_lineage_id
-            or not binding_matches(row, plan)):
+            or not binding_matches(row, plan)
+            or (row.command_type not in (UNDO_COMMAND_TYPE, "remove_exercise")
+                and payload.get(POLICY_KEY) != POLICY_VERSION)
+            or (row.command_type == "move_training_day"
+                and (type(preview.get("source_cardio")) is not bool
+                     or type(preview.get("target_cardio")) is not bool))):
         mark_stale(user_id, row.public_id)
         return results.error_result(results.ERROR_PENDING_CONFIRMATION_STALE)
     if not _charge_budget(key):
@@ -792,6 +1068,37 @@ def _record_matches_proposal(proposal, record):
     )
 
 
+def committed_training_confirmation(user_id, proposal):
+    """Check the immutable canonical journal even if the active plan moved."""
+    record = find_by_key(user_id, confirmation_operation_key(proposal.public_id))
+    return record is not None and _record_matches_proposal(proposal, record)
+
+
+JOURNAL_APPLIED = "applied"
+JOURNAL_UNDONE = "undone"
+JOURNAL_MISMATCH = "mismatch"
+
+
+def training_confirmation_journal(user_id, proposal):
+    """Read-only durable disposition of one Training proposal (#547 F-RBR-01).
+
+    ``applied`` / ``undone`` (a later journal record reverts it) when the
+    immutable journal holds the exact record for the proposal's confirmation
+    key; ``mismatch`` when a record exists but is not exact evidence; ``None``
+    when nothing was journaled. Never writes, never locks.
+    """
+    record = find_by_key(user_id, confirmation_operation_key(proposal.public_id))
+    if record is None:
+        return None
+    if not _record_matches_proposal(proposal, record):
+        return JOURNAL_MISMATCH
+    return JOURNAL_UNDONE if is_reverted(user_id, record.id) else JOURNAL_APPLIED
+
+
+def is_undo_proposal(proposal):
+    return proposal.command_type == UNDO_COMMAND_TYPE
+
+
 def _resolved_replay_result(proposal, record):
     """Build a replay response from journal evidence without mutation calls."""
     command = decode_command(proposal.command_type, proposal.command_payload)
@@ -818,13 +1125,20 @@ def _cancel_pending(user_id):
     """
     if current_confirmation_intent() != CANCEL:
         return results.error_result(results.ERROR_CONFIRMATION_NOT_AUTHORIZED)
-    named = _direct_proposal_id()
+    named = _confirmation_target()
+    lock_plan_owner(user_id)
     row = (lock_latest_proposal(user_id) if named is None
            else lock_proposal(user_id, named))
     if row is None:
         if named is not None:
             return results.error_result(results.ERROR_NO_PENDING_CONFIRMATION)
         return results.cancelled_pending_result()
+    if not is_training_proposal(row):
+        db.session.rollback()
+        return results.error_result(results.ERROR_NO_PENDING_CONFIRMATION)
+    refusal = _check_resolution_origin(user_id, row)
+    if refusal is not None:
+        return refusal
     key = confirmation_operation_key(row.public_id)
     already = find_by_key(user_id, key)
     if already is not None:
@@ -855,6 +1169,37 @@ def _cancel_pending(user_id):
     return results.cancelled_pending_result()
 
 
+def _check_resolution_origin(user_id, row):
+    """The locked resolution may act only on its original, authorized chat."""
+    payload = row.command_payload or {}
+    origin = coach_conversation_scope.bound_conversation(
+        payload.get(coach_conversation_scope.PAYLOAD_KEY))
+    verdict = binding_verdict(user_id, row)
+    if verdict == coach_conversation_scope.OTHER:
+        db.session.rollback()
+        return results.error_result(results.ERROR_NO_PENDING_CONFIRMATION)
+    if verdict == coach_conversation_scope.STALE:
+        if row.status == STATUS_PENDING:
+            mark_stale(user_id, row.public_id)
+        else:
+            db.session.rollback()
+        return results.error_result(results.ERROR_PENDING_CONFIRMATION_STALE)
+    if origin is not None:
+        try:
+            authority = ai_consent.OperationAuthority.from_context(
+                user_id, payload.get(ai_consent.PAYLOAD_AUTHORITY_KEY))
+            with ai_consent.operation_scope(authority):
+                ai_consent.fence(authority, user_id, "coach")
+                ai_consent.fence_capabilities(user_id, stored_training_capability(user_id, row))
+        except ai_consent.ConsentDenied as denied:
+            public_id = row.public_id
+            db.session.rollback()
+            if denied.status < 500:
+                mark_stale(user_id, public_id)
+            raise
+    return None
+
+
 def _resolved_cancel_result(row, named):
     """A cancel that found the proposal already resolved.
 
@@ -863,8 +1208,12 @@ def _resolved_cancel_result(row, named):
     (a replayed tap); applied, stale or superseded is a 409, never a claim
     that the plan was left unchanged.
     """
-    if named is None or row.status == STATUS_CANCELLED:
+    if named is None:
         return results.cancelled_pending_result()
+    if row.status == STATUS_CANCELLED:
+        # #547 F-FQA-10: the named tap is a REPLAY of an earlier cancel; the
+        # marker keeps the transport from recording a second terminal row.
+        return dict(results.cancelled_pending_result(), replayed=True)
     return results.error_result(results.ERROR_NO_PENDING_CONFIRMATION)
 
 
@@ -887,8 +1236,24 @@ def _apply_confirmed(user_id, pending):
     try:
         authority = ai_consent.OperationAuthority.from_context(
             user_id, (pending.command_payload or {}).get(ai_consent.PAYLOAD_AUTHORITY_KEY))
+        if not isinstance((pending.command_payload or {}).get(
+                ai_consent.PAYLOAD_CAPABILITY_KEY), list):
+            # Proposed by an AI operation before the Coach capability
+            # authority existed (#533): it can never apply. Reported as
+            # stale, not as a consent problem the user might answer by
+            # re-granting something they already hold.
+            db.session.rollback()
+            try:
+                mark_stale(user_id, public_id)
+            except Exception:
+                db.session.rollback()
+            return results.error_result(results.ERROR_PENDING_CONFIRMATION_STALE)
         with ai_consent.operation_scope(authority):
-            return _apply_confirmed_now(user_id, pending)
+            # The ORIGINAL capability it was proposed under (#533): a proposal
+            # staged under a missing, revoked or replaced one never applies.
+            capability = stored_training_capability(user_id, pending)
+            with ai_consent.capability_scope(capability):
+                return _apply_confirmed_now(user_id, pending)
     except ai_consent.ConsentDenied as denied:
         db.session.rollback()
         if denied.status < 500:
@@ -910,6 +1275,8 @@ def _apply_confirmed_now(user_id, pending):
             user_id, _context(key), expected_binding=_confirmation_binding(pending))
         payload = results.undo_result(result)
     else:
+        if find_by_key(user_id, key) is None:
+            validate_coach_prescription(command)
         result = apply_plan_mutation(
             user_id, command, _context(key),
             expected_binding=_confirmation_binding(pending))

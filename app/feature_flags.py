@@ -135,6 +135,20 @@ def _rollback(key):
 # no-ops; retiring them is separate cleanup debt, not this PR.
 ROLLOUT_FLAGS = (
     FeatureFlag(
+        key="FITX_WEEKLY_CHECKIN_AI_REVIEW_ENABLED",
+        capability="Automatically schedule a private Coach review for a new native v2 weekly check-in.",
+        owner=_OWNER, default=False,
+        depends_on=("MOBILE_AUTH_ENABLED",),
+        observability="Owner-scoped evaluation status and sanitized worker failure classes.",
+        prerequisites=("Counsel-approved automatic weekly review disclosure and D1 binding",
+                       "Founder-approved logical allowance and physical accounting",
+                       "Compatible mobile result flow and separate activation approval"),
+        success_signals=("Canonical check-in stays saved", "One persisted review per check-in"),
+        abort_signals=("Provider processing without exact purpose authority or accounting",),
+        rollback=_rollback("FITX_WEEKLY_CHECKIN_AI_REVIEW_ENABLED"),
+        lifecycle=LIFECYCLE_BLOCKED, review_by="2026-12-31", decision=DECISION_ENABLE,
+    ),
+    FeatureFlag(
         key="AI_PREMIUM_ALLOWANCE_ENFORCEMENT_ENABLED",
         capability="Atomic five-family logical allowance enforcement and provider-door backstop; no unlimited Premium path.",
         owner=_OWNER, default=False,
@@ -360,6 +374,70 @@ ROLLOUT_FLAGS = (
         rollback="Set FITX_MOBILE_TODAY_GUIDANCE_ENABLED=0; GET answers 404 before auth without running the read model. No schema or data to clean up.",
         lifecycle=LIFECYCLE_SHIPPED_DARK,
         review_by="2026-11-10",
+        decision=DECISION_ENABLE,
+    ),
+    FeatureFlag(
+        key="FITX_PRODUCT_ANALYTICS_ENABLED",
+        capability="First-public privacy-first product analytics v2: GET/PUT /api/v1/analytics/consent (independent optional grant/withdraw), POST /api/v1/analytics/events (strict client observations under the current grant), and post-commit server-authoritative success events into a consent-fenced outbox. First-party pivot (#547 c7284587020): the worker pass persists fenced rows into AxisAI's own first-party event store (atomic with the outbox delete; no vendor, no network) only while ON AND a verified backup expiry bounds retention (`settings.BACKUP_EXPIRY`, None today = capture refused); the PostHog adapter is inactive and unreachable. OFF: routes 404 before auth and every emitter returns without a DB read; retention cleanup, synchronous erasure and the event-age backstop still run every pass.",
+        owner=_OWNER,
+        default=False,
+        depends_on=("MOBILE_AUTH_ENABLED",),
+        observability="Fixed product_analytics/mobile_analytics log lines (event + error type only); outbox/erasure row counts; never payloads, subjects or account ids.",
+        prerequisites=("Counsel-approved analytics notice, lawful basis, sensitive-inference and transfer assessment",
+                       "Executed PostHog EU DPA/SCCs and approved subprocessor list, retention and erasure configuration",
+                       "Authorized synthetic PostHog project E2E of the reviewed transport + erasure lifecycle (personless deletion proven)",
+                       "Migration 6e25ecb68c09 applied after separate migration/deploy approval",
+                       "Reviewed mobile consent UI built with AXISAI_PRODUCT_ANALYTICS_ENABLED=true",
+                       "Updated App Store privacy answers and separate activation approval"),
+        success_signals=("zero events without a valid current grant",
+                         "zero vendor keys outside the catalog allowlist",
+                         "withdrawal leaves zero undispatched rows, zero stored events and one terminal erasure receipt"),
+        abort_signals=("any event for a withdrawn or expired grant", "any non-allowlisted property on the wire",
+                       "any account identifier, content or health value in an event"),
+        rollback="Set FITX_PRODUCT_ANALYTICS_ENABLED=0; routes 404, emitters stop. Outbox rows are not dispatched while OFF; consent, erasure and stored event rows are retained and retention/erasure keep running (expand-only).",
+        lifecycle=LIFECYCLE_BLOCKED, review_by="2026-12-31", decision=DECISION_ENABLE,
+    ),
+    FeatureFlag(
+        key="FITX_SUPPORT_MESSAGES_ENABLED",
+        capability="Support MVP in-app Help & feedback: POST /api/v1/support/messages stores one owner-scoped, idempotent submission (category, 1..2000-char message, locale, optional allowlisted diagnostics) in AxisAI's own support_message table; the founder reads it with the private `flask support-inbox` CLI. Nothing is emailed or sent to a provider (optional content-free SUPPORT_NOTIFY_EMAIL notice only). OFF: the route answers 404 before auth and the app offers its email fallback.",
+        owner=_OWNER,
+        default=False,
+        depends_on=("MOBILE_AUTH_ENABLED",),
+        observability="Fixed mobile_support log lines (event accepted|replayed|conflict|rejected|rate_limited|failed + reference + category + error type + request id); never the message, email, key or diagnostic values.",
+        prerequisites=("Migration 61e59cfd56b0 applied after separate migration/deploy approval",
+                       "Founder-verified support@ / privacy@ reception and operator access",
+                       "Approved EN/TR Privacy Notice support amendment and retention",
+                       "Reviewed mobile build with the Help & feedback sheet composed",
+                       "One authorized release-window qualification of real submission and founder read-back",
+                       "Separate activation approval"),
+        success_signals=("one row per accepted submission; same-key retries create none",
+                         "zero message text, email or diagnostics in logs",
+                         "rows older than 365 days after last activity are purged daily"),
+        abort_signals=("any message text or account email in a log line or provider request",
+                       "two rows for one owner and key", "a 202 without a committed row"),
+        rollback="Set FITX_SUPPORT_MESSAGES_ENABLED=0; the route 404s and the app falls back to email. Stored rows are kept under their retention and the daily purge keeps running (expand-only).",
+        lifecycle=LIFECYCLE_BLOCKED, review_by="2026-12-31", decision=DECISION_ENABLE,
+    ),
+    FeatureFlag(
+        key="FITX_TRAINING_START_PREVIEW_ENABLED",
+        capability="PD2 onboarding training start: GET/PUT /api/v1/training/start (skip decision + canonical calorie read), POST /api/v1/training/plans/general/preview (pure, no write, no AI), POST /api/v1/training/plans?preview=1 (AI candidate staged as the pending GENERATED draft, never committed), POST /api/v1/training/plans/preview/{accept,discard}. OFF: every new route answers 404 before auth and ?preview=1 is refused 404; legacy POST /training/plans and /training/plans/general (without If-Match) are byte-identical.",
+        owner=_OWNER,
+        default=False,
+        depends_on=("MOBILE_AUTH_ENABLED",),
+        observability="Existing training_allowance settlement log lines and the generation ledger (TRAINING_PLAN_CANDIDATE_DISCARDED rows), mobile_api HttpRequests/HttpLatency SLIs; no new telemetry.",
+        prerequisites=("PD2 exact-head CI and independent review green",
+                       "migration for training_start_decision applied after separate human migration/deploy approval",
+                       "PD1 canonical pace/calorie target written behind nutrition_day_view.read_daily_calorie_target",
+                       "a reviewed mobile client built with AXISAI_TRAINING_START_V2_ENABLED=true",
+                       "separate environment enablement approval"),
+        success_signals=("one plan per Accept; replays create no plan and no charge",
+                         "no training_plan row before Accept",
+                         "General/Manual/Skip make zero provider calls"),
+        abort_signals=("two plans for one owner", "a plan whose text differs from its accepted preview",
+                       "any provider call from General/Manual/Skip"),
+        rollback="Set FITX_TRAINING_START_PREVIEW_ENABLED=0; new routes 404, legacy creation paths unchanged. Pending GENERATED previews expire through the existing ledger; the training_start_decision table is retained (expand-only).",
+        lifecycle=LIFECYCLE_SHIPPED_DARK,
+        review_by="2026-12-31",
         decision=DECISION_ENABLE,
     ),
     FeatureFlag(
@@ -693,6 +771,86 @@ ROLLOUT_FLAGS = (
         lifecycle=LIFECYCLE_STAGING_ONLY,
         review_by="2026-11-01",
         decision=DECISION_ENABLE,
+    ),
+    FeatureFlag(
+        key="FITX_COACH_CONVERSATIONS_ENABLED",
+        capability=(
+            "Coach conversations Phase 1 (#547 c7303802308): native "
+            "list/new/open/delete of the owner's Coach conversations "
+            "(GET/POST /api/v1/coach/conversations, POST .../<id>/open, "
+            "DELETE .../<id>), optional conversation_id on send/history/"
+            "plan-confirmation, and conversation-bound pending changes "
+            "(a change proposed in one chat never executes or prompts in "
+            "another; unbound legacy pending is retired). Zero model calls. "
+            "OFF: management routes answer 404 COACH_CONVERSATIONS_UNAVAILABLE. "
+            "A send with conversation_id returns legacy 400 COACH_INVALID_REQUEST. "
+            "Grants no AI authority."),
+        owner=_OWNER,
+        default=False,
+        depends_on=("MOBILE_AUTH_ENABLED",),
+        observability=(
+            "mobile_coach event=conversations_* error_type=... request_id=... "
+            "(PII-free; never titles, text or ids) plus mobile_api SLIs."),
+        prerequisites=(
+            "MOBILE_AUTH_ENABLED=1",
+            "a reviewed native client of contract "
+            "docs/COACH_CONVERSATIONS_PHASE1_CONTRACT.md",
+            "synthetic qualification of isolation, delete and pending binding",
+        ),
+        success_signals=(
+            "no cross-account or cross-conversation pending execution",
+            "COACH_CONVERSATION_NOT_FOUND only for deleted/foreign ids",
+        ),
+        abort_signals=(
+            "a pending change executed or prompted in another conversation",
+            "any cross-account conversation fact",
+        ),
+        rollback=(
+            "Set FITX_COACH_CONVERSATIONS_ENABLED=0: routes answer 404, the "
+            "open conversation keeps working for every client. No schema or "
+            "data change; conversations stay stored."),
+        lifecycle=LIFECYCLE_SHIPPED_DARK,
+        review_by="2027-01-15",
+        decision=DECISION_ENABLE,
+    ),
+    FeatureFlag(
+        key="AI_COACH_CONVERSATION_CONTEXT",
+        capability=(
+            "Coach conversations Phase 1 (#547 FD-2/FD-3): replays a bounded "
+            "window (2000 estimated tokens, <=8 messages, whole exchanges) of "
+            "the turn's OWN conversation to the provider, only rows signed "
+            "for conversation context, recorded since the account's last "
+            "revoke/Coach-purpose change and whose capabilities are still "
+            "granted; display-only server copy becomes fixed markers. "
+            "Independent of AI_MEMORY_ENABLED (no summary, no ai.memory). "
+            "INACTIVE SOURCE ONLY: effective activation needs counsel "
+            "confirmation of the existing recent-conversation disclosure."),
+        owner=_OWNER,
+        default=False,
+        depends_on=(),
+        observability=(
+            "Existing [AI-USAGE] prompt token telemetry; the window adds no "
+            "log line with content."),
+        prerequisites=(
+            "counsel confirmation of the Coach r2 'recent conversation' "
+            "disclosure scope and D1/C8/D2 (founder FD-2)",
+            "real-provider retest (FD-10)",
+        ),
+        success_signals=(
+            "clarification follow-ups answered in the same conversation",
+            "prompt token growth within the 2000-token history budget",
+        ),
+        abort_signals=(
+            "any replay across conversations or accounts",
+            "replay of content recorded before a revoke",
+        ),
+        rollback=(
+            "Set AI_COACH_CONVERSATION_CONTEXT=0: turns run with no history "
+            "(the pre-Phase-1 behaviour). Signed context index entries stay "
+            "inert in user metadata."),
+        lifecycle=LIFECYCLE_BLOCKED,
+        review_by="2027-01-15",
+        decision=DECISION_RETAIN_EXPERIMENTAL,
     ),
     FeatureFlag(
         key="MOBILE_AUTH_ENABLED",

@@ -8,6 +8,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from app.extensions import db, login_manager
 from app.timeutil import app_today
+from app import weekly_review_schema
 
 _logger = logging.getLogger(__name__)
 
@@ -229,6 +230,9 @@ class User(UserMixin, db.Model):
     full_name        = db.Column(db.String(150), nullable=True)
     target_weight    = db.Column(db.Float, nullable=True)
     goal_type        = db.Column(db.String(10), nullable=True)
+    # PD1 goal pace token (`goal_pace.PACES`); NULL = never chosen → legacy
+    # target formula. Owned by account_profile (the ONE profile authority).
+    goal_pace        = db.Column(db.String(16), nullable=True)
     streak_count     = db.Column(db.Integer, default=0, server_default='0')
     rank_points      = db.Column(db.Integer, default=0, server_default='0')
     weekly_xp        = db.Column(db.Integer, default=0, server_default='0')
@@ -306,6 +310,23 @@ class User(UserMixin, db.Model):
 
     def __repr__(self):
         return f"<User {self.username}>"
+
+
+class PrivateExercise(db.Model):
+    """Immutable movement metadata owned by one account."""
+
+    exercise_id = db.Column(db.String(64), primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"), nullable=False)
+    name_key = db.Column(db.String(480), nullable=False)
+    display_name = db.Column(db.String(120), nullable=False)
+    equipment = db.Column(db.JSON, nullable=False)
+    movement = db.Column(db.String(32), nullable=False)
+    primary_region = db.Column(db.String(32), nullable=False)
+    target_region = db.Column(db.String(32), nullable=False)
+    __table_args__ = (
+        db.UniqueConstraint("user_id", "name_key", name="uq_private_exercise_owner_name"),
+        db.Index("ix_private_exercise_owner_id", "user_id", "exercise_id"),
+    )
 
 
 class ExerciseNote(db.Model):
@@ -510,6 +531,24 @@ class WeeklyLog(db.Model):
         return f"<WeeklyLog {self.user_id} - {self.weight}kg - {self.created_at}>"
 
 
+class WeeklyReviewAdmission(db.Model):
+    __tablename__ = "weekly_review_admission"
+
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"),
+                        primary_key=True)
+    week_start = db.Column(db.Date, primary_key=True)
+    window_start = db.Column(db.Date, nullable=False)
+    state = db.Column(db.String(8), nullable=False)
+    physical_attempt = db.Column(db.Boolean, nullable=False, default=False,
+                                 server_default=text("false"))
+
+    __table_args__ = (
+        db.CheckConstraint("state IN ('reserved', 'charged', 'restored')",
+                           name="ck_weekly_review_admission_state"),
+        db.Index("ix_weekly_review_admission_window", "user_id", "window_start"),
+    )
+
+
 class WeeklyCheckIn(db.Model):
     id                = db.Column(db.Integer, primary_key=True)
     user_id           = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -518,7 +557,12 @@ class WeeklyCheckIn(db.Model):
     fatigue           = db.Column(db.Integer)       # 1-5 arası
     progressive_overload = db.Column(db.String(20)) # "evet", "hayir", "kismen"
     uyku_kalitesi     = db.Column(db.Integer)       # 1-5 arası
-    beslenme_uyumu    = db.Column(db.Integer)       # 1-5 arası
+    beslenme_uyumu    = db.Column(db.Integer)       # historical 1–5 scale
+    nutrition_adherence_v2 = db.Column(db.String(14), db.CheckConstraint(
+        "nutrition_adherence_v2 IS NULL OR (beslenme_uyumu IS NULL AND "
+        "yogunluk IS NOT NULL AND nutrition_adherence_v2 IN "
+        "('yes', 'partly', 'no', 'not_applicable'))",
+        name="ck_weekly_checkin_nutrition_adherence_v2"))
     note              = db.Column(db.Text)
     coach_feedback    = db.Column(db.Text)
     idempotency_key   = db.Column(db.String(64), nullable=True)
@@ -526,8 +570,22 @@ class WeeklyCheckIn(db.Model):
     response_snapshot = db.Column(db.Text, nullable=True)
     created_at        = db.Column(db.DateTime, default=datetime.utcnow)
 
-    __table_args__ = (db.UniqueConstraint(
-        "user_id", "idempotency_key", name="uq_weekly_checkin_user_key"),)
+    review_admission_week = db.Column(db.Date)
+    review_status     = db.Column(db.String(12))
+    review_context    = db.Column(db.JSON(none_as_null=True))
+    review_updated_at = db.Column(db.DateTime)
+    review_result     = db.Column(db.JSON(none_as_null=True))
+    review_evidence_digest = db.Column(db.String(64))
+    review_failure    = db.Column(db.String(24))
+
+    __table_args__ = (
+        db.UniqueConstraint("user_id", "idempotency_key", name="uq_weekly_checkin_user_key"),
+        db.CheckConstraint(weekly_review_schema.STATUS_RULE,
+                           name=weekly_review_schema.STATUS_CHECK),
+        db.Index(weekly_review_schema.WORK_INDEX, "review_status", "review_updated_at", "id",
+                 postgresql_where=text(weekly_review_schema.WORK_PREDICATE),
+                 sqlite_where=text(weekly_review_schema.WORK_PREDICATE)),
+    )
 
     def __repr__(self):
         return f"<WeeklyCheckIn {self.user_id} - {self.created_at}>"
@@ -539,9 +597,70 @@ class NutritionPlan(db.Model):
     plan_data  = db.Column(db.Text, nullable=False)  # JSON olarak sakla
     score      = db.Column(db.Float)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    # Nullable for old-code inserts during rollback; targeted edits fail closed
+    # on an unidentified legacy row. New ORM writes mint a fresh lineage.
+    lineage_id = db.Column(db.String(64), nullable=True,
+                           default=lambda: secrets.token_urlsafe(32))
+    mutation_version = db.Column(db.Integer, nullable=False, default=0,
+                                 server_default="0")
 
     def __repr__(self):
         return f"<NutritionPlan {self.user_id} - {self.created_at}>"
+
+
+class NutritionPlanEditOperation(db.Model):
+    """Durable estimator claim/result; never a second canonical plan authority."""
+    __tablename__ = "nutrition_plan_edit_operation"
+    id = db.Column(db.Integer, primary_key=True)
+    public_id = db.Column(db.String(64), nullable=False,
+                          default=lambda: secrets.token_urlsafe(32), unique=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"), nullable=False)
+    idempotency_key = db.Column(db.String(64), nullable=False)
+    command_fingerprint = db.Column(db.String(64), nullable=False)
+    command_payload = db.Column(db.JSON, nullable=False)
+    plan_lineage_id = db.Column(db.String(64), nullable=False)
+    base_version = db.Column(db.Integer, nullable=False)
+    before_snapshot = db.Column(db.Text, nullable=False)
+    after_snapshot = db.Column(db.Text)
+    status = db.Column(db.String(20), nullable=False)
+    proposal_public_id = db.Column(db.String(64))
+    failure_code = db.Column(db.String(64))
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    __table_args__ = (
+        db.UniqueConstraint("user_id", "idempotency_key", name="uq_nutrition_edit_user_key"),
+        db.Index("ix_nutrition_edit_owner", "user_id"),
+        db.Index("uq_nutrition_edit_active_owner", "user_id", unique=True,
+                 sqlite_where=text("status IN ('estimating', 'prepared')"),
+                 postgresql_where=text("status IN ('estimating', 'prepared')")),
+        db.CheckConstraint("status IN ('estimating','prepared','failed','applied','cancelled','stale','no_op')",
+                           name="ck_nutrition_edit_status"),
+    )
+
+
+class NutritionPlanMutationRecord(db.Model):
+    """Append-only applied/undo evidence. Soft plan/self references survive replacement."""
+    __tablename__ = "nutrition_plan_mutation_record"
+    id = db.Column(db.Integer, primary_key=True)
+    public_id = db.Column(db.String(64), nullable=False,
+                          default=lambda: secrets.token_urlsafe(32), unique=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"), nullable=False)
+    plan_lineage_id = db.Column(db.String(64), nullable=False)
+    idempotency_key = db.Column(db.String(64), nullable=False)
+    command_fingerprint = db.Column(db.String(64), nullable=False)
+    operation_kind = db.Column(db.String(20), nullable=False)
+    before_version = db.Column(db.Integer, nullable=False)
+    after_version = db.Column(db.Integer, nullable=False)
+    before_snapshot = db.Column(db.Text, nullable=False)
+    after_snapshot = db.Column(db.Text, nullable=False)
+    nutrient_source = db.Column(db.String(64))
+    reverts_mutation_id = db.Column(db.Integer)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    __table_args__ = (
+        db.UniqueConstraint("user_id", "idempotency_key", name="uq_nutrition_mutation_user_key"),
+        db.UniqueConstraint("reverts_mutation_id", name="uq_nutrition_mutation_reverts"),
+        db.Index("ix_nutrition_mutation_lineage", "user_id", "plan_lineage_id", "id"),
+        db.CheckConstraint("operation_kind IN ('mutation','undo')", name="ck_nutrition_mutation_kind"),
+    )
 
 
 def _new_plan_lineage_id():
@@ -655,6 +774,16 @@ class TrainingPlanGenerationAllowance(db.Model):
             name="ck_training_plan_generation_allowance_state"),
         db.Index("ix_training_plan_generation_allowance_owner", "user_id", "state"),
     )
+
+
+class WorkoutScheduleCoverage(db.Model):
+    __tablename__ = "workout_schedule_coverage"
+
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"),
+                        primary_key=True)
+    effective_date = db.Column(db.Date, primary_key=True)
+    lineage_id = db.Column(db.String(64))
+    schedule = db.Column(db.JSON(none_as_null=True))
 
 
 class TrainingPlan(db.Model):
@@ -892,7 +1021,9 @@ class MealLog(db.Model):
     # and non-provider labels. ``provider_acquired_at`` is the UTC instant the
     # provider values were fetched; the 24h deadline runs from it and nothing
     # extends it. ``provider_expired_at`` is set once the restricted per-item
-    # values and provider text have been removed. All NULL = not provider data.
+    # values and provider text have been removed. An empty component list with
+    # both timestamps NULL marks an explicit user-entered mobile log
+    # checked for Repeat provenance. All NULL does not establish lineage.
     provider_items = db.Column(JSONB().with_variant(db.JSON(), "sqlite"), nullable=True)
     provider_acquired_at = db.Column(db.DateTime, nullable=True)
     provider_expired_at = db.Column(db.DateTime, nullable=True)
@@ -918,6 +1049,14 @@ class MealLog(db.Model):
         db.UniqueConstraint("user_id", "idempotency_key",
                             name="uq_meal_log_user_idempotency"),
     )
+
+    @classmethod
+    def user_entered_amounts(cls):
+        """SQL predicate for the dedicated user-entered LogFood command."""
+        return db.and_(
+            cls.source == "manual", cls.provider_items == [],
+            cls.provider_acquired_at.is_(None), cls.provider_expired_at.is_(None),
+        )
 
     def __repr__(self):
         return f"<MealLog {self.user_id} - {self.ogun} - {self.created_at}>"
@@ -1236,6 +1375,329 @@ class WorkoutCompletionDay(db.Model):
 
     def __repr__(self):
         return f"<WorkoutCompletionDay {self.user_id} {self.date_key} {self.proof}>"
+
+
+# G4 (#530): the terminal outcome of one independent cardio SESSION (a strength
+# day's ``kardiyo_seansi``) on one Istanbul day. Deliberately NOT a completion
+# claim: ``workout_completion_day`` keeps meaning exactly what it meant (the
+# day's own workout, with its XP, streak, Pump Check and fence semantics), and
+# nothing here awards, counts toward or alters a reward, streak or progress
+# metric. Day progress (D1) is derived from both on read.
+TRAINING_SESSION_KINDS = ("cardio",)
+TRAINING_SESSION_OUTCOMES = ("completed", "skipped")
+
+
+class TrainingSessionOutcome(db.Model):
+    __tablename__ = "training_session_outcome"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"), nullable=False)
+    date_key = db.Column(db.String(10), nullable=False)
+    session_kind = db.Column(db.String(16), nullable=False)
+    outcome = db.Column(db.String(16), nullable=False)
+    # The answer belongs to ONE plan: a new plan (lineage) starts unanswered,
+    # never inheriting another plan's answer. ``mutation_version`` is
+    # provenance only (edits within the plan keep the day's answer, as they
+    # keep the day's own completion claim).
+    plan_lineage_id = db.Column(db.String(64), nullable=False)
+    mutation_version = db.Column(db.Integer, nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    __table_args__ = (
+        db.UniqueConstraint("user_id", "date_key", "session_kind", "plan_lineage_id",
+                            name="uq_training_session_outcome_day"),
+        db.CheckConstraint("session_kind IN ('cardio')",
+                           name="ck_training_session_outcome_kind"),
+        db.CheckConstraint("outcome IN ('completed', 'skipped')",
+                           name="ck_training_session_outcome_outcome"),
+        db.CheckConstraint("mutation_version >= 0",
+                           name="ck_training_session_outcome_version"),
+    )
+
+
+class TrainingStartDecision(db.Model):
+    """PD2: the owner's explicit "start without a plan" choice (Skip).
+
+    One closed token per owner, never plan content, so it is not a plan
+    store. Distinct from Cancel (which records nothing) and from an active
+    plan (which always wins: a plan is the training state, not this row).
+    """
+    __tablename__ = "training_start_decision"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"), nullable=False)
+    decision = db.Column(db.String(16), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    __table_args__ = (
+        db.UniqueConstraint("user_id", name="uq_training_start_decision_user"),
+        db.CheckConstraint("decision IN ('skip')",
+                           name="ck_training_start_decision_decision"),
+    )
+
+
+class ProductAnalyticsConsent(db.Model):
+    """Independent optional product-analytics grant (first-public analytics v2).
+
+    One row per owner. Never derived from terms, health, AI or any other
+    consent. ``subject`` is the random per-generation analytics pseudonym and
+    ``grant_id`` the opaque fence token the client must echo; both are
+    replaced on every grant and cleared on withdrawal. ``generation`` only
+    increases. Owned by ``app.services.product_analytics.consent``.
+    """
+    __tablename__ = "product_analytics_consent"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"), nullable=False)
+    status = db.Column(db.String(16), nullable=False)
+    generation = db.Column(db.Integer, nullable=False, default=0)
+    subject = db.Column(db.String(36))
+    grant_id = db.Column(db.String(36))
+    notice_version = db.Column(db.String(40))
+    granted_at = db.Column(db.DateTime)
+    expires_at = db.Column(db.DateTime)
+    withdrawn_at = db.Column(db.DateTime)
+    updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    # Committed BEFORE the first vendor send for the current subject (an
+    # unacknowledged send counts). Reset with every new subject. Erasure of a
+    # subject that was never exposed needs no vendor call at all.
+    vendor_exposed_at = db.Column(db.DateTime)
+    # When the current subject was minted (rotation bound for vendor raw retention).
+    subject_issued_at = db.Column(db.DateTime)
+
+    __table_args__ = (
+        db.UniqueConstraint("user_id", name="uq_product_analytics_consent_user"),
+        db.CheckConstraint("status IN ('granted', 'withdrawn')",
+                           name="ck_product_analytics_consent_status"),
+    )
+
+
+class ProductAnalyticsPreference(db.Model):
+    """Durable account-level Model L analytics state (INACTIVE; nothing reads it
+    for capture). Owned by ``app.services.product_analytics.preference``.
+
+    One row per owner, created only by an explicit owner action or a recorded
+    notice; a missing row is "nothing recorded", never consent. ``objected_at``
+    non-NULL = the owner objected (opt-out), which outranks every grant.
+    ``notice_version`` + ``notice_effective_at`` are the exact Model L notice
+    this owner was given and when it took effect (both or neither).
+    ``revision`` increases on every write (compare-and-set for concurrent
+    Settings updates). Separate from ``ProductAnalyticsConsent`` (Model C's
+    opt-in authority, ``status`` granted|withdrawn): an objection is not a
+    withdrawal and never touches Model C generation, subject or erasure state.
+    """
+    __tablename__ = "product_analytics_preference"
+
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"),
+                        primary_key=True, autoincrement=False)
+    objected_at = db.Column(db.DateTime)
+    objection_cleared_at = db.Column(db.DateTime)
+    notice_version = db.Column(db.String(40))
+    notice_effective_at = db.Column(db.DateTime)
+    revision = db.Column(db.Integer, nullable=False)
+    updated_at = db.Column(db.DateTime, nullable=False)
+    # Model L subject lifecycle (founder FD-7(a), c7271303104 F5; migration
+    # ``c4f8a2d61e93``). ``subject`` is the owner's random Model L pseudonym:
+    # LIVE while ``subject_issued_at`` is set, RETIRED (vendor erasure queued,
+    # owner association kept until that erasure is terminal) while it is NULL.
+    # ``vendor_exposed_at`` is committed before any send under a live subject;
+    # ``generation`` fences staged/in-flight rows of a retired subject. Code
+    # invariants (no DB constraint: the expand gate admits none here):
+    # issued -> subject; exposed -> issued; generation >= 0.
+    subject = db.Column(db.String(36))
+    subject_issued_at = db.Column(db.DateTime)
+    vendor_exposed_at = db.Column(db.DateTime)
+    generation = db.Column(db.Integer, nullable=False, default=0, server_default="0")
+
+    __table_args__ = (
+        db.CheckConstraint("revision >= 1", name="ck_product_analytics_preference_revision"),
+        db.CheckConstraint("(notice_version IS NULL) = (notice_effective_at IS NULL)",
+                           name="ck_product_analytics_preference_notice"),
+        db.Index("ix_product_analytics_preference_subject", "subject"),
+    )
+
+
+class ProductAnalyticsOutbox(db.Model):
+    """Validated, consent-fenced analytics events awaiting dispatch.
+
+    Rows exist only under a valid grant; withdrawal and account deletion
+    delete them. ``(subject, event_id)`` is the dedup arbiter. ``properties``
+    holds only catalog-enumerated values (JSON text, no free text).
+    """
+    __tablename__ = "product_analytics_outbox"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"), nullable=False)
+    generation = db.Column(db.Integer, nullable=False)
+    subject = db.Column(db.String(36), nullable=False)
+    event_id = db.Column(db.String(36), nullable=False)
+    name = db.Column(db.String(64), nullable=False)
+    authority = db.Column(db.String(8), nullable=False)
+    occurred_at = db.Column(db.DateTime, nullable=False)
+    received_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    properties = db.Column(db.Text, nullable=False, default="{}")
+    attempts = db.Column(db.Integer, nullable=False, default=0)
+    next_attempt_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    __table_args__ = (
+        db.UniqueConstraint("subject", "event_id", name="uq_product_analytics_outbox_event"),
+        db.CheckConstraint("authority IN ('server', 'client')",
+                           name="ck_product_analytics_outbox_authority"),
+        db.Index("ix_product_analytics_outbox_due", "next_attempt_at", "id"),
+        db.Index("ix_product_analytics_outbox_user", "user_id"),
+    )
+
+
+class ProductAnalyticsErasure(db.Model):
+    """Durable vendor-erasure job and receipt for one retired analytics pseudonym.
+
+    No user FK on purpose (like ``HealthErasure``): it is created in the same
+    transaction that withdraws consent or purges the account and must outlive
+    the account-to-subject mapping it replaces.
+
+    Lifecycle (``status``): ``pending`` -> ``materialized`` (the documented
+    PostHog workaround: personless events have no person to delete, so a
+    profile is created for the pseudonym first) -> ``requested`` (bulk delete
+    accepted, events queued) -> ``verified`` (the vendor reports the deletion
+    verified). ``not_required``: the pseudonym was never sent to the vendor.
+    Only ``verified`` and ``not_required`` are terminal; receipts are purged
+    after the configured receipt retention.
+    """
+    __tablename__ = "product_analytics_erasure"
+
+    id = db.Column(db.Integer, primary_key=True)
+    subject = db.Column(db.String(36), nullable=False)
+    reason = db.Column(db.String(16), nullable=False)
+    status = db.Column(db.String(16), nullable=False, default="pending")
+    attempts = db.Column(db.Integer, nullable=False, default=0)
+    requested_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    next_attempt_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    vendor_person_ref = db.Column(db.String(64))
+    vendor_requested_at = db.Column(db.DateTime)
+    last_outcome = db.Column(db.String(24))
+    completed_at = db.Column(db.DateTime)
+
+    __table_args__ = (
+        db.UniqueConstraint("subject", name="uq_product_analytics_erasure_subject"),
+        db.CheckConstraint("reason IN ('withdrawn', 'account_deleted', 'rotated')",
+                           name="ck_product_analytics_erasure_reason"),
+        db.CheckConstraint("status IN ('pending', 'materialized', 'requested', 'verified', "
+                           "'not_required')",
+                           name="ck_product_analytics_erasure_status"),
+        db.Index("ix_product_analytics_erasure_due", "status", "next_attempt_at"),
+    )
+
+
+class ProductAnalyticsEvent(db.Model):
+    """AxisAI-owned first-party analytics event store (#547 c7284587020 F1/F2).
+
+    Written ONLY by ``app.services.product_analytics.store`` inside the fenced
+    dispatch transaction (atomically with the outbox delete) and deleted by
+    subject on retirement (objection, withdrawal, rotation, account deletion),
+    by the event-age backstop and by the restore quarantine. INACTIVE while
+    capture is OFF (``FITX_PRODUCT_ANALYTICS_ENABLED`` default 0).
+
+    No user FK, account id or other direct identifier on purpose: ``subject``
+    is the random analytics pseudonym; the account-to-subject mapping lives only
+    in ``product_analytics_consent`` / ``product_analytics_preference`` and goes
+    with the account. ``variant`` is the canonical ``k=v;k=v`` of the closed
+    catalog enum properties (``''`` when none); no JSON, no free text.
+    ``(subject, event_id)`` is the event identity (never replaced).
+    """
+    __tablename__ = "product_analytics_event"
+
+    id = db.Column(db.BigInteger().with_variant(db.Integer(), "sqlite"), primary_key=True)
+    subject = db.Column(db.String(36), nullable=False)
+    event_id = db.Column(db.String(36), nullable=False)
+    model = db.Column(db.String(1), nullable=False)
+    generation = db.Column(db.Integer, nullable=False)
+    name = db.Column(db.String(64), nullable=False)
+    variant = db.Column(db.String(96), nullable=False)
+    source = db.Column(db.String(8), nullable=False)
+    occurred_at = db.Column(db.DateTime, nullable=False)
+    persisted_at = db.Column(db.DateTime, nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint("subject", "event_id", name="uq_product_analytics_event_identity"),
+        db.CheckConstraint("model IN ('c', 'l')", name="ck_product_analytics_event_model"),
+        db.CheckConstraint("source IN ('server', 'client')",
+                           name="ck_product_analytics_event_source"),
+        db.CheckConstraint("model <> 'l' OR source = 'server'",
+                           name="ck_product_analytics_event_l_server"),
+        db.CheckConstraint("generation >= 0", name="ck_product_analytics_event_generation"),
+        db.Index("ix_product_analytics_event_time", "occurred_at"),
+        db.Index("ix_product_analytics_event_name_time", "name", "occurred_at"),
+    )
+
+
+class ProductAnalyticsFence(db.Model):
+    """The database half of the durable analytics restore fence (Phase 2, #547
+    c7351386168 F4). ONE row (``id = 1``) or none; owned ONLY by
+    ``app.services.product_analytics.fence``.
+
+    Analytics capture and reporting are open only while this row AND the
+    external authority record (outside the database's rollback domain) agree on
+    the target, epoch, state ``open`` and approved notice digest. A restored,
+    cloned or PITR copy carries an older epoch (or another target), so it can
+    never satisfy that identity. A missing row is closed. ``mac`` is keyed over
+    every other column, so a hand-edited row is closed too. No account id, no
+    subject, no free text."""
+    __tablename__ = "product_analytics_fence"
+
+    id = db.Column(db.SmallInteger, primary_key=True, autoincrement=False)
+    target_ref = db.Column(db.String(64), nullable=False)
+    epoch = db.Column(db.BigInteger, nullable=False)
+    state = db.Column(db.String(10), nullable=False)
+    notice_digest = db.Column(db.String(64))
+    watermark = db.Column(db.BigInteger, nullable=False)
+    reason = db.Column(db.String(32), nullable=False)
+    updated_at = db.Column(db.DateTime, nullable=False)
+    mac = db.Column(db.String(64), nullable=False)
+
+    __table_args__ = (
+        db.CheckConstraint("id = 1", name="ck_product_analytics_fence_singleton"),
+        db.CheckConstraint("state IN ('closed', 'reconciled', 'open')",
+                           name="ck_product_analytics_fence_state"),
+        db.CheckConstraint("epoch >= 0 AND watermark >= 0",
+                           name="ck_product_analytics_fence_counters"),
+        db.CheckConstraint("state <> 'open' OR notice_digest IS NOT NULL",
+                           name="ck_product_analytics_fence_open_notice"),
+    )
+
+
+class ProductAnalyticsAdminAccess(db.Model):
+    """Durable internal analytics access audit (#547 c7284587020 F5). INERT in
+    Phase 1: the contract and writer (``store.record_admin_access``) exist, but
+    no reporting surface reads the event store yet.
+
+    One row per audited internal read, written BEFORE the read is served (a
+    failed write refuses the read). No account id, e-mail, IP or free text:
+    ``admin_label`` is a fixed operator label, ``session_ref`` a truncated
+    hash of the session token, ``subject_ref`` a keyed truncated hash of the
+    analytics pseudonym (only for a single-journey view).
+    """
+    __tablename__ = "product_analytics_admin_access"
+
+    id = db.Column(db.BigInteger().with_variant(db.Integer(), "sqlite"), primary_key=True)
+    at = db.Column(db.DateTime, nullable=False)
+    admin_label = db.Column(db.String(40), nullable=False)
+    session_ref = db.Column(db.String(16), nullable=False)
+    action = db.Column(db.String(24), nullable=False)
+    subject_ref = db.Column(db.String(16))
+    range_days = db.Column(db.SmallInteger)
+
+    __table_args__ = (
+        db.CheckConstraint(
+            "action IN ('overview', 'journeys_list', 'journey_view', 'funnels', 'retention', "
+            "'adoption', 'session_start', 'session_end')",
+            name="ck_product_analytics_admin_access_action"),
+        db.CheckConstraint("(action = 'journey_view') = (subject_ref IS NOT NULL)",
+                           name="ck_product_analytics_admin_access_subject"),
+        db.CheckConstraint("range_days IS NULL OR (range_days >= 1 AND range_days <= 400)",
+                           name="ck_product_analytics_admin_access_range"),
+        db.Index("ix_product_analytics_admin_access_at", "at"),
+    )
 
 
 class CompletionCapabilityFloor(db.Model):
@@ -2176,4 +2638,105 @@ class AIConsentEvent(db.Model):
         db.UniqueConstraint("owner_id", "generation", name="uq_ai_consent_event_generation"),
         db.CheckConstraint("generation > 0", name="ck_ai_consent_event_generation"),
         db.CheckConstraint("action IN ('affirmative_grant', 'revoke')", name="ck_ai_consent_action"),
+    )
+
+
+class SupportMessage(db.Model):
+    """One in-app Help & feedback submission (Support MVP, #547 FD-S2).
+
+    Owned by ``app.services.support_inbox`` (the ONE writer/reader). The free
+    text is treated as potentially sensitive: it is never logged, never sent to
+    a provider, never linked to analytics and only shown to the founder through
+    the private ``flask support-inbox`` CLI on the existing host session.
+    ``key_digest`` is SHA-256 of the client's Idempotency-Key, unique per owner,
+    and ``payload_digest`` tells an honest replay (same body) from a conflict.
+
+    Retention (Support founder receipt 10, 4 Dec 2026): ``retain_until`` is 12
+    calendar months after ``last_substantive_at`` (receipt, or the last
+    substantive communication the founder records). Administrative close,
+    holds and automated work never move it. Erased earlier on request or with
+    the account (``_purge_user``; owner FK CASCADE as the backstop).
+    """
+    __tablename__ = "support_message"
+
+    id = db.Column(db.BigInteger().with_variant(db.Integer(), "sqlite"), primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"),
+                        nullable=False)
+    reference = db.Column(db.String(10), nullable=False)
+    key_digest = db.Column(db.String(64), nullable=False)
+    payload_digest = db.Column(db.String(64), nullable=False)
+    category = db.Column(db.String(16), nullable=False)
+    locale = db.Column(db.String(2), nullable=False)
+    message = db.Column(db.Text, nullable=False)
+    diagnostics = db.Column(db.JSON)
+    status = db.Column(db.String(8), nullable=False, default="new")
+    created_at = db.Column(db.DateTime, nullable=False)
+    last_substantive_at = db.Column(db.DateTime, nullable=False)
+    retain_until = db.Column(db.DateTime, nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint("reference", name="uq_support_message_reference"),
+        db.UniqueConstraint("user_id", "key_digest", name="uq_support_message_owner_key"),
+        db.CheckConstraint("category IN ('suggestion', 'issue', 'complaint', 'help')",
+                           name="ck_support_message_category"),
+        db.CheckConstraint("locale IN ('tr', 'en')", name="ck_support_message_locale"),
+        db.CheckConstraint("status IN ('new', 'read', 'closed')", name="ck_support_message_status"),
+        db.CheckConstraint("length(message) BETWEEN 1 AND 2000", name="ck_support_message_length"),
+        db.CheckConstraint("retain_until > last_substantive_at",
+                           name="ck_support_message_deadline"),
+        db.Index("ix_support_message_owner", "user_id"),
+        db.Index("ix_support_message_deadline", "retain_until"),
+    )
+
+
+class SupportLegalHold(db.Model):
+    """Restricted evidence for ONE documented claim or obligation (receipt 10,
+    "Proportionate hold").
+
+    A copy of only the scoped fields of one support message, with its legal
+    basis, scope, reviewer and release trigger. No owner foreign key: it
+    survives normal account erasure and the message's own retention, and it
+    never blocks either. Read only through ``flask support-inbox hold-show``;
+    deleted at release. ``source_retain_until`` keeps the message's original
+    deadline as evidence that the hold never moved it.
+    """
+    __tablename__ = "support_legal_hold"
+
+    id = db.Column(db.Integer, primary_key=True)
+    reference = db.Column(db.String(10), nullable=False)
+    matter_ref = db.Column(db.String(120), nullable=False)
+    legal_basis = db.Column(db.String(200), nullable=False)
+    reviewer = db.Column(db.String(120), nullable=False)
+    release_trigger = db.Column(db.String(200), nullable=False)
+    scope = db.Column(db.JSON, nullable=False)
+    evidence = db.Column(db.JSON, nullable=False)
+    placed_at = db.Column(db.DateTime, nullable=False)
+    source_retain_until = db.Column(db.DateTime, nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint("reference", "matter_ref", name="uq_support_legal_hold_matter"),
+    )
+
+
+class SupportErasureLocator(db.Model):
+    """Minimal mailbox locator for an earlier erasure (receipt 10, "Earlier
+    erasure"): the erased Support references and a purpose-keyed digest of the
+    account email, never the address or any content. It outlives the removed
+    Support rows so the founder can find mailbox copies (incoming, outgoing,
+    Trash, and fallback emails with no Support row) and is deleted when the
+    founder records completion. No owner foreign key.
+    """
+    __tablename__ = "support_erasure_locator"
+
+    id = db.Column(db.Integer, primary_key=True)
+    operation_ref = db.Column(db.String(32), nullable=False)
+    reason = db.Column(db.String(8), nullable=False)
+    email_digest = db.Column(db.String(64))
+    reference_list = db.Column(db.JSON, nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint("operation_ref", name="uq_support_locator_operation"),
+        db.CheckConstraint("reason IN ('request', 'account')", name="ck_support_locator_reason"),
+        db.Index("ix_support_locator_digest", "email_digest"),
     )

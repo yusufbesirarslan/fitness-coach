@@ -18,6 +18,28 @@ SAFE_ENDPOINTS = frozenset({
     "mobile_api.subscription_entitlement", "mobile_api.subscription_apple_notifications",
     "mobile_api.ai_allowances_read", "mobile_api.ai_action_receipt",
     "ai_consent.web_consent", "health", "pages.referral_data",
+    # Product analytics v2: an independent purpose; withdrawal must never be
+    # blocked by another consent. Event ingress stays health-gated (below).
+    "mobile_api.analytics_consent_read", "mobile_api.analytics_consent_write",
+    # Model L owner Settings (closed; 404 before auth): an objection must
+    # never be blocked by another consent.
+    "mobile_api.analytics_preference_read", "mobile_api.analytics_preference_objection",
+    "mobile_api.analytics_preference_notice",
+    # Support MVP: asking for help is never blocked by a missing health or
+    # analytics consent (flag OFF answers 404 before auth).
+    "mobile_api.support_message_create",
+})
+
+_TRAINING_START_ENDPOINTS = frozenset({
+    "mobile_api.training_start_state", "mobile_api.record_training_start",
+    "mobile_api.accept_training_plan_preview", "mobile_api.discard_training_plan_preview",
+    "mobile_api.preview_general_training_plan",
+})
+
+
+_COACH_CONVERSATION_ENDPOINTS = frozenset({
+    "mobile_api.list_coach_conversations", "mobile_api.create_coach_conversation",
+    "mobile_api.open_coach_conversation", "mobile_api.delete_coach_conversation",
 })
 
 
@@ -26,6 +48,22 @@ def needs_health():
     if endpoint == "mobile_api.today_guidance":
         from app.blueprints.mobile_today_guidance import _guidance_enabled
         if not _guidance_enabled():
+            return False
+    if endpoint in _TRAINING_START_ENDPOINTS:
+        # PD2: flag OFF answers 404 before auth (the routes are absent).
+        if not current_app.config.get("FITX_TRAINING_START_PREVIEW_ENABLED", False):
+            return False
+    if endpoint in _COACH_CONVERSATION_ENDPOINTS:
+        # Coach conversations Phase 1: flag OFF answers 404 before auth.
+        if not current_app.config.get("FITX_COACH_CONVERSATIONS_ENABLED", False):
+            return False
+        if endpoint == "mobile_api.delete_coach_conversation":
+            # Deleting one's own data is never blocked by a missing consent
+            # (the route authenticates itself).
+            return False
+    if endpoint == "mobile_api.analytics_events":
+        # Flag OFF answers 404 before auth (the route is absent).
+        if not current_app.config.get("FITX_PRODUCT_ANALYTICS_ENABLED", False):
             return False
     if endpoint in {"mobile_api.exercise_history_capabilities", "mobile_api.read_exercise_history"}:
         from app.blueprints.mobile_exercise_history import _ready

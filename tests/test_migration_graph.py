@@ -21,6 +21,7 @@ def _literal_assignment(tree, name):
 def test_alembic_migrations_have_single_head():
     revisions = {}
     down_revisions = set()
+    parents = {}
     versions_dir = Path(__file__).resolve().parents[1] / "migrations" / "versions"
 
     for path in versions_dir.glob("*.py"):
@@ -29,6 +30,7 @@ def test_alembic_migrations_have_single_head():
         down_revision = _literal_assignment(tree, "down_revision")
         assert revision, f"{path.name} is missing revision"
         revisions[revision] = path.name
+        parents[revision] = down_revision
         if isinstance(down_revision, (tuple, list)):
             down_revisions.update(item for item in down_revision if item)
         elif down_revision:
@@ -46,7 +48,27 @@ def test_alembic_migrations_have_single_head():
     # MON-02-BE-02's empty Apple notification/reconciliation tables follow the fence.
     # LAUNCH-FREE-BE-01 widens the bucket scope CHECK on the physical budget.
     # FATSECRET-RETENTION-PHASE1 adds provider provenance on top of F01.
-    assert heads == ["ad17de1e0001"]
+    # G4 (#530) records independent cardio-session outcomes after C1.
+    # Product analytics v2 consent/outbox/erasure tables follow PD6; retention + PD6 allowance follow analytics.
+    assert heads == ["61e59cfd56b0"]
+    # Support MVP in-app message store (#547 FD-S2) follows the analytics
+    # restore fence.
+    assert parents[heads[0]] == "7c22e53a6fbc"
+    # Analytics restore fence control record (#547 c7351386168) follows the
+    # first-party analytics event store + access audit (#547 c7284587020),
+    # which follows the Model L subject lifecycle.
+    assert parents["7c22e53a6fbc"] == "d879a3276c53"
+    assert parents["d879a3276c53"] == "c4f8a2d61e93"
+    # Model L subject lifecycle (final authority binding S2) follows the Model L
+    # owner objection/notice state, which follows retention (inactive, founder-approved).
+    assert parents["c4f8a2d61e93"] == "47742cf2ff11"
+    assert parents["47742cf2ff11"] == "f14209ba73c6"
+    assert parents["f14209ba73c6"] == "6e25ecb68c09"
+    assert parents["6e25ecb68c09"] == "e6a4b91d702c"
+    assert parents["e6a4b91d702c"] == "c8e1f3a5b702"
+    assert parents["c8e1f3a5b702"] == "b7d2e9f4a1c3"
+    assert parents["b7d2e9f4a1c3"] == "a7d3c9e1f2b4"
+    assert parents["a7d3c9e1f2b4"] == "5cc5aa7e47ba"
 
 
 def test_pr4_canonical_exercise_authority_adds_no_migration():
@@ -87,9 +109,21 @@ def test_pr4_canonical_exercise_authority_adds_no_migration():
     # FATSECRET-RETENTION-PHASE1 adds nullable meal_log/custom_meal_item
     # provenance columns and the retained-total table, no catalog schema.
     # The account-deletion destruction record adds one table, no catalog schema.
-    assert len(revision_files) == 66
+    # Private exercise registration adds its own owner-private table; C1 adds
+    # Nutrition lineage and a separate edit journal, no exercise schema.
+    # G4 adds the cardio-session outcome table, no exercise schema.
+    # PD1 adds the nullable user.goal_pace column, no exercise schema.
+    # PD2 adds the training-start decision table, no exercise schema.
+    # PD5 and PD6 expand weekly check-ins.
+    # Product analytics v2 adds consent/outbox/erasure tables, no exercise schema.
+    # Retention + PD6 allowance adds completion-day/schedule-coverage/admission tables, no exercise schema.
+    # Model L adds the owner-keyed analytics preference table, no exercise schema.
+    # The analytics restore fence adds one control table, no exercise schema.
+    assert len(revision_files) == 80
     assert [name for name in revision_files if "exercise" in name] == [
-        "e2f3a4b5c6d7_persistent_exercise_notes.py"]
+        "e2f3a4b5c6d7_persistent_exercise_notes.py",
+        "e5b27aa4101c_owner_private_exercises.py",
+    ]
 
     catalog_path = (
         Path(__file__).resolve().parents[1]

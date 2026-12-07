@@ -124,9 +124,10 @@ request_id}}` with `Cache-Control: no-store`. Auth failures come unchanged from
 | 402 | `COACH_QUOTA_EXCEEDED` | no | Non-premium owner has used `FREE_WEEKLY_AI_CHATS` (default 200) in the current Istanbul ISO week, shared with web; only when `AI_CHAT_QUOTA_ENABLED` (default on). Premium is never limited. Resets at the week boundary; no `Retry-After` (the existing product gives none) | no |
 | 413 | `REQUEST_TOO_LARGE` (blueprint) | no | Body over `MAX_CONTENT_LENGTH` | no |
 | 429 | `COACH_RATE_LIMITED` | yes, `Retry-After` from the limiter | `AI_RATELIMIT` (30/h) or `AI_BURST_RATELIMIT` (5/min) per owner | no |
+| 429 | `COACH_RATE_LIMITED` | yes, exact `Retry-After` (own-window rollover) | #547 F-RB-06: the account's OWN spend-guard window(s) refused the turn BEFORE any provider dispatch (typically the turn opener: minute 10 with the 3-attempt reserve, hour 20, day 200). No plan tool ran; quota refunded / D1 hold RELEASED with 0 attempts (receipt TERMINAL); failure streak NOT advanced; turn not recorded. Same envelope as the route limiter | no |
 | 429 | `COACH_COOLING_DOWN` | yes, `Retry-After` = remaining cooldown | Owner hit `AI_FAILURE_THRESHOLD` consecutive provider failures (needs Redis; otherwise never) — checked BEFORE the quota, so nothing is spent | no |
 | 503 | `COACH_BUSY` | yes, `Retry-After: 15` | AI concurrency gate full | no |
-| 503 | `COACH_UNAVAILABLE` | yes | Provider failure (the pipeline's error fallback) or any unexpected failure | yes |
+| 503 | `COACH_UNAVAILABLE` | yes | Provider failure (the pipeline's error fallback) or any unexpected failure; also a spend-guard refusal that is global/feature/backend/unknown-timing (no header) or comes AFTER a possible provider attempt (own window → exact `Retry-After`) | yes |
 | 503 | `COACH_REPLY_INCOMPLETE` | **no** | Provider failed AFTER a plan tool committed a change or staged a confirmation-required proposal in this turn. Retrying is a new turn with a new operation identity and could apply the edit twice — the reason the web fallback says "no need to ask again". The client should refresh the plan and history | yes |
 | 503 | `COACH_HISTORY_UNAVAILABLE` | yes | History read failed (GET only) | — |
 
@@ -190,6 +191,24 @@ pending proposal's opaque owner-scoped public id, present only while
 `pending_confirmation` is `true`. Never plan content, lineage or version.
 `contract_version` stays 1; v1 clients ignore the key. History is unchanged.
 
+### Capability request (#533 companion D-1, additive)
+
+`plan_effects.capability_request = {"capability": "training_plan_write", "purpose": "coach.training_plan_edit"}`
+or `{"capability": "nutrition_plan_access", "purpose": "coach.nutrition_plan_access"}`:
+exactly these two keys, one per turn, on `POST /api/v1/coach/messages` only
+(never on history or the B2 confirmation response). Present only when this
+turn called the closed `request_coach_capability` tool for a capability that
+the server re-verified at response time, inside the same Coach operation, as
+open (approved + launched + published contract), not in effect for this owner
+(its own grant, plus `nutrition.plan` for Nutrition), grantable for the account
+(same screened-cohort gate as the grant) and applicable (the plan-tool flag;
+for Nutrition an approved saved-plan READ pair or the open C1 edit boundary).
+It offers a permission review and nothing else: no grant, proposal, write,
+replay handle or allowance change. Absent with the flag OFF and in this source
+(no capability is approved), so today's wire is byte-identical. Mobile #235
+`CoachApiDto.capabilityRequest` accepts only these exact pairs. See
+docs/COACH_CAPABILITY_AUTHORITY.md §Capability request.
+
 ### Direct Confirm/Cancel (B2)
 
 `POST /api/v1/coach/plan-confirmation`, body exactly
@@ -207,3 +226,130 @@ replays (`applied`), never applies twice. 409
 `COACH_INVALID_REQUEST`, 503 `COACH_PLAN_CONFIRMATION_FAILED` (retryable).
 Typed answers in chat keep working unchanged. See
 docs/ADAPTIVE_COACH_FOUNDATION_V1.md.
+
+**Terminal history row (#547 F-FQA-10).** The request that actually resolves
+the proposal (tool status `applied`/`no_op`/`cancelled`, not a replay) also
+persists that same server `message` as ONE assistant row in the owner's
+existing active conversation (`memory_manager.record_resolution_note`), so
+`GET /coach/history` (and every reload/session restore) ends on the terminal
+answer instead of the proposal's question. Deterministic server copy only: no
+model call, no user row, no provenance (not memory-eligible), no analytics
+event, no conversation is ever created for it. A replayed confirm (`replayed`)
+or a replayed named cancel (`replayed: True`, including the closed-gate stranded Nutrition release) writes nothing; refusals
+(404/409/400/503 and D1 envelopes) write nothing. The write is best-effort
+after the committed resolution: a failure is logged
+(`event=resolution_note_failed`) and the 200 answer stands. Response body is
+unchanged; a client renders `message` as the terminal bubble and treats
+history as authoritative on reload.
+
+### Nutrition plan effects and Confirm/Cancel (Adaptive Coach C2, additive)
+
+Present ONLY while the C2 Nutrition boundary is available (C1 source gate +
+approved Coach editing disclosure + flag; closed in this source, so today's
+wire is byte-identical): `plan_effects.nutrition_plan = {changed: bool,
+pending_confirmation: bool|null, proposal_id: str|null, proposal: object|null}`.
+`proposal` is the persisted C1 quote, never model text: `{proposal_id,
+change: {kind: replace|add|remove, meal: kahvalti|ogle|aksam|ara_ogun, item,
+replacement|null}, before, after` (each the native meal shape `{slot, items,
+nutrition: {energy_kcal, protein_g, carbohydrate_g, fat_g}, estimated}`, unknown
+= null, never 0), `totals: {before, after}` (native totals shape), `estimate:
+{source: "independent_whole_meal_estimate", whole_meal_reestimated: true,
+unchanged_foods_may_change: true, notice}}` (`notice` in the account
+language). `training_plan.changed` never reports a Nutrition change.
+
+The same `POST /api/v1/coach/plan-confirmation` body resolves a Nutrition
+`proposal_id`: dispatched by an owner-scoped lookup to C1 `resolve_edit`
+(both stored original authorities re-fenced, exact lineage/version/bytes,
+proposal-row lock). Same outcomes and errors as B2: a repeated confirm replays
+`applied`; Cancel after an applied change is 409 (never "cancelled"); a stale,
+foreign or tampered id is 409; a withdrawn permission is the D1 envelope and
+retires the quote (a regrant never revives it). No model, turn or allowance.
+See docs/ADAPTIVE_COACH_NUTRITION_C2.md.
+
+
+## Spend refusal under ledger + premium enforcement (#547 F-TCQA-01)
+
+With `AI_ALLOWANCE_LEDGER_ENABLED` and `AI_PREMIUM_ALLOWANCE_ENFORCEMENT_ENABLED` both ON, a spend-guard refusal of a Coach turn is still answered with the F-CQA-05 contract: 503 `COACH_UNAVAILABLE`, `retryable: true`, and `Retry-After` only for the account's own windows (exact seconds to the bucket rollover). Global, feature, backend and unknown-timing refusals send no header.
+
+- `ai_provider_call.admit` still hands the swallowed refusal to `execution.provider_refused`, which records `AI_ALLOWANCE_TEMPORARILY_UNAVAILABLE` on the logical action with `spend_scope` set (only for the exact `AISpendLimitExceeded` from `charge()`).
+- `_coach_unavailable` marks its answer with `execution.answer_spend_refusal`, unless a plan tool committed or staged a proposal this turn.
+- `typed_refusal` keeps a marked, non-streamed 503 only when every refusal in the request is a spend-window refusal, no allowance refusal exists, and no action succeeded or marked a canonical write. Everything else (allowance exhaustion 402, consent, physical/input budget, model policy, a committed plan tool) is replaced exactly as before.
+- The refusal is never cleared. The reservation is released with zero attempts, the key's receipt is `TERMINAL`, a same-key replay is a 409 with no dispatch, and a new explicit key is one new unit.
+
+Tests: `tests/test_final_delta_f_tcqa_01_spend_refusal.py`.
+
+### Pre-dispatch own-window refusal → 429 (#547 F-RB-06 / O-RBF-01)
+
+Founder source GO 2026-12-02. `mobile_coach._pre_dispatch_rate_limit` answers 429 `COACH_RATE_LIMITED` (body = the route limiter's envelope, `Retry-After` = `ai_spend_guard.user_retry_after()`) instead of 503 `COACH_UNAVAILABLE` ONLY when the turn ended in the error fallback AND the provider door's attempt observer never fired (no physical attempt possible) AND no plan tool committed or staged a proposal AND every spend refusal in the request was one of the account's own windows. Such a refusal does not advance the failure streak (`record_ai_failure` is skipped), so it can never lead to `COACH_COOLING_DOWN`. `typed_refusal` keeps a marked 429 only when every refusal is `spend_scope == "user"` (a 503 keeps any spend window, as before). Settlement, receipt and replay are unchanged: hold RELEASED with 0 attempts, receipt TERMINAL, same-key replay 409, a new explicit key is one new unit — so a client that releases a fresh key on 429 + TERMINAL (#547 F-FSRQ-01) sends the explicit retry as a new turn. Legacy clients already map 429 `COACH_RATE_LIMITED` + `Retry-After`. The exception path and every post-dispatch refusal stay 503. Tests: `tests/test_f_rb_06_coach_rate_limit.py`.
+
+## Pre-reservation terminal receipt (#547 F-FSRQ-01, founder Option B)
+
+**Problem.** A send refused by the route limiter (429 `COACH_RATE_LIMITED`) or the failure cooldown (429 `COACH_COOLING_DOWN`) is refused before its logical action, so no allowance row existed for its `Idempotency-Key`. `GET /api/v1/ai/actions/coach` answered UNKNOWN forever, and the client kept the key, which locked the composer to that exact text, also across relaunch.
+
+**The receipt.** With ledger + premium enforcement ON and ready, the route records a server-authoritative TERMINAL receipt for THAT request (`_record_pre_reservation_refusal` → `execution.record_refused_before_reservation` → `service.record_refused_before_reservation`). It is written only when all of these hold:
+- the body is valid and canonical: the same `ai_pipeline.coach_command` the admission fingerprints;
+- the key is well formed;
+- the authenticated owner has **no** row for that key.
+
+The write runs under the same owner lock (taken `NOWAIT`, plus a 200 ms `lock_timeout` on PostgreSQL) and per-owner key uniqueness as admission. The row is `RELEASED` / `refused_before_provider` / `CONFIRMED_NOT_BILLED`, with zero attempts, no physical budget and no bucket movement (nothing held, used or released). It can never fund a provider entry.
+
+**When nothing is recorded:**
+- The owner row is busy. D1 holds it through each provider call, so a refusal never waits behind work.
+- The owner already has `service.PRE_RESERVATION_RECEIPTS_PER_HOUR` (120) receipts in the last hour. This is an abuse bound, since each row is kept 90 days.
+- `_authorize` refuses: cohort, not in plan, or verification pending.
+
+In all of these the client keeps its key, as before. Like an admission at that instant, `_authorize` may lazily create the current period bucket or the once-per-account Starter grant. No unit is held, used or released.
+
+**What it never does:**
+- Rewrite an existing PENDING, SUCCEEDED or TERMINAL row, the same or another feature or fingerprint, or a lost race. The existing receipt answers instead.
+- Change the answer. The code, status and body are unchanged, no refusal is put on `g`, and a failure, a missing or invalid key, or enforcement OFF simply records nothing.
+- Infer safety from HTTP 429 or an absent receipt. The route itself refused this request before `_send_authorized_turn`, so no D1 operation, quota, reservation, provider attempt, tool, proposal or plan write ran.
+
+**Consequences:**
+- A replay of the key is refused like any retained terminal key: same text → 409 `AI_ALLOWANCE_RESERVATION_CONFLICT`, other text → 409 `AI_ALLOWANCE_IDEMPOTENCY_CONFLICT`. It is never dispatched.
+- An admission of the same key that is still racing towards its reservation is fenced the same way.
+- The client releases the key on this TERMINAL evidence only for a key it minted fresh for this exact send (mobile `AiActionIdentity.refused`). Only then is TERMINAL necessarily this request's own receipt. A reused or restored key is reconciled by the next `prepare()` as before (`AiActionRecorded`), so an earlier admitted attempt is never presented as a refusal. The user then edits and explicitly sends a new request; nothing is resent automatically.
+
+**Residuals:**
+- **Legacy keys:** a key locked by an older server stays UNKNOWN until its text is resent once. That resend gets either a new 429, which records the receipt, or an admission.
+- **`COACH_BUSY`:** 503 `COACH_BUSY` from the concurrency gate is answered before the view and records nothing. Its key stays retained, as before.
+
+## Route limiter wait and refused retries (#547 O-FSRQ-02)
+
+**Counting.** `_route_limit_refusal` first reads both route windows (`AI_RATELIMIT`, `AI_BURST_RATELIMIT`) without counting. A request either window would refuse is answered 429 with **no hit**, so a burst-refused retry no longer consumes the hourly admission budget. Otherwise the unchanged `_check_rate_limits` hits both windows atomically and decides, so the admitted caps, abuse protection and the concurrency guarantee are unchanged.
+
+**`Retry-After`.** It is the limiter's own remaining time for the latest exceeded window (`get_window_stats`). If that cannot be read, no header is sent, never the window length.
+
+**Fallback and limits of the change.** The read-only check is advisory: if it cannot run (storage error, limiter disabled), the old counting path answers exactly as before. Under a race, the atomic hit can still refuse after the check passed, and such an attempt is counted. No limit value, key, scope or the global limiter policy changed.
+
+## Coach conversations Phase 1 (#547 c7303802308)
+
+Authoritative contract: [COACH_CONVERSATIONS_PHASE1_CONTRACT.md](COACH_CONVERSATIONS_PHASE1_CONTRACT.md)
+(fixture `tests/fixtures/coach_conversations_phase1_contract.json`). No
+migration: `CoachConversation`/`CoachMessage` reused, one open conversation per
+owner under the owner-row lock.
+
+* **Routes** (`FITX_COACH_CONVERSATIONS_ENABLED`, default OFF → 404
+  `COACH_CONVERSATIONS_UNAVAILABLE` before auth): list / new / open / delete
+  (`app/services/coach_conversations.py`), plus optional `conversation_id` on
+  send, history and plan-confirmation. OFF keeps every legacy answer
+  byte-identical.
+* **Identity**: `conversation_token` = owner-bound keyed digest of the row id
+  (`axisai/mobile-coach/conversation-id/v1`), resolved by owner-scoped lookup;
+  unknown/foreign/deleted = one 404.
+* **Selection**: a named send, and `POST …/<id>/open`, make that conversation
+  the open one before any D1 operation, allowance or model call. The turn's
+  conversation is held in `coach_conversation_scope` for every writer; the
+  reply is written only there (a delete in flight leaves it unsaved, `id: null`).
+* **Pending binding**: proposals (Training + Nutrition), the Nutrition edit
+  operation, `PendingAction` and the clarification record store
+  `_coach_conversation` (`stamp()`); readers apply `verdict()` (generation
+  fence always = N-FTPC-02; conversation check while enforced; legacy unbound
+  → stale). Delete cancels bound durable pending in the same transaction.
+* **Context** (`AI_COACH_CONVERSATION_CONTEXT`, default OFF,
+  `app/services/coach_conversation_context.py`): signed (separate provenance
+  index `_coach_conversation_context_v1`), epoch-checked
+  (`ai_consent.conversation_replay_authority`), capability-checked window of
+  the turn's own conversation; display-only copy replaced by markers.
+* **Fingerprint**: `coach_command(..., conversation)` adds the key only when
+  the request named a conversation.

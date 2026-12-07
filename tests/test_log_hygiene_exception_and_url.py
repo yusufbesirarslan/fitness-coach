@@ -133,7 +133,10 @@ def test_servings_by_name_failure_logs_the_type_only(client, auth_user, monkeypa
 
     assert response.status_code == 200
     assert response.get_json() == {"servings": [], "food_id": ""}
-    assert "servings-by-name failed for 'mercimek': RuntimeError" in caplog.text
+    # #575 residual (final legal delta): the closed legacy route no longer
+    # logs the caller's food name; the exception type only, as before.
+    assert "servings_by_name event=failed error_type=RuntimeError" in caplog.text
+    assert "mercimek" not in caplog.text
     _assert_clean(caplog)
 
 

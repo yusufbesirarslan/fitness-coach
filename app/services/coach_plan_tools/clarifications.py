@@ -20,6 +20,7 @@ import json
 import math
 import re
 import time
+from threading import Lock
 
 from flask import current_app
 
@@ -30,6 +31,7 @@ _TTL_SECONDS = 30 * 60
 _REDIS_PREFIX = "fitx:coach:plan_clarification:"
 _TAKEN_ATTR = "_coach_plan_clarification_taken"
 _MEMORY = {}
+_MEMORY_LOCK = Lock()
 
 _OPERATION_LABELS = {
     "add_exercise": "add",
@@ -72,6 +74,10 @@ _LIFECYCLE_REASONS = frozenset({
     "record_missing",
     "ttl_expired",
     "invalid_lifecycle_reason",
+    # Coach conversations Phase 1: bound to a deleted / other-generation /
+    # unbound conversation (never actionable, contract §7).
+    "conversation_binding_stale",
+    "conversation_deleted",
 })
 
 
@@ -135,8 +141,18 @@ def remember(user_id, payload):
         "reason": reason,
         "created_at": time.time(),
     }
-    _write(int(user_id), record)
-    return record
+    from app.services import coach_conversation_scope
+    binding = coach_conversation_scope.stamp()
+    if binding is not None:
+        # The conversation (and D1 generation) this question was asked in.
+        record[coach_conversation_scope.PAYLOAD_KEY] = binding
+    return record if _write(int(user_id), record) else None
+
+
+def _binding_verdict(user_id, record):
+    from app.services import coach_conversation_scope
+    return coach_conversation_scope.verdict(
+        int(user_id), record.get(coach_conversation_scope.PAYLOAD_KEY))
 
 
 def load(user_id):
@@ -152,7 +168,43 @@ def load(user_id):
             record=record, backend=_backend_name(),
             record_present_before=True, record_present_after=True)
         return None
+    verdict = _binding_verdict(user_id, record)
+    if verdict == "stale":
+        # Deleted conversation, older D1 generation or (while enforced) an
+        # unbound legacy record: never actionable, retired now.
+        _drop(int(user_id), reason="conversation_binding_stale", event="rejected", expected=record)
+        return None
+    if verdict != "current":
+        return None  # waits in another conversation; untouched
     return record
+
+
+def structured_marker(user_id):
+    """Minimum structured continuation of the LIVE clarification bound to this
+    turn's conversation: domain, operation and missing field names only."""
+    record = load(user_id)
+    if record is None:
+        return None
+    operation = _OPERATION_LABELS.get(record.get("operation"), "change")
+    missing = _MISSING_FIELDS.get(record.get("reason"))
+    if not missing:
+        return None
+    return f"(domain=training_plan; operation={operation}; missing={missing})"
+
+
+def drop_if_bound(user_id, conversation_id):
+    """Conversation delete: drop the record only if it belongs to that chat."""
+    if not _valid_user(user_id):
+        return False
+    from app.services import coach_conversation_scope
+    record = _read(int(user_id))
+    stamped = coach_conversation_scope.parse(
+        (record or {}).get(coach_conversation_scope.PAYLOAD_KEY))
+    if stamped is None or stamped["conversation"] != conversation_id:
+        return False
+    _drop_session(int(user_id))
+    _drop(int(user_id), reason="conversation_deleted", event="deleted", expected=record)
+    return True
 
 
 def load_current():
@@ -168,10 +220,21 @@ def load_current():
 
 
 def consume(user_id):
-    """Atomically take the record so a second continuation cannot execute it."""
+    """Atomically take the record so a second continuation cannot execute it.
+
+    Coach conversations Phase 1: only a record bound to THIS turn's
+    conversation (and D1 generation) is taken; one waiting in another
+    conversation is left untouched, a stale one is retired.
+    """
     if not _valid_user(user_id):
         return None
-    return _take(int(user_id))
+    expected = load(int(user_id))
+    if expected is None:
+        return None
+    taken = _take(int(user_id), expected)
+    if taken is not None and _binding_verdict(user_id, taken) != "current":
+        return None
+    return taken
 
 
 def reject(record, reason):
@@ -190,9 +253,12 @@ def clear(user_id=None, *, reason="explicit_retirement", event="deleted"):
             user_id = getattr(g, "_coach_plan_user_id", None)
         except RuntimeError:
             user_id = None
-    _drop_session(user_id)
     if _valid_user(user_id):
-        _drop(int(user_id), reason=reason, event=event)
+        record = _read(int(user_id))
+        if record is not None and _binding_verdict(user_id, record) == "other":
+            return
+        _drop(int(user_id), reason=reason, event=event, expected=record)
+    _drop_session(user_id)
 
 
 def _write(user_id, record):
@@ -208,24 +274,27 @@ def _write(user_id, record):
         previous = None
         ttl_before = None
         try:
-            previous = _decode(redis_client.get(_redis_key(user_id)))
+            key = _redis_key(user_id)
+            raw = redis_client.get(key)
+            previous = _decode(raw)
             ttl_before = _redis_ttl(redis_client, user_id)
         except Exception:
-            # Observability must not become another availability dependency.
-            pass
+            # A failed read cannot establish that this slot is available.
+            return False
+        if previous is not None and _binding_verdict(user_id, previous) == "other":
+            return False
         try:
-            redis_client.setex(
-                _redis_key(user_id),
-                _TTL_SECONDS,
-                json.dumps(record, ensure_ascii=False),
-            )
+            if not redis_client.eval(
+                    _COMPARE_AND_WRITE, 1, key, raw or "", _TTL_SECONDS,
+                    json.dumps(record, ensure_ascii=False)):
+                return False
         except Exception:
             _emit_lifecycle(
                 event="rejected", reason="redis_unavailable", record=record,
                 backend="redis", record_present_before=None,
                 record_present_after=None,
                 ttl_before=ttl_before, ttl_after=ttl_before)
-            return
+            return False
         _drop_memory(user_id)
         _mirror_session(record)
         same_lineage = bool(
@@ -240,11 +309,14 @@ def _write(user_id, record):
             record_present_before=previous is not None,
             record_present_after=True, ttl_before=ttl_before,
             ttl_after=_redis_ttl(redis_client, user_id, default=_TTL_SECONDS))
-        return
+        return True
     memory = _memory()
-    previous = _fresh(memory.get(user_id)) if memory is not None else None
-    if memory is not None:
-        memory[user_id] = record
+    with _MEMORY_LOCK:
+        previous = _fresh(memory.get(user_id)) if memory is not None else None
+        if previous is not None and _binding_verdict(user_id, previous) == "other":
+            return False
+        if memory is not None:
+            memory[user_id] = record
     _mirror_session(record)
     _emit_lifecycle(
         event="updated" if previous is not None else "created",
@@ -260,6 +332,7 @@ def _write(user_id, record):
         ttl_after=_TTL_SECONDS,
     )
 
+    return True
 
 def _remaining_ttl(record):
     if not isinstance(record, dict):
@@ -405,12 +478,12 @@ def _read(user_id):
     return fresh
 
 
-def _take(user_id):
+def _take(user_id, expected):
     redis_client = _redis()
     if redis_client is not None:
         ttl_before = _redis_ttl(redis_client, user_id)
         try:
-            raw = _take_redis(redis_client, user_id)
+            raw = _take_redis(redis_client, user_id, expected)
         except Exception:
             _emit_lifecycle(
                 event="rejected", reason="redis_unavailable",
@@ -455,8 +528,9 @@ def _take(user_id):
         return fresh
     memory = _memory()
     raw = None
-    if memory is not None:
-        raw = memory.pop(user_id, None)
+    with _MEMORY_LOCK:
+        if memory is not None and memory.get(user_id) == expected:
+            raw = memory.pop(user_id)
     record = _fresh(raw)
     _drop_session(user_id)
     if raw is None:
@@ -517,18 +591,32 @@ def _request_taken(user_id):
     return fresh
 
 
-def _take_redis(redis_client, user_id):
+_COMPARE_AND_WRITE = """
+local current = redis.call('GET', KEYS[1])
+if (current or '') == ARGV[1] then
+    return redis.call('SETEX', KEYS[1], ARGV[2], ARGV[3])
+end
+return nil
+"""
+
+
+_COMPARE_AND_DELETE = """
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+    return redis.call('DEL', KEYS[1])
+end
+return 0
+"""
+
+
+def _take_redis(redis_client, user_id, expected):
     key = _redis_key(user_id)
-    getter = getattr(redis_client, "getdel", None)
-    if callable(getter):
-        return getter(key)
     raw = redis_client.get(key)
-    if raw:
-        redis_client.delete(key)
-    return raw
+    if _decode(raw) == expected and redis_client.eval(_COMPARE_AND_DELETE, 1, key, raw):
+        return raw
+    return None
 
 
-def _drop(user_id, *, reason, event):
+def _drop(user_id, *, reason, event, expected):
     redis_client = _redis()
     if redis_client is not None:
         record = None
@@ -542,7 +630,7 @@ def _drop(user_id, *, reason, event):
         # executable while Redis is configured, even if Redis DELETE fails.
         _drop_memory(user_id)
         try:
-            deleted = bool(redis_client.delete(_redis_key(user_id)))
+            deleted = expected is not None and _take_redis(redis_client, user_id, expected) is not None
         except Exception:
             _emit_lifecycle(
                 event="rejected", reason="redis_unavailable", record=record,
@@ -556,8 +644,12 @@ def _drop(user_id, *, reason, event):
             ttl_before=ttl_before)
         return
     memory = _memory()
-    record = memory.get(user_id) if memory is not None else None
-    _drop_memory(user_id)
+    with _MEMORY_LOCK:
+        record = memory.get(user_id) if memory is not None else None
+        if record is not None and record == expected:
+            memory.pop(user_id)
+        else:
+            record = None
     _emit_lifecycle(
         event=event, reason=reason, record=record, backend="memory",
         record_present_before=record is not None, record_present_after=False,
@@ -566,8 +658,9 @@ def _drop(user_id, *, reason, event):
 
 def _drop_memory(user_id):
     memory = _memory()
-    if memory is not None:
-        memory.pop(user_id, None)
+    with _MEMORY_LOCK:
+        if memory is not None:
+            memory.pop(user_id, None)
 
 
 def _mirror_session(record):

@@ -47,7 +47,7 @@ MEMORY_KEYS = ("injuries", "fitness_goals", "equipment_available",
                "dietary_restrictions", "preferences")
 COACH_INDEX_KEY = "_pa06_coach_turns_v2"
 PROFILE_FIELDS = ("weight", "height", "target_weight", "goal_type",
-                  "goal", "fitness_level", "current_activity")
+                  "goal", "goal_pace", "fitness_level", "current_activity")
 WORKOUT_COUNTERS = ("streak_count", "weekly_xp", "rank_points")
 
 CATEGORIES = ("profile", "checkins", "activity", "plans", "workouts",
@@ -63,12 +63,17 @@ class LegalHoldActive(Exception):
 
 
 def active_hold(owner):
-    """True while ANY legal hold of `owner` is unreleased.
+    """True while ANY health legal hold of `owner` is unreleased.
 
     Account deletion and operator cleanup destroy the whole account, so one
     held category is enough to refuse (docs/ACCOUNT_DELETION_AUDIT.md). The
-    answer is only final when the caller holds the owner row lock or the
+    hold row is written under both the owner row lock and the owner's
     exclusive health authority: `health-legal-hold-add` needs both.
+
+    A Support legal hold is NOT an account hold (Support founder receipt 10):
+    its evidence is a separate copy without an owner key
+    (`support_inbox.place_hold`), so it survives account erasure and never
+    refuses it.
     """
     from app.health_consent_models import HealthLegalHold
     return db.session.query(HealthLegalHold.id).filter(
@@ -212,6 +217,8 @@ def _erase_rows(user, held):
         counts["profile"] = changed
 
     if "checkins" not in held:
+        from app.services.weekly_review.allowance import restore_erased_checkins
+        restore_erased_checkins(uid)
         counts["checkins"] = (_delete(m.WeeklyCheckIn, m.WeeklyCheckIn.user_id == uid)
                               + _delete(m.WeeklyLog, m.WeeklyLog.user_id == uid))
 
@@ -222,8 +229,9 @@ def _erase_rows(user, held):
     if "plans" not in held:
         changed = sum(_delete(model, model.user_id == uid) for model in (
             m.PlanMutationRecord, m.TrainingPlanConfirmationProposal,
+            m.NutritionPlanEditOperation, m.NutritionPlanMutationRecord,
             m.TrainingPlanReplacementReceipt, m.TrainingPlanReplacementProposal,
-            m.TrainingPlan, m.NutritionPlan))
+            m.TrainingPlan, m.NutritionPlan, m.WorkoutScheduleCoverage))
         # Generation ledgers stay (idempotency and AI allowance accounting are
         # ordinary records); only the plan content they carry is removed.
         changed += m.TrainingPlanGenerationOperation.query.filter(
@@ -236,6 +244,10 @@ def _erase_rows(user, held):
             db.or_(replacement.generation_context.isnot(None), replacement.review_data.isnot(None))
         ).update({"generation_context": None, "review_data": None}, synchronize_session=False)
         counts["plans"] = changed
+
+    # Private IDs can be referenced by either plan snapshots or performed workouts.
+    if not {"plans", "workouts"} & held:
+        counts["plans"] += _delete(m.PrivateExercise, m.PrivateExercise.user_id == uid)
 
     if "workouts" not in held:
         day_ids = [i for (i,) in db.session.query(m.WorkoutCompletionDay.id).filter(
@@ -253,7 +265,8 @@ def _erase_rows(user, held):
             changed += _delete(m.CompletionClaimTransaction,
                                m.CompletionClaimTransaction.claim_id.in_(day_ids))
         changed += sum(_delete(model, model.user_id == uid) for model in (
-            m.WorkoutCompletionDay, m.WorkoutLog, m.WorkoutSession, m.ExerciseNote, m.Activity))
+            m.WorkoutCompletionDay, m.TrainingSessionOutcome, m.WorkoutLog,
+            m.WorkoutSession, m.ExerciseNote, m.Activity))
         if day_ids and db.engine.dialect.name == "postgresql":
             # Validate the erasure exception while the obligation is still open.
             # Binding deletion remains restricted to the claim FK cascade.

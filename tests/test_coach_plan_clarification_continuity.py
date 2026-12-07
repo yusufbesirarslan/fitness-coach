@@ -9,6 +9,10 @@ import logging
 import time
 
 import pytest
+
+from tests.r07_immediate_mutation_contract import immediate_mutation_contract  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("immediate_mutation_contract")
 from flask import session as flask_session
 
 from app.extensions import db
@@ -954,6 +958,13 @@ class _ClarificationRedis:
             raise RuntimeError("redis down")
         self.store.pop(key, None)
         return 1
+
+    def eval(self, script, numkeys, key, expected, *write):
+        if (self.get(key) or "") != expected:
+            return 0
+        if write:
+            return self.setex(key, *write)
+        return self.delete(key)
 
     def getdel(self, key):
         if self.fail:

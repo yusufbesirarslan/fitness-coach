@@ -557,9 +557,14 @@ def test_client_supplied_identifiers_cannot_select_another_conversation(
         user_id=alice.id).one()
     alice_ids = [m["id"] for m in history(mobile, a).get_json()["messages"]]
 
+    # Phase 1 reserves this formerly ignored key. While OFF the route
+    # does not interpret the supplied identifier.
+    reserved = history(mobile, b, path=f"{HISTORY_PATH}?conversation_id={alice_conversation.id}")
+    assert reserved.status_code == 404
+    assert reserved.get_json()["error"]["code"] == "COACH_CONVERSATIONS_UNAVAILABLE"
+
     tampered = [
         f"{HISTORY_PATH}?user_id={alice.id}",
-        f"{HISTORY_PATH}?conversation_id={alice_conversation.id}",
         f"{HISTORY_PATH}?user={alice.username}&limit=500",
         f"{HISTORY_PATH}?id={alice_ids[0]}",
     ]

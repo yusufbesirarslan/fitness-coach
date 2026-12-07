@@ -127,6 +127,76 @@ Each retry, tool round, summary job and fan-out call spends a separate attempt.
   the hard input budget below: every counted attempt has a bounded maximum
   input and output, so calls × per-attempt maximum is a real bound.
 
+### Own-window Retry-After on the native Coach 503 (#547 F-CQA-05)
+
+A spend refusal ends a Coach turn as the soft fallback, which the native
+route answers as 503 `COACH_UNAVAILABLE` (retryable). That code, status, body
+and enum are unchanged. When the refusal came from one of the ACCOUNT's own
+heavy windows (`scope == "user"`: minute, hour or UTC day), the guard knows
+the exact reopening instant of that fixed bucket, so `AISpendLimitExceeded`
+carries `retry_after` = whole seconds until every exceeded window has rolled
+over (the latest boundary decides) and the route adds `Retry-After`. The
+admit functions report EVERY exceeded entry (the reported scope is still the
+first one, global first); if ANY exceeded entry is global, expensive-feature
+or backend (Redis unavailable), there is no header. Identity refusals and
+plain provider failures send none either: their reopening is not knowable per
+account and is never guessed. Within one request, any such unknowable refusal
+suppresses the header for the rest of that request. The fact travels in the request's own WSGI
+environ (`ai_spend_guard.user_retry_after`); threads without a request
+context record nothing. No ceiling value changed: production-effective caps
+remain unread (AWS out of scope) and the QA observation of about 8 Coach
+edits per hour at source defaults is NOT a verified production capacity; a
+separately authorized production readback plus real-provider capacity
+qualification is still required.
+
+### Coach turn admission (2026-11-24)
+
+A Coach turn is a tool loop. The real Sonnet 5.5 E2E (isolated runtime,
+2026-11-24) measured 1–3 physical heavy attempts per user message: no tool
+(1), read or Training proposal (R1 + R2 = 2), Nutrition proposal (R1 + R2 +
+estimator = 3). With per-attempt admission only, a turn was admitted at R1
+and refused at R2/R3 by the user minute ceiling after the earlier rounds had
+been paid for: a 503 with no reply and wasted tokens (observed at 8/min).
+
+`AI_SPEND_COACH_TURN_RESERVE` (default 3, range 1..10) makes the turn's
+FIRST attempt (`feature == "coach"`, `tool_round == 1`, armed in
+`ai_provider_call._admit`, consumed by that attempt's own charge) admissible
+only while every heavy ceiling — user minute/hour/day and global — still has
+room for that many attempts (`count + reserve - 1 <= limit`, never below 1,
+so an empty window always admits a turn).
+
+- Every attempt is still charged exactly once to every window; the opener is
+  only held to a lower threshold. No call is uncharged, no ceiling is raised,
+  Redis outage still refuses (fail closed).
+- Later rounds, the estimator, and the opener's own transient retries are
+  ordinary per-attempt charges: a turn longer than the reserve, or two turns
+  of one owner racing, can still be refused mid-turn (bounded, accountable).
+- The opener is a threshold, not a reservation: other accounts' traffic on
+  the global hour/day windows can still refuse R2/R3 after the opener passed.
+- The opener checks only the keys its own `coach` charge plans. The
+  Nutrition estimator also hits the `nutrition_plan` expensive-feature daily
+  key (`daily // 3`), which the opener does not see, so a user who exhausted
+  that key can still be refused at the estimator mid-turn (known residual).
+- A fallback loop (OpenAI under legacy routing, Haiku under claude55) starts
+  again at `tool_round == 1`, so its opener applies the reserve to the light
+  ceilings too (user light day 100 → 98 effective for that opener).
+- Trade-off, pinned in `tests/test_ai_spend_coach_turn_admission.py`: at
+  the 10/min default (#547 F-RB-06) a run of one-attempt turns gets 8 per
+  minute; three-attempt turns get 3 per minute (the 4th opener is refused
+  before any spend). At the former 5/min, three-attempt turns got 1 per
+  minute, so a normal second message in the same clock minute was refused.
+- `AI_SPEND_COACH_TURN_RESERVE=1` restores per-attempt admission exactly.
+
+Limit policy: the source minute default is 10 (#547 F-RB-06 founder source
+GO, 2026-12-02; was 5). With the unchanged reserve of 3 it admits three
+three-attempt Coach turns in one clock minute; the hour default (20) still
+bounds an account to about six such turns per hour, and the day, global,
+expensive-feature, monetary and physical budgets are unchanged. An explicit
+`AI_SPEND_USER_HEAVY_PER_MINUTE` in a deployed environment overrides this
+default (deployed values are not read or changed by this source change).
+A pre-dispatch refusal by the account's OWN windows reaches native Coach as
+429 `COACH_RATE_LIMITED` + exact `Retry-After` (docs/MOBILE_COACH.md).
+
 ## Hard input budget (Phase 2 closeout)
 
 `app/services/ai_input_budget.py` (policy) + `app/services/ai_provider_call.py`
@@ -173,7 +243,7 @@ re-count) → capacity permit → spend-guard charge → provider attempt
 
 | Feature | Provider | Input budget | Output cap | Images |
 |---|---|---|---|---|
-| coach (tool loop, stream, feedback) | Bedrock → OpenAI | 64,000 | 700 | 0 |
+| coach (tool loop, stream, feedback) | Bedrock → OpenAI | 64,000 | 2,048 | 0 |
 | training_plan (generate + repair) | Bedrock → OpenAI | 32,000 | 7,000 | 0 |
 | nutrition_plan | Bedrock → OpenAI | 32,000 | 2,000 | 0 |
 | nutrition (estimates, macro batches, meal review) | both | 16,000 | 4,000 | 0 |
@@ -183,6 +253,22 @@ re-count) → capacity permit → spend-guard charge → provider attempt
 | summary | OpenAI | 16,000 | 500 | 0 |
 | health_probe (uncharged) | Bedrock | 2,048 | 1 | 0 |
 | other | both | 16,000 | 2,000 | 0 |
+
+Coach 2,048 (#547 FD-4 / F-RB-01, was 700) is a per-round CEILING that
+includes thinking, not a target length: the Coach prompt asks for concise
+answers, the tool loops request exactly this budget (capped by
+`BEDROCK_MAX_TOKENS`; `AI_OUTPUT_BUDGET_COACH=700` restores the old ceiling
+without a code change), and a round that still stops at `max_tokens` is
+never continued or retried: it is published shortened to its last complete
+sentence with a localized marker only when that text is coherent, most of
+the answer and passes the reply guard; otherwise the turn ends in the
+existing soft error (503 `COACH_UNAVAILABLE`, or `COACH_REPLY_INCOMPLETE`
+after a committed change), allowance released. A cut tool call is never
+dispatched. The one-shot Coach plan comment (700) and check-in feedback (400)
+keep their own requests. The premium physical Coach vector
+(`ai_allowances/physical.py`) moves its OUTPUT component 7,000 → 16,384
+(8 attempts × 2,048) so it cannot silently cap a turn at three rounds; its
+dollar component (873,000,000 nUSD) is unchanged.
 
 Scanned-PDF OCR is capped at `AI_MENU_OCR_MAX_PAGES` (5) pages per upload.
 Budgets are env-overridable (`AI_INPUT_BUDGET_<FEATURE>`,
@@ -211,7 +297,7 @@ price (cache writes, coach only, stay below the menu_extract figure).
 5,000 → $63.00/day. Per account: 100 → $1.26/day, was 400 → $5.04.)
 Before the input budget the heavy absolute was $0.72/call and $1,080/day at
 the 1,500/day default. Per-attempt maxima for the other features: coach
-$0.2025, training_plan $0.201, nutrition_plan $0.126, nutrition $0.108,
+$0.2227 (64K in + 2,048 out; $0.2025 at the former 700), training_plan $0.201, nutrition_plan $0.126, nutrition $0.108,
 vision $0.054. Bedrock spend draws on AWS credits; OpenAI spend does not.
 
 ## Usage telemetry
@@ -275,11 +361,12 @@ AI_SPEND_GUARD_ENABLED=1
 # production (2026-09-23): AI_SPEND_GLOBAL_HEAVY_PER_HOUR=100, ..._PER_DAY=300
 AI_SPEND_USER_HEAVY_PER_DAY=200
 AI_SPEND_USER_HEAVY_PER_HOUR=20
-AI_SPEND_USER_HEAVY_PER_MINUTE=5
+AI_SPEND_USER_HEAVY_PER_MINUTE=10   # #547 F-RB-06 (was 5)
 AI_SPEND_USER_LIGHT_PER_DAY=100
 AI_SPEND_GLOBAL_HEAVY_PER_HOUR=300
 AI_SPEND_GLOBAL_HEAVY_PER_DAY=1500
 AI_SPEND_GLOBAL_LIGHT_PER_DAY=500    # 0 disables that one ceiling
+AI_SPEND_COACH_TURN_RESERVE=3        # Coach turn admission; 1 = per-attempt only
 AI_INPUT_BUDGET_<FEATURE>=<int>     # see the input budget table; must be > 0
 AI_OUTPUT_BUDGET_<FEATURE>=<int>
 AI_MENU_OCR_MAX_PAGES=5

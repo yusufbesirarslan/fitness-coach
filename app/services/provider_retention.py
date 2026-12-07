@@ -46,6 +46,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import func, select
 
 from app.extensions import db
+from app.services import fatsecret_egress_policy
 from app.models import (BarcodeFoodCache, CustomMeal, CustomMealItem, MealLog,
                         MealLogRetainedTotal)
 
@@ -512,6 +513,11 @@ class LiveNames:
     def _food(self, food_id):
         if food_id in self._foods:
             return self._foods[food_id]
+        if fatsecret_egress_policy.canonical_food_id(food_id) is None:
+            # Egress policy: never a lookup, so no budget is spent and the
+            # request is not marked failed; later valid IDs still resolve.
+            self._foods[food_id] = None
+            return None
         food = _cached_food(food_id)
         if food is None and not self._failed and self._lookups > 0:
             self._lookups -= 1
@@ -593,6 +599,19 @@ def copied_provenance(user_id, description, nutrition):
                 return [dict(LEGACY_COMPONENT)], row.created_at or datetime(1970, 1, 1)
             return list(row.provider_items or [dict(LEGACY_COMPONENT)]), row.provider_acquired_at
     return None
+
+
+def matches_unqualified_diary_entry(user_id, description, nutrition):
+    """Keep a known copy of an estimate, provider row or ambiguous log unqualified."""
+    amounts = (nutrition.energy_kcal, nutrition.protein_g, nutrition.carbohydrate_g, nutrition.fat_g)
+    qualified = MealLog.user_entered_amounts()
+    match = (MealLog.query.filter(
+        MealLog.user_id == user_id, MealLog.yemekler == description,
+        *(getattr(MealLog, column).between(float(value) - 1e-9, float(value) + 1e-9)
+          for (column, _), value in zip(_MACROS, amounts)),
+        db.func.coalesce(qualified, False).is_(False),
+    ).with_entities(MealLog.id).first())
+    return match is not None
 
 
 # ── legacy dry run (read-only) ──────────────────────────────────────────────

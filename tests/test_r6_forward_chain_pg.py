@@ -2,11 +2,24 @@
 
 The historical R6 baseline was ``c6f8b0d2e4a1`` (restore receipt, 2026-11-09).
 Preserve its four reviewed forward migrations as a frozen prefix, then add
-only the source-qualified M4 monitoring revision and the account-deletion
-destruction record (one empty table, no foreign key, no backfill):
+the source-qualified M4 monitoring revision, the account-deletion
+destruction record, owner-private exercises, and the dormant C1 Nutrition
+history expansion (re-landed as 19cb998acd2f; the reverted c1a9b7e5d301 is
+retired, see app/retired_revisions.py):
 
     c6f8b0d2e4a1 -> d8f1a3c5e7b9 -> f01c0a1e0001 -> e1a5f0c3d2b4 -> f01e2a5e0002
-        -> f01a4e000003 -> ad17de1e0001
+        -> f01a4e000003 -> ad17de1e0001 -> e5b27aa4101c -> 19cb998acd2f
+        -> 5cc5aa7e47ba (G4 cardio-session outcomes) -> a7d3c9e1f2b4 (PD1 goal pace)
+        -> b7d2e9f4a1c3 (PD2 training-start decision)
+        -> c8e1f3a5b702 (PD5 nutrition adherence)
+        -> e6a4b91d702c (PD6 weekly review)
+        -> 6e25ecb68c09 (product analytics v2 consent/outbox/erasure)
+        -> f14209ba73c6 (retention and PD6 allowance)
+        -> 47742cf2ff11 (Model L owner objection/notice state)
+        -> c4f8a2d61e93 (Model L subject lifecycle)
+        -> d879a3276c53 (first-party analytics event store)
+        -> 7c22e53a6fbc (analytics restore fence control record)
+        -> 61e59cfd56b0 (in-app support message store)
 
 Each migration has its own isolated test on synthetic tables. This module is
 the CHAIN qualification on a database built only by the real Alembic history:
@@ -23,8 +36,8 @@ the CHAIN qualification on a database built only by the real Alembic history:
 * a database at ``c6f8b0d2e4a1`` populated the way production is (completion
   floor raised, historical Pump Check evidence, photo-free claims, legacy
   FatSecret rows, narrow-scope allowance buckets) is brought to head by the
-  real ``flask release-prepare``; every pre-existing row is unchanged, nothing
-  is backfilled, deleted or retroactively authorized (no consent rows, no
+  real ``flask release-prepare``; every pre-existing row is unchanged, no
+  existing field is rewritten, deleted or retroactively authorized (no consent rows, no
   erasure rows), and the O2-B completion-claim retention fence is installed;
 * the whole chain runs in ONE transaction (migrations/env.py): a lock that
   blocks the third migration rolls the first two back too, the previous
@@ -72,7 +85,10 @@ import r6_deploy_transaction as tx  # noqa: E402
 
 LIVE_HEAD = "c6f8b0d2e4a1"
 R6_CHAIN = ("d8f1a3c5e7b9", "f01c0a1e0001", "e1a5f0c3d2b4", "f01e2a5e0002")
-CHAIN = R6_CHAIN + ("f01a4e000003", "ad17de1e0001")
+CHAIN = R6_CHAIN + ("f01a4e000003", "ad17de1e0001", "e5b27aa4101c", "19cb998acd2f",
+                    "5cc5aa7e47ba", "a7d3c9e1f2b4", "b7d2e9f4a1c3", "c8e1f3a5b702", "e6a4b91d702c",
+                    "6e25ecb68c09", "f14209ba73c6", "47742cf2ff11", "c4f8a2d61e93", "d879a3276c53",
+                    "7c22e53a6fbc", "61e59cfd56b0")
 HEAD = CHAIN[-1]
 FLOOR_REVISION = "e" * 40
 PREV_SHA = "a" * 40
@@ -84,7 +100,14 @@ SEEDED = ("user", "meal_log", "custom_meal", "custom_meal_item", "weekly_check_i
           "completion_capability_floor", "activity", "activity_clap")
 NEW_TABLES = ("health_consent_state", "health_consent_event", "meal_log_retained_total",
               "health_erasure", "health_legal_hold", "health_erasure_retry",
-              "account_deletion_record")
+              "account_deletion_record", "private_exercise",
+              "nutrition_plan_edit_operation", "nutrition_plan_mutation_record",
+              "training_session_outcome", "training_start_decision",
+              "product_analytics_consent", "product_analytics_outbox",
+              "product_analytics_erasure",
+              "workout_schedule_coverage", "weekly_review_admission",
+              "product_analytics_preference", "support_message", "support_legal_hold",
+              "support_erasure_locator")
 PROVIDER_COLUMNS = {"meal_log": ("provider_items", "provider_acquired_at", "provider_expired_at"),
                     "custom_meal_item": ("provider_acquired_at", "provider_expired_at")}
 
@@ -275,7 +298,7 @@ def _verify_head_fence(url):
 
 # ── 1. the graph (no database) ──────────────────────────────────────────────
 
-def test_release_chain_preserves_reviewed_r6_prefix_and_adds_only_m4():
+def test_release_chain_preserves_reviewed_r6_prefix_and_additive_successors():
     from alembic.script import ScriptDirectory
     script = ScriptDirectory(str(ROOT / "migrations"))
     assert script.get_heads() == [HEAD]
@@ -488,7 +511,13 @@ def test_populated_live_head_reaches_head_without_touching_existing_rows(chain_u
     # Nothing retroactively authorized or erased; no retained totals invented.
     for table in ("health_consent_state", "health_consent_event", "health_erasure",
                   "health_legal_hold", "meal_log_retained_total",
-                  "account_deletion_record"):
+                  "account_deletion_record", "private_exercise",
+                  "nutrition_plan_edit_operation", "nutrition_plan_mutation_record",
+                  "training_session_outcome", "training_start_decision",
+                  "product_analytics_consent", "product_analytics_outbox",
+                  "product_analytics_erasure",
+                  "workout_schedule_coverage", "weekly_review_admission",
+              "product_analytics_preference"):
         assert _sql(chain_url, f"SELECT count(*) FROM {table}")[0][0] == 0, table
     definition, valid = _bucket_scope(chain_url)
     assert valid is True and "'LAUNCH_FREE'" in definition and "'STARTER'" in definition
@@ -512,6 +541,103 @@ def test_populated_live_head_reaches_head_without_touching_existing_rows(chain_u
     assert _versions(chain_url) == [HEAD]
     assert _snapshot(chain_url, SEEDED + NEW_TABLES) == settled
     _verify_head_fence(chain_url)
+
+
+def test_populated_g4_upgrades_to_pd1_then_pd2(chain_url, monkeypatch):
+    from flask_migrate import check
+
+    _upgrade_to(monkeypatch, "5cc5aa7e47ba")
+    _sql(chain_url, 'INSERT INTO "user" (username, email, referral_code) '
+         "VALUES ('g4-owner', 'g4-owner@example.invalid', 'G4OWNER')")
+    before = _snapshot(chain_url, ("user",))
+    assert not _has_tables(chain_url, ("training_start_decision",))["training_start_decision"]
+
+    _upgrade_to(monkeypatch, "a7d3c9e1f2b4")
+    assert _versions(chain_url) == ["a7d3c9e1f2b4"]
+    assert _sql(chain_url, 'SELECT goal_pace FROM "user"') == [(None,)]
+    result = _release_prepare(monkeypatch)
+    assert result.exit_code == 0, result.output
+    assert _versions(chain_url) == [HEAD]
+    assert _snapshot(chain_url, like=before) == before
+    assert _sql(chain_url, "SELECT count(*) FROM training_start_decision") == [(0,)]
+
+    tool = _boot_tool(monkeypatch)
+    try:
+        with tool.app_context():
+            check()
+    finally:
+        _dispose(tool)
+
+
+def test_populated_w1_w2_upgrade_preserves_legacy_checkins_and_targets(chain_url, monkeypatch):
+    _upgrade_to(monkeypatch, "b7d2e9f4a1c3")
+    owner = _sql(chain_url,
+                 'INSERT INTO "user" (username, email, weight, goal_pace, referral_code) '
+                 "VALUES ('w3-owner', 'w3-owner@example.invalid', 79, 'lose_slower', 'W3OWNER') RETURNING id")[0][0]
+    _sql(chain_url, "INSERT INTO user_session (user_id, weight, target_calories) "
+         "VALUES (:owner, 79, 2240)", owner=owner)
+    _sql(chain_url,
+         "INSERT INTO weekly_check_in (user_id, weight, yogunluk, beslenme_uyumu, "
+         "idempotency_key, response_snapshot) VALUES "
+         "(:owner, 80, 3, 4, 'legacy-key-001', '  original replay bytes  '), "
+         "(:owner, 79, NULL, NULL, NULL, NULL)", owner=owner)
+    before = _snapshot(chain_url, ("user", "user_session", "weekly_check_in"))
+
+    result = _release_prepare(monkeypatch)
+    assert result.exit_code == 0, result.output
+    assert _versions(chain_url) == [HEAD]
+    assert _snapshot(chain_url, like=before) == before
+    assert _sql(chain_url, "SELECT nutrition_adherence_v2, review_status "
+                           "FROM weekly_check_in ORDER BY id") == [(None, None), (None, None)]
+
+
+def test_pd6_preserves_both_pd5_adherence_scales(chain_url, monkeypatch):
+    _upgrade_to(monkeypatch, "c8e1f3a5b702")
+    owner = _sql(chain_url,
+                 'INSERT INTO "user" (username, email) VALUES (:name, :email) RETURNING id',
+                 name="pd6_migration", email="pd6-migration@example.com")[0][0]
+    _sql(chain_url,
+         "INSERT INTO weekly_check_in (user_id, weight, yogunluk, beslenme_uyumu, "
+         "nutrition_adherence_v2) VALUES (:owner, 80, 3, 4, NULL), "
+         "(:owner, 79, 3, NULL, 'partly'), (:owner, 78, 3, NULL, 'not_applicable')",
+         owner=owner)
+    select = ("SELECT id, weight, yogunluk, beslenme_uyumu, nutrition_adherence_v2 "
+              "FROM weekly_check_in ORDER BY id")
+    before = _sql(chain_url, select)
+    _upgrade_to(monkeypatch, HEAD)
+    assert _versions(chain_url) == [HEAD]
+    assert _sql(chain_url, select) == before
+    assert _sql(chain_url, "SELECT COUNT(*) FROM weekly_check_in "
+                           "WHERE review_status IS NOT NULL")[0][0] == 0
+
+
+@pytest.mark.parametrize("review_exists", [False, True], ids=["pd5", "pd6"])
+def test_w3_downgrade_refuses_to_discard_recorded_data(chain_url, monkeypatch, review_exists):
+    from flask_migrate import downgrade
+
+    _upgrade_to(monkeypatch, HEAD)
+    owner = _sql(chain_url,
+                 'INSERT INTO "user" (username, email) VALUES (:name, :email) RETURNING id',
+                 name="downgrade_owner", email="downgrade@example.invalid")[0][0]
+    row_id = _sql(chain_url, "INSERT INTO weekly_check_in "
+                  "(user_id, weight, yogunluk, nutrition_adherence_v2) "
+                  "VALUES (:owner, 80, 3, 'partly') RETURNING id", owner=owner)[0][0]
+    if review_exists:
+        _sql(chain_url, "UPDATE weekly_check_in SET review_status = 'unavailable', "
+             "review_updated_at = now(), review_failure = 'authorization' WHERE id = :id",
+             id=row_id)
+    before = _snapshot(chain_url, ("weekly_check_in",))
+
+    target = "c8e1f3a5b702" if review_exists else "b7d2e9f4a1c3"
+    tool = _boot_tool(monkeypatch)
+    try:
+        with tool.app_context(), pytest.raises(SystemExit) as stopped:
+            downgrade(revision=target)
+    finally:
+        _dispose(tool)
+    assert stopped.value.code == 1
+    assert _versions(chain_url) == [HEAD]
+    assert _snapshot(chain_url, ("weekly_check_in",)) == before
 
 
 def test_production_s_legacy_activity_clap_blocks_deleting_its_users_before_and_after(
@@ -802,3 +928,199 @@ def test_downgrade_refuses_once_erasure_or_legal_hold_evidence_exists(
     assert _versions(chain_url) == [HEAD]
     assert all(_has_tables(chain_url, NEW_TABLES).values())
     _verify_head_fence(chain_url)
+
+
+# ── 6. retired C1 stamp (c1a9b7e5d301, reverted by R1) ──────────────────────
+
+RETIRED_C1 = "c1a9b7e5d301"
+C1_REVISION = "19cb998acd2f"
+C1_HISTORY = ("nutrition_plan_edit_operation", "nutrition_plan_mutation_record")
+OPT_IN_ENV = "FITX_RECONCILE_RETIRED_REVISION"
+
+
+def _retired_c1_database(monkeypatch, url):
+    """What the reverted C1 left behind: the real chain to the shared parent
+    ``ad17de1e0001``, C1's schema and history (byte-identical schema code, now
+    in ``C1_REVISION``), stamped ``c1a9b7e5d301``, no ``private_exercise``, and one
+    plan row an R1-era writer inserted later (``lineage_id IS NULL``)."""
+    from alembic.operations import Operations
+    from alembic.runtime.migration import MigrationContext
+    from alembic.script import ScriptDirectory
+    _upgrade_to(monkeypatch, "ad17de1e0001")
+    module = ScriptDirectory(str(ROOT / "migrations")).get_revision(C1_REVISION).module
+    engine = _engine(url)
+    try:
+        with engine.begin() as connection:
+            owner = connection.execute(sa.text(
+                'INSERT INTO "user" (username, email, cognito_sub, referral_code) '
+                "VALUES ('c1a9_owner', 'c1a9_owner@example.com', 'sub-c1a9', 'C1A9HIST') "
+                "RETURNING id")).scalar()
+            connection.execute(sa.text(
+                "INSERT INTO nutrition_plan (user_id, plan_data, created_at) "
+                "VALUES (:u, :p, now())"), {"u": owner, "p": ' {"exact": "bytes"} '})
+            with Operations.context(MigrationContext.configure(connection)):
+                module.upgrade()
+            connection.execute(sa.text(
+                "INSERT INTO nutrition_plan_mutation_record (public_id, user_id, "
+                "plan_lineage_id, idempotency_key, command_fingerprint, operation_kind, "
+                "before_version, after_version, before_snapshot, after_snapshot, created_at) "
+                "VALUES ('c1a9-pub', :u, 'c1a9-lineage', 'c1a9-key', :f, 'mutation', 0, 1, "
+                "'before', 'after', now())"), {"u": owner, "f": "f" * 64})
+            # A later writer that predates C1 inserts its original column set.
+            connection.execute(sa.text(
+                "INSERT INTO nutrition_plan (user_id, plan_data, created_at) "
+                "VALUES (:u, 'r1-era writer', now())"), {"u": owner})
+            connection.execute(sa.text("UPDATE alembic_version SET version_num = :r"),
+                               {"r": RETIRED_C1})
+    finally:
+        engine.dispose()
+    assert _versions(url) == [RETIRED_C1]
+    assert _has_tables(url, ["private_exercise"]) == {"private_exercise": False}
+
+
+def _plans(url):
+    return _sql(url, "SELECT id, user_id, plan_data, created_at, score, lineage_id, "
+                     "mutation_version FROM nutrition_plan ORDER BY id")
+
+
+def _guard_spy(monkeypatch):
+    """Record what the env.py guard returned or raised (it is imported per run)."""
+    from app import retired_revisions
+    real, seen = retired_revisions.guard, []
+
+    def spy(*args, **kwargs):
+        try:
+            result = real(*args, **kwargs)
+        except retired_revisions.RetiredRevisionStamp as exc:
+            seen.append(exc)
+            raise
+        seen.append(result)
+        return result
+
+    monkeypatch.setattr(retired_revisions, "guard", spy)
+    return seen
+
+
+def _migrate_command(monkeypatch, command, **kwargs):
+    import flask_migrate
+    tool = _boot_tool(monkeypatch)
+    try:
+        with tool.app_context():
+            getattr(flask_migrate, command)(**kwargs)
+    finally:
+        _dispose(tool)
+
+
+def _assert_untouched(url, plans, history):
+    assert _versions(url) == [RETIRED_C1]
+    assert _has_tables(url, ["private_exercise"]) == {"private_exercise": False}
+    assert _plans(url) == plans and _snapshot(url, C1_HISTORY) == history
+
+
+def test_retired_c1_stamp_is_refused_before_any_migration(chain_url, monkeypatch):
+    monkeypatch.delenv(OPT_IN_ENV, raising=False)
+    _retired_c1_database(monkeypatch, chain_url)
+    plans, history = _plans(chain_url), _snapshot(chain_url, C1_HISTORY)
+    seen = _guard_spy(monkeypatch)
+    with pytest.raises(SystemExit):
+        _upgrade_to(monkeypatch, "head")
+    result = _release_prepare(monkeypatch)
+    assert result.exit_code != 0, result.output
+    # The guard itself refused (not Alembic's own unknown-revision error).
+    assert seen and all(
+        f"{OPT_IN_ENV}={RETIRED_C1}" in str(item) and "Nothing was migrated" in str(item)
+        for item in seen), seen
+    _assert_untouched(chain_url, plans, history)
+
+
+def test_retired_c1_stamp_reconciles_only_on_explicit_verified_opt_in(chain_url, monkeypatch):
+    _retired_c1_database(monkeypatch, chain_url)
+    plans, history = _plans(chain_url), _snapshot(chain_url, C1_HISTORY)
+    assert [row[5] is None for row in plans] == [False, True]
+    monkeypatch.setenv(OPT_IN_ENV, RETIRED_C1)
+    seen = _guard_spy(monkeypatch)
+    result = _release_prepare(monkeypatch)
+    assert result.exit_code == 0, result.output
+    assert seen[0] == (RETIRED_C1, "ad17de1e0001")
+    assert _versions(chain_url) == [HEAD]
+    # private_exercise is created by e5b27aa4101c. C1 history and every plan
+    # column are unchanged; only the R1-era row's NULL lineage is backfilled.
+    assert _has_tables(chain_url, ["private_exercise"]) == {"private_exercise": True}
+    assert _snapshot(chain_url, C1_HISTORY) == history
+    after = _plans(chain_url)
+    assert after[0] == plans[0]
+    assert after[1][:5] == plans[1][:5] and after[1][6] == plans[1][6]
+    assert after[1][5] is not None and len(after[1][5]) >= 32
+    rerun = _release_prepare(monkeypatch)
+    assert rerun.exit_code == 0, rerun.output
+    assert _versions(chain_url) == [HEAD] and _plans(chain_url) == after
+
+
+def test_retired_c1_reconciliation_commits_with_the_chain_or_not_at_all(chain_url, monkeypatch):
+    _retired_c1_database(monkeypatch, chain_url)
+    # A drifted private_exercise makes e5b27aa4101c refuse AFTER the pointer
+    # move; the one migration transaction must roll the move back too.
+    _sql(chain_url, "CREATE TABLE private_exercise (exercise_id VARCHAR(64) PRIMARY KEY)")
+    plans, history = _plans(chain_url), _snapshot(chain_url, C1_HISTORY)
+    monkeypatch.setenv(OPT_IN_ENV, RETIRED_C1)
+    seen = _guard_spy(monkeypatch)
+    result = _release_prepare(monkeypatch)
+    assert result.exit_code != 0, result.output
+    assert seen[0] == (RETIRED_C1, "ad17de1e0001")  # the pointer did move first
+    assert _versions(chain_url) == [RETIRED_C1]
+    assert _plans(chain_url) == plans and _snapshot(chain_url, C1_HISTORY) == history
+
+
+@pytest.mark.parametrize("command, kwargs", [
+    ("stamp", {"revision": "head"}),
+    ("current", {}),
+    ("upgrade", {"revision": "e5b27aa4101c"}),
+    ("upgrade", {"revision": "19cb998acd2f"}),
+])
+def test_retired_c1_opt_in_refuses_stamp_current_and_partial_upgrade(
+        chain_url, monkeypatch, command, kwargs):
+    _retired_c1_database(monkeypatch, chain_url)
+    plans, history = _plans(chain_url), _snapshot(chain_url, C1_HISTORY)
+    monkeypatch.setenv(OPT_IN_ENV, RETIRED_C1)
+    with pytest.raises(SystemExit):
+        _migrate_command(monkeypatch, command, **kwargs)
+    _assert_untouched(chain_url, plans, history)
+
+
+def test_retention_and_allowance_upgrade_baselines_only_active_plan(chain_url, monkeypatch):
+    import json
+    from datetime import datetime, timedelta
+
+    from app.services.training_generation.response_validator import WEEKDAYS
+    from app.timeutil import APP_TZ, audit_clock
+
+    _upgrade_to(monkeypatch, "e6a4b91d702c")
+    owner = _sql(chain_url,
+                 'INSERT INTO "user" (username, email) VALUES (:name, :email) RETURNING id',
+                 name="retention_migration", email="retention-migration@example.invalid")[0][0]
+    program = json.dumps({"program": [
+        {"gun": day, "tip": "antrenman" if index == 0 else "dinlenme"}
+        for index, day in enumerate(WEEKDAYS)
+    ]})
+    _sql(chain_url, "INSERT INTO training_plan "
+         "(user_id, plan_data, created_at, lineage_id, mutation_version) VALUES "
+         "(:owner, 'legacy broken data', '2026-10-01', 'retention-old', 0), "
+         "(:owner, :document, '2026-10-02', 'retention-active', 1)",
+         owner=owner, document=program)
+    _sql(chain_url, "INSERT INTO weekly_check_in "
+         "(user_id, weight, yogunluk, nutrition_adherence_v2) "
+         "VALUES (:owner, 80, 3, 'partly')", owner=owner)
+    legacy = _snapshot(chain_url, ("training_plan", "weekly_check_in"))
+    now = datetime(2026, 11, 28, 23, 59, tzinfo=APP_TZ)
+    with audit_clock(now):
+        _upgrade_to(monkeypatch, HEAD)
+    assert _versions(chain_url) == [HEAD]
+    assert _snapshot(chain_url, like=legacy) == legacy
+    assert _sql(chain_url, "SELECT effective_date, lineage_id, schedule "
+                           "FROM workout_schedule_coverage") == [
+        (now.date() + timedelta(days=1), "retention-active",
+         ["antrenman", *["dinlenme"] * 6])]
+    assert _sql(chain_url, "SELECT count(*) FROM weekly_review_admission") == [(0,)]
+    assert _sql(chain_url, "SELECT count(*) FROM weekly_check_in "
+                           "WHERE review_admission_week IS NOT NULL "
+                           "OR review_status IS NOT NULL") == [(0,)]

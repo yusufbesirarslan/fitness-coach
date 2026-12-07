@@ -242,6 +242,7 @@ def me():
 from app.blueprints import mobile_account_deletion  # noqa: E402,F401
 from app.blueprints import mobile_account_language  # noqa: E402,F401
 from app.blueprints import mobile_account_profile  # noqa: E402,F401
+from app.blueprints import mobile_account_goal_pace  # noqa: E402,F401
 from app.blueprints import mobile_eligibility  # noqa: E402,F401
 from app.blueprints import mobile_coach  # noqa: E402,F401
 from app.blueprints import mobile_menu  # noqa: E402,F401
@@ -255,11 +256,17 @@ from app.blueprints import mobile_registration  # noqa: E402,F401
 from app.blueprints import mobile_today  # noqa: E402,F401
 from app.blueprints import mobile_today_guidance  # noqa: E402,F401
 from app.blueprints import mobile_training  # noqa: E402,F401
+from app.blueprints import mobile_training_editor  # noqa: E402,F401
+from app.blueprints import mobile_private_exercises  # noqa: E402,F401
+from app.blueprints import mobile_analytics  # noqa: E402,F401
+from app.blueprints import mobile_analytics_preference  # noqa: E402,F401
 from app.blueprints import mobile_training_general  # noqa: E402,F401
+from app.blueprints import mobile_training_start  # noqa: E402,F401
 from app.blueprints import mobile_exercise_notes  # noqa: E402,F401
 from app.blueprints import mobile_exercise_history  # noqa: E402,F401
 from app.blueprints import mobile_workout_sessions  # noqa: E402,F401
 from app.blueprints import mobile_weekly_checkin  # noqa: E402,F401
+from app.blueprints import mobile_support  # noqa: E402,F401
 
 # Consent uses the same bearer, no-store and feature-gated API surface.
 from app.blueprints.ai_consent import mobile_consent, consent_error_response

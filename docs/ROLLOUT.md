@@ -420,3 +420,37 @@ routes, so the server flag alone changes nothing for it). Abort on sustained
 barcode paths. Rollback: set the flag to 0 — the three routes answer 404
 `FOOD_SEARCH_UNAVAILABLE` and the app falls back to manual logging; logged rows
 stay and the 24h provider-retention worker keeps expiring them.
+
+`FITX_SUPPORT_MESSAGES_ENABLED=0` is the default. It requires
+`MOBILE_AUTH_ENABLED=1` and migration `61e59cfd56b0` (expand-only), the
+founder's verified support/privacy mailboxes, the approved Privacy Notice
+amendment and a separate activation approval. Abort on any message text or
+account email in a log or provider request, or two rows for one owner and
+key. Rollback: set the flag to 0 — the route 404s, the app falls back to
+email, stored rows stay under their 365-day retention.
+
+`FITX_TRAINING_START_PREVIEW_ENABLED=0` is the default. It requires
+`MOBILE_AUTH_ENABLED=1` and migration `b7d2e9f4a1c3` (expand-only). Enable on
+staging first; production enablement must be paired with a mobile release
+compiled with `AXISAI_TRAINING_START_V2_ENABLED=true` and
+`AXISAI_GENERAL_TRAINING_PLAN_ENABLED=true`, and never before PD1's calorie
+target is written behind `nutrition_day_view.read_daily_calorie_target`. Abort
+on two plans for one owner, a plan differing from its accepted preview, or any
+provider call from General/Manual/Skip. Rollback: set the flag to 0 — the new
+routes 404, pending AI previews expire through the existing ledger, the
+`training_start_decision` table is retained.
+
+PD6 `FITX_WEEKLY_CHECKIN_AI_REVIEW_ENABLED` defaults OFF on web and worker.
+See [PD6 API, rollout and rollback](PD6_WEEKLY_CHECKIN_EVALUATION.md).
+
+`FITX_PRODUCT_ANALYTICS_ENABLED` defaults OFF and is BLOCKED: activation needs the gates in
+[the privacy review packet](product-analytics-v2/PRIVACY_REVIEW_PACKET.md) §8 (counsel, DPA,
+vendor project, network transport, qualification, App Store answers, founder GO).
+Rollback: set it to 0; routes 404 and emitters stop; tables are retained (expand-only).
+
+### Coach conversations Phase 1
+
+`FITX_COACH_CONVERSATIONS_ENABLED=0` and `AI_COACH_CONVERSATION_CONTEXT=0` are
+the defaults. Source-only and synthetic-qualified (#547 c7303802308); no
+production activation is authorized. Rollback = set back to 0 (no schema,
+conversations stay stored). See docs/COACH_CONVERSATIONS_PHASE1_CONTRACT.md.

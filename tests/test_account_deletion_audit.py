@@ -90,6 +90,9 @@ def test_successful_deletion_commits_one_minimal_sealed_record(
     assert row.channel == "self_service" and row.outcome == "completed"
     assert row.identity_step == "deleted" and row.scope == "full_account"
     assert len(row.operation_ref) == 32 and int(row.operation_ref, 16) >= 0
+    from app.models import SupportErasureLocator
+    locator = SupportErasureLocator.query.filter_by(operation_ref=row.operation_ref).one()
+    assert locator.reason == "account" and locator.email_digest
     assert row.request_id
     assert before <= row.completed_at <= datetime.utcnow()
     assert row.completed_at.microsecond == 0
@@ -207,8 +210,8 @@ def test_failed_purge_records_nothing_and_the_retry_records_once(
     w = world
     real_purge = cli._purge_user
 
-    def broken(user):
-        real_purge(user)                      # deletes are staged, then lost
+    def broken(user, **kwargs):
+        real_purge(user, **kwargs)                      # deletes are staged, then lost
         raise RuntimeError("purge failed late")
     monkeypatch.setattr(cli, "_purge_user", broken)
 
@@ -394,7 +397,7 @@ def test_the_whole_lifecycle_runs_inside_the_exclusive_authority(
                        real_delete(token))[1])
     monkeypatch.setattr(
         account_deletion, "_purge_if_released",
-        lambda *a: (seen.append(("purge", state["held"])), real_purge(*a))[1])
+        lambda *a, **kw: (seen.append(("purge", state["held"])), real_purge(*a, **kw))[1])
     real_release = account_deletion._release
     monkeypatch.setattr(
         account_deletion, "_release",

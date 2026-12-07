@@ -134,7 +134,8 @@ def _mac(values):
     return hmac.new(subkey, canonical.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def record(*, channel, identity_step, subject, counts, request_id=None, now=None):
+def record(*, channel, identity_step, subject, counts, request_id=None, now=None,
+           operation_ref=None):
     """Add the record to the CURRENT transaction; the caller commits it with
     the purge. `subject` is the Cognito subject or None; only its fingerprint
     is kept."""
@@ -147,7 +148,7 @@ def record(*, channel, identity_step, subject, counts, request_id=None, now=None
         raise InvalidDeletionRecord("request id is not a server reference")
     completed_at = (now or datetime.utcnow()).replace(microsecond=0, tzinfo=None)
     row = AccountDeletionRecord(
-        operation_ref=secrets.token_hex(16), request_id=request_id,
+        operation_ref=operation_ref or secrets.token_hex(16), request_id=request_id,
         channel=channel, outcome=COMPLETED, identity_step=identity_step,
         subject_fingerprint=deleted_identity.fingerprint(subject) if subject else None,
         scope=FULL_ACCOUNT, counts=_clean_counts(counts),

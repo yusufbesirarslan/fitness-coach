@@ -6,6 +6,7 @@ separate tests exercise the real authority, default deny and PostgreSQL fence.
 Never imported by application code; no runtime allow-on-error or test flag.
 """
 from contextlib import nullcontext
+from dataclasses import replace
 
 
 def allow_synthetic_authority(monkeypatch, app=None, *, memory=False):
@@ -13,9 +14,12 @@ def allow_synthetic_authority(monkeypatch, app=None, *, memory=False):
     from app.blueprints import ai_consent as routes
     from app import consent_publication
     monkeypatch.setattr(consent_publication, "protect_response", lambda response: response)
+    coach = consent.POLICIES['d1-closure02-coach-candidate-r2']
+    coach = replace(coach, version='synthetic-layer-test', nested_features=())
+    monkeypatch.setattr(consent, 'POLICIES', {**consent.POLICIES, coach.version: coach})
     monkeypatch.setattr(consent, 'BINDINGS', {**consent.BINDINGS, **{
         f: ('synthetic.layer-test', ()) for f in
-        ('coach', 'summary', 'nutrition', 'menu_extract', 'menu_ocr', 'vision', 'health_probe', 'other')
+        ('summary', 'nutrition', 'menu_extract', 'menu_ocr', 'vision', 'health_probe', 'other')
     }})
     # This helper explicitly selects ALLOW for provider-layer tests only.
     # Real native-operation/path denial is covered by D1/PG qualification.
@@ -121,3 +125,29 @@ def publish_synthetic_texts(monkeypatch, policies):
     monkeypatch.setattr(disclosures, "PUBLISHED_TEXTS", {
         (p.version, locale): body for p in qualified.values() for locale, body in texts.items()})
     return qualified
+
+
+def allow_capability_authority(monkeypatch):
+    """#533 Coach capability authority: ALLOW capture and the writer fence.
+
+    For pre-existing Coach Training/Nutrition WRITE suites that predate the
+    separate capability grant. ``capture_capability`` answers a synthetic
+    authority at the ACTIVE operation's owner and generation (outside an
+    operation it still refuses), and the capability half of the writer fence
+    answers ALLOW. Real capture, grant isolation, revoke staleness and fencing
+    are qualified by ``tests/test_coach_capability_authority{,_pg}.py``.
+    """
+    from app.services import ai_consent as consent, coach_capabilities
+
+    def capture(owner, capability):
+        operation = consent.current_operation()
+        spec = coach_capabilities.spec(capability)
+        if operation is None or operation.feature != 'coach' or spec is None:
+            raise consent.ConsentDenied('AI_CONSENT_PATH_UNAVAILABLE')
+        if operation.owner != owner:
+            raise consent.ConsentDenied()
+        return consent.CapabilityAuthority(owner, capability, spec.purpose,
+                                           'synthetic-capability', operation.generation)
+    monkeypatch.setattr(consent, 'capture_capability', capture)
+    monkeypatch.setattr(consent, '_fence_capabilities', lambda *a, **kw: None)
+    monkeypatch.setattr(consent, 'authorize_capabilities', lambda *a, **kw: None)

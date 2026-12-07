@@ -21,6 +21,10 @@ import json
 
 import pytest
 
+from tests.r07_immediate_mutation_contract import immediate_mutation_contract  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("immediate_mutation_contract")
+
 from app.extensions import db
 from app.models import (
     PlanMutationRecord,
@@ -1248,7 +1252,7 @@ def test_the_coach_cannot_invent_an_exercise_on_a_canonical_plan(
     exercise. No fuzzy match, no nearest neighbour, no substitution."""
     result = call(canonical_user.id, REPLACE, {
         "day": "Pazartesi", "exercise": "Dumbbell Row",
-        "replacement": "Machine Chest Press"})
+        "replacement": "Belt Squat"})
 
     assert result["status"] == results.STATUS_NEEDS_INPUT
     assert result["reason"] in (

@@ -263,12 +263,20 @@ def test_budget_error_is_customer_visible_nonretryable_and_not_partial_success(a
 
 @pytest.mark.parametrize('cache', [False, True])
 @pytest.mark.parametrize('language', ['en','tr'])
-@pytest.mark.parametrize('rounds', [1,5])
-def test_real_coach_prompts_and_tool_loop_complete_synthetic_workflow(door,monkeypatch,language,rounds,cache):
+@pytest.mark.parametrize('rounds,routing', [(1, 'legacy'), (5, 'legacy'),
+                                             (2, 'claude55'), (3, 'claude55')])
+def test_real_coach_prompts_and_tool_loop_complete_synthetic_workflow(
+        door, monkeypatch, language, rounds, routing, cache):
     from types import SimpleNamespace as Obj
     from app.services import ai_coach
     monkeypatch.setattr(ai_coach, 'BEDROCK_PROMPT_CACHE', cache)
-    action = hold(door,'coach')
+    cfg = M._cfg()
+    monkeypatch.setattr(cfg, 'AI_MODEL_ROUTING', routing)
+    if routing == 'claude55':
+        monkeypatch.setattr(cfg, 'BEDROCK_ENABLED', True)
+        monkeypatch.setattr(cfg, 'BEDROCK_SONNET55_MODEL', 'eu.anthropic.claude-sonnet-5-5')
+        monkeypatch.setattr(cfg, 'BEDROCK_HAIKU55_MODEL', 'eu.anthropic.claude-haiku-5-5')
+    action = hold(door, 'coach')
     calls = []
     expected = ('Keep the load comfortable and use controlled repetitions.' if language=='en'
                 else 'Yükü rahat bir düzeyde tut ve tekrarları kontrollü yap.')
@@ -288,7 +296,12 @@ def test_real_coach_prompts_and_tool_loop_complete_synthetic_workflow(door,monke
                if language=='en' else 'Hedef: kuvvet kazanmak. Ekipman: dambıl. Kısıt: ağrılı baş üstü hareketlerden kaçın.\n')
     if rounds == 5:
         context += context * 60
-    history = [{'role': 'user' if n%2==0 else 'assistant','content':question*3} for n in range(6)]
+    previous_answer = ('Start with a warm-up set and build to a moderate working weight.'
+                       if language == 'en' else
+                       'Isınma setiyle başla ve orta düzey çalışma ağırlığına çık.')
+    history = [{'role': role, 'content': line}
+               for _ in range(3)
+               for role, line in [('user', question), ('assistant', previous_answer)]]
     with E.scope(action):
         result = ai_coach._run_coach_conversation_bedrock(door,question,context,history,language)
         assert result == expected
@@ -296,9 +309,15 @@ def test_real_coach_prompts_and_tool_loop_complete_synthetic_workflow(door,monke
                    or 'baş üstü' in json.dumps(c['system'], ensure_ascii=False) for c in calls)
         action.success()
     action.finish()
-    assert Hold.query.one().physical_attempts == rounds
-    assert Hold.query.one().physical_input_reserved <= 256000
-    assert all(c['max_tokens'] == 700 for c in calls)
+    row = Hold.query.one()
+    assert row.state == 'COMMITTED'
+    assert row.physical_attempts == len(calls) == rounds
+    assert row.physical_input_reserved <= 256000
+    assert row.physical_output_reserved == rounds * 2048
+    assert 0 < row.physical_cost_reserved < json.loads(row.physical_budget)['cost'] == 873000000
+    assert all(call['max_tokens'] == B.OUTPUT_BUDGETS['coach'] == 2048 for call in calls)
+    assert all(call['model'] == M.heavy_model() for call in calls)
+    assert all(call['messages'][:len(history)] == history for call in calls)
 
 
 @pytest.mark.parametrize('language', ['en','tr'])
@@ -382,7 +401,7 @@ def test_real_coach_provider_fallback_shares_one_action(door,monkeypatch,cache):
         action.success()
     row=Hold.query.one()
     assert [c[0] for c in calls]==['bedrock','openai']
-    assert row.physical_attempts==2 and row.physical_output_reserved==1400
+    assert row.physical_attempts==2 and row.physical_output_reserved==2*2048
 
 
 def test_queued_worker_cannot_start_after_terminal_sibling_refusal(ready):

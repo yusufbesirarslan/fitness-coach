@@ -308,6 +308,7 @@ def test_deploy_lifecycle_has_one_controller_entrypoint_and_named_inputs():
         "DEPLOY_DIR": "${{ secrets.DEPLOY_DIR }}",
         "PUBLIC_HEALTH_URL": "${{ vars.PUBLIC_HEALTH_URL }}",
         "AXISAI_WEB_SLOT_APPLE_FILES": "${{ vars.AXISAI_WEB_SLOT_APPLE_FILES || '0' }}",
+        "AXISAI_WEB_SLOT_ANALYTICS_JOURNAL": "${{ vars.AXISAI_WEB_SLOT_ANALYTICS_JOURNAL || '0' }}",
         # R6-R1-28: no default; empty is the normal transaction.
         "R6_FORWARD_RECOVERY_AUTHORIZATION": "${{ vars.R6_FORWARD_RECOVERY_AUTHORIZATION }}",
         "R6_REPAIR_AUTHORIZATION": "${{ vars.R6_REPAIR_AUTHORIZATION }}",
@@ -411,6 +412,21 @@ SSM_MENTION_ALLOWED = STAGING_SSM_LIFECYCLE | frozenset({
     # SEC-001 runtime-identity record: names the host SSM agent and its AWS
     # managed policy as facts of the instance role; contains no send-command.
     Path("SEC001_AWS_RUNTIME_S3_REMEDIATION.md"),
+    # Analytics launch MVP (#547 IMPLEMENTATION-02): SSM Parameter Store holds
+    # the copy-inventory receipt (written by the GitHub OIDC lifecycle job, read
+    # by the custody controller) and Session Manager is the founder's report
+    # terminal. None of these sends a command or owns a lifecycle.
+    Path("app/services/analytics_bindings/access_plane.py"),
+    Path("app/services/analytics_bindings/custody_policy.py"),
+    Path("app/services/analytics_bindings/launch.py"),
+    Path("scripts/analytics_backup_inventory.py"),
+    Path("tests/test_analytics_backup_inventory.py"),
+    Path("docs/product-analytics-v2/LAUNCH_MVP_BINDINGS.md"),
+    # FD-12 D-1 (packet a0e4c24c §5 item 4): the host unlock READS the journal
+    # key (ssm get-parameter, instance role B2 GetParameter only) and pipes it
+    # into cryptsetup. It sends no command and owns no lifecycle.
+    Path("deploy/host/axisai-analytics-journal-unlock"),
+    Path("tests/test_analytics_journal_host.py"),
 })
 
 SSM_LIFECYCLE_OWNERS = frozenset({

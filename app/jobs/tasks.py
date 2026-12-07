@@ -159,7 +159,8 @@ def run_daily_maintenance(now_iso):
     def _body():
         from app.extensions import db
         from app.services import (
-            deletion_audit, health_erasure, mobile_auth, notifications, session_store)
+            deletion_audit, health_erasure, mobile_auth, notifications, session_store,
+            support_inbox)
 
         results = {}
         for name, operation in (
@@ -171,6 +172,9 @@ def run_daily_maintenance(now_iso):
             ("health_erasure", health_erasure.run_pending),
             # Destruction records past their three-year (or extended) retention.
             ("deletion_audit", deletion_audit.purge_expired),
+            # In-app support messages within DEADLINE_MARGIN of their
+            # 12-calendar-month deadline (catch-up after missed runs).
+            ("support_retention", lambda: support_inbox.purge_expired(now)),
         ):
             try:
                 results[name] = operation()
@@ -182,3 +186,54 @@ def run_daily_maintenance(now_iso):
         return results
 
     return _in_app_context(_body)
+
+
+def log_support_erasures(count):
+    """Write an aggregate metric without register, account or message identifiers."""
+    from app.services import support_inbox
+    support_inbox.write_erasure_metric(count)
+
+
+def run_scheduled_daily_maintenance():
+    """Worker-timed entry to the SAME daily maintenance pass (no user traffic
+    needed). Claims the fleet-wide daily lock the request path uses; returns
+    None when today's pass was already claimed by either trigger."""
+    def _claim():
+        from app.hooks import _purge_throttle_passed
+        now = datetime.utcnow()
+        return now if _purge_throttle_passed(now) else None
+
+    claimed = _in_app_context(_claim)
+    if claimed is None:
+        return None
+    return run_daily_maintenance(claimed.isoformat())
+
+
+def run_product_analytics_pass():
+    """Product analytics v2 worker pass (cleanup, dispatch, vendor erasure).
+
+    Generic wakeup: the payload carries no owner, pseudonym or event. Failures
+    are logged by exception type only (raw SQL/HTTP errors can carry data)."""
+    from app.services.product_analytics.pipeline import run_pass
+    from rq.timeouts import JobTimeoutException
+    try:
+        return _in_app_context(run_pass)
+    except JobTimeoutException:
+        raise
+    except Exception as error:
+        _log.warning("product_analytics event=pass_failed type=%s", type(error).__name__)
+        return None
+
+
+def process_weekly_checkin_reviews():
+    """Generic RQ wakeup. Its payload carries no owner or health information."""
+    from app.services.weekly_review.operations import drain
+    from rq.timeouts import JobTimeoutException
+    try:
+        return _in_app_context(drain)
+    except JobTimeoutException:
+        raise
+    except Exception as error:
+        # Raw SQL exceptions can include row identity or bound data.
+        _log.warning("weekly_review event=scan_failed type=%s", type(error).__name__)
+        return None

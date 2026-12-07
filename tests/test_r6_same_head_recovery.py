@@ -295,17 +295,35 @@ def test_real_receipt_survives_new_engine_and_rejects_unsafe_file(tmp_path):
         ops.read_same_head_receipt(10)
 
 
+# The source graph's single head. It is the adult migration's descendant once
+# later migrations land (owner-private exercises, the re-landed C1, G4,
+# PD1, PD2, PD5, PD6, analytics, retention, Model L state and subject lifecycle, first-party event store, analytics restore fence, support message store). Each ancestor is behind head and must fail --require-at-head.
+# Retired C1 stamp c1a9b7e5d301 is absent from the graph.
+SOURCE_HEAD = '61e59cfd56b0'
+
+
 @pytest.mark.parametrize('current, success', [(None, False), ([], False),
-                                             ([tx.ADULT_MIGRATION], True),
+                                             ([SOURCE_HEAD], True),
+                                             ([tx.ADULT_MIGRATION], False),
+                                             (['e5b27aa4101c'], False),
+                                             (['19cb998acd2f'], False),
+                                             (['5cc5aa7e47ba'], False),
+                                             (['a7d3c9e1f2b4'], False),
+                                             (['c1a9b7e5d301'], False),
                                              (['d7e3a9c1f5b8'], False),
-                                             ([tx.ADULT_MIGRATION, 'unexpected'], False)])
+                                             (['f14209ba73c6'], False),
+                                             (['d879a3276c53'], False),
+                                             ([SOURCE_HEAD, 'unexpected'], False)])
 def test_read_only_schema_command_requires_all_expected_heads(app, current, success):
     from sqlalchemy import text
+    from alembic.script import ScriptDirectory
     from app import schema_safety
     from app.extensions import db
 
     expected = schema_safety.expected_heads(app)
-    assert expected == {tx.ADULT_MIGRATION}
+    assert expected == {SOURCE_HEAD}
+    graph = ScriptDirectory('migrations')
+    assert tx.ADULT_MIGRATION in {rev.revision for rev in graph.iterate_revisions(SOURCE_HEAD, 'base')}
     assert db.engine.dialect.name == 'sqlite'
     if current is not None:
         with db.engine.begin() as connection:

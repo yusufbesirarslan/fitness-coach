@@ -10,15 +10,18 @@ import json
 import re
 import unicodedata
 
-from flask import g
+from flask import current_app, g
 
+from app.extensions import db
 from app.i18n import t
 from app.models import PendingAction
 from app.observability import assign_request_id
-from app.services import coach_plan_tools, plan_confirmation
-from app.services.coach_memory_provenance import display_only_reply
+from app.services import ai_consent, coach_plan_tools, plan_confirmation
+from app.services.coach_memory_provenance import DisplayOnlyReply, display_only_reply
 from app.services.coach_plan_policy import CANCEL, CONFIRM, NONE
 from app.services.coach_plan_tools import results
+from app.services.coach_plan_tools.executor import bind_typed_confirmation
+from app.services.coach_plan_tools.proposals import PREVIEW_KEY, is_training_proposal
 from app.services.coach_plan_tools import clarifications as clar_mod
 from app.services.coach_plan_tools.grounding import (
     PROPOSED_REPS,
@@ -32,7 +35,6 @@ from app.services.coach_plan_tools.grounding import (
     matches_boundary_record,
     recover_no_tool_partial_add,
 )
-from app.services.coach_plan_tools.schemas import REMOVE_EXERCISE_TOOL
 from app.services.coach_plan_tools.weekdays import (
     localize_weekday,
     localize_weekday_text,
@@ -46,7 +48,8 @@ _LOG_STAGE_TOOLS = frozenset({
 
 # Pre-tool assistant prose is held until these tools finish. Meal staging is
 # intentionally omitted so the nutrition path keeps streaming model copy.
-_HELD_STREAM_TOOLS = frozenset(coach_plan_tools.PLAN_WRITE_TOOL_NAMES) | frozenset({
+_HELD_STREAM_TOOLS = frozenset(coach_plan_tools.PLAN_WRITE_TOOL_NAMES) | frozenset(
+    coach_plan_tools.nutrition.WRITE_TOOL_NAMES) | frozenset({
     "stage_workout_log",
     "confirm_and_commit_workout_log",
     "cancel_pending_log",
@@ -56,16 +59,51 @@ _PLAN_CHANGE_PATTERNS = (
     r"\b(?:add|addition|change|exercise|plan|remove|replace|workout)\b",
     r"\b(?:antrenman|degisik\w*|egzersiz|ekle\w*|cikar\w*|yerine)\b",
     r"\bprogram\w*\b",
+    # Turkish case suffixes ("planındaki", "planına"): \bplan\b alone missed
+    # them, so a TR offer about the plan was never checked (F-RB-02).
+    r"\bplan\w+\b",
 )
-_CONFIRMATION_REQUEST_PATTERNS = (
+#: Prose that treats a change as ALREADY waiting for the user's yes: it claims a
+#: durable pending proposal exists. Without the matching pending row the whole
+#: reply is replaced (unchanged rule) — the message is built around a falsehood.
+_PENDING_CLAIM_PATTERNS = (
     r"\bconfirm\b",
     r"\bonay\w*\b",
+    r"\b(?:reply|say) yes\b",
+    r"(?<!no )\b(?:proposal|plan (?:edit|change)) (?:is |has been )?"
+    r"(?:ready|pending|prepared|staged|queued)\b",
+    r"\b(?:i|we)(?:'ve| have)? (?:just )?(?:prepared|staged|queued) "
+    r"(?:\w+ ){0,4}(?:proposal|edit|change)\b",
+    r"\b(?:hazirladim|hazirlandi)\b",
+)
+#: Prose that OFFERS to make a change later ("Would you like me to swap it?").
+#: Nothing is pending, so a bare "yes" can never execute it
+#: (``should_block_plan_mutation``) — the offer is a false confirmation offer
+#: and is removed, but only the offering sentence(s): the rest of the reply may
+#: be a grounded READ answer the user asked for (F-RB-02, #547 FD-7).
+_OFFER_PATTERNS = (
     r"\b(?:would you like|do you want)(?: me)? to\b",
     r"\b(?:can|may|shall|should) (?:i|we)\b",
-    r"\b(?:reply|say) yes\b",
     r"\bister misin\b",
     r"\b(?:ekle|cikar|degistir)\w* mi\b",
 )
+
+#: Domain terms in claims. Tool evidence can disambiguate a completion with
+#: no domain terms, but cannot override a domain named in the claim.
+TRAINING_DOMAIN = "training_plan"
+NUTRITION_DOMAIN = "nutrition_plan"
+LOG_DOMAIN = "log"
+_TRAINING_TERMS = re.compile(
+    r"\b(?:exercises?|workouts?|training|sets?|reps?|curls?|bench press|antrenman\w*|egzersiz\w*"
+    r"|tekrar\w*|idman\w*)\b")
+_NUTRITION_TERMS = re.compile(
+    r"\b(?:meals?|breakfast|lunch|dinner|snacks?|foods?|nutrition|diet|calories"
+    r"|kcal|macros?|carbs?|ogun\w*|kahvalti\w*|ogle yemeg\w*|aksam yemeg\w*"
+    r"|beslenme\w*|diyet\w*|yemeg\w*|yemek\w*|besin\w*|kalori\w*|porsiyon\w*)\b")
+
+_TOOL_EVIDENCE_ATTR = "_coach_turn_tool_evidence"
+_READ_EVIDENCE_ATTR = "_coach_turn_read_evidence"
+_ELSEWHERE_ATTR = "_coach_pending_elsewhere_seen"
 
 #: Interrogatives that ask the user to SUPPLY a value rather than to approve
 #: one. Their presence exempts a reply from the confirmation guard below.
@@ -143,16 +181,51 @@ def resolve_pending_turn(user_id, language="tr"):
         return None
     intent = coach_plan_tools.current_confirmation_intent()
     plan_pending = _plan_pending(user_id)
+    if intent in (CONFIRM, CANCEL):
+        bind_typed_confirmation(plan_pending.public_id if plan_pending is not None else None)
+    # C2: only while the Nutrition boundary is available (None otherwise, with
+    # no read), so a closed gate never blocks ordinary chat.
+    observed = (_raw_pending(user_id)
+                if coach_plan_tools.nutrition.tools_enabled() else None)
+    nutrition_id = (observed.public_id if observed is not None
+                    and observed.command_type == coach_plan_tools.nutrition.COMMAND else None)
+    if nutrition_id is None and _pending_row_filtered(user_id):
+        # The one pending row is bound to another conversation or is stale
+        # (#547 FD-5 / N-FTPC-02): C1 must not re-discover it by itself.
+        nutrition_pending, nutrition_denied = None, False
+    else:
+        nutrition_pending, nutrition_denied = coach_plan_tools.nutrition.pending_quote_state(
+            user_id, nutrition_id)
+    if nutrition_denied and intent in (CONFIRM, CANCEL):
+        return t("coach.nutrition.confirm_unavailable", locale=language)
     log_pending = active_log_pending(user_id)
-    n = int(plan_pending is not None) + int(log_pending is not None)
+    n = (int(plan_pending is not None) + int(nutrition_pending is not None)
+         + int(log_pending is not None))
     if n == 0:
+        if intent in (CONFIRM, CANCEL) and _pending_elsewhere_seen():
+            # The only pending change belongs to another conversation: never
+            # executed or cancelled from here, and never prompted here.
+            return t("coach.confirm.pending_other_conversation", locale=language)
+        if intent == CANCEL:
+            # Closed gate only: a typed cancel releases a stranded Nutrition
+            # quote, reusing the row _plan_pending just loaded. Any other turn
+            # never looks at it.
+            stranded = _raw_pending(user_id)
+            if (stranded is not None
+                    and stranded.command_type == coach_plan_tools.nutrition.COMMAND
+                    and coach_plan_tools.nutrition.release_stranded(user_id, stranded.public_id)):
+                return t("coach.confirm.cancelled", locale=language)
         return _complete_grounded_followup(user_id, language)
     if n > 1:
         if intent == CANCEL:
-            return _cancel_all(user_id, language)
+            return _cancel_all(user_id, language, plan_pending, nutrition_pending)
         return t("coach.confirm.ambiguous", locale=language)
     if intent == NONE:
         return t("coach.confirm.clarify", locale=language)
+    if nutrition_pending is not None and intent in (CONFIRM, CANCEL):
+        return _resolve_nutrition(
+            user_id, nutrition_pending.proposal_id,
+            "confirm" if intent == CONFIRM else "cancel", language)
     if intent == CONFIRM:
         if plan_pending is not None:
             return _confirm_plan(user_id, language)
@@ -176,10 +249,16 @@ def reply_after_tools(user_id, language="tr", tool_results=None):
     pending = canonical_pending_prompt(user_id, language)
     if pending:
         return pending
+    owned = _nutrition_reply(tool_results, language)
+    if owned:
+        return owned
     applied = []
     clarifications = []
     for payload in tool_results or ():
-        if not isinstance(payload, dict):
+        if (not isinstance(payload, dict)
+                or payload.get("domain") == coach_plan_tools.nutrition.DOMAIN):
+            # C2: Nutrition refusals/clarifications are the model's to ask,
+            # guided by the server instruction in the tool result.
             continue
         if payload.get("status") in (
                 results.STATUS_APPLIED, results.STATUS_REPLAYED):
@@ -194,7 +273,23 @@ def reply_after_tools(user_id, language="tr", tool_results=None):
     return None
 
 
+REPLY_MODEL = "model"
+REPLY_MODEL_TRIMMED = "model_trimmed"
+REPLY_SERVER = "server"
+REPLY_REJECTED = "rejected"
+
+
 def grounded_provider_reply(user_id, language, text):
+    """Ground provider prose in server-owned state and turn evidence.
+
+    Returns only the reply; ``ground_provider_reply`` also says whether it is
+    the provider's text unchanged, the provider's text with offer sentences
+    removed, or server-owned copy.
+    """
+    return ground_provider_reply(user_id, language, text)[0]
+
+
+def ground_provider_reply(user_id, language, text):
     """Ground no-tool plan replies in server-owned state and evidence.
 
     The bounded partial-ADD recovery reads only the raw user turn and creates
@@ -214,23 +309,199 @@ def grounded_provider_reply(user_id, language, text):
     settled first. Both run on whatever prose reached this boundary, so the
     invariant holds for Bedrock and for the OpenAI fallback alike — and it was
     the fallback that produced the sentence this first rule exists for.
+
+    Check each sentence's completion or confirmation claim against canonical
+    evidence for its own domain. Structured tool context helps resolve an
+    otherwise unqualified completion or select fallback copy. An ambiguous
+    confirmation cannot borrow another sentence's domain or any pending row.
     """
     reply = text or ""
     if not coach_plan_tools.plan_tool_attempted_this_turn():
         try:
             recovered = recover_no_tool_partial_add(user_id)
         except clar_mod.ClarificationAuthorityUnavailable:
-            return t("coach.plan.clarification_unavailable", locale=language)
+            return DisplayOnlyReply(t("coach.plan.clarification_unavailable", locale=language)), REPLY_SERVER
         if recovered is not None:
-            return _format_plan_clarification(recovered, language, user_id)
-    if (_claims_completed_plan_change(reply)
-            and not coach_plan_tools.plan_changed_this_turn()):
-        return t("coach.confirm.no_plan_change", locale=language)
-    if not _asks_for_plan_confirmation(reply):
-        return reply
-    if _plan_pending(user_id) is not None:
-        return reply
+            return _format_plan_clarification(recovered, language, user_id), REPLY_SERVER
+
+    sentences = _sentences(reply)
+    evidence = turn_evidence_domains()
+    context = reply_domains(reply)
+    plan_topic = _matches(_PLAN_CHANGE_PATTERNS, _normalized(reply))
+    for sentence in sentences:
+        domains = reply_domains(sentence)
+        if not (plan_topic or domains) or not _claims_completed_plan_change(sentence):
+            continue
+        if not domains and len(evidence) == 1 and (not context or context == evidence):
+            domains = evidence
+        unsupported = _unsupported_completion_domains(domains)
+        if unsupported or not domains:
+            return _no_change_copy(unsupported or context or evidence, language), REPLY_REJECTED
+
+    kept = []
+    removed_domains = set()
+    removed_offer = False
+    # A reply that asks the user to SUPPLY a missing value ("Which day? Shall I
+    # add it 3x10?") keeps its offer: the offer only frames the question, and a
+    # bare "yes" still executes nothing (``should_block_plan_mutation``). Reply
+    # level, as before Phase 1; a pending-proposal CLAIM is never exempt.
+    asks_for_value = _matches(_INFORMATION_REQUEST_PATTERNS, _normalized(reply))
+    for sentence in sentences:
+        normalized = _normalized(sentence)
+        pending_claim = _claims_pending_proposal(sentence)
+        offer = _matches(_OFFER_PATTERNS, normalized)
+        domains = reply_domains(sentence)
+        if (not (plan_topic or (domains and pending_claim)) or not (pending_claim or offer)
+                or (not pending_claim and asks_for_value)):
+            kept.append(sentence)
+            continue
+        if len(domains) == 1 and _pending_in(user_id, domains):
+            kept.append(sentence)
+            continue
+        if pending_claim:
+            return _no_proposal_copy(domains or context or evidence, language), REPLY_REJECTED
+        removed_offer = True
+        removed_domains.update(domains)
+
+    if not removed_offer:
+        return reply, REPLY_MODEL
+    remainder = re.sub(r"[ \t]+\n", "\n", "".join(kept))
+    remainder = re.sub(r"\n{3,}", "\n\n", remainder).strip()
+    if _substantive(remainder):
+        return remainder, REPLY_MODEL_TRIMMED
+    return _no_proposal_copy(removed_domains or context or evidence, language), REPLY_REJECTED
+
+
+def reset_turn_evidence():
+    """Forget the previous turn's tool evidence (called at turn start)."""
+    try:
+        g.pop(_TOOL_EVIDENCE_ATTR, None)
+        g.pop(_READ_EVIDENCE_ATTR, None)
+        g.pop(_ELSEWHERE_ATTR, None)
+        g.pop(_FILTERED_ATTR, None)
+    except RuntimeError:
+        pass
+
+
+def note_tool_outcome(name, payload):
+    """Record one dispatched tool's domain and status for this turn.
+
+    Structured evidence only (tool name → domain, the tool's own ``status``);
+    never the provider's prose. Fail-safe: no app context records nothing.
+    """
+    domain = _tool_domain(name)
+    if domain is None:
+        return
+    status = payload.get("status") if isinstance(payload, dict) else None
+    try:
+        evidence = getattr(g, _TOOL_EVIDENCE_ATTR, None)
+        if evidence is None:
+            evidence = []
+            setattr(g, _TOOL_EVIDENCE_ATTR, evidence)
+        evidence.append((domain, status if isinstance(status, str) else None))
+        if status == "ok" and name in _READ_TOOLS():
+            # #547 F-RBR-02: a saved-plan READ that returned content to the
+            # model. Domain only; the payload itself is never kept.
+            reads = set(getattr(g, _READ_EVIDENCE_ATTR, ()) or ())
+            reads.add(domain)
+            setattr(g, _READ_EVIDENCE_ATTR, frozenset(reads))
+    except RuntimeError:
+        pass
+
+
+def _READ_TOOLS():
+    return frozenset({coach_plan_tools.READ_PLAN_TOOL, coach_plan_tools.nutrition.READ_TOOL})
+
+
+def turn_read_domains():
+    """Saved-plan domains successfully READ by this turn's tools (sorted)."""
+    try:
+        return sorted(getattr(g, _READ_EVIDENCE_ATTR, ()) or ())
+    except RuntimeError:
+        return []
+
+
+def turn_evidence_domains():
+    """Plan domains whose tools ran this turn (any outcome)."""
+    try:
+        evidence = getattr(g, _TOOL_EVIDENCE_ATTR, None) or ()
+    except RuntimeError:
+        return frozenset()
+    return frozenset(domain for domain, _status in evidence)
+
+
+def reply_domains(text):
+    """Plan domains named by the prose itself."""
+    normalized = _normalized(text)
+    found = set()
+    if _TRAINING_TERMS.search(normalized):
+        found.add(TRAINING_DOMAIN)
+    if _NUTRITION_TERMS.search(normalized):
+        found.add(NUTRITION_DOMAIN)
+    return frozenset(found)
+
+
+def _tool_domain(name):
+    if name in coach_plan_tools.nutrition.TOOL_NAMES:
+        return NUTRITION_DOMAIN
+    if (name == coach_plan_tools.READ_PLAN_TOOL
+            or name in coach_plan_tools.PLAN_WRITE_TOOL_NAMES):
+        return TRAINING_DOMAIN
+    return None
+
+
+def _unsupported_completion_domains(domains):
+    unsupported = set(domains)
+    if TRAINING_DOMAIN in domains and coach_plan_tools.training_plan_changed_this_turn():
+        unsupported.remove(TRAINING_DOMAIN)
+    if NUTRITION_DOMAIN in domains and coach_plan_tools.nutrition.changed_this_turn():
+        unsupported.remove(NUTRITION_DOMAIN)
+    return unsupported
+
+
+def _pending_in(user_id, domains):
+    """A durable pending quote of the claim's single explicit domain."""
+    if TRAINING_DOMAIN in domains:
+        return _plan_pending(user_id) is not None
+    if not coach_plan_tools.nutrition.tools_enabled():
+        return False
+    observed = _raw_pending(user_id)
+    if observed is None or observed.command_type != coach_plan_tools.nutrition.COMMAND:
+        return False
+    quote, denied = coach_plan_tools.nutrition.pending_quote_state(user_id, observed.public_id)
+    return quote is not None and not denied
+
+
+def _only_nutrition(domains):
+    return NUTRITION_DOMAIN in domains and TRAINING_DOMAIN not in domains
+
+
+@display_only_reply
+def _no_change_copy(domains, language):
+    if _only_nutrition(domains):
+        return t("coach.nutrition.no_plan_change", locale=language)
+    return t("coach.confirm.no_plan_change", locale=language)
+
+
+@display_only_reply
+def _no_proposal_copy(domains, language):
+    if _only_nutrition(domains):
+        return t("coach.nutrition.no_proposal", locale=language)
     return t("coach.confirm.no_plan_proposal", locale=language)
+
+
+# Sentence = text up to and including terminal punctuation, or a whole line.
+_SENTENCE_RE = re.compile(r"[^.!?…\n]*(?:[.!?…]+[\"')\]*_]*|\n|$)")
+
+
+def _sentences(text):
+    return [piece for piece in _SENTENCE_RE.findall(text or "") if piece]
+
+
+def _substantive(text):
+    """Enough of an answer left to stand on its own (not a fragment)."""
+    letters = sum(1 for char in text or "" if char.isalpha())
+    return letters >= 20
 
 
 def holds_stream_preamble(tool_names):
@@ -259,7 +530,7 @@ def canonical_pending_prompt(user_id, language="tr"):
     if coach_plan_tools.proposal_created_this_turn():
         pending = _plan_pending(user_id)
         if pending is not None:
-            return _format_plan_proposal(pending, language)
+            return bind_proposal(_format_plan_proposal(pending, language), pending.public_id)
     try:
         staged_ids = getattr(g, "_coach_staged_ids", None) or set()
     except RuntimeError:
@@ -275,7 +546,8 @@ def canonical_pending_prompt(user_id, language="tr"):
         )
     except Exception:
         return None
-    if pending is None or pending.action_type != "log_workout":
+    if (pending is None or pending.action_type != "log_workout"
+            or not log_pending_actionable(user_id, pending)):
         return None
     return _format_workout_proposal(pending.payload or {}, language)
 
@@ -298,6 +570,8 @@ def active_log_pending(user_id):
     from app.services import ai_coach
     if ai_coach._staged_this_turn(pending.id):
         return None
+    if not log_pending_actionable(user_id, pending):
+        return None
     return pending
 
 
@@ -306,7 +580,7 @@ def should_refuse_new_staging(user_id):
     intent = coach_plan_tools.current_confirmation_intent()
     if intent in (CONFIRM, CANCEL):
         return True
-    if _plan_pending(user_id) is not None:
+    if _any_plan_pending(user_id, include_elsewhere=True):
         return True
     if (coach_plan_tools.plan_changed_this_turn()
             or coach_plan_tools.proposal_created_this_turn()):
@@ -331,12 +605,14 @@ def filter_coach_tool_defs(defs, user_id=None):
     dispatch them. Staging is what restarts the confirmation loop.
     """
     intent = coach_plan_tools.current_confirmation_intent()
-    plan_pending = _plan_pending(user_id) if user_id else None
+    plan_pending = (_any_plan_pending(user_id, include_elsewhere=True)
+                    if user_id else False)
     log_pending = active_log_pending(user_id) if user_id else None
     hide_stage = (
         intent in (CONFIRM, CANCEL)
-        or plan_pending is not None
+        or plan_pending
         or log_pending is not None
+        or _pending_elsewhere_seen()
     )
     if not hide_stage:
         return list(defs)
@@ -363,40 +639,20 @@ def _normalized(text):
     ).casefold().replace("ı", "i")
 
 
+def _matches(patterns, normalized):
+    return any(re.search(pattern, normalized) for pattern in patterns)
+
+
 def _claims_completed_plan_change(text):
-    """Whether ``text`` reports a plan mutation as already done.
+    """Recognize a completion predicate in an already plan-related reply."""
+    return _matches(_COMPLETION_CLAIM_PATTERNS, _normalized(text))
 
-    Gated on the same plan-topic vocabulary as the confirmation guard, so a
-    completion sentence about something else — a logged meal, a finished set —
-    is not this boundary's business.
 
-    Deliberately fail-CLOSED on the phrasings it does list: a false positive
-    costs one advisory sentence, replaced with copy that still invites the user
-    to continue, while a false negative tells someone their training plan
-    changed when it did not. Those are not comparable costs.
-    """
+def _claims_pending_proposal(text):
+    """Whether the prose treats a change as already awaiting the user's yes."""
     normalized = _normalized(text)
-    return (
-        any(re.search(pattern, normalized)
-            for pattern in _PLAN_CHANGE_PATTERNS)
-        and any(re.search(pattern, normalized)
-                for pattern in _COMPLETION_CLAIM_PATTERNS)
-    )
-
-
-def _asks_for_plan_confirmation(text):
-    normalized = _normalized(text)
-    if any(re.search(pattern, normalized)
-           for pattern in _INFORMATION_REQUEST_PATTERNS):
-        # A request for a missing discriminator claims no pending proposal, so
-        # there is no false claim to suppress — see the pattern's own note.
-        return False
-    return (
-        any(re.search(pattern, normalized)
-            for pattern in _PLAN_CHANGE_PATTERNS)
-        and any(re.search(pattern, normalized)
-                for pattern in _CONFIRMATION_REQUEST_PATTERNS)
-    )
+    return any(re.search(pattern, normalized)
+               for pattern in _PENDING_CLAIM_PATTERNS)
 
 
 def direct_resolution_reply(result, language="tr"):
@@ -406,6 +662,12 @@ def direct_resolution_reply(result, language="tr"):
     alike. Only resolved outcomes have copy; refusals are typed errors.
     """
     status = result.get("status")
+    if result.get("domain") == coach_plan_tools.nutrition.DOMAIN:
+        if status in (results.STATUS_APPLIED, results.STATUS_REPLAYED):
+            return str(_format_nutrition_applied(result, language))
+        if status == results.STATUS_CANCELLED:
+            return t("coach.confirm.cancelled", locale=language)
+        return None
     if status in (results.STATUS_APPLIED, results.STATUS_REPLAYED,
                   results.STATUS_NO_OP):
         return str(_format_plan_applied(result, language))
@@ -414,11 +676,325 @@ def direct_resolution_reply(result, language="tr"):
     return None
 
 
-def _plan_pending(user_id):
+_RAW_PENDING_CACHE = "_coach_raw_pending_cache"
+
+
+def _raw_pending(user_id):
+    """The one pending row of any plan domain (request-cached on ``g``).
+
+    The cache only ever holds the result of the latest successful
+    ``_plan_pending`` read; after a failed read it is absent and this reads
+    afresh (or answers ``None`` on a broken session) — never a stale row.
+    """
     try:
-        return plan_confirmation.get_pending(user_id)
+        cache = getattr(g, _RAW_PENDING_CACHE, None)
+        if cache is not None and cache[0] == user_id:
+            return cache[1]
+        row = _bound_row(user_id, plan_confirmation.get_pending(user_id))
+        setattr(g, _RAW_PENDING_CACHE, (user_id, row))
+        return row
     except Exception:
         return None
+
+
+def _invalidate_raw_pending():
+    try:
+        g.pop(_RAW_PENDING_CACHE, None)
+    except RuntimeError:  # no app context
+        pass
+
+
+def _plan_pending(user_id):
+    _invalidate_raw_pending()  # a failed read below must not leave an old row
+    try:
+        row = plan_confirmation.get_pending(user_id)
+    except Exception:
+        return None
+    row = _bound_row(user_id, row)
+    try:
+        setattr(g, _RAW_PENDING_CACHE, (user_id, row))
+    except RuntimeError:
+        pass
+    return row if is_training_proposal(row) else None
+
+
+def _any_plan_pending(user_id, *, include_elsewhere=False):
+    """Block new log staging while a plan proposal still owns the pending slot.
+
+    ``include_elsewhere``: a row bound to ANOTHER conversation still owns the
+    account-wide slot, so it blocks staging (mixed confirmation) but never
+    counts as something this conversation may offer, prompt or confirm.
+    """
+    if _plan_pending(user_id) is not None:
+        return True
+    if include_elsewhere and _pending_elsewhere_seen():
+        return True
+    if not coach_plan_tools.nutrition.tools_enabled():
+        return False
+    observed = _raw_pending(user_id)
+    return observed is not None and observed.command_type == coach_plan_tools.nutrition.COMMAND
+
+
+# ── Conversation + authority-generation binding (#547 FD-5, N-FTPC-02) ───────
+#
+# WS-A owns ``coach_conversation_scope`` (contract §7). Every pending read in
+# this module goes through ``verdict``: CURRENT → actionable here; OTHER →
+# never executed, prompted or offered here, row kept, ``elsewhere`` recorded;
+# STALE (authority generation changed — withdraw + regrant —, deleted or
+# unbound origin) → never actionable or republished: a Training proposal is
+# retired (``plan_confirmation.mark_stale``), a log PendingAction deleted, and
+# the turn continues as if nothing were pending, so a fresh legitimate request
+# proceeds under the CURRENT authority. C1 retires Nutrition pairs atomically.
+# A verdict that cannot be computed is
+# never actionable and never invalidates anything.
+
+_FILTERED_ATTR = "_coach_pending_row_filtered"
+_VERDICT_UNKNOWN = "unknown"
+
+
+def _scope():
+    from app.services import coach_conversation_scope
+    return coach_conversation_scope
+
+
+def _stored_generation(payload):
+    context = (payload or {}).get(ai_consent.PAYLOAD_AUTHORITY_KEY)
+    if isinstance(context, dict):
+        generation = context.get("generation")
+        if type(generation) is int:
+            return generation
+    return None
+
+
+def _verdict(user_id, payload, stored_generation=None):
+    scope = _scope()
+    stored = payload.get(scope.PAYLOAD_KEY) if isinstance(payload, dict) else None
+    try:
+        return scope.verdict(user_id, stored, stored_generation=stored_generation)
+    except Exception:
+        db.session.rollback()
+        return _VERDICT_UNKNOWN
+
+
+def _note_elsewhere(user_id, payload, domain):
+    scope = _scope()
+    try:
+        setattr(g, _ELSEWHERE_ATTR, domain)
+    except RuntimeError:
+        pass
+    try:
+        scope.elsewhere(user_id, (payload or {}).get(scope.PAYLOAD_KEY), domain)
+    except Exception:
+        db.session.rollback()
+
+
+def _pending_elsewhere_seen():
+    try:
+        return getattr(g, _ELSEWHERE_ATTR, None) is not None
+    except RuntimeError:
+        return False
+
+
+def _pending_row_filtered(user_id):
+    try:
+        marker = getattr(g, _FILTERED_ATTR, None)
+    except RuntimeError:
+        return False
+    return marker == user_id
+
+
+def _mark_filtered(user_id):
+    try:
+        setattr(g, _FILTERED_ATTR, user_id)
+    except RuntimeError:
+        pass
+
+
+def _bound_row(user_id, row):
+    """``row`` when it is actionable in this conversation, else ``None``."""
+    if row is None:
+        return None
+    payload = row.command_payload if isinstance(row.command_payload, dict) else {}
+    nutrition = row.command_type == coach_plan_tools.nutrition.COMMAND
+    domain = NUTRITION_DOMAIN if nutrition else TRAINING_DOMAIN
+    scope = _scope()
+    if (nutrition and not scope.enforced()
+            and payload.get(scope.PAYLOAD_KEY) is None):
+        # Unstamped C2 quote (pre-binding): its generation lives in C1's
+        # operation authorities, which C1 re-fences on every read and
+        # resolution (``pending_quote_state`` → definitive denial retires
+        # it). That IS the N-FTPC-02 fence for Nutrition; nothing is
+        # prompted or executed before it. While conversations are enforced
+        # an unstamped quote is STALE through ``verdict`` (rule 3).
+        return row
+    verdict = _verdict(user_id, payload,
+                       None if nutrition else _stored_generation(payload))
+    if verdict == scope.CURRENT:
+        return row
+    _mark_filtered(user_id)
+    if verdict == scope.OTHER:
+        _note_elsewhere(user_id, payload, domain)
+    elif verdict == scope.STALE:
+        _retire_stale_proposal(user_id, row.public_id)
+    current_app.logger.info(
+        "coach_pending event=not_actionable domain=%s verdict=%s", domain, verdict)
+    return None
+
+
+def _retire_stale_proposal(user_id, public_id):
+    try:
+        plan_confirmation.mark_stale(user_id, public_id)
+    except Exception:
+        db.session.rollback()
+
+
+def bound_log_blocks_staging(user_id):
+    """Protect a live, bound log from replacement by another chat."""
+    scope = _scope()
+    for row in PendingAction.query.filter_by(user_id=user_id):
+        payload = row.payload
+        if not isinstance(payload, dict) or scope.PAYLOAD_KEY not in payload:
+            continue
+        verdict = _verdict(user_id, payload, _stored_generation(payload))
+        if verdict == scope.OTHER:
+            _note_elsewhere(user_id, payload, LOG_DOMAIN)
+            return True
+        if verdict != scope.CURRENT and verdict != scope.STALE:
+            return True
+    return False
+
+
+def log_pending_actionable(user_id, pending):
+    """Whether a staged log row may be prompted/confirmed in this turn.
+
+    STALE rows are deleted (never resurrected under a newer grant); OTHER rows
+    stay for their own conversation.
+    """
+    if pending is None:
+        return False
+    payload = pending.payload if isinstance(pending.payload, dict) else {}
+    verdict = _verdict(user_id, payload, _stored_generation(payload))
+    scope = _scope()
+    if verdict == scope.CURRENT:
+        return True
+    if verdict == scope.OTHER:
+        _note_elsewhere(user_id, payload, LOG_DOMAIN)
+    elif verdict == scope.STALE:
+        try:
+            db.session.delete(pending)
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+    current_app.logger.info(
+        "coach_pending event=not_actionable domain=%s verdict=%s", LOG_DOMAIN, verdict)
+    return False
+
+
+def _resolve_nutrition(user_id, proposal_id, decision, language):
+    """Typed yes/no for a Nutrition quote: C1 resolution, before any model."""
+    try:
+        result = coach_plan_tools.nutrition.execute_resolution(
+            user_id, proposal_id, decision)
+    except ai_consent.ConsentDenied as denied:
+        # C1 already retired a definitively unusable quote; an outage keeps it.
+        if denied.status >= 500:
+            return t("coach.nutrition.confirm_failed", locale=language)
+        if decision == "cancel":
+            return t("coach.confirm.cancelled", locale=language)
+        return t("coach.nutrition.confirm_unavailable", locale=language)
+    status = result.get("status")
+    if status in (results.STATUS_APPLIED, results.STATUS_REPLAYED):
+        # Display-only, like Training's typed confirm: saved plan content in
+        # this copy must never become model-visible conversation memory.
+        return _format_nutrition_applied(result, language)
+    if status == results.STATUS_CANCELLED:
+        return t("coach.confirm.cancelled", locale=language)
+    if result.get("error") in ("NO_PENDING_CONFIRMATION", "PENDING_CONFIRMATION_STALE"):
+        return t("coach.nutrition.confirm_unavailable", locale=language)
+    return t("coach.nutrition.confirm_failed", locale=language)
+
+
+def _nutrition_reply(tool_results, language):
+    """Server-owned copy for a Nutrition proposal/undo made this turn."""
+    for payload in reversed(list(tool_results or ())):
+        if (not isinstance(payload, dict)
+                or payload.get("domain") != coach_plan_tools.nutrition.DOMAIN):
+            continue
+        status = payload.get("status")
+        if status == results.STATUS_CONFIRMATION_REQUIRED:
+            return bind_proposal(_format_nutrition_proposal(payload, language),
+                                 coach_plan_tools.nutrition.quote_public_id_this_turn())
+        if status in (results.STATUS_APPLIED, results.STATUS_REPLAYED):
+            if payload.get("operation") == "undo":
+                return t("coach.nutrition.undone", locale=language)
+            return _format_nutrition_applied(payload, language)
+        if status == results.STATUS_NO_OP:
+            return t("coach.nutrition.unchanged", locale=language)
+    return None
+
+
+def bind_proposal(reply, public_id):
+    """#547 F-RBR-01: the exact durable proposal this proposal copy shows.
+
+    Set only where the copy is formatted from that proposal (Training: the
+    pending row created this turn; Nutrition: the quote prepared this turn).
+    A workout-log proposal carries none and is replayed with an unknown outcome.
+    """
+    if isinstance(reply, DisplayOnlyReply) and isinstance(public_id, str) and public_id:
+        reply.proposal_public_id = public_id
+    return reply
+
+
+def _number_copy(value):
+    if type(value) not in (int, float):
+        return None
+    rounded = round(float(value), 1)
+    return str(int(rounded)) if rounded == int(rounded) else str(rounded)
+
+
+def _macros_copy(values, language, keys):
+    numbers = [_number_copy((values or {}).get(k)) for k in keys]
+    if any(n is None for n in numbers):
+        return t("coach.nutrition.macros_unknown", locale=language)
+    kcal, protein, carbs, fat = numbers
+    return t("coach.nutrition.macros", locale=language, kcal=kcal,
+             protein=protein, carbs=carbs, fat=fat)
+
+
+_MEAL_MACROS = ("kalori", "protein", "karb", "yag")
+_DAY_MACROS = ("toplam_kalori", "toplam_protein", "toplam_karb", "toplam_yag")
+
+
+def _change_copy(change, language):
+    kind = change.get("kind")
+    return t("coach.nutrition.change_" + (kind if kind in ("replace", "add", "remove") else "add"),
+             locale=language, item=change.get("item") or "",
+             replacement=change.get("replacement") or "")
+
+
+@display_only_reply
+def _format_nutrition_proposal(payload, language):
+    change = payload.get("change") or {}
+    totals = payload.get("day_totals") or {}
+    meal = coach_plan_tools.nutrition.meal_label(change.get("meal") or "", language)
+    return t("coach.nutrition.propose", locale=language, meal=meal,
+             change=_change_copy(change, language),
+             before=_macros_copy(payload.get("before"), language, _MEAL_MACROS),
+             after=_macros_copy(payload.get("after"), language, _MEAL_MACROS),
+             day_before=_macros_copy(totals.get("before"), language, _DAY_MACROS),
+             day_after=_macros_copy(totals.get("after"), language, _DAY_MACROS),
+             notice=t("coach.nutrition.estimate_notice", locale=language, meal=meal))
+
+
+@display_only_reply
+def _format_nutrition_applied(payload, language):
+    change = payload.get("change") or {}
+    meal = coach_plan_tools.nutrition.meal_label(change.get("meal") or "", language)
+    return t("coach.nutrition.applied", locale=language, meal=meal,
+             change=_change_copy(change, language),
+             after=_macros_copy(payload.get("after"), language, _MEAL_MACROS),
+             day_after=_macros_copy((payload.get("day_totals") or {}).get("after"),
+                                    language, _DAY_MACROS))
 
 
 def _confirm_plan(user_id, language):
@@ -432,9 +1008,13 @@ def _confirm_plan(user_id, language):
 
 
 def _cancel_plan(user_id, language):
-    coach_plan_tools.execute_plan_tool(
+    result = coach_plan_tools.execute_plan_tool(
         user_id, coach_plan_tools.CANCEL_PENDING_TOOL, {})
-    return t("coach.confirm.cancelled", locale=language)
+    if result.get("status") == results.STATUS_CANCELLED:
+        return t("coach.confirm.cancelled", locale=language)
+    if result.get("status") == results.STATUS_REPLAYED:
+        return _format_plan_applied(result, language)
+    return t("coach.confirm.plan_failed", locale=language)
 
 
 @display_only_reply
@@ -472,11 +1052,22 @@ def _cancel_log(user_id, language):
     return t("coach.confirm.cancelled", locale=language)
 
 
-def _cancel_all(user_id, language):
+def _cancel_all(user_id, language, plan_pending, nutrition_pending):
     from app.services import ai_coach
-    if _plan_pending(user_id) is not None:
-        coach_plan_tools.execute_plan_tool(
+    if plan_pending is not None:
+        result = coach_plan_tools.execute_plan_tool(
             user_id, coach_plan_tools.CANCEL_PENDING_TOOL, {})
+        if result.get("status") != results.STATUS_CANCELLED:
+            return t("coach.confirm.plan_failed", locale=language)
+    if nutrition_pending is not None:
+        try:
+            outcome = coach_plan_tools.nutrition.execute_resolution(
+                user_id, nutrition_pending.proposal_id, "cancel")
+        except ai_consent.ConsentDenied as denied:
+            # < 500: C1 retired it (cannot apply). >= 500: still pending.
+            outcome = {"status": "error" if denied.status >= 500 else "cancelled"}
+        if outcome.get("status") != results.STATUS_CANCELLED:
+            return t("coach.nutrition.confirm_failed", locale=language)
     if active_log_pending(user_id) is not None:
         ai_coach._tool_cancel_pending_log(user_id)
     return t("coach.confirm.cancelled", locale=language)
@@ -521,7 +1112,20 @@ def _format_plan_proposal(pending, language):
                 payload.get("match_sets"), payload.get("match_reps")),
             day=day,
         )
-    if kind == "replace_exercise":
+    if kind in ("replace_exercise", "update_exercise_prescription"):
+        changes = [
+            t(f"coach.confirm.prescription_{key}", locale=language, value=payload[key])
+            for key in ("sets", "reps") if key in payload
+        ]
+        if kind == "update_exercise_prescription":
+            return t("coach.confirm.propose_prescription", locale=language,
+                     exercise=payload.get("exercise") or "", day=day,
+                     prescription=", ".join(changes))
+        if changes:
+            return t("coach.confirm.propose_replace_prescription", locale=language,
+                     exercise=payload.get("exercise") or "",
+                     replacement=payload.get("replacement") or "", day=day,
+                     prescription=", ".join(changes))
         return t(
             "coach.confirm.propose_plan_replace",
             locale=language,
@@ -529,6 +1133,25 @@ def _format_plan_proposal(pending, language):
             replacement=payload.get("replacement") or "",
             day=day,
         )
+    if kind == "undo_last_change":
+        return t("coach.confirm.propose_training_undo", locale=language)
+    if kind == "move_training_day":
+        target = _day_for_copy(payload.get("target_day") or "", language)
+        preview = payload.get(PREVIEW_KEY) or {}
+        if preview.get("source_rest") != preview.get("target_rest"):
+            rest, other = (day, target) if preview["source_rest"] else (target, day)
+            prompt = t("coach.confirm.propose_rest_swap", locale=language,
+                       rest=rest, other=other)
+        else:
+            prompt = t("coach.confirm.propose_day_swap", locale=language, day=day, target=target)
+        for moves_cardio, source, destination in (
+            (preview.get("source_cardio"), day, target),
+            (preview.get("target_cardio"), target, day),
+        ):
+            if moves_cardio:
+                prompt += " " + t("coach.confirm.move_attached_cardio", locale=language,
+                                   source=source, destination=destination)
+        return prompt
     return t("coach.confirm.propose_plan", locale=language)
 
 
@@ -604,13 +1227,7 @@ def _complete_grounded_followup(user_id, language):
         return _format_plan_applied(result, language)
     if result.get("status") == results.STATUS_NEEDS_INPUT:
         return _format_plan_clarification(result, language, user_id)
-    if (tool == REMOVE_EXERCISE_TOOL
-            and result.get("status") == results.STATUS_CONFIRMATION_REQUIRED):
-        # A completed remove choice always stages a proposal. Its copy is
-        # the durable row's, not the model's: handing this turn back to the
-        # provider is how a finished clarification turned into another
-        # question. Remove only: other operations' continuations that stage
-        # a proposal still hand the turn back exactly as before.
+    if result.get("status") == results.STATUS_CONFIRMATION_REQUIRED:
         return canonical_pending_prompt(user_id, language)
     return None
 
@@ -654,6 +1271,27 @@ def _authority_holds(user_id, field, claimed):
     return str(stored.get(field) or "") == str(claimed)
 
 
+def _clarification_record_matches(user_id, payload):
+    try:
+        stored = clar_mod.load(user_id)
+    except clar_mod.ClarificationAuthorityUnavailable:
+        return False
+    if not stored or stored.get("reason") != payload.get("reason"):
+        return False
+    change = payload.get("change") or {}
+    if stored["reason"] == "ambiguous_workout":
+        candidates = ", ".join(stored.get("candidate_days") or ())
+        return candidates == payload.get("detail") and (
+            not change.get("exercise") or
+            _normalized(change["exercise"]) == _normalized(stored.get("exercise") or ""))
+    if payload.get("operation") and payload["operation"] != stored.get("operation"):
+        return False
+    if stored["reason"] == "exercise_suggest" and payload.get("detail") != stored.get("suggestion"):
+        return False
+    return all(not change.get(field) or _normalized(str(change[field])) ==
+               _normalized(str(stored.get(field) or "")) for field in ("day", "exercise"))
+
+
 @display_only_reply
 def _format_plan_clarification(payload, language, user_id):
     reason = payload.get("reason") or ""
@@ -661,6 +1299,9 @@ def _format_plan_clarification(payload, language, user_id):
     day = _day_for_copy(change.get("day") or "", language)
     exercise = change.get("exercise") or ""
     detail = localize_weekday_text(payload.get("detail") or "", language)
+    if (reason in ("missing_prescription", "exercise_suggest", "ambiguous_workout")
+            and not _clarification_record_matches(user_id, payload)):
+        return DisplayOnlyReply(t("coach.plan.clarification_unavailable", locale=language))
     if reason == "missing_prescription":
         label = detail if detail and detail != reason else day
         label = localize_weekday_text(label, language)

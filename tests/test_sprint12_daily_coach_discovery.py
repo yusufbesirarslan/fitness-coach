@@ -84,6 +84,15 @@ def _mobile_paths(flask_app):
     }
 
 
+_TRAINING_EDITOR_PATHS = {
+    "/api/v1/training/private-exercises",
+    "/api/v1/training/editor",
+    "/api/v1/training/editor/<any(add,remove,replace,prescription,undo):operation>",
+    "/api/v1/training/exercise-catalog",
+    "/api/v1/training/exercise-families",
+}
+
+
 def test_mobile_api_publishes_only_approved_domain_contracts(
         mobile_enabled_app):
     """F1 - the entire mobile contract, enumerated.
@@ -135,15 +144,31 @@ def test_mobile_api_publishes_only_approved_domain_contracts(
         "/api/v1/ai-consent",
         "/api/v1/account/me",
         "/api/v1/account/language",
+        # Support MVP in-app Help & feedback (default OFF; 404 before auth).
+        "/api/v1/support/messages",
         # LP-03 native onboarding profile write + its LP-12 prefill read
         # (owner = bearer principal).
         "/api/v1/account/profile",
+        # PD1 (#547) canonical calorie target read + goal-pace edit.
+        "/api/v1/account/calorie-target",
+        "/api/v1/account/goal-pace",
+        # Product analytics v2 (default OFF; independent optional consent).
+        "/api/v1/analytics/consent",
+        "/api/v1/analytics/events",
+        # Model L owner Settings (closed: 404 before auth while Model L is closed).
+        "/api/v1/settings/product-analytics",
+        "/api/v1/settings/product-analytics/objection",
+        "/api/v1/settings/product-analytics/notice-displayed",
         # LP-09 native Coach (owner = bearer principal; web Coach pipeline).
         "/api/v1/coach/messages",
         "/api/v1/coach/history",
         # Adaptive Coach B2: deterministic Confirm/Cancel of the one pending
         # plan change the owner's own Coach turn staged (no model/allowance).
         "/api/v1/coach/plan-confirmation",
+        # Coach conversations Phase 1 (default OFF; 404 before auth).
+        "/api/v1/coach/conversations",
+        "/api/v1/coach/conversations/<conversation_id>/open",
+        "/api/v1/coach/conversations/<conversation_id>",
         # LP-11 native account deletion (owner = bearer principal).
         "/api/v1/account",
         "/api/v1/nutrition/diary/today",
@@ -175,6 +200,7 @@ def test_mobile_api_publishes_only_approved_domain_contracts(
         "/api/v1/progress/summary",
         # LP16-B native weekly check-in over the LP16-A canonical service.
         "/api/v1/progress/check-ins",
+        "/api/v1/progress/check-ins/<int:check_in_id>/evaluation",
         "/api/v1/today",
         # LP17-B1 transport of the LP17 read model (training = build_today).
         "/api/v1/today/guidance",
@@ -183,17 +209,29 @@ def test_mobile_api_publishes_only_approved_domain_contracts(
         "/api/v1/training/exercises/<exercise_id>/note",
         "/api/v1/training/plans",
         "/api/v1/training/plans/current",
+        # Founder-ordered native editor over the canonical plan writer.
+        *_TRAINING_EDITOR_PATHS,
         # LP21 deterministic non-AI first plan through the same create authority.
         "/api/v1/training/plans/general",
+        # PD2 training start: preview/accept/discard over the same create
+        # authority, and the Skip decision. No Daily-Coach aggregate.
+        "/api/v1/training/plans/general/preview",
+        "/api/v1/training/plans/preview/accept",
+        "/api/v1/training/plans/preview/discard",
+        "/api/v1/training/start",
         # LP18-B1 immutable proposal and explicit B0 confirmation.
         "/api/v1/training/plans/replacement-proposals",
         "/api/v1/training/plans/replacement/confirm",
         "/api/v1/training/workouts/<workout_reference>",
+        # G4 (#530): one explicit outcome for today's cardio session.
+        "/api/v1/training/sessions/<session_reference>/complete",
+        "/api/v1/training/sessions/<session_reference>/skip",
         "/api/v1/training/workout-execution-capabilities",
         "/api/v1/training/exercise-history-capabilities",
         "/api/v1/training/exercises/<exercise_id>/performance-history",
         "/api/v1/training/workout-sessions",
         "/api/v1/training/workout-sessions/current",
+        "/api/v1/training/workout-sessions/finish",
         "/api/v1/training/workout-sessions/<session_reference>",
         "/api/v1/training/workout-sessions/<session_reference>/training-insight",
         "/api/v1/training/workout-sessions/<session_reference>/resume",
@@ -228,6 +266,7 @@ _APPROVED_PROGRESS_PATHS = {
     # History qualifying read / weight-delta rule (reads) - not a second
     # Progress domain. Admitted by exact path, by review.
     "/api/v1/progress/check-ins",
+    "/api/v1/progress/check-ins/<int:check_in_id>/evaluation",
 }
 
 # The only `/api/v1` paths allowed to carry "coach". LP-09 is a transport over
@@ -244,6 +283,12 @@ _APPROVED_COACH_PATHS = {
     # typed "yes" runs, under the proposing D1 authority; it composes no
     # Daily-Coach aggregate and has no plan authority of its own.
     "/api/v1/coach/plan-confirmation",
+    # Coach conversations Phase 1 (#547 c7303802308): list/new/open/delete of
+    # the owner's OWN persisted conversations (same CoachConversation memory),
+    # zero model calls, default-OFF flag; not a Daily-Coach aggregate.
+    "/api/v1/coach/conversations",
+    "/api/v1/coach/conversations/<conversation_id>/open",
+    "/api/v1/coach/conversations/<conversation_id>",
 }
 
 # NUTR-PR7: the native Nutrition Plan transport. It projects the saved
@@ -255,6 +300,7 @@ _APPROVED_NUTRITION_PLAN_PATHS = {
 }
 
 _APPROVED_TRAINING_PATHS = {
+    *_TRAINING_EDITOR_PATHS,
     "/api/v1/training/preferences",
     # TI-01B owner × catalog notes; no Daily-Coach/diagnostic semantics.
     "/api/v1/training/exercises/<exercise_id>/note",
@@ -269,10 +315,21 @@ _APPROVED_TRAINING_PATHS = {
     # (``store`` ledger, owner lock, never replaces), deterministic template,
     # no Daily-Coach aggregate. Admitted here by review, not by widening.
     "/api/v1/training/plans/general",
+    # PD2: preview (pure for General; staged-only for AI), Accept through the
+    # SAME create writers, Discard, and the Skip decision. Never replaces a
+    # plan, no Daily-Coach aggregate. Admitted here by review.
+    "/api/v1/training/plans/general/preview",
+    "/api/v1/training/plans/preview/accept",
+    "/api/v1/training/plans/preview/discard",
+    "/api/v1/training/start",
     # LP18-B1 immutable proposal and explicit B0 confirmation.
     "/api/v1/training/plans/replacement-proposals",
     "/api/v1/training/plans/replacement/confirm",
     "/api/v1/training/workouts/<workout_reference>",
+    # G4 (#530): an independent cardio session's explicit outcome. It never
+    # writes the day completion claim, XP, streaks or Pump Check.
+    "/api/v1/training/sessions/<session_reference>/complete",
+    "/api/v1/training/sessions/<session_reference>/skip",
     # Mobile Training PR5 publishes the six native workout-session write
     # contracts. They are execution writes against the ALREADY canonical
     # session and completion authorities -- start/current/resume/checkpoint/
@@ -288,6 +345,8 @@ _APPROVED_TRAINING_PATHS = {
     "/api/v1/training/exercises/<exercise_id>/performance-history",
     "/api/v1/training/workout-sessions",
     "/api/v1/training/workout-sessions/current",
+    # PD3 selects today's workout and delegates to canonical no-photo completion.
+    "/api/v1/training/workout-sessions/finish",
     "/api/v1/training/workout-sessions/<session_reference>",
     "/api/v1/training/workout-sessions/<session_reference>/resume",
     "/api/v1/training/workout-sessions/<session_reference>/checkpoint",
@@ -507,12 +566,17 @@ def test_pending_plan_confirmation_is_reachable_only_from_the_coach_turn():
 
 
 def test_no_blueprint_reads_the_plan_mutation_journal():
-    """F5 - "why did my plan change?" has no HTTP surface either."""
-    offenders = {
-        path.relative_to(REPO_ROOT).as_posix()
-        for path in (REPO_ROOT / "app" / "blueprints").rglob("*.py")
-        if "plan_mutation" in path.read_text(encoding="utf-8")
-    }
+    """The editor may submit commands and receive receipts through the service."""
+    offenders = set()
+    for path in (REPO_ROOT / "app" / "blueprints").rglob("*.py"):
+        source = path.read_text(encoding="utf-8")
+        direct_journal_access = any(
+            name in source for name in ("plan_mutation.journal", "PlanMutationRecord")
+        )
+        if direct_journal_access or (
+            "plan_mutation" in source and path.name != "mobile_training_editor.py"
+        ):
+            offenders.add(path.relative_to(REPO_ROOT).as_posix())
     assert offenders == set(), (
         "a blueprint now reads plan mutation history: %s" % sorted(offenders))
 

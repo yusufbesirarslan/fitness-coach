@@ -28,6 +28,11 @@ class ConsentDenied(AISpendLimitExceeded):
         self.code, self.status = code, status
 
 
+class CoachConversationDeleted(ConsentDenied):
+    def __init__(self):
+        super().__init__("COACH_CONVERSATION_NOT_FOUND", 404)
+
+
 @dataclass(frozen=True)
 class Disclosure:
     version: str
@@ -269,6 +274,11 @@ def mutate(owner, data):
                     or dict(policy.texts).get(data["locale"]) != data["text_digest"]
                     or data["contract_digest"] != contract_digest(policy)):
                 raise ConsentDenied("AI_CONSENT_DISCLOSURE_UNAVAILABLE", 403)
+            from app.services import coach_capabilities
+            if not coach_capabilities.grant_open(policy):
+                # A Coach capability purpose is grantable only when its exact
+                # contract is approved in source (default closed).
+                raise ConsentDenied("AI_CONSENT_DISCLOSURE_UNAVAILABLE", 403)
             _require_grant_cohort(conn, owner, data["purpose"])
         elif data["purpose"] not in grants:
             raise ConsentDenied("AI_CONSENT_INVALID_REQUEST", 400)
@@ -385,6 +395,8 @@ def dispatch(owner, feature, recipient, payload, expected_generation):
         if state["generation"] != expected_generation:
             raise ConsentDenied("AI_CONSENT_CHANGED")
         _authorize(state, binding, recipient, payload.get("model"))
+        from app.services.coach_conversation_scope import require_live_origin
+        require_live_origin(conn, owner)
         yield
 
 
@@ -449,6 +461,22 @@ def begin_operation(owner, feature, recipient, model):
         return authority
 
 
+def begin_independent_operation(owner, feature, recipient, model):
+    """``begin_operation`` for a SECOND, separately held purpose authority.
+
+    Adaptive Coach C2: a Coach turn that may touch the saved Nutrition Plan
+    needs the owner's own ``nutrition.plan`` grant in addition to the Coach
+    one (F-1b). This runs the unmodified ``begin_operation`` predicate with no
+    active operation in a copied context, so the active Coach operation is not
+    switched, widened or re-authorized, and the new authority confers nothing
+    until a caller enters it with ``operation_scope`` or passes it to a fence.
+    """
+    def capture():
+        _OPERATION.set(None)
+        return begin_operation(owner, feature, recipient, model)
+    return contextvars.copy_context().run(capture)
+
+
 @contextmanager
 def operation_scope(authority):
     """Every provider admission inside uses ``authority``'s generation."""
@@ -463,6 +491,24 @@ def operation_scope(authority):
 
 def current_operation():
     return _OPERATION.get()
+
+
+def authorize_coach_read(owner, *categories):
+    """Use the current Coach disclosure for a bounded owner read."""
+    authority = current_operation()
+    if authority is None:
+        return False
+    if type(owner) is not int or owner <= 0:
+        raise ConsentDenied()
+    _operation_binding(authority, owner)
+    if authority.feature != "coach":
+        raise ConsentDenied("AI_CONSENT_RECIPIENT_OR_SCOPE_UNAVAILABLE")
+    policy = POLICIES.get(authority.version)
+    if (policy is None or policy.purpose != BINDINGS["coach"][0]
+            or not set(categories).issubset(policy.categories)):
+        return False
+    authorize_operation(authority)
+    return True
 
 
 def admission_generation(owner, feature):
@@ -593,7 +639,268 @@ def fence_active(owner):
     operation = _OPERATION.get()
     if operation is not None:
         fence(operation, owner)
+        capabilities = _CAPABILITIES.get()
+        if capabilities:
+            _fence_capabilities(owner, capabilities)
     return operation
+
+
+# ── Coach capability authority (#533 / #547 F3) ───────────────────────────
+# A capability (Coach Training plan editing, saved Nutrition Plan access) is a
+# SEPARATE D1 purpose with its own affirmative grant. It is captured once,
+# inside the active Coach operation and at the SAME generation, and never
+# re-derived: any consent mutation after capture leaves it stale for good,
+# exactly like the operation it belongs to. Registry: ``coach_capabilities``
+# (empty -> every capture refuses).
+
+@dataclass(frozen=True)
+class CapabilityAuthority:
+    owner: int
+    capability: str
+    purpose: str
+    version: str
+    generation: int
+
+    def to_context(self):
+        return {"owner": self.owner, "capability": self.capability,
+                "purpose": self.purpose, "version": self.version,
+                "generation": self.generation}
+
+    @classmethod
+    def from_context(cls, owner, value, capability):
+        """The durable form for THIS owner and capability. Missing/corrupt -> refused."""
+        from app.services import coach_capabilities
+        spec = coach_capabilities.spec(capability)
+        if (spec is None or not isinstance(value, dict)
+                or set(value) != {"owner", "capability", "purpose", "version", "generation"}
+                or type(value["owner"]) is not int or value["owner"] != owner
+                or value["capability"] != capability or value["purpose"] != spec.purpose
+                or type(value["generation"]) is not int or value["generation"] <= 0
+                or not isinstance(value["version"], str) or not value["version"]):
+            raise ConsentDenied("AI_CAPABILITY_CONSENT_REQUIRED")
+        return cls(owner, capability, spec.purpose, value["version"], value["generation"])
+
+
+_CAPABILITIES = contextvars.ContextVar("ai_consent_capabilities", default=())
+# Reserved key carrying a proposal's capability authorities (list of contexts).
+PAYLOAD_CAPABILITY_KEY = "_d1_capability_authorities"
+
+
+def _capability_version(state, capability):
+    """The owner's current, approved capability grant version, or a refusal."""
+    from app.services import coach_capabilities
+    spec = coach_capabilities.spec(capability)
+    if spec is None:
+        raise ConsentDenied("AI_CAPABILITY_UNAVAILABLE")
+    grants = state["grants"]
+    record = grants.get(spec.purpose) if isinstance(grants, dict) else None
+    if not _record_valid(spec.purpose, record):
+        raise ConsentDenied("AI_CAPABILITY_CONSENT_REQUIRED")
+    if not coach_capabilities.version_open(capability, POLICIES[record["version"]]):
+        raise ConsentDenied("AI_CAPABILITY_UNAVAILABLE")
+    if spec.requires_nutrition_plan_grant:
+        purpose = BINDINGS["nutrition_plan"][0]
+        nutrition = grants.get(purpose)
+        if not _record_valid(purpose, nutrition):
+            raise ConsentDenied("AI_CONSENT_REQUIRED")
+    return record["version"]
+
+
+def _check_capability(state, authority):
+    if not isinstance(authority, CapabilityAuthority):
+        raise ConsentDenied("AI_CAPABILITY_CONSENT_REQUIRED")
+    if state["generation"] != authority.generation:
+        raise ConsentDenied("AI_CONSENT_CHANGED")
+    if _capability_version(state, authority.capability) != authority.version:
+        raise ConsentDenied("AI_CAPABILITY_CONSENT_REQUIRED")
+
+
+def capture_capability(owner, capability):
+    """Capture ``capability`` for the ACTIVE Coach operation, or refuse.
+
+    Never outside a Coach operation, never for another owner, and only at the
+    operation's own generation (``_check_operation`` proves it unchanged).
+    Account-independent closure is decided before any database access.
+    """
+    from app.services import coach_capabilities
+    if not coach_capabilities.source_open(capability):
+        raise ConsentDenied("AI_CAPABILITY_UNAVAILABLE")
+    operation = current_operation()
+    if operation is None or operation.feature != "coach":
+        raise ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
+    _operation_binding(operation, owner)
+    with _transaction(owner) as conn:
+        state = _state(conn, owner)
+        _check_operation(state, operation, conn)
+        version = _capability_version(state, capability)
+        authority = CapabilityAuthority(owner, capability, coach_capabilities.SPECS[capability].purpose,
+                                        version, state["generation"])
+    note_coach_capability_use(capability)
+    return authority
+
+
+_CAPABILITY_USE_ATTR = "_ai_consent_turn_capabilities"
+
+
+def note_coach_capability_use(capability):
+    """Coach conversations Phase 1: which capabilities THIS request's turn
+    captured, so its persisted rows carry the domain authority they relied on
+    (conversation-context replay requires it to still be granted)."""
+    from flask import g, has_request_context
+    if has_request_context():
+        used = set(getattr(g, _CAPABILITY_USE_ATTR, ()) or ())
+        used.add(capability)
+        setattr(g, _CAPABILITY_USE_ATTR, frozenset(used))
+
+
+def turn_capabilities_used():
+    from flask import g, has_request_context
+    if not has_request_context():
+        return frozenset()
+    return frozenset(getattr(g, _CAPABILITY_USE_ATTR, ()) or ())
+
+
+@contextmanager
+def capability_scope(*authorities):
+    """Canonical writes inside also fence these capabilities (``fence_active``)."""
+    operation = current_operation()
+    for authority in authorities:
+        if (not isinstance(authority, CapabilityAuthority) or operation is None
+                or authority.owner != operation.owner
+                or authority.generation != operation.generation):
+            raise ConsentDenied("AI_CAPABILITY_CONSENT_REQUIRED")
+    token = _CAPABILITIES.set(tuple(authorities))
+    try:
+        yield authorities
+    finally:
+        _CAPABILITIES.reset(token)
+
+
+def active_capability(owner, capability):
+    """The active scope's authority for ``capability`` and ``owner``, or None."""
+    for authority in _CAPABILITIES.get():
+        if authority.owner == owner and authority.capability == capability:
+            return authority
+    return None
+
+
+def active_capabilities():
+    return _CAPABILITIES.get()
+
+
+def _fence_capabilities(owner, capabilities):
+    """In the caller's transaction, AFTER ``fence`` locked the owner row."""
+    if not has_app_context():
+        raise ConsentDenied("AI_CONSENT_AUTHORITY_UNAVAILABLE", 503)
+    try:
+        conn = db.session.connection()
+        if conn.dialect.name != "postgresql":
+            raise ConsentDenied("AI_CONSENT_AUTHORITY_UNAVAILABLE", 503)
+        state = _state(conn, owner)
+    except SQLAlchemyError:
+        raise ConsentDenied("AI_CONSENT_AUTHORITY_UNAVAILABLE", 503) from None
+    for authority in capabilities:
+        if authority.owner != owner:
+            raise ConsentDenied()
+        _check_capability(state, authority)
+
+
+def fence_capabilities(owner, *authorities):
+    """``fence``'s capability half, for writers that call ``fence`` directly.
+
+    Must run in the caller's transaction AFTER ``fence`` took the owner row.
+    """
+    if not authorities:
+        raise ConsentDenied("AI_CAPABILITY_CONSENT_REQUIRED")
+    _fence_capabilities(owner, authorities)
+
+
+def authorize_capabilities(*authorities):
+    """Publication-time recheck with no domain transaction to join."""
+    operation = current_operation()
+    if operation is None:
+        raise ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
+    with _transaction(operation.owner) as conn:
+        state = _state(conn, operation.owner)
+        _check_operation(state, operation, conn)
+        for authority in authorities:
+            if authority.owner != operation.owner:
+                raise ConsentDenied()
+            _check_capability(state, authority)
+
+
+def _offered_policy(purpose):
+    """The launched policy a client is shown for ``purpose``, or None.
+
+    Exactly the ``available_disclosures`` rule (D-2 included): a purpose whose
+    launched contract is not published offers nothing to grant.
+    """
+    from app.services import coach_capabilities
+    from app.services.ai_consent_disclosures import LAUNCH_VERSIONS, localized_texts
+    policy = POLICIES.get(LAUNCH_VERSIONS.get(purpose))
+    if policy is None or policy.purpose != purpose or localized_texts(policy) is None:
+        return None
+    for capability, capability_spec in coach_capabilities.SPECS.items():
+        if capability_spec.purpose == purpose and not coach_capabilities.version_open(
+                capability, policy):
+            return None
+    return policy
+
+
+def capability_request_open(owner, capability):
+    """Whether THIS owner may be offered a review of ``capability`` now (#533 D-1).
+
+    True only when every one of these holds; anything else, including an
+    outage, is False (fail closed). It never grants, writes or raises:
+
+    * ``capability`` is a registered spec whose launched contract is open
+      (``coach_capabilities.version_open``: approved, launched, published);
+    * an ACTIVE Coach operation exists for ``owner`` and is still valid at
+      its own generation (``_check_operation``: unchanged generation and the
+      same Coach grant), so a consent change mid-turn retires the request;
+    * the capability is NOT already in effect: at least one of its own grant
+      (at the launched version) or, for Nutrition, the owner's separate
+      ``nutrition.plan`` grant is missing. A granted capability is never
+      requested again;
+    * every missing purpose is itself offered (its launched contract is
+      published) and grantable for this account (``_require_grant_cohort``,
+      the same gate ``mutate`` applies), so the client's Allow can succeed.
+    """
+    from app.services import coach_capabilities
+    capability_spec = coach_capabilities.spec(capability)
+    if capability_spec is None or not coach_capabilities.source_open(capability):
+        return False
+    launched = _offered_policy(capability_spec.purpose)
+    if launched is None:
+        return False
+    operation = current_operation()
+    if (not isinstance(operation, OperationAuthority) or operation.feature != "coach"
+            or type(owner) is not int or operation.owner != owner):
+        return False
+    try:
+        _operation_binding(operation, owner)
+        with _transaction(owner) as conn:
+            state = _state(conn, owner)
+            _check_operation(state, operation, conn)
+            grants = state["grants"] if isinstance(state["grants"], dict) else {}
+            missing = []
+            record = grants.get(capability_spec.purpose)
+            if not (_record_valid(capability_spec.purpose, record)
+                    and record["version"] == launched.version):
+                missing.append(capability_spec.purpose)
+            if capability_spec.requires_nutrition_plan_grant:
+                nutrition = BINDINGS["nutrition_plan"][0]
+                if not _record_valid(nutrition, grants.get(nutrition)):
+                    if _offered_policy(nutrition) is None:
+                        return False
+                    missing.append(nutrition)
+            if not missing:
+                return False
+            for purpose in missing:
+                _require_grant_cohort(conn, owner, purpose)
+            return True
+    except ConsentDenied:
+        return False
 
 
 def authorize_active():
@@ -681,3 +988,50 @@ def stream_dispatch(*args, **kwargs):
     # No bounded total-duration transport handoff has been qualified. This
     # remains closed even if ordinary blocking sharing permission exists.
     raise ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
+
+
+# ── Coach conversations Phase 1: conversation-context replay authority ──────
+#: Any revoke (of any purpose) or any change of the Coach purpose itself ends
+#: the replay epoch: rows recorded at an earlier generation are never sent to
+#: a provider again. Granting an additional capability does not.
+@dataclass(frozen=True)
+class ReplayAuthority:
+    cutoff_generation: int
+    granted_capabilities: frozenset
+
+
+def conversation_replay_authority(owner):
+    """Current epoch cutoff + currently granted capabilities, for the ACTIVE
+    Coach operation of ``owner`` (re-checked under the account lock).
+
+    Refuses (``ConsentDenied``) outside a valid Coach operation; the caller
+    then replays nothing. Never grants, writes or widens anything.
+    """
+    operation = current_operation()
+    if (not isinstance(operation, OperationAuthority) or operation.feature != "coach"
+            or type(owner) is not int or operation.owner != owner):
+        raise ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
+    _operation_binding(operation, owner)
+    from sqlalchemy import func, or_
+    from app.services import coach_capabilities
+    _, events, _ = _tables()
+    with _transaction(owner) as conn:
+        state = _state(conn, owner)
+        _check_operation(state, operation, conn)
+        cutoff = conn.execute(select(func.max(events.c.generation)).where(
+            events.c.owner_id == owner,
+            or_(events.c.action == "revoke",
+                events.c.purpose == BINDINGS["coach"][0]))).scalar_one_or_none()
+        granted = set()
+        for capability in coach_capabilities.SPECS:
+            try:
+                _capability_version(state, capability)
+                if capability == coach_capabilities.NUTRITION_PLAN_ACCESS:
+                    purpose = BINDINGS["nutrition_plan"][0]
+                    grant = state["grants"].get(purpose) or {}
+                    _check_operation(state, OperationAuthority(
+                        owner, "nutrition_plan", state["generation"], grant.get("version")), conn)
+            except ConsentDenied:
+                continue
+            granted.add(capability)
+        return ReplayAuthority(int(cutoff or 0), frozenset(granted))
