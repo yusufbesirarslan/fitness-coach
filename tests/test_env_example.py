@@ -98,7 +98,7 @@ def test_coach_turn_timeout_is_documented():
 def test_adaptive_plan_context_flag_is_documented_default_off():
     example = Path(".env.example").read_text(encoding="utf-8")
     assert "# AI_ADAPTIVE_PLAN_CONTEXT=0" in example
-    assert "AI_ADAPTIVE_PLAN_CONTEXT=1" not in example
+    assert "requires an explicit AI_ADAPTIVE_PLAN_CONTEXT=1" in example
 
 
 def test_weekly_program_ui_flag_is_documented_default_off():

@@ -400,11 +400,9 @@ def test_serializer_preserves_canonical_plan_semantics(
     assert flag in payload["plan"]["reason_codes"] or payload["plan"].get(flag) is True
 
 
-@pytest.mark.parametrize("env_value", [None, "0"])
-def test_adaptive_context_config_is_off_when_unset_or_zero(
-    tmp_path, env_value
-):
-    """Default-OFF, proven outside the test process.
+@pytest.mark.parametrize(("env_value", "expected"), [(None, False), ("0", False), ("1", True)])
+def test_adaptive_context_requires_the_explicit_launch_setting(tmp_path, env_value, expected):
+    """Prove the launch setting and rollback outside the test process.
 
     `tests/conftest.py` pins `AI_ADAPTIVE_PLAN_CONTEXT=0` at import time, so an
     in-process assertion would only prove what conftest set. This resolves the
@@ -423,7 +421,7 @@ def test_adaptive_context_config_is_off_when_unset_or_zero(
         "import os, runpy, sys\n"
         "namespace = runpy.run_path(sys.argv[1])\n"
         "resolved = namespace['resolve_rollout_flags'](os.environ)\n"
-        "assert resolved['AI_ADAPTIVE_PLAN_CONTEXT'] is False, "
+        f"assert resolved['AI_ADAPTIVE_PLAN_CONTEXT'] is {expected!r}, "
         "resolved['AI_ADAPTIVE_PLAN_CONTEXT']\n"
     )
     completed = subprocess.run(
