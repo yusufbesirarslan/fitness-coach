@@ -16,12 +16,12 @@ founder approval, after the worker that publishes the metrics is serving.
 
 - **Namespace:** `FitX/Runtime`, dimension `Service=worker`.
 - **Switch:** `RUNTIME_METRICS_ENABLED`. The worker reads the same host `.env` as web, and web already publishes `FitX/Runtime` in production.
-- **Zero traffic:** the 60 s sample runs before that heartbeat iteration's recurring enqueues. The enqueues are retention (300 s), erasure retry (hourly), weekly review (15 s, unique, TTL 60 s), analytics (60 s, unique, TTL 60 s), and daily maintenance (hourly).
+- **Zero traffic:** the 60 s sample runs before the recurring enqueues in that iteration. The worker queues retention every 300 s, erasure retry hourly, weekly review every 15 s (unique, TTL 60 s), analytics every 60 s (unique, TTL 60 s), and daily maintenance hourly.
 
 ## Why these shapes
 
 - **M1 fails safe.** A dead worker, a dead heartbeat thread, unreachable Redis, metrics switched off, or a broken IAM or network path all look the same: no datapoint, so ALARM.
-- **M2 uses depth for a hung worker.** The retention job is enqueued with `ttl=300`. When the worker hangs, expired job hashes vanish, so the oldest *live* job's age cycles back to zero at every job ttl and never stays high. `LLEN` keeps counting those ids until a worker pops them, so the queue never drains. With `Minimum` over each five-minute period, one empty sample makes that period healthy.
+- **M2 uses depth for a hung worker.** The retention job is enqueued with `ttl=300`. When the worker hangs, expired job hashes vanish, so the oldest *live* job's age cycles back to zero at every job ttl and never stays high. `LLEN` keeps counting those ids until a worker pops them, so the queue never drains. With `Minimum` and `Period: 300`, one empty sample makes the alarm period healthy.
 - **M3 respects the 22h/24h margin.** Values are removed at 22h. A pass missing for 30 minutes still leaves ≥ 90 minutes before any value reaches 24h. Any value actually past 24h pages at once.
 - **No acknowledgement API exists.** CloudWatch has none. "Acknowledged" means the founder records it in the incident log. "Not resolved within an hour" is the escalation alarm.
   - It fires when the heartbeat was missing in 50 of the last 60 one-minute periods: about 50 minutes after a continuous outage starts, wherever it starts.
