@@ -54,8 +54,9 @@ PROTECTED_SNAPSHOTS = (
 #: captures nothing before its own worker starts.
 CAPTURE_EPOCH = datetime(2026, 12, 9, 18, 0, 0)
 #: ``fence.target_ref()`` of the approved live database, read on the host.
-#: SEAL PLACEHOLDER: bound from the founder H1 read after watch2 (never guessed).
-LIVE_TARGET_REF = None
+#: Founder H1 host read 2026-12-08T12:41:13Z at serving head 286a74dd, after
+#: watch2 (h_out.txt sha256 c5f1bda1, #547 c7519823814).
+LIVE_TARGET_REF = "cc59cae1d7f89ff6d888a8be8a337982cbfd26e580442c9b3c140177d9bbadf1"
 REPORTER_ROLE = "axisai-prod-analytics-reporter"
 #: Role session name (forced to the IAM user name by the trust policy) -> label.
 REPORT_PRINCIPALS = {"axisai-yusuf-dev": "yusuf"}
