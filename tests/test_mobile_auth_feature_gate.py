@@ -220,7 +220,7 @@ def test_enabled_startup_exposes_only_approved_mobile_routes(monkeypatch):
             # Sprint 9 backend prerequisite. Product routes live on this blueprint
             # too, so the allow-list keeps covering every /api/v1 route there is.
             ("/api/v1/nutrition/diary/today", ("GET",)),
-            ("/api/v1/nutrition/foods/search", ("GET",)),
+            ("/api/v1/nutrition/foods/search", ("GET", "POST")),   # F5: POST {"q"}; GET ?concept
             ("/api/v1/nutrition/foods/fatsecret/<food_id>/servings", ("GET",)),
             ("/api/v1/nutrition/foods/barcode", ("GET",)),
             ("/api/v1/nutrition/logs", ("POST",)),

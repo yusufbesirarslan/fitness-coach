@@ -51,7 +51,9 @@ DOMAIN = "nutrition_plan"
 # disclosure) pairs. Registration and legal approval are separate work. A
 # listed pair ALSO needs the owner's ``coach.nutrition_plan_access``
 # capability authority (#533); the pair alone never opens a read.
-APPROVED_NUTRITION_READ_DISCLOSURES = frozenset()
+APPROVED_NUTRITION_READ_DISCLOSURES = frozenset({
+    ("d1-closure02-coach-candidate-r2", "d1-closure02-nutrition-plan-candidate"),
+})  # year-end activation A
 COMMAND = service.COMMAND
 
 READ_TOOL = "get_current_nutrition_plan"

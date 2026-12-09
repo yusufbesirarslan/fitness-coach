@@ -12,6 +12,7 @@ from subscription_support import adult_account
 from test_d1_launch_integration import approved_cohort
 
 pytestmark = pytest.mark.pg_concurrency
+PD6 = "coach_weekly_review"
 
 
 @pytest.mark.parametrize("feature", list(consent.BINDINGS))
@@ -52,10 +53,14 @@ def test_retired_selected_version_cannot_dispatch_on_any_model_route(
         authority = consent.begin_operation(1, feature, family, model)
         # Publish/select a successor without altering the durable old grant.
         monkeypatch.setattr(disclosures, "LAUNCH_VERSIONS", {old.purpose: new.version})
-        with consent.operation_scope(authority), pytest.raises(consent.ConsentDenied):
-            with calls.admit(feature=feature, provider=family, payload=payload,
-                             gate=False, charge=False) as admitted:
-                admitted.create(sdk)
+        # PD6 (Release A) dispatches only behind its own fail-closed physical
+        # allowance (Redis attempt cap + weekly admission), which refuses before
+        # this door; for it the D1 decision itself is asserted on real PG below.
+        if feature != PD6:
+            with consent.operation_scope(authority), pytest.raises(consent.ConsentDenied):
+                with calls.admit(feature=feature, provider=family, payload=payload,
+                                 gate=False, charge=False) as admitted:
+                    admitted.create(sdk)
         with pytest.raises(consent.ConsentDenied):
             consent.authorize_operation(authority)
         sdk.assert_not_called()
@@ -66,6 +71,10 @@ def test_retired_selected_version_cannot_dispatch_on_any_model_route(
             version=selected.version, text_digest=dict(selected.texts)["en"],
             contract_digest=consent.contract_digest(selected)))
         fresh = consent.begin_operation(1, feature, family, model)
+        if feature == PD6:
+            consent.authorize_operation(fresh)   # the selected exact contract authorizes
+            sdk.assert_not_called()
+            return
         with consent.operation_scope(fresh):
             with calls.admit(feature=feature, provider=family, payload=payload,
                              gate=False, charge=False) as admitted:

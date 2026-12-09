@@ -94,16 +94,50 @@ def _concept_search(concept_id):
                     "resolution": food_search_vocabulary.wire(resolution)})
 
 
-@bp.get("/nutrition/foods/search")
+# F5: a JSON body of one small string; anything larger is not a food query.
+MAX_SEARCH_BODY_BYTES = 1024
+
+
+def _invalid_query():
+    return mobile_error("INVALID_FOOD_QUERY", "Invalid food query.", 400, False)
+
+
+def _body_query():
+    """The typed text of a ``POST`` search: exactly ``{"q": "<text>"}``, else ``None``.
+
+    F5: typed text travels only in the request body. nginx writes the raw
+    request line (path and query string) into every request-bound error-log
+    entry and that cannot be configured, so a query string is never accepted
+    for free text; the body is never logged by nginx, Gunicorn, the app or
+    Sentry (``max_request_body_size="never"``).
+    """
+    if request.args or request.content_length is None or \
+            request.content_length > MAX_SEARCH_BODY_BYTES:
+        return None
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or set(body) != {"q"} or type(body["q"]) is not str:
+        return None
+    return body["q"]
+
+
+@bp.route("/nutrition/foods/search", methods=["GET", "POST"])
 @require_mobile_auth
 def nutrition_food_search():
-    concept_id = request.args.get("concept")
-    if concept_id is not None:
-        return _concept_search(concept_id)
-    query = request.args.get("q", "").strip()
-    if not 2 <= len(query) <= 100:
-        return mobile_error("INVALID_FOOD_QUERY", "Invalid food query.", 400, False)
-    rule = fatsecret_egress_policy.withheld_search_rule(query)
+    if request.method == "GET":
+        # Only an AxisAI concept identifier may be in the URL. Typed text in
+        # ``?q=`` is refused (F5) so no client can put it back in a URL.
+        concept_id = request.args.get("concept")
+        if concept_id is not None:
+            return _concept_search(concept_id)
+        return _invalid_query()
+    raw_query = _body_query()
+    if raw_query is None:
+        return _invalid_query()
+    query = raw_query.strip()
+    if not 2 <= len(query) <= fatsecret_egress_policy.MAX_QUERY_CHARS:
+        return _invalid_query()
+    # Screen the submitted text so that trimming cannot hide control characters.
+    rule = fatsecret_egress_policy.withheld_search_rule(raw_query)
     if rule is not None:
         # Egress policy: no FatSecret request. The existing empty answer, so
         # every shipped client shows its no-match copy and manual logging.
@@ -112,18 +146,21 @@ def nutrition_food_search():
             "mobile_nutrition event=food_query_withheld rule=%s request_id=%s",
             rule, current_request_id())
         return jsonify({"foods": []})
-    # PD8 whole-query vocabulary resolution. A recognised concept searches
-    # its AxisAI-authored term (never the user's text); choice, regional and
-    # brand outcomes answer locally with no provider call; ``none`` keeps the
-    # unchanged Option A free-text path for the screened query.
+    # PD8 whole-query vocabulary resolution (FD-3 vocabulary-only egress).
+    # Only a recognised concept reaches the provider, and only with its
+    # AxisAI-authored search term. Every other outcome (choice, regional,
+    # brand, and ``none`` with its "did you mean" suggestions) answers locally:
+    # the user's text never leaves AxisAI. An unavailable vocabulary resolves
+    # to ``none`` and therefore also fails closed. Outcome kind only in logs.
     resolution = food_search_vocabulary.resolve(query)
-    if resolution.kind in ("choice", "regional", "brand"):
+    current_app.logger.info(
+        "mobile_nutrition event=food_query_resolved kind=%s request_id=%s",
+        resolution.kind, current_request_id())
+    if resolution.kind != "concept":
         return jsonify({"foods": [],
                         "resolution": food_search_vocabulary.wire(resolution)})
-    outbound = (resolution.entry["search_term"] if resolution.kind == "concept"
-                else query)
     try:
-        foods = mobile_food_discovery.search(outbound)
+        foods = mobile_food_discovery.search(resolution.entry["search_term"])
     except Exception as error:
         return _discovery_failure(error)
     return jsonify({"foods": foods,

@@ -34,7 +34,9 @@ from types import MappingProxyType
 
 from app.services import ai_consent, coach_capabilities
 
-ACTIVATION_AUTHORIZED = False
+# Year-end activation A (founder FD-1): the live registries carry exactly
+# activation_bindings(); tests prove equality.
+ACTIVATION_AUTHORIZED = True
 
 _TEXTS_DIR = Path(__file__).resolve().parent / "coach_capability_candidate_texts"
 

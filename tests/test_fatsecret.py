@@ -259,6 +259,8 @@ def test_relevant_candidates_empty_when_nothing_matches(monkeypatch):
 
 # ---------------------------------------------------------------------------
 # foods.search sonuç hattı — sağlık kontrolü ve Generic-önce sıralama.
+# FD-3: only an approved vocabulary term is ever searched, so these
+# characterization tests use approved terms (the payload decides the result).
 # ---------------------------------------------------------------------------
 
 def test_food_search_filters_implausible_and_sorts_generic_first(monkeypatch):
@@ -274,7 +276,7 @@ def test_food_search_filters_implausible_and_sorts_generic_first(monkeypatch):
     ]}}
     monkeypatch.setattr(fatsecret, "_fs_get", lambda url, **kw: _Resp(payload))
 
-    results = fatsecret._food_search_fatsecret("muz")
+    results = fatsecret._food_search_fatsecret("banana")
     assert [r["name"] for r in results] == ["Banana", "Branded Banana"]  # Generic önce
     assert results[0]["per_100g"]["calories"] == 89.0
     assert results[0]["per_100g"] is not results[0]["macros"]  # önbellek referans paylaşımı yok
@@ -298,7 +300,7 @@ def test_food_search_skips_caching_low_confidence_fallback_weight(app, monkeypat
     monkeypatch.setattr(fatsecret, "_estimate_serving_weights_llm",
                         lambda items, return_fallbacks=False: ({items[0]: 150.0}, set(items)))
 
-    results = fatsecret._food_search_fatsecret("karışık ızgara")
+    results = fatsecret._food_search_fatsecret("chicken")
     assert results and results[0]["name"] == "Karışık Izgara"     # istek için yine döner
     assert "Karışık Izgara" not in foodcache._macro_cache["per_100g"]  # önbelleğe yazılmadı
 
@@ -311,7 +313,7 @@ def test_food_search_never_caches_provider_macros(app, monkeypatch):
     monkeypatch.setattr(fatsecret, "_estimate_serving_weights_llm",
                         lambda items, return_fallbacks=False: ({items[0]: 350.0}, set()))  # boş fallback
 
-    results = fatsecret._food_search_fatsecret("karışık ızgara")
+    results = fatsecret._food_search_fatsecret("chicken")
     assert results and results[0]["name"] == "Karışık Izgara"
     assert "Karışık Izgara" not in foodcache._macro_cache["per_100g"]
 
@@ -320,14 +322,14 @@ def test_food_search_error_payload_returns_none(monkeypatch):
     monkeypatch.setattr(fatsecret, "_get_fatsecret_token", lambda: "tok")
     monkeypatch.setattr(fatsecret, "_fs_get",
                         lambda url, **kw: _Resp({"error": {"code": 13, "message": "rate limit"}}))
-    assert fatsecret._food_search_fatsecret("muz") is None
+    assert fatsecret._food_search_fatsecret("banana") is None
 
 
 def test_food_search_token_failure_returns_none(monkeypatch):
     def boom():
         raise RuntimeError("no creds")
     monkeypatch.setattr(fatsecret, "_get_fatsecret_token", boom)
-    assert fatsecret._food_search_fatsecret("muz") is None
+    assert fatsecret._food_search_fatsecret("banana") is None
 
 
 # ---------------------------------------------------------------------------
@@ -462,7 +464,7 @@ def test_food_search_scales_per_serving_to_100g(monkeypatch):
     monkeypatch.setattr(fatsecret, "_estimate_serving_weights_llm",
                         lambda names, return_fallbacks=False: ({"Tabak Pilav": 200.0}, set()))
 
-    results = fatsecret._food_search_fatsecret("pilav")
+    results = fatsecret._food_search_fatsecret("rice pilaf")
     r = results[0]
     assert r["is_per_serving"] is True
     assert r["macros"]["calories"] == 300.0          # porsiyon başına ham değer
@@ -487,7 +489,7 @@ def test_food_search_batches_serving_weight_estimates(monkeypatch):
         return ({"Pilav": 200.0, "Çorba": 300.0}, set())
 
     monkeypatch.setattr(fatsecret, "_estimate_serving_weights_llm", estimate)
-    results = fatsecret._food_search_fatsecret("yemek")
+    results = fatsecret._food_search_fatsecret("chicken")
 
     assert calls == [["Pilav", "Çorba"]]
     assert [r["per_100g"]["calories"] for r in results] == [150.0, 100.0, 150.0]

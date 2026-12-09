@@ -294,6 +294,9 @@ def headers(make_user, monkeypatch):
 
 
 def _search(client, headers, **params):
+    # F5: typed text is a POST body; only a concept identifier rides in the URL.
+    if set(params) == {"q"}:
+        return client.post(PREFIX + "/foods/search", json=params, headers=headers)
     return client.get(PREFIX + "/foods/search", query_string=params, headers=headers)
 
 
@@ -377,8 +380,8 @@ def _fuzz_queries():
 
 
 def test_mapping_never_forwards_user_fragments(raw_client, headers, transport, vocabulary):
-    """Property: every provider search expression is either an approved term
-    (recognised concept) or the whole screened query unchanged (``none``)."""
+    """Property (FD-3 vocabulary-only egress): every provider search expression
+    is the approved term of a recognised concept; nothing else ever leaves."""
     for query in _fuzz_queries():
         before = len(transport.gets)
         response = _search(raw_client, headers, q=query)
@@ -391,8 +394,6 @@ def test_mapping_never_forwards_user_fragments(raw_client, headers, transport, v
         elif kind == "concept":
             assert sent == [body["resolution"]["concept"]["search_term"]]
             assert sent[0] in vocabulary.search_terms
-        elif kind == "none":
-            assert sent == [query]
         else:
             assert sent == [], query
 
@@ -406,13 +407,14 @@ def test_resolver_logs_no_query_text(raw_client, headers, transport, caplog):
         assert fragment not in text
 
 
-def test_unavailable_vocabulary_keeps_option_a(raw_client, headers, transport, monkeypatch):
+def test_unavailable_vocabulary_fails_closed(raw_client, headers, transport, monkeypatch):
+    # FD-3: without the pinned vocabulary nothing is searched (no Option A fallback).
     monkeypatch.setattr(vocab, "_loaded", False)
     response = _search(raw_client, headers, q="tavuk göğsü")
     assert response.status_code == 200
-    assert response.get_json()["resolution"] == {"vocabulary_version": 0, "kind": "none",
-                                                 "suggestions": []}
-    assert _outbound(transport) == ["tavuk göğsü"]
+    assert response.get_json() == {"foods": [], "resolution": {
+        "vocabulary_version": 0, "kind": "none", "suggestions": []}}
+    assert _outbound(transport) == [] and transport.posts == []
     refused = _search(raw_client, headers, concept="poultry.chicken_breast")
     assert refused.status_code == 400
 

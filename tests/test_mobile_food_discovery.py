@@ -68,8 +68,8 @@ def test_search_is_read_only(raw_client, as_mobile, mobile_user, monkeypatch):
             "name": "Provider Food", "brand": "Provider Brand",
         }])
 
-    response = raw_client.get(
-        "/api/v1/nutrition/foods/search?q=provider",
+    response = raw_client.post(
+        "/api/v1/nutrition/foods/search", json={"q": "chicken"},   # FD-3 concept; F5 body
         headers=as_mobile(mobile_user))
 
     assert response.status_code == 200
@@ -138,7 +138,7 @@ def test_raw_search_adapter_preserves_provider_identity(app, monkeypatch):
         }))
 
     with app.app_context():
-        result = mobile_food_discovery.search("raw food")
+        result = mobile_food_discovery.search("chicken breast")   # FD-3: an approved term
 
     assert result == [{
         "provider": "fatsecret", "food_id": "food-77",

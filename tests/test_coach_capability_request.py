@@ -225,7 +225,7 @@ def test_registered_but_unapproved_capability_is_not_published(monkeypatch):
     _register(monkeypatch, NUTRITION, NCAP_VERSION, approve=False)
     assert _offered() == core  # registered + launched + texts, still not published
     assert set(core) == {"training.plan", "coach.conversation", "nutrition.plan",
-                         "pump_check.analysis", "qr_menu.analysis"}
+                         "pump_check.analysis", "qr_menu.analysis", "coach.weekly_checkin_review"}
 
 
 def test_approved_capability_is_published_and_core_purposes_unchanged(monkeypatch):

@@ -15,32 +15,33 @@ Nothing is activated. The Food Search release switch (`launch_food_search`) is t
 
 Everything else returns `None`: bool, zero, negatives, leading zeros, signs, whitespace (including a trailing newline), Unicode digits, decimals and free text.
 
-**`withheld_search_rule(query)`.** These are block-only rules. A hit means no request. A query longer than `MAX_QUERY_CHARS` = 100 code points is withheld as `length` before any normalisation, regex or other screening runs. 100 is the native search contract: the route answers 400 `INVALID_FOOD_QUERY` above it, so no reachable caller sends a longer query. The bound keeps the work per call finite for service and transport callers. The query is never truncated. Detection normalises the text only: NFKC, `Cf` removed, a Turkish-aware casefold (`İ/I/ı` → `i`), and an ASCII fold of `ş ğ ü ö ç` for the keyword rules. An allowed query leaves exactly as typed.
+**`withheld_search_rule(query)`.** These are block-only rules. A hit means no request. A query longer than `MAX_QUERY_CHARS` = 100 code points is withheld as `length` before any normalisation or regex. The native route validates its existing 2–100 trimmed length contract with `400 INVALID_FOOD_QUERY`, then screens the submitted text so trimming cannot hide an edge control character or an over-limit submission. A passing query still uses the trimmed text for vocabulary resolution or free-text search. Screening only normalises for detection, using NFKC, removal of `Cf`, a Turkish-aware casefold (`İ/I/ı` → `i`), and an ASCII fold of `ş ğ ü ö ç` for the keyword rules.
 
 | Rule | Withholds when the query has |
 |---|---|
 | bound `length` | more than 100 code points (`len`), checked first |
 | R0 `control` | any `Cc` control character, or the query is not a `str` |
 | R1 `no_letter` | no Unicode letter |
-| R2 `email_or_handle` | an `@` (fullwidth forms included) |
+| R2 `email_or_handle` | an `@` (fullwidth forms included), or a letter, `.` and a letter with no space (`ahmet.yilmaz`; digits such as `2.5` pass) |
 | R3 `url` | a scheme, `www.` or a domain with a listed TLD |
 | R4 `long_number` | 7 or more digits in one span joined by separators (Unicode digits count) |
 | R5 `contact_keyword` | a term from the closed EN/TR contact list |
+| R5b `health_term` | a term from the closed health lexicon with no first-person marker (WS-C FD-3, year-end): for example `diyabetik bisküvi` returns the empty result |
 | R6 `first_person_health` | a first-person or close-family marker **and** a term from the closed health lexicon (it includes the Turkish `diyabet` and its inflections, such as `diyabetim`, `diyabetli` and `diyabetik`) |
 
 ## Where it is enforced (before any token, slot, request, retry or fallback)
 
 | Path | Check | Answer when withheld or invalid |
 |---|---|---|
-| `GET /api/v1/nutrition/foods/search` | the route, after the 2–100 length check | 200 `{"foods": []}`, plus one log line `mobile_nutrition event=food_query_withheld rule=<label> request_id=<id>` (never the text) |
-| `mobile_food_discovery.search` | before `blocking_concurrency_slot` | `[]` |
+| `POST /api/v1/nutrition/foods/search` (body `{"q"}`, F5; `GET ?q=` is refused with 400) | the submitted text, after validating the trimmed length of 2–100; then PD8 resolution, and **only a recognised concept** is searched, with its approved term (FD-3 vocabulary-only egress) | 200 `{"foods": []}`, plus one log line `mobile_nutrition event=food_query_withheld rule=<label> request_id=<id>` (never the text); a non-concept outcome answers 200 `{"foods": [], "resolution": …}` locally, logged as `event=food_query_resolved kind=<kind>` |
+| `mobile_food_discovery.search` | R0–R6 and `approved_search_term`, before `blocking_concurrency_slot` | `[]` |
 | `mobile_food_discovery.servings` (detail route, save-time refetch, LiveNames, barcode cache) | before the slot | `None`: 404 `FOOD_NOT_FOUND`, `ProviderFoodNotFound` or a placeholder |
 | `LiveNames._food` | before the cache read and lookup budget | placeholder; budget not spent; `_failed` not set |
 | `fatsecret._food_get_raw` (every `food.get`: native, legacy web, barcode) | before `_get_fatsecret_token` | `None`, like provider error 106: no retry, no v4→v2→v1 fallback |
-| `fatsecret._food_search_raw` | before the token | strict `[]`, legacy `None` |
+| `fatsecret._food_search_raw` | R0–R6, then `approved_search_term` (label `not_vocabulary`), before the token | strict `[]`, legacy `None` |
 | `fatsecret._fs_get` (transport backstop) | after the release switch, before the session | raises `ProviderRequestWithheld` (a `FoodProviderUnavailable`) |
 
-The backstop screens `food_id` and `search_expression` in both `params` and the URL query. It fails closed on any shape it cannot screen exactly:
+The backstop screens `food_id` and `search_expression` in both `params` and the URL query. A `search_expression` must also be exactly an approved term of the loaded, digest-checked vocabulary (`food_search_vocabulary.approved_search_term`); without the vocabulary every search is refused (FD-3 vocabulary-only egress). It fails closed on any shape it cannot screen exactly:
 
 - params other than `None`, a mapping or a list/tuple of 2-item pairs (a raw `str` or `bytes` query, a generator, a set);
 - a parameter name that is not a plain `str`. `requests` sends a `bytes` name as is, so `b"food_id"` would otherwise leave unscreened;
@@ -100,15 +101,43 @@ The native release endpoints screen before the token on every path (layers A–C
 
 No migration, flag, config or mobile change.
 
-## Not covered (residual)
+## FD-3 vocabulary-only egress (founder FD3_VOCABULARY_ONLY=ACCEPTED)
 
-Deterministic screening reduces accidental disclosure. It is **not** anonymisation. The following still pass:
+Only the AxisAI-authored `search_term` of an active concept in the pinned
+vocabulary is ever sent as a `search_expression`. Nothing the user typed leaves
+AxisAI: an unrecognised query (`none`), and every `choice`, `regional` and
+`brand` outcome, is answered locally with `{"foods": []}` and the PD8
+`resolution` member ("did you mean" suggestions included). This is enforced
+three times: at the route, in `mobile_food_discovery.search` and
+`_food_search_raw` before any slot or token, and in the `_fs_get` backstop for
+every present or future caller. An unavailable vocabulary fails closed (no
+search), not open. R0–R6 still run first and keep their labels.
 
-- names (they collide with brands);
-- health terms with no first-person marker, and third-person narratives;
-- spelled-out numbers;
-- text typed before a trigger character (`ahmet.yilmaz` before `@`);
-- identifying context outside the closed rules.
+Coverage cost (PD8 corpora, synthetic and single-author): queries outside the
+vocabulary no longer return provider results. About half of them recover with
+one tap on a correct "did you mean" suggestion; the rest (dishes such as
+`caesar salad`, international brands, Turkish home dishes) show the
+no-results copy and manual logging. Vocabulary expansion is data-only.
+
+### Superseded: FD-3 free-text disclosure limits (before vocabulary-only egress)
+
+Before vocabulary-only egress, the rules screened for known patterns and a
+permitted free-text query could still carry personal or health information to
+the provider:
+
+- Names and location hints can pass, such as `ayse yilmaz kadikoy`.
+- Health context can pass when it uses terms outside the closed EN/TR lexicon,
+  such as `metformin`, misspellings or an unlisted language.
+- Spelled-out or short numbers can pass. A number span needs at least seven digits.
+- Handles can pass without an `@` or contiguous letter-dot-letter pattern,
+  such as `ali_veli` or `a. yilmaz`, when no other rule matches.
+- The provider can receive permitted text as submitted after the existing trim.
+  This screening does not anonymise the input or identify its author.
+
+The same patterns can withhold legitimate free text such as
+`diyabetik bisküvi` or `Dr.Oetker`. Ordinary food text, decimal quantities
+and spaced brands such as `Dr. Oetker` still search. The Food Search vocabulary
+continues to use its pinned provider terms.
 
 `fitx_mcp/server.py` is the standalone MCP server. It makes its own `requests.get` FatSecret calls outside `_fs_get`. It stays outside this policy because it is excluded from the deployed runtime:
 
@@ -130,4 +159,4 @@ Other residuals:
 - `food_search` (legacy `/api/food/search`) cache-hit DEBUG log now carries only `food_search event=cache_hit id_state=canonical|non_canonical|none`: no query text and no provider ID (approved narrow cleanup, #547 c7267123752 F3; final authority binding S1). No other log site was changed or audited by that cleanup.
 - The nginx error log (R1) and unrouted spellings (R2) are described in `deploy/nginx/README.md`.
 
-Tests: `tests/test_final_delta_fatsecret_residuals.py` (the two residuals), `tests/test_fatsecret_egress_policy.py` (the assessment matrix of 37 withheld, 72 allowed and 22 IDs, plus egress with a fake transport). nginx: `tests/test_priv_log_01_nginx_access_log.py` and `tests/test_priv_log_01_nginx_integration.py`; see also `deploy/nginx/README.md` R2.
+Tests: `tests/test_final_delta_fatsecret_residuals.py` (the two residuals), `tests/test_fatsecret_egress_policy.py` (the term and identifier matrices, FD-3 residuals and egress with a fake transport). nginx: `tests/test_priv_log_01_nginx_access_log.py` and `tests/test_priv_log_01_nginx_integration.py`; see also `deploy/nginx/README.md` R2.

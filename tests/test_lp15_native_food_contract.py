@@ -16,7 +16,15 @@ from app.services import fatsecret, mobile_auth
 pytestmark = pytest.mark.usefixtures("provider_persistence_permitted")
 
 PREFIX = "/api/v1/nutrition"
-READS = ["/foods/search?q=food", "/foods/fatsecret/1001/servings",
+
+
+def _read(client, path, **kwargs):
+    """F5: a free-text search is a POST body (never a URL); every other read is a GET."""
+    if path.startswith("/foods/search?q="):
+        from urllib.parse import unquote
+        return client.post(PREFIX + "/foods/search", json={"q": unquote(path.split("=", 1)[1])}, **kwargs)
+    return client.get(PREFIX + path, **kwargs)
+READS = ["/foods/search?q=chicken", "/foods/fatsecret/1001/servings",
          "/foods/barcode?code=012345678905"]
 NUTRITION = {"energy_kcal": 120.0, "protein_g": 4.0,
              "carbohydrate_g": 20.0, "fat_g": 3.0}
@@ -93,16 +101,16 @@ def error(response, status, code, retryable=False):
 
 def test_duplicate_name_identity(raw_client, native, upstream):
     user, headers = native
-    first = raw_client.get(PREFIX + "/foods/search?q=şiş", headers=headers)
+    first = raw_client.post(PREFIX + "/foods/search", json={"q": "tavuk"}, headers=headers)
     assert first.status_code == 200
     assert first.json["foods"] == [
         {"provider": "fatsecret", "food_id": identity,
          "name": "Aynı yemek Çığ Şiş", "brand": "Brand"}
         for identity in ("1001", "1002")]
-    assert first.json["resolution"]["kind"] == "none"   # PD8 additive member
+    assert first.json["resolution"]["kind"] == "concept"   # PD8 additive member
     user.language = "en"
     db.session.commit()
-    refresh = raw_client.get(PREFIX + "/foods/search?q=şiş",
+    refresh = raw_client.post(PREFIX + "/foods/search", json={"q": "tavuk"},
                              headers=dict(headers, **{"Accept-Language": "tr"}))
     assert refresh.json == first.json
     for identity in ("1001", "1002"):
@@ -162,17 +170,36 @@ def test_invalid_quantity(raw_client, native, upstream, quantity):
 
 @pytest.mark.parametrize("query", ["", " ", "a", "x" * 101])
 def test_bounded_query(raw_client, native, upstream, query):
-    response = raw_client.get(PREFIX + "/foods/search", query_string={"q": query}, headers=native[1])
+    response = raw_client.post(PREFIX + "/foods/search", json={"q": query}, headers=native[1])
     error(response, 400, "INVALID_FOOD_QUERY")
     assert upstream == []
 
 
-@pytest.mark.parametrize("query", ["  Çığ şiş  ", "x" * 100, "'&method=food.get?food_id=B"])
+@pytest.mark.parametrize("query", ["  tavuk göğsü  ", "TAVUK GÖĞSÜ", "chicken breast"])
 def test_query_passed_as_data(raw_client, native, upstream, query):
-    response = raw_client.get(PREFIX + "/foods/search", query_string={"q": query}, headers=native[1])
+    # FD-3: a recognised query sends only the concept's AxisAI-authored term.
+    response = raw_client.post(PREFIX + "/foods/search", json={"q": query}, headers=native[1])
     assert response.status_code == 200
-    assert upstream == [{"method": "foods.search", "search_expression": query.strip(),
+    assert upstream == [{"method": "foods.search", "search_expression": "chicken breast",
                          "format": "json", "max_results": 8}]
+
+
+@pytest.mark.parametrize("query", ["  Çığ şiş  ", "x" * 100, "'&method=food_get?food_id=B"])
+def test_unrecognised_query_never_leaves(raw_client, native, upstream, query):
+    # FD-3: injection-shaped or unrecognised text is answered locally, never sent.
+    response = raw_client.post(PREFIX + "/foods/search", json={"q": query}, headers=native[1])
+    assert response.status_code == 200
+    assert response.json["foods"] == [] and response.json["resolution"]["kind"] == "none"
+    assert upstream == []
+
+
+def test_dotted_injection_shape_never_leaves(raw_client, native, upstream):
+    # FD-3 (efb7dff4): a contiguous letter-dot-letter token is withheld before egress,
+    # so the dotted form of the same injection payload never reaches the provider.
+    response = raw_client.post(PREFIX + "/foods/search",
+                               json={"q": "'&method=food.get?food_id=B"}, headers=native[1])
+    assert response.status_code == 200
+    assert upstream == []
 
 
 def test_search_bound_and_no_cursor(raw_client, native, upstream, monkeypatch):
@@ -183,8 +210,11 @@ def test_search_bound_and_no_cursor(raw_client, native, upstream, monkeypatch):
         return Response({"foods": {"food": [food(str(i)) for i in range(20)]}})
 
     monkeypatch.setattr(fatsecret, "_fs_get", get)
-    response = raw_client.get(PREFIX + "/foods/search?q=food&cursor=malformed&limit=999999&page=9",
-                              headers=native[1])
+    refused = raw_client.post(PREFIX + "/foods/search?cursor=malformed&limit=999999&page=9",
+                              json={"q": "chicken"}, headers=native[1])
+    error(refused, 400, "INVALID_FOOD_QUERY")   # F5: nothing rides in the URL of a body search
+    assert calls == []
+    response = raw_client.post(PREFIX + "/foods/search", json={"q": "chicken"}, headers=native[1])
     assert response.status_code == 200
     assert len(response.json["foods"]) == 8
     assert len(calls) == 1 and calls[0]["max_results"] == 8
@@ -230,12 +260,12 @@ def test_barcode_cache_only_reuses_food_identity(raw_client, native, upstream):
 ])
 def test_true_empty_and_not_found(raw_client, native, upstream, monkeypatch, path, payload, code, status):
     monkeypatch.setattr(fatsecret, "_fs_get", lambda *a, **kw: Response(payload))
-    response = raw_client.get(PREFIX + path, headers=native[1])
+    response = _read(raw_client, path, headers=native[1])
     if code:
         error(response, status, code)
     else:
         assert response.status_code == 200 and response.json["foods"] == []
-        assert response.json["resolution"]["kind"] == "none"   # PD8 additive
+        assert response.json["resolution"]["kind"] == "concept"   # PD8 additive (FD-3: a concept)
 
 
 @pytest.mark.parametrize("path", READS)
@@ -262,7 +292,7 @@ def test_provider_error_sanitization(raw_client, native, upstream, monkeypatch, 
     monkeypatch.setattr(fatsecret, "_fs_get", get)
     if failure == "token":
         monkeypatch.setattr(fatsecret, "_get_fatsecret_token", fail_token)
-    response = raw_client.get(PREFIX + path, headers=native[1])
+    response = _read(raw_client, path, headers=native[1])
     error(response, 503, "FOOD_PROVIDER_UNAVAILABLE", True)
     assert secret not in response.get_data(as_text=True) + caplog.text
     assert MealLog.query.count() == 0
@@ -283,7 +313,7 @@ def test_non_gram_serving_stays_loggable(raw_client, native, upstream, monkeypat
 
 @pytest.mark.parametrize("path", READS)
 def test_native_auth_required(raw_client, upstream, path):
-    response = raw_client.get(PREFIX + path)
+    response = _read(raw_client, path)
     assert response.status_code == 401
     assert set(response.json["error"]) == {"code", "message", "retryable", "request_id"}
     assert upstream == []
@@ -296,7 +326,7 @@ def test_native_auth_required(raw_client, upstream, path):
 ])
 def test_malformed_search_payload(raw_client, native, upstream, monkeypatch, payload):
     monkeypatch.setattr(fatsecret, "_fs_get", lambda *a, **kw: Response(payload))
-    error(raw_client.get(PREFIX + READS[0], headers=native[1]), 503, "FOOD_PROVIDER_UNAVAILABLE", True)
+    error(_read(raw_client, READS[0], headers=native[1]), 503, "FOOD_PROVIDER_UNAVAILABLE", True)
 
 
 @pytest.mark.parametrize("options", [[serving("same"), serving("same")],

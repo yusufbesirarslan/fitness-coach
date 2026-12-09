@@ -405,6 +405,7 @@ ROLLOUT_FLAGS = (
         depends_on=("MOBILE_AUTH_ENABLED",),
         observability="Fixed mobile_support log lines (event accepted|replayed|conflict|rejected|rate_limited|failed + reference + category + error type + request id); never the message, email, key or diagnostic values.",
         prerequisites=("Migration 61e59cfd56b0 applied after separate migration/deploy approval",
+                       "Migration b4e32c7d9a61 (FD-4 optional health consent) applied before any build that sends health_consent",
                        "Founder-verified support@ / privacy@ reception and operator access",
                        "Approved EN/TR Privacy Notice support amendment and retention",
                        "Reviewed mobile build with the Help & feedback sheet composed",

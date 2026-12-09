@@ -8,12 +8,13 @@ from app.services.ai_allowances.policy import AllowancePolicy, ScopePolicy, SUPP
 
 def test_five_independent_purposes_publish_one_exact_candidate_each():
     assert {value[0] for value in consent.BINDINGS.values()} == {
-        "coach.conversation", "training.plan", "nutrition.plan", "pump_check.analysis", "qr_menu.analysis"}
-    assert len(consent.BINDINGS) == 5
+        "coach.conversation", "training.plan", "nutrition.plan", "pump_check.analysis", "qr_menu.analysis",
+        "coach.weekly_checkin_review"}   # Release A: + PD6
+    assert len(consent.BINDINGS) == 6
     version = "d1-closure01-training-candidate"
     assert set(consent.POLICIES) == {version, "d1-closure02-coach-candidate-r2",
         "d1-closure02-nutrition-plan-candidate", "d1-closure02-pump-check-candidate",
-        "d1-closure02-qr-menu-candidate"}
+        "d1-closure02-qr-menu-candidate", "d1-pd6-weekly-checkin-review-v1"}
     assert consent.POLICIES[version].purpose == "training.plan"
     assert consent.POLICIES[version].external_scopes == ()
     assert consent.POLICIES[version].nested_features == ()
@@ -30,6 +31,7 @@ def test_five_independent_purposes_publish_one_exact_candidate_each():
         "nutrition.plan": "d1-closure02-nutrition-plan-candidate",
         "pump_check.analysis": "d1-closure02-pump-check-candidate",
         "qr_menu.analysis": "d1-closure02-qr-menu-candidate",
+        "coach.weekly_checkin_review": "d1-pd6-weekly-checkin-review-v1",
     }
     assert set(PUBLISHED_TEXTS) == {(v, loc) for v in consent.POLICIES for loc in ("en", "tr")}
 

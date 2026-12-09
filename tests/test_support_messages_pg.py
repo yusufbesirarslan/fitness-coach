@@ -313,3 +313,53 @@ def test_two_concurrent_erasures_of_one_message_erase_it_once(pg_app, monkeypatc
     with pg_app.app_context():
         assert SupportErasureLocator.query.count() == 1
         assert _rows(pg_app, owner) == []
+
+
+def test_fd4_expand_preserves_preupgrade_support_receipt(pg_app):
+    from importlib import import_module
+
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    from app.extensions import db
+    from app.models import SupportMessage
+    from app.services import support_inbox
+
+    migration = import_module("migrations.versions.b4e32c7d9a61_support_health_consent")
+    owner = _owner(pg_app, "support_fd4_upgrade")
+    with pg_app.app_context():
+        fields = support_inbox.parse(BODY)
+        original = support_inbox.submit(owner, KEY, fields)
+        db.session.remove()
+
+        with db.engine.begin() as connection, Operations.context(
+            MigrationContext.configure(connection)
+        ):
+            connection.exec_driver_sql("SET LOCAL lock_timeout = '5s'")
+            migration.downgrade()
+            assert "health_consent_version" not in {
+                column["name"] for column in sa.inspect(connection).get_columns("support_message")
+            }
+            migration.upgrade()
+            migration.upgrade()  # create_all-first path verifies the existing column
+
+        row = SupportMessage.query.one()
+        assert row.health_consent_version is None
+        replay = support_inbox.submit(owner, KEY, fields)
+        assert replay.replayed
+        assert (replay.reference, replay.accepted_at) == (original.reference, original.accepted_at)
+
+        consent_fields = support_inbox.parse(
+            dict(BODY, health_consent=support_inbox.HEALTH_CONSENT_VERSION)
+        )
+        with pytest.raises(support_inbox.IdempotencyConflict):
+            support_inbox.submit(owner, KEY, consent_fields)
+        support_inbox.submit(owner, "support:fd4-new-submission", consent_fields)
+        db.session.remove()
+
+        with pytest.raises(RuntimeError, match="would lose recorded health consents"):
+            with db.engine.begin() as connection, Operations.context(
+                MigrationContext.configure(connection)
+            ):
+                connection.exec_driver_sql("SET LOCAL lock_timeout = '5s'")
+                migration.downgrade()

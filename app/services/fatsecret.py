@@ -7,7 +7,7 @@ import unicodedata
 import requests as http_requests_lib
 from collections.abc import Mapping
 from urllib.parse import parse_qsl, urlsplit
-from app.services import fatsecret_egress_policy, launch_food_search, nutrition_pipeline
+from app.services import fatsecret_egress_policy, food_search_vocabulary, launch_food_search, nutrition_pipeline
 from concurrent.futures import ThreadPoolExecutor
 from flask import current_app
 from requests.adapters import HTTPAdapter
@@ -123,6 +123,10 @@ def _require_screened(url, params):
                 raise ProviderRequestWithheld
         elif screened == "search_expression":
             if fatsecret_egress_policy.withheld_search_rule(value) is not None:
+                raise ProviderRequestWithheld
+            # FD-3 vocabulary-only egress: only an AxisAI-authored term of the
+            # pinned vocabulary may leave, whichever caller built the request.
+            if not food_search_vocabulary.approved_search_term(value):
                 raise ProviderRequestWithheld
 
 
@@ -494,6 +498,12 @@ def _food_search_raw(q, *, strict=False):
     if rule is not None:
         # The existing empty answer of each mode, before any token or request.
         current_app.logger.info("fatsecret event=food_query_withheld rule=%s", rule)
+        return [] if strict else None
+    if not food_search_vocabulary.approved_search_term(q):
+        # FD-3 vocabulary-only egress: only an AxisAI-authored term of the
+        # pinned vocabulary is ever searched; anything else is withheld here,
+        # before any token or request (the transport backstop repeats this).
+        current_app.logger.info("fatsecret event=food_query_withheld rule=not_vocabulary")
         return [] if strict else None
     try:
         token = _get_fatsecret_token()

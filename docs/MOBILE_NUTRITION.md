@@ -359,7 +359,9 @@ backend surface still to be adapted.
 
 The mobile discovery routes are read-only:
 
-- `GET /api/v1/nutrition/foods/search?q=...`
+- `POST /api/v1/nutrition/foods/search` with body `{"q": "..."}` (F5: typed text
+  is never accepted in a URL; `GET ?q=` returns 400 `INVALID_FOOD_QUERY`), or
+  `GET /api/v1/nutrition/foods/search?concept=<id>` for a vocabulary concept
 - `GET /api/v1/nutrition/foods/fatsecret/<food_id>/servings`
 - `GET /api/v1/nutrition/foods/barcode?code=...`
 

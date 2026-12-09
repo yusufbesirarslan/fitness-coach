@@ -406,6 +406,17 @@ same virtual hosts after the edit.
   Follow-ups are an owner decision: send the backend's FatSecret calls as a POST
   body (this removes the term from the hairpin's request line in both logs), or
   mask or shorten retention on `/axisai/nginx/error`.
+  **F5 (year-end release A):** closed for user-typed Food Search text without a
+  host change. The native search takes typed text only in a POST body
+  (`POST /api/v1/nutrition/foods/search {"q"}`) and refuses `GET ?q=` with 400,
+  so the request line nginx writes is `POST /api/v1/nutrition/foods/search
+  HTTP/1.1`; under FD-3 vocabulary-only egress the hairpin's
+  `search_expression` is only ever an AxisAI vocabulary term. Pinned on real
+  nginx (limit_req rejections and upstream connect failures) by
+  `test_f5_body_search_keeps_typed_text_out_of_both_logs_under_errors`. A
+  hand-crafted `GET ?q=` from a non-app client is still written if it trips an
+  nginx error (the app answers it 400 otherwise); earlier entries age out under
+  the existing 30 d retention.
 - **R2, path segments.** Concrete paths are still logged as before. nginx
   cannot template routes the way the app log does. **One exception (FatSecret
   privacy hardening, #547 c7240107959 F2, source only):** the

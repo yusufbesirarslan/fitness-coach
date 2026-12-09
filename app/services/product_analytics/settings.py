@@ -189,7 +189,10 @@ DESTINATION = FIRST_PARTY
 #: every first-party capture refuses (``first_party_bounded`` False, Model L
 #: ``decide`` sees no raw budget). Binding it is a reviewed source change that
 #: carries the read-back evidence reference; it is never guessed.
-BACKUP_EXPIRY = None
+#: Year-end activation A: fresh C5 at e3d6b93f, qualification epoch
+#: 2026-12-08T13:08:36Z (evidence SHA256SUMS 348dc3e9, c5.json 8ff42c76,
+#: #547 c7519823814); publish path per the 12-05 C6 (receipt 922369385b).
+BACKUP_EXPIRY = timedelta(days=14)
 #: Live-copy slack after the subject's own age: the event-age backstop runs at
 #: most once per pass, so a row can outlive its cutoff by this margin.
 LOCAL_CLEANUP_MARGIN = timedelta(days=2)

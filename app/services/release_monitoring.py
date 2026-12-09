@@ -9,12 +9,13 @@ Three operational signals had no alarm in production (R6 readback 2026-11-09):
 * M2 queue health: ``QueueDepth``, ``QueueOldestJobAgeSeconds``,
   ``QueueFailedJobs`` (RQ FailedJobRegistry size) and ``QueueFailedJobsNew``
   (its increase since the previous sample), sampled by the same thread from
-  Redis only. The heartbeat thread enqueues the retention pass every 300 s
-  and the erasure retry hourly, so the queue carries work even with zero
-  user traffic. ``QueueDepth`` is LLEN, which keeps counting ids whose job
-  hash expired (retention uses ttl 300), so a worker whose main loop stops
-  consuming shows up as a queue that never drains; age covers the jobs
-  without that short ttl.
+  Redis only. Each sample precedes that iteration's recurring enqueues:
+  retention (300 s), erasure retry (hourly), weekly review (15 s, unique,
+  ttl 60 s), analytics (60 s, unique, ttl 60 s), and daily maintenance
+  (hourly). The queue carries work even with zero user traffic. ``QueueDepth``
+  is LLEN, which keeps counting ids whose job hash expired (retention uses
+  ttl 300). A worker whose main loop stops consuming shows up as a queue
+  that never drains. Age covers jobs without that short ttl.
 * M3 FatSecret 24h expiry: ``ProviderRetentionPassCompleted`` (1 per finished
   pass) and ``ProviderRetentionOverdue`` (provider values past the FULL 24h
   still present, i.e. a licence breach; normally 0 because values go at

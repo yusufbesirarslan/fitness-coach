@@ -80,10 +80,12 @@ def assert_default_deny_at_sdk(app, make_user, monkeypatch, recipient):
     from app.blueprints import ai_consent as routes
     from app.models import AIConsentEvent, AIConsentState
 
-    assert set(consent.BINDINGS) == {"coach", "training_plan", "nutrition_plan", "vision", "menu_extract"}
+    # Release A: the five core features plus the activated PD6 Weekly AI evaluation.
+    assert set(consent.BINDINGS) == {"coach", "training_plan", "nutrition_plan", "vision", "menu_extract",
+                                     "coach_weekly_review"}
     assert routes._CLOSED_ENDPOINTS
     assert app.config["AI_MEMORY_ENABLED"] is False
-    assert {p.purpose for p in consent.POLICIES.values()} == {"training.plan", "coach.conversation", "nutrition.plan", "pump_check.analysis", "qr_menu.analysis"}
+    assert {p.purpose for p in consent.POLICIES.values()} == {"training.plan", "coach.conversation", "nutrition.plan", "pump_check.analysis", "qr_menu.analysis", "coach.weekly_checkin_review"}
     monkeypatch.setattr(consent, "generation", lambda owner: 0)
     sdk = Mock()
     for name in ("seam_owner_a", "seam_owner_b"):
