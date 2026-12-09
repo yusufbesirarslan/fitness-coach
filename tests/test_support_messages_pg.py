@@ -261,7 +261,12 @@ def test_the_migration_refuses_hold_or_locator_tables_that_could_not_outlive_the
     spec = importlib.util.spec_from_file_location("support_migration_61e59cfd56b0", path)
     migration = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(migration)
+    from app.db_init import drop_later_columns
     with pg_app.app_context():
+        # The shipped revision pins its own columns: a create_all-first schema
+        # gets the fresh-boot replay first (app/db_init.py), as a boot does.
+        with db.engine.begin() as connection:
+            drop_later_columns(connection, {"support_message"})
         migration._verify(sa.inspect(db.engine))                   # the model schema passes
         with db.engine.begin() as connection:
             connection.exec_driver_sql(ddl)
