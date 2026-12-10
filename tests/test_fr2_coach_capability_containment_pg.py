@@ -109,6 +109,16 @@ def test_q2_q4_q7_q8_records_kept_but_never_projected(candidate, monkeypatch, re
         contract_digest="", expected_generation=status["generation"], request_id="fr2-other"))
     assert set(replay.get_json()["scopes"]) == set(OTHERS)            # replay: same omission
 
+    # W4: an unrelated purpose stays grantable and withdrawable (grant ->
+    # revoke -> re-grant round trip), and the capability records never move.
+    for step, action in enumerate(("affirmative_grant", "revoke", "affirmative_grant")):
+        _act(client, headers, "qr_menu.analysis", action, f"fr2-qr-{step}")
+        scopes = call(client, "get", "/api/v1/ai-consent", headers=headers)["scopes"]
+        assert scopes["qr_menu.analysis"]["state"] == (
+            "granted" if action == "affirmative_grant" else "unavailable")
+        assert not set(scopes) & caps.CAPABILITY_PURPOSES
+    assert _capability_records(app) == records
+
 
 def test_q1_q2_no_new_grant_no_capture_no_saved_plan_read(candidate, monkeypatch):  # noqa: F811
     app, client, headers, owner, _before = _holder(candidate, monkeypatch)
