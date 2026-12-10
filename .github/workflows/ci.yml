@@ -434,6 +434,7 @@ jobs:
           tests/test_training_expiry_compensation_pg.py
           tests/test_r6_dual_revision_pg.py
           tests/test_r6_forward_chain_pg.py
+          tests/test_release_a2_shipped_migration_pg.py
           tests/test_r6_forward_recovery_pg.py
           tests/test_r6_adult_runtime_pg.py
           tests/test_mobile_training_editor_pg.py
@@ -577,6 +578,7 @@ jobs:
           tests/test_quest_challenge_commit_pg.py
           tests/test_r6_dual_revision_pg.py
           tests/test_r6_forward_chain_pg.py
+          tests/test_release_a2_shipped_migration_pg.py
           tests/test_product_analytics_v2_pg.py
           tests/test_final_delta_model_l_persistence_pg.py
           tests/test_final_binding_model_l_wiring_pg.py

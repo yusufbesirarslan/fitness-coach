@@ -17,6 +17,19 @@ SHIPPED_CHECK_PREDICATES = (
      "scope IN ('STARTER', 'PREMIUM')", "d8f1a3c5e7b9"),
 )
 
+# Columns current models carry AHEAD of a shipped verify-or-create revision
+# that runs after _FRESH_SCHEMA_STAMP and pins its exact column set. Shipped
+# migrations are immutable (R6), so a table this boot just created from
+# current metadata loses the later column before the upgrade; the owning later
+# revision adds it again during the same upgrade. (table, column, owner)
+SHIPPED_LATER_COLUMNS = (
+    ("support_message", "health_consent_version", "b4e32c7d9a61"),
+)
+
+_REPLAYED_TABLES = tuple(dict.fromkeys(
+    [table for table, *_ in SHIPPED_CHECK_PREDICATES]
+    + [table for table, *_ in SHIPPED_LATER_COLUMNS]))
+
 
 def replay_shipped_predicates(conn, created):
     """Rewrite ONLY tables this boot just created from current metadata.
@@ -35,6 +48,24 @@ def replay_shipped_predicates(conn, created):
                 batch.create_check_constraint(name, predicate)
 
 
+def drop_later_columns(conn, created):
+    """Drop ONLY later-revision columns from tables this boot just created.
+
+    ``created`` names empty tables built from current metadata (absent before
+    ``create_all``, or left unstamped by an interrupted fresh boot). A table
+    holding any row is refused, so no recorded value is ever dropped.
+    """
+    import sqlalchemy as sa
+    for table, column, _owner in SHIPPED_LATER_COLUMNS:
+        if table not in created:
+            continue
+        if column not in {item["name"] for item in sa.inspect(conn).get_columns(table)}:
+            continue
+        if conn.execute(sa.text(f'SELECT 1 FROM "{table}" LIMIT 1')).first() is not None:
+            raise RuntimeError(f"{table} holds rows: refusing to drop {column}")
+        conn.exec_driver_sql(f'ALTER TABLE "{table}" DROP COLUMN "{column}"')
+
+
 def unstamped_empty_tables(conn):
     """Shipped tables an earlier fresh boot created but never stamped.
 
@@ -45,7 +76,7 @@ def unstamped_empty_tables(conn):
     """
     import sqlalchemy as sa
     inspector = sa.inspect(conn)
-    return {table for table, *_ in SHIPPED_CHECK_PREDICATES
+    return {table for table in _REPLAYED_TABLES
             if inspector.has_table(table)
             and conn.execute(sa.text(f'SELECT 1 FROM "{table}" LIMIT 1')).first() is None}
 
@@ -94,7 +125,9 @@ def prepare_release(app):
         # migration tablo oluşturuyorsa create_all onu önce yaratır ve
         # op.create_table çakışırdı. Compose tek instance/tek worker çalıştırdığı
         # için boot'ta otomatik upgrade'de eşzamanlı migration yarışı yok.
-        _has_alembic = False
+        # A2-P2-01: None = migration history not yet established. Only a
+        # successful inspection may set False and open the fresh-schema path.
+        _has_alembic = None
         try:
             from sqlalchemy import inspect as sa_inspect
             _has_alembic = sa_inspect(db.engine).has_table("alembic_version")
@@ -107,11 +140,14 @@ def prepare_release(app):
             _run_upgrade = (_has_alembic and os.path.isdir(_migrations_dir)
                             and os.environ.get("FITX_DB_AUTO_UPGRADE", "1") == "1")
         except Exception:
-            # Inspect hatası (örn. DB henüz erişilemez): eski davranışı koru —
-            # aşağıdaki create_all zaten aynı hatayla patlar ve boot'u durdurur.
+            # Inspect hatası (örn. DB henüz erişilemez): migration geçmişi
+            # belirlenemedi → fail-closed. Devam etmek, sonraki erişim başarılı
+            # olursa mevcut bir DB'yi taze sanıp fresh-schema yolunu (stamp,
+            # replay, kolon drop) çalıştırabilirdi. FITX_DB_UPGRADE_FAIL_OPEN
+            # bunu açmaz: o yalnızca migration hatası içindir.
             db.session.rollback()
-            _run_upgrade = False
             app.logger.exception("[DB] Şema inspect başarısız.")
+            raise
         if _run_upgrade:
             try:
                 from flask_migrate import upgrade
@@ -129,7 +165,7 @@ def prepare_release(app):
                 )
 
         from sqlalchemy import inspect as _inspect
-        _absent = {table for table, *_ in SHIPPED_CHECK_PREDICATES
+        _absent = {table for table in _REPLAYED_TABLES
                    if not _inspect(db.engine).has_table(table)}
         db.create_all()
 
@@ -138,12 +174,13 @@ def prepare_release(app):
         # the remaining migrations before any seed/backfill helper can commit:
         # an upgrade failure must not leave durable application data in a
         # partially migrated database.
-        if not _has_alembic:
+        if _has_alembic is False:
             try:
                 from flask_migrate import stamp, upgrade
                 if os.path.isdir(_migrations_dir):
                     with db.engine.begin() as conn:
                         replay_shipped_predicates(conn, _absent | unstamped_empty_tables(conn))
+                        drop_later_columns(conn, _absent | unstamped_empty_tables(conn))
                     stamp(revision=_FRESH_SCHEMA_STAMP)
                     upgrade()
                     app.logger.info("[DB] Taze şema Alembic head'e yükseltildi.")
