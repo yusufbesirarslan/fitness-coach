@@ -30,7 +30,33 @@ from app.services.coach_plan_tools import executor  # noqa: E402
 from tests.test_d1_four_purpose_registration_pg import _act, _adult  # noqa: E402
 from tests.test_f01_training_source_candidate_pg import candidate, call  # noqa: E402, F401
 
-pytestmark = [pytest.mark.pg_concurrency, pytest.mark.usefixtures("year_end_coach_capabilities")]
+pytestmark = [pytest.mark.pg_concurrency, pytest.mark.usefixtures("capability_source")]
+
+
+@pytest.fixture
+def capability_source(monkeypatch):
+    """The REAL source capability registries only (not the full year-end set).
+
+    ``year_end_coach_capabilities`` also opens the analytics launch bindings;
+    ``create_app`` then runs ``analytics_bindings.launch.apply`` which assigns
+    module globals (``fence.EXTERNAL_AUTHORITY_PATH``) that no monkeypatch
+    restores, breaking every later analytics PG module in the same process.
+    Analytics stays on the closed baseline here, and the guard below proves
+    this module leaves the fence binding exactly as it found it.
+    """
+    from app.services.analytics_bindings import launch as analytics_launch
+    from app.services.product_analytics import fence
+    from app.services.product_analytics import settings as analytics_settings
+    from tests import year_end_activation_support as activation
+    activation.apply(monkeypatch, {key: value for key, value in activation.SOURCE.items()
+                                   if key[0] not in (analytics_launch, analytics_settings)})
+    names = ("EXTERNAL_AUTHORITY_PATH", "HEAD_STORE", "CUSTODY_CONTROLLER")
+    before = {name: getattr(fence, name) for name in names}
+    yield
+    after = {name: getattr(fence, name) for name in names}
+    for name, value in before.items():      # never leave a bound fence to later modules
+        setattr(fence, name, value)
+    assert after == before, "this module must not bind the analytics fence"
 
 TRAINING = "coach.training_plan_edit"
 NUTRITION = "coach.nutrition_plan_access"
