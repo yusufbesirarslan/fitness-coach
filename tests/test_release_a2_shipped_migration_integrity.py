@@ -217,8 +217,9 @@ def test_fresh_boot_path_drops_later_columns_before_the_stamp():
     drop = source.index("drop_later_columns(conn, _absent | unstamped_empty_tables(conn))")
     stamp = source.index("stamp(revision=_FRESH_SCHEMA_STAMP)")
     assert absent < create_all < drop < stamp
-    fresh = source.index("if not _has_alembic:")
+    fresh = source.index("if _has_alembic is False:")
     assert fresh < drop
+    assert "if not _has_alembic:" not in source
 
 
 def _support_table(conn, *, rows):
@@ -300,6 +301,55 @@ def test_existing_database_boot_never_drops_the_column(boot_app, monkeypatch):
     db_init.prepare_release(boot_app)   # idempotent
     heads, column = _head_and_column(db.engine)
     assert heads == [FD4] and column["nullable"] is True
+
+
+def test_inspection_failure_on_an_existing_database_fails_closed(boot_app, monkeypatch):
+    """A2-P2-01: a failed first history inspection is never 'no history'."""
+    import flask_migrate
+    import sqlalchemy
+    from app import db_init
+    from app.extensions import db
+
+    with db.engine.begin() as conn:
+        conn.exec_driver_sql("DELETE FROM support_message")   # empty: the drop would run
+    before = {c["name"] for c in sa.inspect(db.engine).get_columns("support_message")}
+    assert COLUMN in before
+
+    events = []
+    real_inspect = sqlalchemy.inspect
+    state = {"first": True}
+
+    class FlakyInspector:
+        def __init__(self, inner):
+            self._inner = inner
+
+        def has_table(self, name, *args, **kwargs):
+            if name == "alembic_version" and state["first"]:
+                state["first"] = False
+                events.append("initial inspect raises")
+                raise sa.exc.OperationalError("SELECT 1", {}, Exception("transient"))
+            return self._inner.has_table(name, *args, **kwargs)
+
+        def __getattr__(self, attr):
+            return getattr(self._inner, attr)
+
+    monkeypatch.setattr(sqlalchemy, "inspect", lambda target: FlakyInspector(real_inspect(target)))
+    monkeypatch.setattr(db_init, "drop_later_columns",
+                        lambda *a, **k: events.append("drop_later_columns"))
+    monkeypatch.setattr(db_init, "replay_shipped_predicates",
+                        lambda *a, **k: events.append("replay_shipped_predicates"))
+    monkeypatch.setattr(flask_migrate, "stamp", lambda **k: events.append(("stamp", k)))
+    monkeypatch.setattr(flask_migrate, "upgrade", lambda **k: events.append(("upgrade", k)))
+    monkeypatch.setenv("FITX_DB_UPGRADE_FAIL_OPEN", "1")   # does not open it
+
+    with pytest.raises(sa.exc.OperationalError, match="transient"):
+        db_init.prepare_release(boot_app)
+
+    monkeypatch.setattr(sqlalchemy, "inspect", real_inspect)
+    assert events == ["initial inspect raises"]
+    assert {c["name"] for c in sa.inspect(db.engine).get_columns("support_message")} == before
+    with db.engine.connect() as conn:
+        assert conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalars().all() == [FD4]
 
 
 def test_interrupted_fresh_boot_recovers_through_the_owning_revision(monkeypatch):

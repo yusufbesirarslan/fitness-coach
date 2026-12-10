@@ -125,7 +125,9 @@ def prepare_release(app):
         # migration tablo oluşturuyorsa create_all onu önce yaratır ve
         # op.create_table çakışırdı. Compose tek instance/tek worker çalıştırdığı
         # için boot'ta otomatik upgrade'de eşzamanlı migration yarışı yok.
-        _has_alembic = False
+        # A2-P2-01: None = migration history not yet established. Only a
+        # successful inspection may set False and open the fresh-schema path.
+        _has_alembic = None
         try:
             from sqlalchemy import inspect as sa_inspect
             _has_alembic = sa_inspect(db.engine).has_table("alembic_version")
@@ -138,11 +140,14 @@ def prepare_release(app):
             _run_upgrade = (_has_alembic and os.path.isdir(_migrations_dir)
                             and os.environ.get("FITX_DB_AUTO_UPGRADE", "1") == "1")
         except Exception:
-            # Inspect hatası (örn. DB henüz erişilemez): eski davranışı koru —
-            # aşağıdaki create_all zaten aynı hatayla patlar ve boot'u durdurur.
+            # Inspect hatası (örn. DB henüz erişilemez): migration geçmişi
+            # belirlenemedi → fail-closed. Devam etmek, sonraki erişim başarılı
+            # olursa mevcut bir DB'yi taze sanıp fresh-schema yolunu (stamp,
+            # replay, kolon drop) çalıştırabilirdi. FITX_DB_UPGRADE_FAIL_OPEN
+            # bunu açmaz: o yalnızca migration hatası içindir.
             db.session.rollback()
-            _run_upgrade = False
             app.logger.exception("[DB] Şema inspect başarısız.")
+            raise
         if _run_upgrade:
             try:
                 from flask_migrate import upgrade
@@ -169,7 +174,7 @@ def prepare_release(app):
         # the remaining migrations before any seed/backfill helper can commit:
         # an upgrade failure must not leave durable application data in a
         # partially migrated database.
-        if not _has_alembic:
+        if _has_alembic is False:
             try:
                 from flask_migrate import stamp, upgrade
                 if os.path.isdir(_migrations_dir):
