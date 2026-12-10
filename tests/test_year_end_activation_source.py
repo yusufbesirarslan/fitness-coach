@@ -24,7 +24,9 @@ def test_source_registries_equal_the_descriptor(year_end_coach_capabilities):
         assert sha256(text.encode("utf-8")).hexdigest() == C.PINNED[key[0]][key[1]]
     for purpose, version in b["LAUNCH_VERSIONS"].items():
         assert ai_consent_disclosures.LAUNCH_VERSIONS[purpose] == version
-    assert dict(caps.APPROVED_VERSIONS) == b["APPROVED_VERSIONS"]
+    # FR-2 containment: the descriptor's capability versions are retired, not approved.
+    assert dict(caps.APPROVED_VERSIONS) == {}
+    assert caps.RETIRED_VERSIONS == frozenset().union(*b["APPROVED_VERSIONS"].values())
     assert caps.DIRECT_APPLY_VERSIONS == b["DIRECT_APPLY_VERSIONS"] == frozenset()
     assert caps.CONFIRM_ALL_PLAN_MUTATIONS is True
     assert coach_nutrition.APPROVED_NUTRITION_READ_DISCLOSURES == b["APPROVED_NUTRITION_READ_DISCLOSURES"]
@@ -37,12 +39,15 @@ def test_capability_purposes_never_open_a_dispatch(year_end_coach_capabilities):
     assert not bound & caps.CAPABILITY_PURPOSES
 
 
-def test_capabilities_are_published_and_grantable(year_end_coach_capabilities):
+def test_capabilities_are_neither_published_nor_grantable(year_end_coach_capabilities):
+    # FR-2 containment: the six other purposes are unchanged; neither Coach
+    # capability is offered or grantable on the real source.
     offered = {d["purpose"]: d["version"] for d in ai_consent_disclosures.available_disclosures()}
-    assert offered["coach.training_plan_edit"] == C.TRAINING_R3
-    assert offered["coach.nutrition_plan_access"] == C.NUTRITION_R2
+    assert not set(offered) & caps.CAPABILITY_PURPOSES
+    assert set(offered) == {p for p, v in ai_consent_disclosures.LAUNCH_VERSIONS.items()
+                            if p not in caps.CAPABILITY_PURPOSES}
     for version in (C.TRAINING_R3, C.NUTRITION_R2):
-        assert caps.grant_open(ai_consent.POLICIES[version]) is True
+        assert caps.grant_open(ai_consent.POLICIES[version]) is False
 
 
 def test_closed_baseline_differs_only_by_the_descriptor():

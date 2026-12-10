@@ -2,6 +2,17 @@
 
 Source preparation only. This change registers, approves and publishes no disclosure, opens no gate and activates nothing. Ordinary Coach chat under `d1-closure02-coach-candidate-r2` is unchanged.
 
+## FR-2 retirement of r3/r2 (2026-12-10, Path A)
+
+Production serves 1.0.0 with Coach plan changes off (R6, `AI_COACH_PLAN_MUTATION_TOOLS_ENABLED=0`). Both capability disclosures promise "read and propose changes", so the r3 (`coach.training_plan_edit`) and r2 (`coach.nutrition_plan_access`) versions are retired:
+
+- `APPROVED_VERSIONS` is empty. Neither capability is published, grantable or usable: `source_open`/`version_open` are False, so `capture_capability`, the saved-plan read tools, every edit/undo tool and capability-dependent conversation replay stay closed.
+- `RETIRED_VERSIONS` lists both versions. `source_open` and `version_open` refuse them even if they are listed as approved again, so a stored r3/r2 grant never regains processing authority. Reopening a capability needs a new disclosure version, a fresh affirmative grant and a future App Store version.
+- `ai_consent._public` omits every stored record of a closed capability purpose (granted, revoked, malformed, old version) from `scopes`, through status, mutate and replay (`coach_capabilities.projected`). Build 101127 then lists neither row. Every other purpose projects byte-identically.
+- No record is changed: no migration, backfill, revoke or delete. The owner's own D1 `revoke` of a stored capability record is still accepted. `LAUNCH_VERSIONS`, `PUBLISHED_TEXTS` and `POLICIES` are unchanged (consent evidence for the stored records).
+
+Tests: `tests/test_fr2_coach_capability_containment{,_pg}.py` (PG module in the CI PG list).
+
 ## Gap this closes
 
 Before this change, the D1 contracts and the code did not line up in three places:

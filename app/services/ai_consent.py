@@ -199,11 +199,15 @@ def _state(conn, owner):
 
 def _public(state):
     grants = state["grants"] if isinstance(state["grants"], dict) else {}
+    from app.services import coach_capabilities
     from app.services.ai_consent_disclosures import available_disclosures
+    # FR-2: a closed Coach capability's stored records are kept but not
+    # projected (``coach_capabilities.projected``); status, mutate and replay
+    # all answer through here.
     return {"generation": state["generation"], "scopes": {
         purpose: {"state": "granted" if _record_valid(purpose, record) else "unavailable",
                   "version": record.get("version") if isinstance(record, dict) else None}
-        for purpose, record in grants.items()
+        for purpose, record in grants.items() if coach_capabilities.projected(purpose)
     }, "available_disclosures": available_disclosures()}
 
 

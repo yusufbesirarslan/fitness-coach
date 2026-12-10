@@ -204,19 +204,25 @@ def bound(monkeypatch):
     return b
 
 
-def test_bound_synthetically_each_candidate_opens_only_its_own_capability(bound):
+def test_bound_candidates_are_retired_and_never_open_again(bound):
+    # FR-2 containment (2026-12-10): the descriptor's r3/r2 versions are
+    # RETIRED. Even bound into every registry (approved, launched, published
+    # texts), neither opens, is published or is grantable; reopening needs a
+    # new disclosure version, a fresh grant and a future App Store version.
     training = bound["POLICIES"][C.TRAINING_R3]
     nutrition = bound["POLICIES"][C.NUTRITION_R2]
-    assert caps.version_open(caps.TRAINING_PLAN_WRITE, training)
-    assert caps.version_open(caps.NUTRITION_PLAN_ACCESS, nutrition)
-    assert not caps.version_open(caps.NUTRITION_PLAN_ACCESS, training)
-    assert not caps.version_open(caps.TRAINING_PLAN_WRITE, nutrition)
+    assert {C.TRAINING_R3, C.NUTRITION_R2} == caps.RETIRED_VERSIONS
+    for capability, policy in ((caps.TRAINING_PLAN_WRITE, training),
+                               (caps.NUTRITION_PLAN_ACCESS, nutrition)):
+        assert not caps.version_open(capability, policy)
+        assert not caps.source_open(capability)
+        assert not caps.grant_open(policy)
+        assert not caps.projected(policy.purpose)
+    # The exact candidate bytes stay pinned (consent evidence for old records).
     texts = ai_consent_disclosures.localized_texts(training)
     assert texts["tr"].encode() == C.text_bytes(C.TRAINING_R3, "tr")
-    published = {d["version"]: d for d in ai_consent_disclosures.available_disclosures()}
-    assert published[C.TRAINING_R3]["contract_digest"] == C.PINNED[C.TRAINING_R3]["contract_digest"]
-    assert published[C.NUTRITION_R2]["contract_digest"] == C.PINNED[C.NUTRITION_R2]["contract_digest"]
-    # Confirm-all holds even when bound: no direct apply authority can open.
+    published = {d["version"] for d in ai_consent_disclosures.available_disclosures()}
+    assert not published & caps.RETIRED_VERSIONS
     assert caps.CONFIRM_ALL_PLAN_MUTATIONS is True and bound["DIRECT_APPLY_VERSIONS"] == frozenset()
     assert set(bound["POLICIES"]).isdisjoint(CORE_FIVE)   # the binding never touches core five
 

@@ -61,11 +61,22 @@ SPECS = MappingProxyType({
 
 CAPABILITY_PURPOSES = frozenset(spec.purpose for spec in SPECS.values())
 
-# capability -> frozenset of exact approved disclosure versions (year-end
-# activation A; confirm-all, DIRECT_APPLY_VERSIONS stays empty).
-APPROVED_VERSIONS = MappingProxyType({
-    TRAINING_PLAN_WRITE: frozenset({"d1-closure03-coach-training-plan-candidate-r3"}),
-    NUTRITION_PLAN_ACCESS: frozenset({"d1-closure03-coach-nutrition-plan-candidate-r2"}),
+# capability -> frozenset of exact approved disclosure versions. EMPTY since the
+# FR-2 containment (2026-12-10): Coach plan changes are off for the 1.0.0
+# release (R6, AI_COACH_PLAN_MUTATION_TOOLS_ENABLED=0), so neither capability
+# is offered, grantable, projected or usable.
+APPROVED_VERSIONS = MappingProxyType({})
+
+# Disclosure versions that were approved once (year-end activation A) and are
+# retired for good. A grant record made under one of them is kept as consent
+# evidence and stays withdrawable through D1 ``revoke``, but it NEVER regains
+# processing authority: ``source_open``/``version_open`` refuse these versions
+# even if one is listed in ``APPROVED_VERSIONS`` again. Reopening a capability
+# needs a NEW disclosure version, a fresh affirmative grant and a future App
+# Store version submitted for review.
+RETIRED_VERSIONS = frozenset({
+    "d1-closure03-coach-training-plan-candidate-r3",
+    "d1-closure03-coach-nutrition-plan-candidate-r2",
 })
 
 # Approved capability versions whose disclosure says explicit low-impact
@@ -91,7 +102,23 @@ def spec(capability):
 
 def source_open(capability):
     """Cheap, account-independent pre-check: anything approved at all?"""
-    return bool(spec(capability) and APPROVED_VERSIONS.get(capability))
+    return bool(spec(capability)
+                and APPROVED_VERSIONS.get(capability, frozenset()) - RETIRED_VERSIONS)
+
+
+def projected(purpose):
+    """Whether ``ai_consent._public`` may report a stored record for ``purpose``.
+
+    Every non-capability purpose is projected as before. A capability purpose
+    is projected only while its capability is ``source_open``; otherwise every
+    stored record of it (granted, revoked or malformed) is omitted from
+    ``scopes``, so a client neither lists it nor shows its plan-change wording.
+    The record itself is never changed (no data mutation).
+    """
+    for capability, capability_spec in SPECS.items():
+        if capability_spec.purpose == purpose:
+            return source_open(capability)
+    return True
 
 
 def version_open(capability, policy):
@@ -104,7 +131,7 @@ def version_open(capability, policy):
     from app.services import ai_consent
     from app.services.ai_consent_disclosures import LAUNCH_VERSIONS, localized_texts
     capability_spec = spec(capability)
-    if capability_spec is None or policy is None:
+    if capability_spec is None or policy is None or policy.version in RETIRED_VERSIONS:
         return False
     coach_version = LAUNCH_VERSIONS.get(ai_consent.BINDINGS["coach"][0])
     coach_policy = ai_consent.POLICIES.get(coach_version)
