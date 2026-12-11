@@ -61,6 +61,12 @@ services:
     mem_limit: ${WORKER_MEM_LIMIT:-512m}
     env_file:
       - .env
+    # This revision's reviewed Coach profile (scripts/r6_coach_attestation.py
+    # PLAN_TOOLS_ACTIVE), outranking .env like the slot web's literal. The
+    # protected worker refuses to start if it loads any other value; a previous
+    # revision restored from its own compose file keeps its own profile.
+    environment:
+      AI_COACH_PLAN_MUTATION_TOOLS_ENABLED: '1'
     # Analytics external authority journal (FD-12 D-1, B10): the host's LUKS2
     # filesystem, mounted by deploy/host/axisai-analytics-journal.service before
     # docker starts. Unmounted, the host directory is root 0000, so the app

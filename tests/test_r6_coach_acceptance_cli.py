@@ -110,7 +110,7 @@ def _checkout(parent, source=SOURCE):
 def _proof(role, revision):
     return dict(version=coach.VERSION, role=role, revision=revision, heads=HEADS[:],
                 boot=("b" if role == "web" else "c") * 64, pid=2 if role == "web" else 1,
-                start_ticks=41, flag=False, guard=False)
+                start_ticks=41, flag=coach.PLAN_TOOLS_ACTIVE, guard=coach.PLAN_TOOLS_ACTIVE)
 
 
 def _actors(revision):
@@ -322,7 +322,7 @@ def test_checkout_must_be_the_approved_commit_with_unmodified_scripts(host):
 
 @pytest.mark.parametrize("mutation", [
     ("web", "proof", "role", "worker"), ("worker", "proof", "revision", "9" * 40),
-    ("worker", "proof", "flag", True), ("web", "proof", "heads", ["foreign"]),
+    ("worker", "proof", "flag", False), ("web", "proof", "heads", ["foreign"]),
     ("web", "image", None, "sha256:" + "4" * 64), ("worker", "health", None, "unhealthy"),
     ("web", "revision", None, "9" * 40), ("worker", "restarts", None, 1),
 ])
@@ -339,7 +339,7 @@ def test_actor_mismatch_is_unproven(host, mutation):
     assert _slot_runtime_calls(calls)
 
 
-@pytest.mark.parametrize("proof", ["", "not json", "{}", json.dumps({"flag": False})])
+@pytest.mark.parametrize("proof", ["", "not json", "{}", json.dumps({"flag": True})])
 def test_missing_or_malformed_process_proof_is_unproven(host, proof):
     host.state["actors"][1]["proof"] = proof
     done, calls, *_ = host.run()

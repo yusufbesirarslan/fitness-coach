@@ -763,6 +763,10 @@ ROLLOUT_FLAGS = (
             "model guessed instead of asking)",
         ),
         rollback=(
+            "protected R6 actors (production) load this from their revision's "
+            "Compose literal, bound to scripts/r6_coach_attestation.py "
+            "PLAN_TOOLS_ACTIVE; there it is changed only by a reviewed source "
+            "release (a flag-only change refuses boot). Elsewhere: "
             "set AI_COACH_PLAN_MUTATION_TOOLS_ENABLED=0 in the host .env and "
             "`docker compose up -d`; the tools vanish from both provider "
             "schemas and execution is refused. Already-applied mutations are "

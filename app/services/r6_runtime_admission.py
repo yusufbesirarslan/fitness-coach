@@ -30,7 +30,7 @@ def install(app):
     app.config["R6_REGISTRATION_CLOSED"] = os.environ.get(
         "R6_REGISTRATION_ADMISSION") == "closed"
     if app.config["R6_REGISTRATION_CLOSED"] or os.environ.get("R6_RUNTIME_ADMISSION") == "required":
-        app.extensions["r6_coach_containment"] = True
+        latch_coach_profile(app)
     app.config["R6_ADMISSION_BOOT"] = uuid.uuid4().hex
     @app.before_request
     def registration_boundary():
@@ -48,12 +48,30 @@ def install(app):
             return jsonify({"error": t("auth.login_unavailable")}), 503
 
 
+def latch_coach_profile(app):
+    """Mark a protected R6 actor and latch its Coach guard once, at load.
+
+    The guard opens only when the reviewed source profile is active AND the
+    loaded flag is the literal ``True``; a later config change can only close
+    it (``executor.plan_mutation_tools_enabled``), never open it.
+    Any disagreement between the loaded flag and the profile is not repaired
+    here: ``coach_profile_proven`` refuses it, so the actor neither attests,
+    boots its worker nor opens registration.
+    """
+    from app.services.coach_plan_tools.executor import FLAG_KEY
+    from scripts import r6_coach_attestation as wire
+
+    app.extensions["r6_coach_containment"] = True
+    app.extensions["r6_coach_plan_tools"] = (
+        wire.PLAN_TOOLS_ACTIVE is True and app.config.get(FLAG_KEY) is True)
+
+
 def is_open():
     if not current_app.config.get("R6_REGISTRATION_CLOSED"):
         return True
     try:
         receipt = json.loads(Path(WEB_RECEIPT).read_text())
-        if current_app.extensions.get("r6_coach_containment") and not coach_contained():
+        if current_app.extensions.get("r6_coach_containment") and not coach_profile_proven():
             return False
         return receipt == {"boot": current_app.config["R6_ADMISSION_BOOT"],
                            "revision": current_app.config["BUILD_REVISION"]}
@@ -96,11 +114,20 @@ def web_proof():
             "closed": not is_open(), **database_proof()}
 
 
-def coach_contained():
+def coach_profile_proven():
+    """The loaded Coach state equals the reviewed source profile, exactly.
+
+    Protected actor, loaded flag ``is`` the profile literal, and the latched
+    guard ``is`` the same value. Anything else (a missing, string, integer or
+    opposite flag, an unlatched app) is unproven.
+    """
     from app.services.coach_plan_tools.executor import FLAG_KEY, plan_mutation_tools_enabled
+    from scripts import r6_coach_attestation as wire
+    profile = wire.PLAN_TOOLS_ACTIVE
     return (current_app.extensions.get("r6_coach_containment") is True
-            and current_app.config.get(FLAG_KEY) is False
-            and plan_mutation_tools_enabled() is False)
+            and current_app.extensions.get("r6_coach_plan_tools") is profile
+            and current_app.config.get(FLAG_KEY) is profile
+            and plan_mutation_tools_enabled() is profile)
 
 
 def loaded_coach_proof(app, role, *, cached_worker_app=None, worker_heads=None):
@@ -109,8 +136,8 @@ def loaded_coach_proof(app, role, *, cached_worker_app=None, worker_heads=None):
     from scripts import r6_coach_attestation as wire
 
     with app.app_context():
-        if not coach_contained():
-            raise RuntimeError("R6_COACH_CONTAINMENT_REQUIRED")
+        if not coach_profile_proven():
+            raise RuntimeError("R6_COACH_PROFILE_REQUIRED")
     identity = process_identity()
     boot = wire.boot_digest(app.config["R6_ADMISSION_BOOT"])
     revision = app.config["BUILD_REVISION"]
@@ -122,11 +149,14 @@ def loaded_coach_proof(app, role, *, cached_worker_app=None, worker_heads=None):
         # Its initial pooled read is joined with the web's fresh schema read.
         heads = worker_heads if role == "worker" else verify_schema_ready(app)
         with app.app_context():
-            if (not coach_contained() or wire.boot_digest(app.config["R6_ADMISSION_BOOT"]) != boot
+            if (not coach_profile_proven()
+                    or wire.boot_digest(app.config["R6_ADMISSION_BOOT"]) != boot
                     or app.config["BUILD_REVISION"] != revision):
-                raise ValueError("R6_COACH_CONTAINMENT_REQUIRED")
+                raise ValueError("R6_COACH_PROFILE_REQUIRED")
+        profile = wire.PLAN_TOOLS_ACTIVE
         proof = {**identity, "version": wire.VERSION, "role": role, "boot": boot,
-                 "revision": revision, "heads": sorted(heads), "flag": False, "guard": False}
+                 "revision": revision, "heads": sorted(heads),
+                 "flag": profile, "guard": profile}
         return wire.validate_process(proof, role=role, revision=revision)
 
     return identity["pid"], observe

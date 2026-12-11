@@ -1,4 +1,24 @@
-# R6 loaded Coach containment
+# R6 loaded Coach containment → reviewed Coach profile
+
+**2026-12-11 (AXISAI-FULL-COACH-R6-RECOVERY-01, founder FD1/FD3):** the protected
+actors no longer prove "plan tools always closed". They prove that the loaded
+Coach state equals this revision's reviewed source profile,
+`scripts/r6_coach_attestation.py` `PLAN_TOOLS_ACTIVE` (now `True`, wire version
+`r6-coach-profile-v2`). The profile reaches the slot web and the main worker as a
+Compose `environment` literal of the same revision, which outranks the shared
+`.env`; the release never writes `.env` (it stays `0`), so a previous revision
+recreated from its own Compose file keeps its own closed profile. Protected
+actors latch the guard at load (`r6_runtime_admission.latch_coach_profile`:
+profile AND loaded flag `True`); the guard is open only while that latch and the
+loaded literal `True` hold. A loaded flag that is not exactly the profile
+(missing, `False`, `1`, `"1"`, …) refuses the attestation, the worker start and
+registration opening. Changing the profile is a reviewed source change of the
+constant and both Compose literals, never a flag flip. User authority is
+unchanged: separate capability consent, confirm-all, CapabilityAuthority at every
+write (docs/COACH_CAPABILITY_AUTHORITY.md). Tests
+`tests/test_r6_full_coach_profile*.py`. Sections below describe the original
+containment; read "False" there as "the reviewed profile".
+
 
 **SOURCE_READY** means independent review and all exact-head source CI passed. **LIVE_VERIFIED** requires a separately approved release and fresh production evidence from the pair that actually serves it. Keep source merge and production deployment on HOLD under the source-only decision.
 
@@ -6,7 +26,7 @@
 
 The registry resolves `AI_COACH_PLAN_MUTATION_TOOLS_ENABLED` into Flask config during factory initialization. Gunicorn's single, non-preloaded serving child reads that config in its own app context. The worker initializes the actual `app.jobs.tasks._worker_app` through `_in_app_context` before heartbeat or queue consumption. RQ work horses inherit the cached app. The protected worker rejects SimpleWorker. Its boot-time read-only schema and ACL checks use the real pool, which it disposes before fork. The on-demand worker challenge rechecks the cache pointer and the loaded flag and guard without reopening that pool. The web challenge checks the live schema through the serving pool.
 
-Both processes require the literal Boolean `False` in loaded config and an actual `False` result from `plan_mutation_tools_enabled()`. The same guard fences provider tool publication, execution and proposal and confirmation paths. On protected actors it stays closed if the loaded flag later changes. Ordinary actors retain the existing guard behavior. The private Unix socket is mode 0600 and accepts an unpredictable challenge. The host verifier checks its Linux peer PID and namespace process lineage and start ticks around the read. The host then checks Docker container ID, immutable image, start time, health, restart count and OOM status on both sides of each read. It joins the result to the approved source SHA/tree and schema heads and verifies canonical slot and route and both inventories around pair collection. The exact proof only exposes source and process identities, a boot hash, schema heads and two Boolean fields per app. The listener omits environment, app or health payloads, credentials, raw latch nonces, exceptions, and user data.
+Both processes require the reviewed profile literal (`PLAN_TOOLS_ACTIVE`) in loaded config and the same result from `plan_mutation_tools_enabled()`. The same guard fences provider tool publication, execution and proposal and confirmation paths. On protected actors a later change of the loaded flag can only close it. Ordinary actors retain the existing guard behavior. The private Unix socket is mode 0600 and accepts an unpredictable challenge. The host verifier checks its Linux peer PID and namespace process lineage and start ticks around the read. The host then checks Docker container ID, immutable image, start time, health, restart count and OOM status on both sides of each read. It joins the result to the approved source SHA/tree and schema heads and verifies canonical slot and route and both inventories around pair collection. The exact proof only exposes source and process identities, a boot hash, schema heads and two Boolean fields per app. The listener omits environment, app or health payloads, credentials, raw latch nonces, exceptions, and user data.
 
 ## Before source merge or approval
 
@@ -31,7 +51,7 @@ Both processes require the literal Boolean `False` in loaded config and an actua
    `$DEPLOY_DIR` is the canonical absolute path of that checkout, with no symlink, `.`, `..`, repeated or trailing slash. Its basename is `$COMPOSE_PROJECT`. The reader module must load from it, its HEAD must be `$SHA` and its tracked `scripts/` must be unmodified. The reader modules it loads must also be files directly under `$DEPLOY_DIR/scripts`. Tracked or untracked changes under `scripts/` refuse the read. The reader uses this checkout as the slot-runtime context, which is the slot runtime's own default `--deploy-dir`. Any other directory exits `R6_COACH_LIVE_ACCEPTANCE_UNPROVEN` before any Docker or route read. The only host reads before that refusal are two local read-only `git --no-optional-locks` queries. The reader once passed `.` as the context, which the slot runtime refuses ("deploy dir must be absolute"). `tests/test_r6_coach_acceptance_cli.py` runs this exact CLI against the real slot runtime with synthetic `docker` and `sudo`.
 
    Repeat `--head` for each approved head. Accept output only from that exact successful invocation. Feed it to `verify_observation(report, approved_binding, DEPLOY_LOG_DIGEST, PHASE_CHALLENGE, invocation_started, invocation_ended)` and propagate any exception as a failed phase. Use the authenticated invocation's UTC start and end, both inside the authorized window. The verifier checks the challenge hash, exact schema and identities, and the deployed fingerprint. The outer checker must also prove nginx generation/route, old actor absence, DB identity/schema, Redis identity, floor, snapshot, original journal, registration, health and strict alarms using its existing gates. Preserve only allowed evidence. A spare `post2` uses its own authorization and invocation. For uncertain host command delivery read the existing invocation.
-4. Confirm zero newly applied Coach mutations using aggregate counts since old-pair closure and since release commit. Keep counts and timestamps, with no row export or live mutation requests. Any conflicting identity, unexpected tool publication or mutation, timeout, missing output, alarm, boot change or check failure keeps the phase on HOLD. Only the separately authorized successful live chain supports LIVE_VERIFIED.
+4. Confirm that every Coach mutation applied since old-pair closure and since release commit has a confirmed proposal (Nutrition: an applied edit operation) or is an explicit supported undo, using aggregate counts only. Keep counts and timestamps, with no row export or live mutation requests. Any conflicting identity, unexpected tool publication or mutation, timeout, missing output, alarm, boot change or check failure keeps the phase on HOLD. Only the separately authorized successful live chain supports LIVE_VERIFIED.
 
 ## Live source and route binding
 
@@ -41,4 +61,4 @@ In the same authorized `post` or `watch` invocation, verify before and after the
 
 ## Failure and rollback
 
-Before old actor closure, abort under the protected controller and preserve the previously proven pair. After closure and before commit, keep candidate registration closed and preserve the recovery receipts and snapshot. The existing forward-only failure path forbids restarting the old actors, reusing the old port or undoing the schema. Use the applicable same-head or repair-SHA runbook only under a separately approved exact attempt. After commit, failed proof is committed residue or a live incident. Keep acceptance on HOLD, preserve the observed state and escalate to the founder and incident owner for authorized containment or forward recovery. Never activate the flag, restore an unproven old image, or clean up proposal or mutation history to make a gate pass.
+Before old actor closure, abort under the protected controller and preserve the previously proven pair. After closure and before commit, keep candidate registration closed and preserve the recovery receipts and snapshot. The existing forward-only failure path forbids restarting the old actors, reusing the old port or undoing the schema. Use the applicable same-head or repair-SHA runbook only under a separately approved exact attempt. After commit, failed proof is committed residue or a live incident. Keep acceptance on HOLD, preserve the observed state and escalate to the founder and incident owner for authorized containment or forward recovery. Never change the Coach profile outside a reviewed source release, restore an unproven old image, or clean up proposal or mutation history to make a gate pass.

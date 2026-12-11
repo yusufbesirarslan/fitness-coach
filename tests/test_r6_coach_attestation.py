@@ -19,7 +19,7 @@ CHALLENGE = "a" * 32
 def process(role):
     return dict(version=coach.VERSION, role=role, revision=CAND, heads=HEADS[:],
                 boot=("b" if role == "web" else "c") * 64, pid=2 if role == "web" else 1,
-                start_ticks=41, flag=False, guard=False)
+                start_ticks=41, flag=coach.PLAN_TOOLS_ACTIVE, guard=coach.PLAN_TOOLS_ACTIVE)
 
 
 def container(role):
@@ -27,8 +27,8 @@ def container(role):
 
 
 @pytest.mark.parametrize("field,value", [
-    ("flag", True), ("flag", "0"), ("flag", 0), ("flag", None), ("guard", True),
-    ("guard", 0), ("boot", "replayed"), ("pid", True), ("start_ticks", 0),
+    ("flag", False), ("flag", "1"), ("flag", 1), ("flag", None), ("guard", False),
+    ("guard", 1), ("boot", "replayed"), ("pid", True), ("start_ticks", 0),
     ("revision", "2" * 40), ("version", "old"), ("role", "web"),
     ("heads", ["foreign"]), ("heads", []), ("unexpected", "must not be returned"),
 ])
@@ -80,9 +80,9 @@ def test_loaded_worker_cache_drift_and_guard_drift_are_refused(app, monkeypatch)
     from app.services import r6_runtime_admission as admission
     from app.services.coach_plan_tools import executor
 
-    app.extensions["r6_coach_containment"] = True
     app.config.update(BUILD_REVISION=CAND, R6_ADMISSION_BOOT="d" * 32)
-    app.config[executor.FLAG_KEY] = False
+    app.config[executor.FLAG_KEY] = True
+    admission.latch_coach_profile(app)
     monkeypatch.setattr(tasks, "_worker_app", app)
     monkeypatch.setattr(admission, "process_identity", lambda: {"pid": 1, "start_ticks": 41})
     _, probe = admission.loaded_coach_proof(
@@ -94,13 +94,13 @@ def test_loaded_worker_cache_drift_and_guard_drift_are_refused(app, monkeypatch)
         probe()
     monkeypatch.setattr(tasks, "_worker_app", app)
     with app.app_context():
-        app.config[executor.FLAG_KEY] = True
-        assert executor.plan_mutation_tools_enabled() is False
-        with pytest.raises(ValueError, match="CONTAINMENT_REQUIRED"):
-            probe()
         app.config[executor.FLAG_KEY] = False
-    monkeypatch.setattr(executor, "plan_mutation_tools_enabled", lambda: True)
-    with pytest.raises(ValueError, match="CONTAINMENT_REQUIRED"):
+        assert executor.plan_mutation_tools_enabled() is False  # drift only closes
+        with pytest.raises(ValueError, match="PROFILE_REQUIRED"):
+            probe()
+        app.config[executor.FLAG_KEY] = True
+    monkeypatch.setattr(executor, "plan_mutation_tools_enabled", lambda: False)
+    with pytest.raises(ValueError, match="PROFILE_REQUIRED"):
         probe()
 
 
@@ -108,7 +108,7 @@ def test_deploy_log_requires_one_ordered_attestation_before_success():
     events = [f"adult-registration-open revision={CAND}",
               f"release-committed revision={CAND} route=blue",
               f"coach-containment-proven digest={'f' * 64} version={coach.VERSION} "
-              "web_flag=false web_guard=false worker_flag=false worker_guard=false",
+              "web_flag=true web_guard=true worker_flag=true worker_guard=true",
               f"release-complete route=blue revision={CAND}"]
 
     def log(entries):
@@ -117,7 +117,8 @@ def test_deploy_log_requires_one_ordered_attestation_before_success():
     assert acceptance.deployment_digest(log(events), CAND, "blue") == "f" * 64
     for invalid in (events[:2] + events[3:], events[:2] + events[2:3] * 2 + events[3:],
                     events[:2] + events[3:] + events[2:3],
-                    [event.replace("worker_guard=false", "worker_guard=true") for event in events]):
+                    [event.replace("worker_guard=true", "worker_guard=false") for event in events],
+                    [event.replace(coach.VERSION, "r6-coach-containment-v1") for event in events]):
         with pytest.raises(ValueError):
             acceptance.deployment_digest(log(invalid), CAND, "blue")
 
@@ -129,7 +130,7 @@ def test_response_rejects_stale_challenge_and_conflicting_fields():
     with pytest.raises(ValueError, match="CHALLENGE_UNPROVEN"):
         coach.decode_response(payload, "b" * 32, "web", CAND)
     with pytest.raises(ValueError, match="DUPLICATE_FIELDS"):
-        coach.decode_response(b'{"flag": true, ' + payload[1:], CHALLENGE, "web", CAND)
+        coach.decode_response(b'{"flag": false, ' + payload[1:], CHALLENGE, "web", CAND)
 
 
 def test_pair_rechecks_gunicorn_worker_after_rq_observation(tmp_path):
@@ -210,7 +211,7 @@ def test_ordinary_coach_guard_preserves_existing_config_semantics(app, value):
     ("web", "R6_REGISTRATION_ADMISSION", "closed"),
     ("worker", "R6_RUNTIME_ADMISSION", "required"),
 ])
-def test_protected_loaded_and_recreated_apps_always_deny_flag_drift(
+def test_protected_loaded_and_recreated_apps_never_follow_flag_drift(
         role, env, value, monkeypatch):
     from flask import Flask
     from app import schema_safety
@@ -224,7 +225,7 @@ def test_protected_loaded_and_recreated_apps_always_deny_flag_drift(
 
     def boot():
         app = Flask("protected")
-        app.config.update(BUILD_REVISION=CAND, **{executor.FLAG_KEY: False})
+        app.config.update(BUILD_REVISION=CAND, **{executor.FLAG_KEY: True})
         admission.install(app)
         return app
 
@@ -232,20 +233,22 @@ def test_protected_loaded_and_recreated_apps_always_deny_flag_drift(
     arguments = {"cached_worker_app": lambda: cache, "worker_heads": HEADS} if role == "worker" else {}
     _, observe = admission.loaded_coach_proof(cache, role, **arguments)
     first = observe()
-    for drifted in (True, 1, "1", 0, "0", None, _FLAG_ABSENT):
+    assert (first["flag"], first["guard"]) == (True, True)
+    for drifted in (False, 1, "1", 0, "0", None, _FLAG_ABSENT):
         if drifted is _FLAG_ABSENT:
             cache.config.pop(executor.FLAG_KEY)
         else:
             cache.config[executor.FLAG_KEY] = drifted
         with cache.app_context():
+            # Drift away from the loaded literal True only ever closes the guard.
             assert executor.plan_mutation_tools_enabled() is False
-        with pytest.raises(ValueError, match="CONTAINMENT_REQUIRED"):
+        with pytest.raises(ValueError, match="PROFILE_REQUIRED"):
             observe()
-        with pytest.raises(RuntimeError, match="CONTAINMENT_REQUIRED"):
+        with pytest.raises(RuntimeError, match="PROFILE_REQUIRED"):
             admission.loaded_coach_proof(cache, role, **arguments)
 
     cache = boot()
     _, observe_recreated = admission.loaded_coach_proof(cache, role, **arguments)
     assert observe_recreated()["boot"] != first["boot"]
     with cache.app_context():
-        assert executor.plan_mutation_tools_enabled() is False
+        assert executor.plan_mutation_tools_enabled() is True

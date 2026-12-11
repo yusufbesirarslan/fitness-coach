@@ -8,7 +8,19 @@ import struct
 import sys
 from pathlib import Path
 
-VERSION = "r6-coach-containment-v1"
+VERSION = "r6-coach-profile-v2"
+# The reviewed Coach release profile of THIS source: whether protected web and
+# worker actors serve the Coach plan tools (training/nutrition proposals behind
+# per-user capability consent and native Confirm/Cancel). A literal of the
+# reviewed revision, never read from env, config or a request. Both protected
+# actors must load AI_COACH_PLAN_MUTATION_TOOLS_ENABLED as exactly this value
+# and latch the guard to it, or they refuse to boot and to open registration.
+# The slot and worker Compose files carry the same literal (outranking .env),
+# so an older revision recreated from the shared .env keeps its own profile.
+PLAN_TOOLS_ACTIVE = True
+PROFILE_ENV = "1" if PLAN_TOOLS_ACTIVE else "0"
+PROFILE_EVENT = "true" if PLAN_TOOLS_ACTIVE else "false"
+PROFILE_EVENT_FIELDS = ("web_flag", "web_guard", "worker_flag", "worker_guard")
 LIMIT = 4096
 SHA = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
@@ -33,8 +45,8 @@ def validate_process(proof, *, role, revision):
     if (not isinstance(proof, dict) or set(proof) != FIELDS
             or role not in ("web", "worker") or not SHA.fullmatch(revision)
             or proof["version"] != VERSION or proof["role"] != role
-            or proof["revision"] != revision or proof["flag"] is not False
-            or proof["guard"] is not False
+            or proof["revision"] != revision or proof["flag"] is not PLAN_TOOLS_ACTIVE
+            or proof["guard"] is not PLAN_TOOLS_ACTIVE
             or not DIGEST.fullmatch(proof["boot"])
             or any(type(proof[k]) is not int or proof[k] < 1 for k in ("pid", "start_ticks"))):
         raise ValueError("R6_COACH_PROCESS_UNPROVEN")

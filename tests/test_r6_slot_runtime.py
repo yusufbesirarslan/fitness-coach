@@ -313,7 +313,8 @@ def _rendered(slot, revision, network="fitness-coach_default"):
             "mem_limit": str(rt.SLOT_MEM_LIMIT_MIB * MiB * MiB),
             "stop_grace_period": "45s",
             "environment": {"FITX_STARTUP_MODE": "read-only", "APP_REVISION": revision,
-                            "R6_REGISTRATION_ADMISSION": "closed", "FITX_WEB_WORKERS": "1"},
+                            "R6_REGISTRATION_ADMISSION": "closed", "FITX_WEB_WORKERS": "1",
+                            "AI_COACH_PLAN_MUTATION_TOOLS_ENABLED": "1"},
             "logging": {"driver": "json-file", "options": {
                 "labels": "com.docker.compose.service,com.docker.compose.project"}},
             "networks": {"shared": None},
@@ -531,6 +532,9 @@ def test_missing_image_or_mismatched_baked_revision_fails_closed(deploy_dir):
     lambda d: d["services"]["web"]["environment"].update(FITX_STARTUP_MODE="self-migrating"),
     lambda d: d["services"]["web"]["environment"].update(R6_REGISTRATION_ADMISSION="open"),
     lambda d: d["services"]["web"]["environment"].update(FITX_WEB_WORKERS="2"),
+    lambda d: d["services"]["web"]["environment"].update(AI_COACH_PLAN_MUTATION_TOOLS_ENABLED="0"),
+    lambda d: d["services"]["web"]["environment"].update(AI_COACH_PLAN_MUTATION_TOOLS_ENABLED="true"),
+    lambda d: d["services"]["web"]["environment"].pop("AI_COACH_PLAN_MUTATION_TOOLS_ENABLED"),
     lambda d: d["services"]["web"]["environment"].update(FITX_SKIP_DB_INIT="1"),
     lambda d: d["services"]["web"]["environment"].update(APP_REVISION="b" * 40),
     lambda d: d["services"]["web"]["ports"][0].update(host_ip="0.0.0.0"),
@@ -647,7 +651,8 @@ def test_real_compose_render_passes_the_contract_and_ignores_env_file_values(
     (deploy_dir / ".env").write_text(
         "FITX_STARTUP_MODE=self-migrating\nAXISAI_WEB_SLOT_REVISION=" + "c" * 40 +
         "\nAXISAI_SHARED_NETWORK=evil_default\nCOMPOSE_PROJECT_NAME=fitness-coach\n"
-        "SECRET_KEY=never-rendered\n", encoding="utf-8")
+        "SECRET_KEY=never-rendered\nAI_COACH_PLAN_MUTATION_TOOLS_ENABLED=0\n",
+        encoding="utf-8")
     runtime = rt.SlotRuntime(deploy_dir, "fitness-coach")
     doc = runtime.render(slot, REV_A)
     assert doc["name"] == f"axisai-web-{slot}"
@@ -656,7 +661,8 @@ def test_real_compose_render_passes_the_contract_and_ignores_env_file_values(
     assert "never-rendered" not in json.dumps(doc)
     assert doc["services"]["web"]["environment"] == {
         "FITX_STARTUP_MODE": "read-only", "APP_REVISION": REV_A,
-        "R6_REGISTRATION_ADMISSION": "closed", "FITX_WEB_WORKERS": "1"}
+        "R6_REGISTRATION_ADMISSION": "closed", "FITX_WEB_WORKERS": "1",
+        "AI_COACH_PLAN_MUTATION_TOOLS_ENABLED": "1"}
 
 
 def test_real_compose_render_without_revision_refuses(deploy_dir):

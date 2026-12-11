@@ -31,6 +31,7 @@ import urllib.request
 from pathlib import Path
 
 import pytest
+from scripts import r6_coach_attestation as coach
 from scripts import web_slot_runtime as rt
 
 if os.environ.get("FITX_R6_DOCKER_IT") != "1":
@@ -58,8 +59,8 @@ def sh(*args, check=True, timeout=600, cwd=None, env=None):
     return proc
 
 
-def helper(deploy, *args, main=MAIN, apple_files="0", analytics_journal="0"):
-    proc = sh(sys.executable, str(HELPER), "--deploy-dir", str(deploy),
+def helper(deploy, *args, main=MAIN, apple_files="0", analytics_journal="0", script=HELPER):
+    proc = sh(sys.executable, str(script), "--deploy-dir", str(deploy),
               "--main-project", main, *args, check=False, timeout=900,
               env={**os.environ, rt.APPLE_FILES_SWITCH: apple_files,
                    rt.JOURNAL_SWITCH: analytics_journal})
@@ -176,7 +177,10 @@ def stack(tmp_path_factory):
         "COGNITO_APP_CLIENT_ID=", "RESEND_API_KEY=", "LOGIN_FAIL_CLOSED=1",
         "MOBILE_AUTH_ENABLED=1",
         "MOBILE_AUTH_DERIVATION_KEYRING='{\"ci-v1\":\"" + key + "\"}'",
-        "MOBILE_AUTH_ACTIVE_DERIVATION_KEY_VERSION=ci-v1", ""]), encoding="utf-8")
+        "MOBILE_AUTH_ACTIVE_DERIVATION_KEY_VERSION=ci-v1",
+        # Production's shared .env keeps the pre-profile value (FR-2). The slot
+        # and worker Compose literals must outrank it for this revision.
+        "AI_COACH_PLAN_MUTATION_TOOLS_ENABLED=0", ""]), encoding="utf-8")
 
     main = ["docker", "compose", "-p", MAIN, "--project-directory", str(deploy),
             "-f", str(deploy / "docker-compose.yml"),
@@ -417,6 +421,23 @@ def test_apple_files_in_real_blue_green_containers(stack, tmp_path):
     previous_image = f"axisai-web:{previous}"
     sh("docker", "build", "--build-arg", f"BUILD_REVISION={previous}",
        "-t", previous_image, str(previous_context), timeout=1200)
+    # Each revision runs from its OWN pinned slot Compose and helper, as in
+    # production: the previous slot was started by the previous release from
+    # its own context; the candidate never renders the previous revision. The
+    # shared .env is one file (a link, never written) for both revisions.
+    previous_deploy = tmp_path / "previous-deploy"
+    (previous_deploy / "deploy/compose").mkdir(parents=True)
+    for rel in (rt.BASE_FILE, rt.OVERLAY_TEMPLATE.format(slot="blue"),
+                rt.OVERLAY_TEMPLATE.format(slot="green"), rt.APPLE_OVERLAY, rt.JOURNAL_OVERLAY):
+        shutil.copy(previous_context / rel, previous_deploy / rel)
+    (previous_deploy / ".env").symlink_to(deploy / ".env")
+    previous_helper = previous_context / "scripts" / "web_slot_runtime.py"
+    env_before = (deploy / ".env").read_bytes()
+    # The profile each revision's own slot Compose binds (a pre-profile revision
+    # carries no literal and loads the shared .env value, 0).
+    previous_profile = (coach.PROFILE_ENV if rt.COACH_PROFILE_KEY in
+                        (previous_context / rt.BASE_FILE).read_text(encoding="utf-8") else "0")
+    profile = {previous: previous_profile, rev: coach.PROFILE_ENV}
     source = rt.APPLE_HOST_ROOT / rev
     previous_source = rt.APPLE_HOST_ROOT / previous
     # Never overwrite preexisting material, even on a mistakenly selected host.
@@ -438,6 +459,11 @@ def test_apple_files_in_real_blue_green_containers(stack, tmp_path):
 
     def call(*args, mode="1"):
         return helper(deploy, *args, apple_files=mode)
+    def own(slot_rev, *args, mode="1"):
+        # The release that owns slot_rev, from its own pinned files.
+        if slot_rev == previous:
+            return helper(previous_deploy, *args, apple_files=mode, script=previous_helper)
+        return call(*args, mode=mode)
 
     def install(filename, directory=source):
         sh("sudo", "-n", "install", "-o", "0", "-g",
@@ -468,10 +494,14 @@ def test_apple_files_in_real_blue_green_containers(stack, tmp_path):
                     str(tmp_path / "private-key.p8"), str(source / "private-key.p8"), check=False)
         assert attack.returncode != 0
         for slot, slot_rev in (("blue", previous), ("green", rev)):
-            code, out = call("start", "--slot", slot, "--revision", slot_rev)
+            code, out = own(slot_rev, "start", "--slot", slot, "--revision", slot_rev)
             assert code == 0, out
+            assert own(slot_rev, "verify", "--slot", slot, "--revision", slot_rev)[0] == 0
+            # Mixed revisions: the candidate's runtime verifies BOTH slots.
             assert call("verify", "--slot", slot, "--revision", slot_rev)[0] == 0
             container = slot_container(slot)
+            loaded = dict(item.split("=", 1) for item in container["Config"]["Env"] if "=" in item)
+            assert loaded.get(rt.COACH_PROFILE_KEY) == profile[slot_rev]
             rt.SlotRuntime(deploy, environ={rt.APPLE_FILES_SWITCH: "1"})._validate_container_files(container, slot_rev)
             # Read every byte inside the real image as its default appuser;
             # parse the synthetic key and DER roots, printing no file data.
@@ -510,6 +540,7 @@ for name in ('private-key.p8', 'root-g2.cer', 'root-g3.cer'):
                     "--allow-existing-files", mode="0")[0] == 0
         assert call("remove", "--slot", "blue", "--expected-revision", previous)[0] == 0
         wait_port_released(deploy, "blue")
+        assert (deploy / ".env").read_bytes() == env_before
         # Malformed bytes pass metadata admission by design. Startup with
         # subscription flags OFF remains healthy; adapter initialization fails
         # closed locally before any Apple request. Health is not key validity.
@@ -604,6 +635,7 @@ def test_apple_orphan_inspection_uses_the_real_docker_top_contract(stack, tmp_pa
 def test_coach_proof_uses_live_gunicorn_and_cached_rq_on_the_same_schema(stack):
     revision, deploy, main = stack["revision"], stack["deploy"], stack["main"]
     worker_name = "r6bit-coach-proof-worker"
+    mismatched_name = "r6bit-coach-mismatched-worker"
     wait_port_released(deploy, "blue")
 
     def probe(cid, role, *, expected=True):
@@ -613,7 +645,7 @@ def test_coach_proof_uses_live_gunicorn_and_cached_rq_on_the_same_schema(stack):
         assert (run.returncode == 0) is expected, run.stderr
         if expected:
             proof = json.loads(run.stdout)
-            assert proof["flag"] is proof["guard"] is False
+            assert proof["flag"] is proof["guard"] is coach.PLAN_TOOLS_ACTIVE is True
             assert proof["role"] == role and proof["revision"] == revision
             return proof
 
@@ -651,8 +683,23 @@ def test_coach_proof_uses_live_gunicorn_and_cached_rq_on_the_same_schema(stack):
         assert replacement["pid"] != web["pid"]
         assert replacement["heads"] == worker["heads"]
         assert probe(worker_id, "worker") == worker
+
+        # A protected worker whose loaded flag differs from the reviewed
+        # profile never starts consuming work: it exits before its heartbeat.
+        sh("docker", "rm", "-f", worker_name, check=False)
+        sh(*main, "run", "--no-deps", "-d", "--name", mismatched_name,
+           "-e", "R6_RUNTIME_ADMISSION=required", "-e", f"APP_REVISION={revision}",
+           "-e", "AI_COACH_PLAN_MUTATION_TOOLS_ENABLED=0", "worker")
+        deadline = time.monotonic() + 90
+        while inspect(mismatched_name)["State"]["Running"]:
+            assert time.monotonic() < deadline, "mismatched protected worker kept running"
+            time.sleep(1)
+        assert inspect(mismatched_name)["State"]["ExitCode"] != 0
+        logs = sh("docker", "logs", mismatched_name, check=False)
+        assert "R6_COACH_WORKER_STARTUP_UNPROVEN" in logs.stdout + logs.stderr
     finally:
         sh("docker", "rm", "-f", worker_name, check=False)
+        sh("docker", "rm", "-f", mismatched_name, check=False)
         sh(*main, "up", "-d", "--no-deps", "worker")
         helper(deploy, "remove", "--slot", "blue", "--expected-revision", revision)
         wait_port_released(deploy, "blue")
