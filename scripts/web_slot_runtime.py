@@ -375,6 +375,14 @@ def _bytes(value):
     return None
 
 
+# The reviewed Coach release profile (scripts/r6_coach_attestation.py
+# PLAN_TOOLS_ACTIVE) as the slot's own literal, outranking .env: the candidate
+# web always loads its revision's profile and an older revision recreated from
+# the shared .env keeps its own. The loaded app refuses any other value.
+COACH_PROFILE_KEY = "AI_COACH_PLAN_MUTATION_TOOLS_ENABLED"
+COACH_PROFILE_VALUE = "1"
+
+
 def validate_rendered(doc, slot, revision, network, *, apple_files=False, analytics_journal=False):
     """The rendered model must be exactly one loopback-only web slot."""
     problems = []
@@ -433,6 +441,8 @@ def validate_rendered(doc, slot, revision, network, *, apple_files=False, analyt
         problems.append("FITX_STARTUP_MODE")
     if env.get("R6_REGISTRATION_ADMISSION") != "closed":
         problems.append("R6_REGISTRATION_ADMISSION")
+    if env.get(COACH_PROFILE_KEY) != COACH_PROFILE_VALUE:
+        problems.append(COACH_PROFILE_KEY)
     if str(env.get("FITX_WEB_WORKERS")) != "1":
         problems.append("FITX_WEB_WORKERS")
     if env.get("APP_REVISION") != revision:
@@ -463,7 +473,7 @@ def validate_rendered(doc, slot, revision, network, *, apple_files=False, analyt
 
 
 SLOT_OWNED_ENVIRONMENT = ("FITX_STARTUP_MODE", "APP_REVISION", "R6_REGISTRATION_ADMISSION",
-                        "FITX_WEB_WORKERS")
+                        "FITX_WEB_WORKERS", "AI_COACH_PLAN_MUTATION_TOOLS_ENABLED")
 
 
 def redact_rendered_environment(doc):

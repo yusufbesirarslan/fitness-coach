@@ -31,6 +31,7 @@ import urllib.request
 from pathlib import Path
 
 import pytest
+from scripts import r6_coach_attestation as coach
 from scripts import web_slot_runtime as rt
 
 if os.environ.get("FITX_R6_DOCKER_IT") != "1":
@@ -176,7 +177,10 @@ def stack(tmp_path_factory):
         "COGNITO_APP_CLIENT_ID=", "RESEND_API_KEY=", "LOGIN_FAIL_CLOSED=1",
         "MOBILE_AUTH_ENABLED=1",
         "MOBILE_AUTH_DERIVATION_KEYRING='{\"ci-v1\":\"" + key + "\"}'",
-        "MOBILE_AUTH_ACTIVE_DERIVATION_KEY_VERSION=ci-v1", ""]), encoding="utf-8")
+        "MOBILE_AUTH_ACTIVE_DERIVATION_KEY_VERSION=ci-v1",
+        # Production's shared .env keeps the pre-profile value (FR-2). The slot
+        # and worker Compose literals must outrank it for this revision.
+        "AI_COACH_PLAN_MUTATION_TOOLS_ENABLED=0", ""]), encoding="utf-8")
 
     main = ["docker", "compose", "-p", MAIN, "--project-directory", str(deploy),
             "-f", str(deploy / "docker-compose.yml"),
@@ -604,6 +608,7 @@ def test_apple_orphan_inspection_uses_the_real_docker_top_contract(stack, tmp_pa
 def test_coach_proof_uses_live_gunicorn_and_cached_rq_on_the_same_schema(stack):
     revision, deploy, main = stack["revision"], stack["deploy"], stack["main"]
     worker_name = "r6bit-coach-proof-worker"
+    mismatched_name = "r6bit-coach-mismatched-worker"
     wait_port_released(deploy, "blue")
 
     def probe(cid, role, *, expected=True):
@@ -613,7 +618,7 @@ def test_coach_proof_uses_live_gunicorn_and_cached_rq_on_the_same_schema(stack):
         assert (run.returncode == 0) is expected, run.stderr
         if expected:
             proof = json.loads(run.stdout)
-            assert proof["flag"] is proof["guard"] is False
+            assert proof["flag"] is proof["guard"] is coach.PLAN_TOOLS_ACTIVE is True
             assert proof["role"] == role and proof["revision"] == revision
             return proof
 
@@ -651,8 +656,23 @@ def test_coach_proof_uses_live_gunicorn_and_cached_rq_on_the_same_schema(stack):
         assert replacement["pid"] != web["pid"]
         assert replacement["heads"] == worker["heads"]
         assert probe(worker_id, "worker") == worker
+
+        # A protected worker whose loaded flag differs from the reviewed
+        # profile never starts consuming work: it exits before its heartbeat.
+        sh("docker", "rm", "-f", worker_name, check=False)
+        sh(*main, "run", "--no-deps", "-d", "--name", mismatched_name,
+           "-e", "R6_RUNTIME_ADMISSION=required", "-e", f"APP_REVISION={revision}",
+           "-e", "AI_COACH_PLAN_MUTATION_TOOLS_ENABLED=0", "worker")
+        deadline = time.monotonic() + 90
+        while inspect(mismatched_name)["State"]["Running"]:
+            assert time.monotonic() < deadline, "mismatched protected worker kept running"
+            time.sleep(1)
+        assert inspect(mismatched_name)["State"]["ExitCode"] != 0
+        logs = sh("docker", "logs", mismatched_name, check=False)
+        assert "R6_COACH_WORKER_STARTUP_UNPROVEN" in logs.stdout + logs.stderr
     finally:
         sh("docker", "rm", "-f", worker_name, check=False)
+        sh("docker", "rm", "-f", mismatched_name, check=False)
         sh(*main, "up", "-d", "--no-deps", "worker")
         helper(deploy, "remove", "--slot", "blue", "--expected-revision", revision)
         wait_port_released(deploy, "blue")

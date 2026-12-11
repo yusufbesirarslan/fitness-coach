@@ -2757,8 +2757,10 @@ class Transaction:
                                 self.ops.coach_release_complete)
             if not coach.DIGEST.fullmatch(digest or "") or digest != self.coach_digest:
                 raise StepFailed("final loaded Coach pair differs from the opened pair")
+            # The event name is kept for the existing log parsers; its values are
+            # the reviewed source profile both loaded actors attested.
             self._event("coach-containment-proven", digest=digest, version=coach.VERSION,
-                        web_flag="false", web_guard="false", worker_flag="false", worker_guard="false")
+                        **{field: coach.PROFILE_EVENT for field in coach.PROFILE_EVENT_FIELDS})
         if status == EXIT_OK:
             self._event("release-complete", route=self.target_slot,
                         revision=self.deploy_sha)

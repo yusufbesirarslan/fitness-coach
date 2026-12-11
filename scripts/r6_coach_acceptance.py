@@ -23,7 +23,8 @@ def deployment_digest(log, revision, slot):
     opened, committed, proof, complete = (events[names.index(name)] for name in required)
     match = re.fullmatch(
         rf"digest=({coach.DIGEST.pattern}) version={coach.VERSION} "
-        r"web_flag=false web_guard=false worker_flag=false worker_guard=false", proof[2] or "")
+        + " ".join(f"{field}={coach.PROFILE_EVENT}" for field in coach.PROFILE_EVENT_FIELDS),
+        proof[2] or "")
     if (not match or not opened.start() < committed.start() < proof.start() < complete.start()
             or opened[2] != f"revision={revision}"
             or committed[2] != f"revision={revision} route={slot}"

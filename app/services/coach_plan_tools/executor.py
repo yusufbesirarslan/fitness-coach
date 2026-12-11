@@ -390,12 +390,15 @@ def plan_mutation_tools_enabled():
     """Whether the plan-mutation tool surface is active for this request.
 
     Reads the canonical rollout flag through ``current_app.config``, the same
-    path used by the rollout registry. Protected R6 web and worker apps keep
-    the guard closed for the lifetime of the loaded application.
+    path used by the rollout registry. Protected R6 web and worker apps open
+    it only while the value latched at load (reviewed source profile AND
+    loaded flag) is True AND the loaded flag is still the literal True: a
+    later config change can close the guard, never open it.
     """
     try:
         if current_app.extensions.get("r6_coach_containment"):
-            return False
+            return (current_app.extensions.get("r6_coach_plan_tools") is True
+                    and current_app.config.get(FLAG_KEY) is True)
         return bool(current_app.config.get(FLAG_KEY, False))
     except Exception:
         return False

@@ -293,8 +293,8 @@ def main():
             from app.extensions import db
             try:
                 app = current_app._get_current_object()
-                if not admission.coach_contained():
-                    raise RuntimeError("R6_COACH_CONTAINMENT_REQUIRED")
+                if not admission.coach_profile_proven():
+                    raise RuntimeError("R6_COACH_PROFILE_REQUIRED")
                 heads = verify_schema_ready(app)
                 return app, heads, {**admission.process_identity(), **admission.database_proof(),
                                     "revision": app.config["BUILD_REVISION"]}
