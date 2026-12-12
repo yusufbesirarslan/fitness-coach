@@ -231,7 +231,7 @@ def _stream_bedrock(user_id, question, context, history, language,
 
     if deadline is None:
         deadline = ai_coach._coach_turn_deadline()
-    system = ai_coach._build_bedrock_system(context, language)
+    system = ai_coach._build_bedrock_system(context, language, user_id=user_id)
     tools = ai_coach._anthropic_tools_for_call(user_id)
     convo = prompt_builder.build_anthropic_messages(history, question)
     max_tokens = ai_coach.coach_output_tokens(BEDROCK_MAX_TOKENS)

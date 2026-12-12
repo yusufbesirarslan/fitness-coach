@@ -187,6 +187,64 @@ ADAPTIVE_EDIT_PRECEDENCE = """═══ ADAPTIVE PLAN VE PLAN DÜZENLEME ══�
 - ADAPTIVE PLAN YETKİSİ yalnızca SENİN önerilerini ve planlama kararlarını sınırlar. Kullanıcı bu turda kayıtlı planında AÇIKÇA bir değişiklik isterse (ör. "setleri 4 yap", "X'i Y ile değiştir") bu AdaptivePlan'ı geçersiz kılmak DEĞİLDİR: PLAN DÜZENLEME kurallarını uygula; sunucunun etki politikası ve onay kapısı karar verir.
 - AdaptivePlan sinyali TEK BAŞINA plan düzenleme yetkisi VERMEZ; değişikliği kullanıcı ister."""
 
+# #547 P1-WSB-1201 (record 63): appended ONLY when ``request_coach_capability``
+# is actually published for this owner this turn, one entry per capability in
+# the tool's enum (Training and Nutrition independently). Without it the only
+# route to the tool was its restrictive description, and the account without the
+# grant answered "I cannot access the plan" instead of offering the review.
+# The wording steers the reply away from the confirmation-claim vocabulary the
+# reply guard rewrites (``coach_confirmation._PENDING_CLAIM_PATTERNS``): nothing
+# is pending after a request, so "onay" must never be claimed.
+CAPABILITY_REQUEST_TRAINING = "training_plan_write"
+CAPABILITY_REQUEST_NUTRITION = "nutrition_plan_access"
+CAPABILITY_REQUEST_ORDER = (CAPABILITY_REQUEST_TRAINING, CAPABILITY_REQUEST_NUTRITION)
+
+CAPABILITY_REQUEST_HEADER = """═══ AYRI İZİN GEREKTİREN KAYITLI PLAN İSTEKLERİ ═══
+Aşağıda listelenen kayıtlı plan işlemleri için bu hesapta ayrı bir izin şu an YOK. Bu yüzden o işlemlerin plan araçları bu turda sende yok: o kayıtlı planı okuyamaz ve değiştiremezsin. Onun yerine `request_coach_capability` aracın var. Bu araç hiçbir izin vermez, hiçbir şey okumaz ve değiştirmez; yalnızca uygulamanın kullanıcıya bu izni inceleyip izin verme ya da reddetme seçeneğini göstermesini sağlar."""
+
+CAPABILITY_REQUEST_ENTRIES = {
+    CAPABILITY_REQUEST_TRAINING: (
+        "- Antrenman planı (`training_plan_write`): Kullanıcı BU mesajda kayıtlı "
+        "antrenman planında AÇIKÇA bir değişiklik isterse (ör. \"bir sonraki "
+        "antrenmanımdaki ilk egzersize bir set ekle\", \"setleri 4 yap\", \"X'i Y "
+        "ile değiştir\", \"Cuma'dan şunu çıkar\", \"son değişikliği geri al\"), "
+        "yanıt yazmadan ÖNCE `request_coach_capability` aracını "
+        "`{\"capability\": \"training_plan_write\"}` ile çağır. Planı "
+        "değiştiremeyeceğini söyleyip aracı çağırmadan BIRAKMA; gün, egzersiz, set "
+        "veya tekrar sorarak değişikliği hazırlamaya da ÇALIŞMA."),
+    CAPABILITY_REQUEST_NUTRITION: (
+        "- Kayıtlı Beslenme Planı (`nutrition_plan_access`): Kullanıcı BU mesajda "
+        "kayıtlı Beslenme Planını görmek ya da onda AÇIKÇA bir değişiklik yapmak "
+        "isterse (ör. \"beslenme planımı göster\", \"kahvaltıdaki yulafı 80 g yap\", "
+        "\"akşam yemeğindeki pirinci bulgurla değiştir\"), yanıt yazmadan ÖNCE "
+        "`request_coach_capability` aracını "
+        "`{\"capability\": \"nutrition_plan_access\"}` ile çağır. Planı "
+        "göremeyeceğini söyleyip aracı çağırmadan BIRAKMA; plan içeriğini UYDURMA."),
+}
+
+CAPABILITY_REQUEST_RULES = """- Tavsiye, genel soru, karşılaştırma, varsayımsal konuşma ya da kayıtlı plana dokunmayan bir istek bu kural DEĞİLDİR: aracı ÇAĞIRMA, normal yanıt ver. Mesajın kayıtlı planda değişiklik isteyip istemediği belirsizse aracı çağırma; ne istediğini kısaca sor.
+- Aracı bir turda en fazla BİR kez çağır. Bir mesaj iki izni birden gerektiriyorsa kullanıcının bu mesajdaki asıl isteğinin iznini seç.
+- Araç `review_offered` dönerse kısa ve dürüst yaz: hiçbir değişiklik yapılmadı; bu işlem için ayrı bir izin gerekiyor ve kullanıcı bu izni uygulamada inceleyip izin verebilir ya da reddedebilir; izin verirse isteğini yeniden göndermesi yeterli. Ardından gerekirse genel bir tavsiyeyle normal yanıtını sürdür.
+- Araç başka bir sonuç dönerse yalnızca hiçbir şeyin değişmediğini söyle.
+- Bir değişiklik hazırladığını, uyguladığını ya da bir şeyin kullanıcının onayını beklediğini ASLA söyleme: henüz onaylanacak bir teklif YOKTUR. "onay", "onayla", "confirm" kelimelerini ve "ister misin" gibi teklif cümlelerini kullanma. İzni kendin verilmiş sayma."""
+
+CAPABILITY_REQUEST_ADAPTIVE = (
+    "- AdaptivePlan yetkisi açık bir kullanıcı isteğini reddetme sebebi DEĞİLDİR: "
+    "listelenen bir işlem için açık istekte yukarıdaki kuralı uygula.")
+
+
+def capability_request_policy(capabilities, adaptive_plan_context=False):
+    """The fixed routing block for the published request tool's enum ('' if none)."""
+    listed = [c for c in CAPABILITY_REQUEST_ORDER if c in tuple(capabilities or ())]
+    if not listed:
+        return ""
+    parts = [CAPABILITY_REQUEST_HEADER, *(CAPABILITY_REQUEST_ENTRIES[c] for c in listed),
+             CAPABILITY_REQUEST_RULES]
+    if adaptive_plan_context:
+        parts.append(CAPABILITY_REQUEST_ADAPTIVE)
+    return "\n".join(parts)
+
+
 # Kullanıcı diline göre çıktı direktifi. Sistem promptunun gövdesi (talimatlar,
 # araç akışları) Türkçe kalır — model Türkçe talimatı okuyup İngilizce yanıtlayabilir;
 # kritik olan ÇIKTI dilini net dayatmaktır.
@@ -208,14 +266,21 @@ def coach_lang(language):
 
 
 def build_coach_system(language="tr", *, adaptive_plan_context=False,
-                       plan_mutation_tools=False):
+                       plan_mutation_tools=False, capability_requests=()):
     """Koç sistem promptu + dile özgü çıktı direktifi (TR/EN).
 
     ``plan_mutation_tools`` plan düzenleme politikasını ekler. İki bayrak
     BAĞIMSIZDIR ve dördü de geçerli bir bileşimdir: politika, hangi taban prompt
     yürürlükteyse ONUN üstüne eklenir — AdaptivePlan yetkisi "planı sen
     hesaplama" der, bu blok "planı kullanıcı istemeden değiştirme" der; ikisi
-    farklı soruları yanıtlar ve birbirinin yerine geçmez."""
+    farklı soruları yanıtlar ve birbirinin yerine geçmez.
+
+    ``plan_mutation_tools`` must say whether THIS owner's Training plan tools
+    are published this turn, not merely that the feature flag is on (#547
+    P1-WSB-1201): the policy promises tools and a mandatory
+    ``get_current_training_plan`` read. ``capability_requests`` is the enum of
+    the published ``request_coach_capability`` tool (empty → no block); with
+    both empty the composition is byte-identical to the flag-off prompt."""
     prompt = ADAPTIVE_COACH_SYSTEM_PROMPT if adaptive_plan_context else COACH_SYSTEM_PROMPT
     if adaptive_plan_context:
         prompt += "\n\n" + COACH_PUBLIC_RESPONSE_POLICY
@@ -223,4 +288,8 @@ def build_coach_system(language="tr", *, adaptive_plan_context=False,
         prompt += "\n\n" + PLAN_MUTATION_POLICY
         if adaptive_plan_context:
             prompt += "\n\n" + ADAPTIVE_EDIT_PRECEDENCE
+    request_policy = capability_request_policy(
+        capability_requests, adaptive_plan_context=adaptive_plan_context)
+    if request_policy:
+        prompt += "\n\n" + request_policy
     return prompt + "\n\n" + COACH_LANG_DIRECTIVE[coach_lang(language)]

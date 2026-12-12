@@ -1079,6 +1079,32 @@ def _coach_tool_defs_for_call(user_id=None):
     return defs
 
 
+def _coach_prompt_tool_state(user_id=None):
+    """``(plan_mutation_tools, capability_requests)`` for THIS turn's prompt.
+
+    #547 P1-WSB-1201 (record 63): the plan-editing policy was composed from the
+    feature flag alone, so an owner without the separate Coach plan editing
+    grant was told it had plan tools and must call ``get_current_training_plan``
+    — neither was published — while nothing pointed at the request tool that
+    was. Both values now come from the SAME predicates that publish the tools
+    (``published_plan_tool_defs`` / ``capability_request.published_tool_defs``,
+    cached per turn), for Bedrock, the stream and OpenAI alike. Training and
+    Nutrition are independent: one grant never composes the other's text.
+    """
+    if not coach_plan_tools.plan_mutation_tools_enabled():
+        return False, ()
+    if user_id is None:
+        # Mirrors published_plan_tool_defs: no owner inside an operation → none.
+        return ai_consent.current_operation() is None, ()
+    executor = coach_plan_tools.executor
+    # IR_PATH_A_01 P2-1: a confirm/cancel turn reaching the provider publishes
+    # no command tools, so it must not be told it has them.
+    if executor.current_confirmation_intent() in (executor.CONFIRM, executor.CANCEL):
+        return False, ()
+    training = executor.training_write_authorized(user_id)
+    return training, tuple(coach_plan_tools.capability_request.offerable(user_id))
+
+
 def _openai_tools_for_call(user_id=None):
     """COACH_TOOLS'un çağrı-zamanı karşılığı (bayrak KAPALIYKEN aynı içerik).
 
@@ -1423,10 +1449,12 @@ def _run_coach_conversation_openai(user_id, question, context, history,
     Geçmişi session'a YAZMAZ (çağıran yönlendirici halleder)."""
     if deadline is None:
         deadline = _coach_turn_deadline()
+    plan_tools, capability_requests = _coach_prompt_tool_state(user_id)
     messages = prompt_builder.build_openai_messages(
         language, context, history, question,
         adaptive_plan_context=_adaptive_plan_context_enabled(),
-        plan_mutation_tools=coach_plan_tools.plan_mutation_tools_enabled())
+        plan_mutation_tools=plan_tools,
+        capability_requests=capability_requests)
     # Server-owned turn facts right after the static prompt (F-RB-01/04).
     messages.insert(1, {"role": "system", "content": _coach_server_section(language)})
 
@@ -1551,13 +1579,16 @@ def _with_server_section(system, language):
     return head + "\n\n" + section + (found + tail if found else "")
 
 
-def _build_bedrock_system(context, language="tr"):
+def _build_bedrock_system(context, language="tr", user_id=None):
     """Bedrock `system` parametresi (mantık: prompt_builder.build_bedrock_system).
-    Modül-global BEDROCK_PROMPT_CACHE çağrı anında okunur — testler patch'ler."""
+    Modül-global BEDROCK_PROMPT_CACHE çağrı anında okunur — testler patch'ler.
+    ``user_id`` selects the owner's published plan tools (``_coach_prompt_tool_state``)."""
+    plan_tools, capability_requests = _coach_prompt_tool_state(user_id)
     system = prompt_builder.build_bedrock_system(
         context, language, prompt_cache=BEDROCK_PROMPT_CACHE,
         adaptive_plan_context=_adaptive_plan_context_enabled(),
-        plan_mutation_tools=coach_plan_tools.plan_mutation_tools_enabled())
+        plan_mutation_tools=plan_tools,
+        capability_requests=capability_requests)
     return _with_server_section(system, language)
 
 
@@ -1691,7 +1722,7 @@ def _run_coach_conversation_bedrock(user_id, question, context, history,
     sağlayıcı DEĞİŞTİRİLMEZ — yumuşak hata metni döner."""
     if deadline is None:
         deadline = _coach_turn_deadline()
-    system = _build_bedrock_system(context, language)
+    system = _build_bedrock_system(context, language, user_id=user_id)
     tools = _anthropic_tools_for_call(user_id)
     convo = prompt_builder.build_anthropic_messages(history, question)
     max_tokens = coach_output_tokens(BEDROCK_MAX_TOKENS)

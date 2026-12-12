@@ -538,7 +538,7 @@ def _ground(user_id, edit):
         raise EditError("plan_not_found")
     target = target_edit(snapshot, edit)
     if target.changed:
-        for item in target.items:
+        for item in target.edited:
             validate_quantity(item)
     return snapshot
 

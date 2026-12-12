@@ -66,3 +66,72 @@ def test_aggregate_bounds_are_checked(monkeypatch):
     monkeypatch.setattr(ai_nutrition, "_estimate_macros_llm_batch", lambda *a, **k: {x: facts for x in items})
     with pytest.raises(EditError, match="estimate_unavailable"):
         estimation.estimate_meal(items)
+
+
+# ── #547 WS-B Q7: only the edited item needs the grammar ───────────────────
+N_BREAKFAST = ["Yulaf ezmesi - 80g", "Yumurta - 4 adet", "Avokado - yarım adet (75g)",
+               "Zeytinyağı - 1 tatlı kaşığı (5g)"]
+
+
+def _batch(monkeypatch, calls):
+    from app.services import ai_nutrition
+    def batch(items, *, strict):
+        calls.append(tuple(items))
+        return {item: dict(FACTS) for item in items}
+    monkeypatch.setattr(ai_nutrition, "_estimate_macros_llm_batch", batch)
+
+
+def test_generator_items_left_unchanged_are_estimated_as_stored(monkeypatch):
+    calls = []
+    _batch(monkeypatch, calls)
+    result = estimation.estimate_meal(N_BREAKFAST, ("Yulaf ezmesi - 80g",))
+    assert result["kalori"] == 4 * FACTS["calories"]
+    assert calls == [tuple(N_BREAKFAST)]  # whole meal, stored text, one call
+
+
+def test_quantity_refusals_still_precede_any_dispatch(monkeypatch):
+    calls = []
+    _batch(monkeypatch, calls)
+    with pytest.raises(EditError, match="item_quantity_unavailable"):
+        estimation.estimate_meal(N_BREAKFAST, ("Avokado - yarım adet (75g)",))  # edited, off-grammar
+    assert calls == []
+
+
+def test_an_unchanged_amountless_item_never_vetoes_the_edit(monkeypatch):
+    """IR_PATH_A_01 P2-3: only the introduced item is held to a stated amount."""
+    calls = []
+    _batch(monkeypatch, calls)
+    meal = ["Yulaf ezmesi - 80g", "Rice"]
+    result = estimation.estimate_meal(meal, ("Yulaf ezmesi - 80g",))
+    assert result["kalori"] == 2 * FACTS["calories"]
+    assert calls == [tuple(meal)]  # whole meal, stored text
+    with pytest.raises(EditError, match="estimate_unavailable"):  # still plausibility-checked
+        estimation.strict_response(json.dumps({"Rice": {**FACTS, "calories": 999999}}), ["Rice"], ())
+
+
+def test_an_edited_item_outside_the_meal_is_refused(monkeypatch):
+    calls = []
+    _batch(monkeypatch, calls)
+    with pytest.raises(EditError, match="estimate_unavailable"):
+        estimation.estimate_meal(["Rice - 100 g"], ("Tofu - 100 g",))
+    assert calls == []
+
+
+def test_unchanged_items_keep_plausibility_checks():
+    stored = "Avokado - yarım adet (75g)"
+    ok = json.dumps({stored: FACTS})
+    assert estimation.strict_response(ok, [stored], ())[stored] == FACTS
+    with pytest.raises(EditError, match="estimate_unavailable"):
+        estimation.strict_response(json.dumps({stored: {**FACTS, "calories": 999999}}), [stored], ())
+    with pytest.raises(EditError, match="estimate_unavailable"):
+        estimation.strict_response(ok, [stored])  # default: every item held to the grammar
+
+
+def test_meal_target_names_only_the_introduced_item():
+    from app.services.nutrition_plan_mutation.document import Edit, MealTarget
+    def target(kind, item, replacement=None, changed=True):
+        return MealTarget(None, Edit(kind, "kahvalti", item, replacement), (), changed)
+    assert target("add", "Tofu - 100 g").edited == ("Tofu - 100 g",)
+    assert target("replace", "Eggs - 2 adet", "Tofu - 100 g").edited == ("Tofu - 100 g",)
+    assert target("remove", "Eggs - 2 adet").edited == ()
+    assert target("replace", "Eggs - 2 adet", "Eggs - 2 adet", changed=False).edited == ()

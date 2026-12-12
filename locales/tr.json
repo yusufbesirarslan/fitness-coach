@@ -1,6 +1,8 @@
 {
   "nutrition.food_search_excluded": "Bu sürümde besin veritabanı araması kullanılamaz.",
   "coach.confirm.no_plan_proposal": "Bu plan değişikliğini hazırlayamadım; hiçbir şey değişmedi. Lütfen egzersiz, gün, set ve tekrar bilgisini yeniden yaz.",
+  "coach.capability_request.training_no_change": "Planında hiçbir şey değişmedi. Antrenman planını değiştirmek için ayrı bir izin gerekiyor; bu izni uygulamada inceleyebilirsin. İzin verirsen isteğini yeniden gönder.",
+  "coach.capability_request.nutrition_no_change": "Beslenme Planında hiçbir şey değişmedi. Kayıtlı Beslenme Planını kullanmak için ayrı bir izin gerekiyor; bu izni uygulamada inceleyebilirsin. İzin verirsen isteğini yeniden gönder.",
   "coach.confirm.no_plan_change": "Planın değişmedi — hiçbir şey kaydedilmedi. Egzersizi, günü, set ve tekrarı yaz; değişikliği yapayım.",
   "coach.nutrition.no_proposal": "Bir Beslenme Planı değişikliği hazırlamadım; onayını bekleyen bir şey yok. Değiştirmek istediğin öğünü, besini ve miktarı yaz.",
   "coach.nutrition.no_plan_change": "Beslenme Planın değişmedi — hiçbir şey kaydedilmedi. Değiştirmek istediğin öğünü, besini ve miktarı yaz.",

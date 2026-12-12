@@ -46,6 +46,23 @@ class MealTarget:
     items: tuple[str, ...]
     changed: bool
 
+    @property
+    def edited(self):
+        """The item text this edit introduces: the added item or the replacement.
+
+        Only these need the explicit quantity grammar. The meal's other items
+        keep their stored text (often generator output such as
+        "Avokado - yarım adet (75g)") and are re-estimated as they are, with
+        plausibility checks (#547 WS-B Q7, IR_PATH_A_01 P2-3).
+        """
+        if not self.changed:
+            return ()
+        if self.edit.kind == "add":
+            return (self.edit.item,)
+        if self.edit.kind == "replace":
+            return (self.edit.replacement,)
+        return ()
+
 
 @dataclass(frozen=True)
 class PreparedEdit:

@@ -78,7 +78,7 @@ def c2(app, alice, monkeypatch):
         if authority.feature == "nutrition_plan" and not state["grant"]:
             raise ai_consent.ConsentDenied("AI_CONSENT_REQUIRED")
 
-    def estimate(items):
+    def estimate(items, edited=None):
         assert not db.session().in_transaction(), "provider I/O must not hold a transaction"
         assert ai_consent.current_operation().feature == "nutrition_plan"
         state["calls"].append(tuple(items))
@@ -311,7 +311,28 @@ def test_ungrounded_requests_refuse_before_any_claim_or_estimate(c2, args, code)
     assert _plan(c2["owner"]) == (c2["raw"], 0)
 
 
-def test_ambiguous_duplicate_item_and_unquantified_legacy_meal_refuse(c2):
+def test_generator_formatted_siblings_do_not_block_an_edit(c2):
+    """#547 WS-B Q7 (account N): an off-grammar sibling no longer blocks the meal."""
+    doc = dict(DOCUMENT, kahvalti={"yemekler": [
+        "Yulaf ezmesi - 100g", "Yumurta - 4 adet", "Avokado - yarım adet (75g)"],
+        "kalori": 700, "protein": 35, "karb": 70, "yag": 30})
+    row = nutrition_plan_store.newest_plan(c2["owner"])
+    row.plan_data = json.dumps(doc)
+    db.session.commit()
+    before = _plan(c2["owner"])
+    with Turn(c2, "kahvaltıdaki yulafı 80 grama düşür") as turn:
+        result, _ = turn.call(nutrition.REPLACE_TOOL, {
+            "meal": "kahvalti", "item": "Yulaf ezmesi - 100g", "replacement": "Yulaf ezmesi - 80g"})
+    assert result["status"] == "confirmation_required", result
+    assert c2["calls"] == [("Yulaf ezmesi - 80g", "Yumurta - 4 adet", "Avokado - yarım adet (75g)")]
+    assert _plan(c2["owner"]) == before and Record.query.count() == 0  # nothing before Confirm
+    with Turn(c2, "kahvaltıdaki yulafı az yap") as turn:
+        refused, _ = turn.call(nutrition.REPLACE_TOOL, {
+            "meal": "kahvalti", "item": "Yumurta - 4 adet", "replacement": "Yumurta - biraz"})
+    assert refused["error"] in {"QUANTITY_REQUIRED", "PENDING_CONFIRMATION_EXISTS"}
+
+
+def test_ambiguous_duplicate_item_refuses_and_unquantified_sibling_is_estimated(c2):
     doc = dict(DOCUMENT, aksam={"yemekler": ["Rice - 100 g", "rice - 100 g"],
                                 "kalori": 200, "protein": 5, "karb": 40, "yag": 2})
     row = nutrition_plan_store.newest_plan(c2["owner"])
@@ -325,10 +346,14 @@ def test_ambiguous_duplicate_item_and_unquantified_legacy_meal_refuse(c2):
     row = nutrition_plan_store.newest_plan(c2["owner"])
     row.plan_data = json.dumps(doc)
     db.session.commit()
+    before = _plan(c2["owner"])
     with Turn(c2) as turn:
         legacy, _ = turn.call(nutrition.REMOVE_TOOL, {"meal": "aksam", "item": "Salad - 50 g"})
-    assert legacy["error"] == "QUANTITY_REQUIRED" and legacy["status"] == "needs_user_input"
-    assert not c2["calls"] and Operation.query.count() == 0
+    # IR_PATH_A_01 P2-3: only an introduced item needs a stated amount; the
+    # unchanged legacy "Rice" is estimated as stored and nothing moves before Confirm.
+    assert legacy["status"] == "confirmation_required", legacy
+    assert c2["calls"] == [("Rice",)]
+    assert _plan(c2["owner"]) == before and Record.query.count() == 0
 
 
 @pytest.mark.parametrize("failure", [

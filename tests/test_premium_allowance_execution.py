@@ -291,10 +291,19 @@ def test_scope_lost_worker_and_undecided_paths_fail_closed(ready):
         with pytest.raises(E.ExecutionRefused) as denied:
             E.check_provider(ready, feature)
         assert denied.value.code == 'AI_FEATURE_NOT_IN_PLAN'
-    for family in ['training_replacement', 'pump_comparison', 'legacy_web_ai']:
+    for family in ['pump_comparison', 'legacy_web_ai']:
         with pytest.raises(E.ExecutionRefused) as denied:
             E.prepare(ready, family, {}, key='undecided-key')
         assert denied.value.code == 'AI_FEATURE_NOT_IN_PLAN'
+    assert AiUsageReservation.query.count() == 0
+
+
+def test_shipped_config_maps_only_replacement_to_the_training_allowance(app, ready):
+    # D-3 decided by founder D15 (12-12): one shared Training bucket, never free.
+    assert app.config['AI_ALLOWANCE_APPROVED_EXTENSIONS'] == {
+        'training_replacement': 'training_generation'}
+    action = E.prepare(ready, 'training_replacement', {}, key='d15-replacement')
+    assert action.feature == 'training_generation'
     assert AiUsageReservation.query.count() == 0
 
 

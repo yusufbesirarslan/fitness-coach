@@ -58,7 +58,7 @@ def rig(pg_generation_app, monkeypatch):
         db.session.commit()
     r = SimpleNamespace(app=app, owner=owners[0], other=owners[1], calls=[], policies=policies)
 
-    def estimate(items):
+    def estimate(items, edited=None):
         assert not db.session().in_transaction()
         assert ai_consent.current_operation().feature == "nutrition_plan"
         r.calls.append(tuple(items))
