@@ -47,7 +47,7 @@ def rig(pg_generation_app, monkeypatch):
         ai_consent.CapabilityAuthority(owners[0], "nutrition_plan_access", "coach.nutrition_plan_access", "synthetic-capability", generation))
     monkeypatch.setattr(ai_consent, "_fence_capabilities", lambda *a, **kw: None)
     r = SimpleNamespace(app=app, owner=owners[0], other=owners[1], authorities=authority, calls=[], policies=policies)
-    def estimate(items):
+    def estimate(items, edited=None):
         assert not db.session().in_transaction()
         r.calls.append(tuple(items))
         return dict(ESTIMATE)
@@ -181,7 +181,7 @@ def test_revoke_regrant_does_not_revive_original_confirmation(rig, feature):
 
 def test_revoke_while_estimating_withholds_quote_and_plan(rig, monkeypatch):
     r = rig
-    def estimate(items):
+    def estimate(items, edited=None):
         assert not db.session().in_transaction()
         regrant(r.owner, r.policies["nutrition_plan"], "c1-inflight")
         return dict(ESTIMATE)

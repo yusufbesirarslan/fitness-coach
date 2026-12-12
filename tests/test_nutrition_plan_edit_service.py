@@ -47,7 +47,7 @@ def edit_rig(app, make_user, monkeypatch):
         assert authority.feature == feature
         fences.append(feature)
 
-    def estimate(items):
+    def estimate(items, edited=None):
         assert not db.session().in_transaction(), "provider I/O must not hold a SQL transaction"
         assert ai_consent.current_operation() == authorities(owner).nutrition
         calls.append(tuple(items))
@@ -144,7 +144,7 @@ def test_key_conflicts_and_one_pending(edit_rig):
 @pytest.mark.parametrize("failure", [RuntimeError("provider unavailable"), EditError("estimate_unavailable")])
 def test_failed_estimator_writes_no_plan_proposal_or_journal(edit_rig, monkeypatch, failure):
     r = edit_rig
-    def fail(_):
+    def fail(_, edited=None):
         r.calls.append("failed")
         raise failure
     monkeypatch.setattr(service.estimation, "estimate_meal", fail)
@@ -223,7 +223,7 @@ def test_transient_authority_failure_keeps_recoverable(edit_rig, monkeypatch):
 def test_crash_claim_is_not_redispatched_and_can_be_cancelled_after_withdrawal(edit_rig, monkeypatch):
     r = edit_rig
     class Crash(BaseException): pass
-    def crash(_): raise Crash()
+    def crash(_, edited=None): raise Crash()
     monkeypatch.setattr(service.estimation, "estimate_meal", crash)
     with pytest.raises(Crash): prepare(r)
     replay = prepare(r)
@@ -266,7 +266,7 @@ def test_release_gates_closed_without_mutating_ordinary_consent(app, monkeypatch
     raw = json.dumps(DOCUMENT)
     db.session.add(NutritionPlan(user_id=owner, plan_data=raw))
     db.session.commit()
-    def unexpected_estimate(_): raise AssertionError("closed gate dispatched an estimate")
+    def unexpected_estimate(_, edited=None): raise AssertionError("closed gate dispatched an estimate")
     monkeypatch.setattr(service.estimation, "estimate_meal", unexpected_estimate)
     assert access.NUTRITION_EDITS_ENABLED is False
     assert not access.APPROVED_COACH_EDIT_DISCLOSURES
@@ -357,7 +357,7 @@ def test_old_writer_null_lineage_is_adopted_only_in_atomic_confirmation(edit_rig
     row.lineage_id = None
     db.session.commit()
     if outcome == "failure":
-        def fail(_): raise EditError("estimate_unavailable")
+        def fail(_, edited=None): raise EditError("estimate_unavailable")
         monkeypatch.setattr(service.estimation, "estimate_meal", fail)
         with pytest.raises(EditError, match="estimate_unavailable"): prepare(r)
         assert nutrition_plan_store.newest_plan(r.owner).lineage_id is None

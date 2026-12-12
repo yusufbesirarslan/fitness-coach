@@ -704,7 +704,9 @@ def _estimate_macros_llm_batch(batch_items, category_map=None, grams_hint=None, 
             raw = _heavy_chat(**request_args, feature="nutrition").strip()
         if strict:
             from app.services.nutrition_plan_mutation.estimation import strict_response
-            return strict_response(raw, batch_items)
+            # Shape and plausibility here; estimate_meal re-checks the edited
+            # items against the quantity grammar on the returned values.
+            return strict_response(raw, batch_items, ())
         raw = raw.replace("```json", "").replace("```", "").strip()
         start = raw.find("{")
         if start < 0:

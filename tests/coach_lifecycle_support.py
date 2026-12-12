@@ -156,7 +156,7 @@ def lifecycle(app, monkeypatch, alice):
                             owner, feature, 1, "synthetic-nutrition"))
     estimates = []
 
-    def estimate(items):
+    def estimate(items, edited=None):
         estimates.append(tuple(items))
         return dict(ESTIMATE)
     monkeypatch.setattr(service.estimation, "estimate_meal", estimate)

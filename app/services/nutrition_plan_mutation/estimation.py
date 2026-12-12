@@ -23,8 +23,13 @@ def _object(pairs):
     return result
 
 
-def strict_response(raw, items):
-    """No JSON repair, numeric coercion, fuzzy matching or absent-as-zero."""
+def strict_response(raw, items, edited=None):
+    """No JSON repair, numeric coercion, fuzzy matching or absent-as-zero.
+
+    ``edited`` names the items held to the quantity grammar (``None``: all).
+    Any other item is still plausibility-checked, with its metric amount
+    when its stored text states one in the grammar.
+    """
     try:
         if not isinstance(raw, str) or len(raw.encode("utf-8")) > 32768:
             raise ValueError()
@@ -40,7 +45,8 @@ def strict_response(raw, items):
                 raise ValueError()
             if values["calories"] == 0 and any(values[m] > 0 for m in MACROS[1:]):
                 raise ValueError()
-            grams = validate_quantity(item)
+            grams = (validate_quantity(item) if edited is None or item in edited
+                     else _stated_grams(item))
             valid, flags, _ = check_serving({**values, "metric_serving_amount": grams})
             if not valid or flags:
                 raise ValueError()
@@ -75,16 +81,41 @@ def validate_quantity(item):
     return float(amount * (1000 if unit == "kg" else 1)) if unit in {"g", "gr", "gram", "grams", "kg"} else None
 
 
-def estimate_meal(items):
+def require_stated_amount(item):
+    """An item the edit does not change must still state a numeric amount.
+
+    Generator output such as "Avokado - yarım adet (75g)" or "Zeytinyağı -
+    1 tatlı kaşığı (5g)" is kept and estimated as stored; a bare legacy
+    "Rice" still needs clarification before any AI call.
+    """
+    if not isinstance(item, str) or not any(c.isdigit() for c in item):
+        raise EditError("item_quantity_unavailable")
+
+
+def _stated_grams(item):
+    try:
+        return validate_quantity(item)
+    except EditError:
+        return None
+
+
+def estimate_meal(items, edited=None):
+    """Whole-meal estimate; ``edited`` (default: every item) must meet the grammar."""
     if (not items or len(items) > 30 or any(not isinstance(x, str) or not x.strip() or len(x) > 200 for x in items)
             or len({x.strip().casefold() for x in items}) != len(items)):
         raise EditError("estimate_unavailable")
+    edited = tuple(items) if edited is None else tuple(edited)
+    if any(item not in items for item in edited):
+        raise EditError("estimate_unavailable")
     for item in items:
-        validate_quantity(item)
+        if item in edited:
+            validate_quantity(item)
+        else:
+            require_stated_amount(item)
     from app.services.ai_nutrition import _estimate_macros_llm_batch
     values = _estimate_macros_llm_batch(list(items), strict=True)
     # Defense in depth: even a replaced adapter cannot skip validation.
-    values = strict_response(json.dumps(values, allow_nan=False), items)
+    values = strict_response(json.dumps(values, allow_nan=False), items, edited)
     totals = [sum((Decimal(str(values[x][m])) for x in items), Decimal(0)) for m in MACROS]
     if any(v > ceiling for v, ceiling in zip(totals, (
             MAX_MEAL_TOTAL_KCAL, MAX_MEAL_TOTAL_MACRO_G, MAX_MEAL_TOTAL_MACRO_G, MAX_MEAL_TOTAL_FAT_G))):

@@ -290,7 +290,7 @@ def prepare_edit(owner, edit, context, *, authorities):
         if db.session().in_transaction():
             raise EditError("transaction_busy")
         with ai_consent.operation_scope(authorities.nutrition):
-            nutrients = estimation.estimate_meal(target.items)
+            nutrients = estimation.estimate_meal(target.items, target.edited)
         prepared = finish_edit(target, nutrients)
         return _publish(owner, public_id, prepared)
     except Exception:

@@ -31,7 +31,7 @@ from flask import g, has_request_context
 from app.services import ai_consent
 from app.services.nutrition_plan_mutation import access, service
 from app.services.nutrition_plan_mutation.document import Edit, EditError, target_edit
-from app.services.nutrition_plan_mutation.estimation import validate_quantity
+from app.services.nutrition_plan_mutation.estimation import require_stated_amount, validate_quantity
 from app.services.nutrition_plan_mutation.read import read_current_plan
 from app.services.nutrition_plan_schema import (
     ESTIMATED_KEY, ITEM_MAX, ITEMS_KEY, ITEMS_MAX, MEAL_KEYS, MEAL_MACRO_KEYS,
@@ -539,7 +539,10 @@ def _ground(user_id, edit):
     target = target_edit(snapshot, edit)
     if target.changed:
         for item in target.items:
-            validate_quantity(item)
+            if item in target.edited:
+                validate_quantity(item)
+            else:
+                require_stated_amount(item)
     return snapshot
 
 
