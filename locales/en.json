@@ -976,6 +976,8 @@
   "coach.confirm.propose_plan_replace": "I'll replace {exercise} with {replacement} on {day}. Confirm this change?",
   "coach.confirm.propose_plan": "A training-plan change is waiting. Confirm this change?",
   "coach.confirm.no_plan_proposal": "I couldn't prepare that plan change, so nothing was changed. Please repeat the exercise, day, sets, and reps.",
+  "coach.capability_request.training_no_change": "Nothing in your plan was changed. Changing your training plan needs a separate permission, which you can review in the app. If you allow it, send your request again.",
+  "coach.capability_request.nutrition_no_change": "Nothing in your Nutrition Plan was changed. Using your saved Nutrition Plan needs a separate permission, which you can review in the app. If you allow it, send your request again.",
   "coach.confirm.no_plan_change": "Your plan was not changed — nothing was saved. Tell me the exercise, the day, and the sets and reps, and I'll make the change.",
   "coach.nutrition.no_proposal": "I haven't prepared a Nutrition Plan change, so nothing is waiting for your confirmation. Tell me the meal, the food and the amount you want to change.",
   "coach.nutrition.no_plan_change": "Your Nutrition Plan was not changed — nothing was saved. Tell me the meal, the food and the amount you want to change.",

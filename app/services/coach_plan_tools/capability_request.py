@@ -165,6 +165,22 @@ def execute(user_id, arguments):
     return _result(outcome)
 
 
+def requested_this_turn(user_id):
+    """The capability this turn's request tool recorded for ``user_id``, else None.
+
+    Server state only (the closed tool ran and was offered). Lets the reply
+    guard keep a truthful "review the permission" reply instead of rewriting
+    it into copy that asks for edit details the owner cannot apply yet.
+    """
+    try:
+        recorded = getattr(g, _REQUEST_ATTR, None)
+    except RuntimeError:
+        return None
+    if isinstance(recorded, tuple) and len(recorded) == 2 and recorded[0] == user_id:
+        return recorded[1]
+    return None
+
+
 def turn_effect(user_id):
     """``plan_effects.capability_request`` or ``None``, re-verified now."""
     try:

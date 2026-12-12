@@ -388,3 +388,100 @@ def test_a_claimed_confirmation_is_still_replaced(app, coach_turn, monkeypatch):
         _reply, verdict = coach_confirmation.ground_provider_reply(
             OWNER, "tr", "Antrenman planı değişikliği onayını bekliyor.")
     assert verdict == coach_confirmation.REPLY_REJECTED
+
+
+# ── After a request the guard keeps or restates the permission reply ────
+# Review of 97026c72, P2-1: partial-ADD recovery asked for sets next to the
+# card, and a negated EN passive was rejected into "tell me the sets" copy.
+
+PARTIAL_ADD_EN = "Add Walking Lunges for 15 reps to my leg workout."
+INSTRUCTED_EN = ("No change was made. Changing your training plan needs a separate permission; "
+                 "you can review it in the app and allow or decline it. If you allow it, just "
+                 "send your request again.")
+
+
+def _partial_add_turn(app, make_user, monkeypatch, *, request):
+    from app.observability import assign_request_id
+    from app.services.coach_plan_tools import clarifications as clar_mod
+    from tests.test_coach_capability_authority import _register
+    from tests.test_coach_plan_mutation_grounding import _split_program
+    from tests.test_coach_plan_tools import seed_plan
+
+    user = make_user("capreq-partial-add")
+    seed_plan(user.id, _split_program())
+    _register(monkeypatch, TRAINING, CAP_VERSION)
+    FakeD1(monkeypatch, **{"coach.conversation": _record(R2)})
+    monkeypatch.setattr(ai_consent, "authorize_operation", lambda _a: None)
+    with app.test_request_context("/api/v1/coach/messages", method="POST"):
+        assign_request_id()
+        ai_coach._begin_coach_turn(PARTIAL_ADD_EN, history=[], user_id=user.id)
+        with ai_consent.operation_scope(ai_consent.OperationAuthority(user.id, "coach", 5, R2)):
+            if request:
+                assert request_tool.execute(user.id, {"capability": TRAINING})["outcome"] == "review_offered"
+            reply, verdict = coach_confirmation.ground_provider_reply(user.id, "en", INSTRUCTED_EN)
+            return reply, verdict, clar_mod.load(user.id)
+
+
+def test_a_training_request_turn_skips_partial_add_recovery(app, make_user, flag_on, monkeypatch):
+    reply, verdict, clarification = _partial_add_turn(app, make_user, monkeypatch, request=True)
+    assert (reply, verdict) == (INSTRUCTED_EN, coach_confirmation.REPLY_MODEL)
+    assert clarification is None  # a later "4" has nothing to complete
+
+
+def test_without_a_request_partial_add_recovery_is_unchanged(app, make_user, flag_on, monkeypatch):
+    _reply, verdict, clarification = _partial_add_turn(app, make_user, monkeypatch, request=False)
+    assert verdict == coach_confirmation.REPLY_SERVER
+    assert clarification is not None
+
+
+def _requested_turn(coach_turn, monkeypatch, capability, language, text):
+    FakeD1(monkeypatch, **{"coach.conversation": _record(R2)})
+    monkeypatch.setattr(coach_confirmation, "_pending_in", lambda *_a: False)
+    with coach_turn(message=CHANGE_TR if capability != NUTRITION else "Beslenme planımı göster"):
+        if capability is not None:
+            assert request_tool.execute(OWNER, {"capability": capability})["outcome"] == "review_offered"
+        return coach_confirmation.ground_provider_reply(OWNER, language, text)
+
+
+@pytest.mark.parametrize("language, text", [
+    ("en", "Nothing was changed in your training plan. You can review the permission in the app."),
+    ("tr", "Antrenman planı değişikliği onayını bekliyor."),
+    ("en", "Your training plan change is waiting for you to confirm."),
+])
+def test_a_rejected_training_claim_after_a_request_gets_permission_copy(
+        app, flag_on, coach_turn, monkeypatch, training, language, text):
+    reply, verdict = _requested_turn(coach_turn, monkeypatch, TRAINING, language, text)
+    assert verdict == coach_confirmation.REPLY_REJECTED
+    assert str(reply) == coach_confirmation.t(
+        "coach.capability_request.training_no_change", locale=language)
+
+
+@pytest.mark.parametrize("text", [
+    "Nothing was changed in your training plan. You can review the permission in the app.",
+    "Your training plan change is waiting for you to confirm.",
+])
+def test_without_a_request_rejections_keep_their_copy(app, flag_on, coach_turn, monkeypatch, training, text):
+    reply, verdict = _requested_turn(coach_turn, monkeypatch, None, "en", text)
+    assert verdict == coach_confirmation.REPLY_REJECTED
+    assert "capability_request" not in str(reply)
+    assert str(reply) in {coach_confirmation.t(key, locale="en") for key in (
+        "coach.confirm.no_plan_change", "coach.confirm.no_plan_proposal")}
+
+
+def test_a_nutrition_request_restates_only_nutrition_claims(
+        app, flag_on, coach_turn, monkeypatch, nutrition_cap):
+    reply, verdict = _requested_turn(
+        coach_turn, monkeypatch, NUTRITION, "en", "Your nutrition plan was changed.")
+    assert verdict == coach_confirmation.REPLY_REJECTED
+    assert str(reply) == coach_confirmation.t("coach.capability_request.nutrition_no_change", locale="en")
+    reply, verdict = _requested_turn(
+        coach_turn, monkeypatch, NUTRITION, "en", "Your training plan was changed.")
+    assert verdict == coach_confirmation.REPLY_REJECTED
+    assert str(reply) == coach_confirmation.t("coach.confirm.no_plan_change", locale="en")
+
+
+def test_the_request_copy_exists_in_every_shipped_locale():
+    for language in ("tr", "en"):
+        for capability in (TRAINING, NUTRITION):
+            key = f"coach.capability_request.{capability.split('_')[0]}_no_change"
+            assert coach_confirmation.t(key, locale=language) != key

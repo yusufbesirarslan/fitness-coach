@@ -16,7 +16,7 @@ from app.extensions import db
 from app.i18n import t
 from app.models import PendingAction
 from app.observability import assign_request_id
-from app.services import ai_consent, coach_plan_tools, plan_confirmation
+from app.services import ai_consent, coach_capabilities, coach_plan_tools, plan_confirmation
 from app.services.coach_memory_provenance import DisplayOnlyReply, display_only_reply
 from app.services.coach_plan_policy import CANCEL, CONFIRM, NONE
 from app.services.coach_plan_tools import results
@@ -316,7 +316,11 @@ def ground_provider_reply(user_id, language, text):
     confirmation cannot borrow another sentence's domain or any pending row.
     """
     reply = text or ""
-    if not coach_plan_tools.plan_tool_attempted_this_turn():
+    requested = coach_plan_tools.capability_request.requested_this_turn(user_id)
+    # P1-WSB-1201 review P2-1: after a Training capability request there is no
+    # write tool to clarify for; recovery would ask for sets next to the card.
+    if (not coach_plan_tools.plan_tool_attempted_this_turn()
+            and requested != _TRAINING_CAPABILITY):
         try:
             recovered = recover_no_tool_partial_add(user_id)
         except clar_mod.ClarificationAuthorityUnavailable:
@@ -336,7 +340,9 @@ def ground_provider_reply(user_id, language, text):
             domains = evidence
         unsupported = _unsupported_completion_domains(domains)
         if unsupported or not domains:
-            return _no_change_copy(unsupported or context or evidence, language), REPLY_REJECTED
+            rejected = unsupported or context or evidence
+            return (_requested_copy(requested, rejected, language)
+                    or _no_change_copy(rejected, language)), REPLY_REJECTED
 
     kept = []
     removed_domains = set()
@@ -359,7 +365,9 @@ def ground_provider_reply(user_id, language, text):
             kept.append(sentence)
             continue
         if pending_claim:
-            return _no_proposal_copy(domains or context or evidence, language), REPLY_REJECTED
+            rejected = domains or context or evidence
+            return (_requested_copy(requested, rejected, language)
+                    or _no_proposal_copy(rejected, language)), REPLY_REJECTED
         removed_offer = True
         removed_domains.update(domains)
 
@@ -369,7 +377,9 @@ def ground_provider_reply(user_id, language, text):
     remainder = re.sub(r"\n{3,}", "\n\n", remainder).strip()
     if _substantive(remainder):
         return remainder, REPLY_MODEL_TRIMMED
-    return _no_proposal_copy(removed_domains or context or evidence, language), REPLY_REJECTED
+    rejected = removed_domains or context or evidence
+    return (_requested_copy(requested, rejected, language)
+            or _no_proposal_copy(rejected, language)), REPLY_REJECTED
 
 
 def reset_turn_evidence():
@@ -481,6 +491,30 @@ def _no_change_copy(domains, language):
     if _only_nutrition(domains):
         return t("coach.nutrition.no_plan_change", locale=language)
     return t("coach.confirm.no_plan_change", locale=language)
+
+
+_TRAINING_CAPABILITY = coach_capabilities.TRAINING_PLAN_WRITE
+_REQUEST_COPY = {
+    _TRAINING_CAPABILITY: (TRAINING_DOMAIN, "coach.capability_request.training_no_change"),
+    coach_capabilities.NUTRITION_PLAN_ACCESS: (NUTRITION_DOMAIN, "coach.capability_request.nutrition_no_change"),
+}
+
+
+def _requested_copy(requested, domains, language):
+    """Permission copy for a rejected claim on the domain this turn requested.
+
+    Only when every rejected domain is the requested capability's own (or none
+    is named): a claim about another domain keeps its existing copy.
+    """
+    entry = _REQUEST_COPY.get(requested)
+    if entry is None or set(domains or ()) - {entry[0]}:
+        return None
+    return _display_copy(entry[1], language)
+
+
+@display_only_reply
+def _display_copy(key, language):
+    return t(key, locale=language)
 
 
 @display_only_reply
