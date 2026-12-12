@@ -201,6 +201,13 @@ def validate_nutrition_plan_for_save(plan):
     return document
 
 
+_ENERGY_MACRO_KEYS = ("protein", "karb", "yag")
+
+
+def _positive(value):
+    return type(value) in (int, float) and value > 0
+
+
 def with_server_facts(document):
     """A VALIDATED generated plan with the facts the server can stand behind (F-N2-05).
 
@@ -212,7 +219,9 @@ def with_server_facts(document):
     * A meal that lists foods but states 0 kcal states no real facts, so all
       four of its values become unknown (absent, rendered "unknown"), never 0.
       A zero protein, carbohydrate or fat value in a meal with energy above 0
-      is a legitimate fact and is kept.
+      is a legitimate fact and is kept, but energy above 0 with ALL THREE at 0
+      is no composition: those three become unknown and the energy is kept.
+      A meal without foods at 0 kcal and zero macros is left as it is.
     * The day totals are DERIVED: each total is the exact sum of that value
       over the plan's meals, present only when every meal states it. A
       provider-written total is never used, and an incomplete sum is never
@@ -234,6 +243,12 @@ def with_server_facts(document):
         if isinstance(items, list) and items and meal.get("kalori") == 0:
             for macro in MEAL_MACRO_KEYS:
                 meal.pop(macro, None)
+        elif (_positive(meal.get("kalori"))
+              and all(meal.get(macro) == 0 for macro in _ENERGY_MACRO_KEYS)):
+            # Energy with no protein, carbohydrate or fat at all is not a
+            # composition: the three are unknown, the energy value is kept.
+            for macro in _ENERGY_MACRO_KEYS:
+                del meal[macro]
     for macro, total in zip(MEAL_MACRO_KEYS, TOTAL_KEYS):
         values = [meal.get(macro) for meal in meals]
         if not values or any(value is None for value in values):

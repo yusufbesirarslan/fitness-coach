@@ -977,3 +977,20 @@ def test_coach_read_and_quote_show_the_apps_facts_for_a_pre_fix_plan(c2, mobile,
     assert effects["nutrition_plan"]["proposal"]["totals"]["after"]["energy_kcal"] is None
     assert effects["nutrition_plan"]["proposal"]["after"]["nutrition"]["energy_kcal"] == 450
     assert _plan(c2["owner"]) == (raw, 0)                          # stored row untouched
+
+
+def test_coach_read_shows_energy_without_an_all_zero_macro_tuple(c2, mobile, bearer, alice):
+    document = dict(DOCUMENT, aksam={"yemekler": ["Rice - 100 g"], "kalori": 200,
+                                     "protein": 0, "karb": 0, "yag": 0})
+    db.session.add(NutritionPlan(user_id=alice.id, plan_data=json.dumps(document),
+                                 created_at=datetime.utcnow() + timedelta(seconds=5)))
+    db.session.commit()
+    with Turn(c2) as turn:
+        read, _ = turn.call(nutrition.READ_TOOL)
+    aksam = next(m for m in read["meals"] if m["meal"] == "aksam")
+    assert [aksam[k] for k in ("kalori", "protein", "karb", "yag")] == [200, None, None, None]
+    assert read["totals"] == {"toplam_kalori": 600, "toplam_protein": None,
+                              "toplam_karb": None, "toplam_yag": None}
+    app_plan = mobile.get("/api/v1/nutrition/plan", headers=bearer(alice)).get_json()["plan"]
+    assert app_plan["totals"] == {"energy_kcal": 600, "protein_g": None,
+                                  "carbohydrate_g": None, "fat_g": None}

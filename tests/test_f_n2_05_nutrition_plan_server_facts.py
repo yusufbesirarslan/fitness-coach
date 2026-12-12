@@ -190,3 +190,72 @@ def test_a_provider_total_cannot_be_reintroduced_at_save(native, proposals):
     response = native.put(PLAN, headers=dict(headers, **{"If-None-Match": "*"}), json={
         "plan": plan, "proposal_token": offered[0]["proposal_token"]})
     assert response.status_code != 200
+
+
+# ── all-zero macro tuple beside energy (founder rule, 12-12) ───────────────
+
+ENERGY_ONLY = {"isim": "Plan D",
+               "kahvalti": meal(["Yulaf ezmesi - 80g"], 300, 0, 0, 0),
+               "ogle": meal(["Tavuk göğsü - 150g"], 250, 46, 0, 5),
+               "toplam_kalori": 0, "toplam_protein": 0, "toplam_karb": 0, "toplam_yag": 0}
+
+
+def test_energy_with_all_zero_macros_keeps_energy_and_drops_the_tuple():
+    out = with_server_facts(validate_nutrition_plan_for_save(ENERGY_ONLY))
+    assert out["kahvalti"] == {"yemekler": ["Yulaf ezmesi - 80g"], "kalori": 300}
+    assert out["ogle"] == ENERGY_ONLY["ogle"]            # individual zero karb kept
+    assert out["toplam_kalori"] == 550                   # energy still complete
+    assert not any(k in out for k in ("toplam_protein", "toplam_karb", "toplam_yag"))
+
+
+@pytest.mark.parametrize("macros, kept", [
+    ((0, 0, 0.5), True), ((0, 3, 0), True), ((7, 0, 0), True), ((0, 0, 0), False)])
+def test_only_the_complete_all_zero_tuple_is_unsupported(macros, kept):
+    plan = {"ara_ogun": meal(["Elma - 1 adet"], 52, *macros)}
+    out = with_server_facts(validate_nutrition_plan_for_save(plan))
+    assert ("protein" in out["ara_ogun"]) is kept and out["ara_ogun"]["kalori"] == 52
+
+
+@pytest.mark.usefixtures("synthetic_ai_layer")
+def test_energy_only_meal_through_generation_save_read_and_logging(native, proposals):
+    user, headers, offered = proposals([ENERGY_ONLY], "fn205-energy")
+    plan = offered[0]["plan"]
+    assert by_slot(plan)["kahvalti"] == {"energy_kcal": 300, "protein_g": None,
+                                         "carbohydrate_g": None, "fat_g": None}
+    assert plan["totals"] == {"energy_kcal": 550, "protein_g": None,
+                              "carbohydrate_g": None, "fat_g": None}
+    saved = native.put(PLAN, headers=dict(headers, **{"If-None-Match": "*"}), json={
+        "plan": plan, "proposal_token": offered[0]["proposal_token"]})
+    assert saved.status_code == 200, saved.get_data(as_text=True)
+    read = native.get(PLAN, headers=headers).get_json()["plan"]
+    assert read["totals"] == plan["totals"] and by_slot(read) == by_slot(plan)
+    breakfast = next(m for m in read["meals"] if m["slot"] == "kahvalti")
+    assert breakfast["loggable"] is False
+    logged = native.post(PLAN + "/meals/%s/log" % breakfast["id"], headers=dict(
+        headers, **{"If-Match": quoted(read["revision"]), "Idempotency-Key": "k-fn205-2"}))
+    assert logged.status_code == 422
+    assert logged.get_json()["error"]["code"] == "PLANNED_MEAL_NOT_LOGGABLE"
+    assert MealLog.query.filter_by(user_id=user.id).count() == 0
+
+
+def test_ir_p2_saved_energy_only_meal_is_never_logged_with_zero_macros(
+        app, native, bearer, make_user, no_provider):
+    """IR_PATH_A_01 P2 on 9ae6b5e2: a saved meal at 300 kcal with P/K/Y all 0
+    was loggable, writing fabricated zero macros into the ledger."""
+    user = make_user("fn205-ir-p2")
+    row = save_plan_row(user.id, document={
+        "kahvalti": meal(["Yulaf ezmesi - 80g"], 300, 0, 0, 0),
+        "ogle": meal(["Tavuk göğsü - 150g"], 250, 46, 0, 5)})
+    before = row.plan_data
+    headers = bearer(user)
+    plan = native.get(PLAN, headers=headers).get_json()["plan"]
+    meals = {m["slot"]: m for m in plan["meals"]}
+    assert meals["kahvalti"]["nutrition"]["energy_kcal"] == 300
+    assert meals["kahvalti"]["loggable"] is False
+    assert meals["ogle"]["loggable"] is True and meals["ogle"]["nutrition"]["carbohydrate_g"] == 0
+    response = native.post(PLAN + "/meals/%s/log" % meals["kahvalti"]["id"], headers=dict(
+        headers, **{"If-Match": quoted(plan["revision"]), "Idempotency-Key": "k-fn205-ir-p2"}))
+    assert response.status_code == 422
+    assert response.get_json()["error"]["code"] == "PLANNED_MEAL_NOT_LOGGABLE"
+    assert MealLog.query.filter_by(user_id=user.id).count() == 0
+    assert NutritionPlan.query.filter_by(user_id=user.id).one().plan_data == before
