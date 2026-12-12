@@ -81,17 +81,6 @@ def validate_quantity(item):
     return float(amount * (1000 if unit == "kg" else 1)) if unit in {"g", "gr", "gram", "grams", "kg"} else None
 
 
-def require_stated_amount(item):
-    """An item the edit does not change must still state a numeric amount.
-
-    Generator output such as "Avokado - yarım adet (75g)" or "Zeytinyağı -
-    1 tatlı kaşığı (5g)" is kept and estimated as stored; a bare legacy
-    "Rice" still needs clarification before any AI call.
-    """
-    if not isinstance(item, str) or not any(c.isdigit() for c in item):
-        raise EditError("item_quantity_unavailable")
-
-
 def _stated_grams(item):
     try:
         return validate_quantity(item)
@@ -107,11 +96,10 @@ def estimate_meal(items, edited=None):
     edited = tuple(items) if edited is None else tuple(edited)
     if any(item not in items for item in edited):
         raise EditError("estimate_unavailable")
-    for item in items:
-        if item in edited:
-            validate_quantity(item)
-        else:
-            require_stated_amount(item)
+    # IR_PATH_A_01 P2-3: only the introduced item is held to the grammar; the
+    # meal's other items are estimated as stored and plausibility-checked.
+    for item in edited:
+        validate_quantity(item)
     from app.services.ai_nutrition import _estimate_macros_llm_batch
     values = _estimate_macros_llm_batch(list(items), strict=True)
     # Defense in depth: even a replaced adapter cannot skip validation.

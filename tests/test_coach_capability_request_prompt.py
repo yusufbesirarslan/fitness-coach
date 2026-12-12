@@ -255,6 +255,19 @@ def test_confirm_cancel_or_empty_turn_never_composes_the_request(
     assert system.CAPABILITY_REQUEST_HEADER not in prompt and TOOL not in names
 
 
+@pytest.mark.parametrize("message", ["evet", "yes", "hayır", "no"])
+def test_granted_owner_confirm_cancel_turn_composes_no_edit_policy(
+        app, flag_on, adaptive, coach_turn, monkeypatch, training, open_reads, message):
+    """IR_PATH_A_01 P2-1: nothing pending, no command tools, so no policy for them."""
+    d1 = FakeD1(monkeypatch, **{"coach.conversation": _record(R2)})
+    d1.grant("coach.training_plan_edit", CAP_VERSION)
+    state, prompt, _bedrock, names = _turn_state(coach_turn, message=message, generation=d1.generation)
+    assert state == (False, ())
+    assert prompt == _flag_composition("tr", True, False)  # the flag-off bytes
+    assert not names & coach_plan_tools.PLAN_WRITE_TOOL_NAMES
+    assert _mentioned_plan_tools(prompt) <= names
+
+
 def test_flag_off_is_the_flag_off_prompt_whatever_the_grants(
         app, coach_turn, monkeypatch, training, open_reads):
     FakeD1(monkeypatch, **{"coach.conversation": _record(R2)})
@@ -400,7 +413,7 @@ INSTRUCTED_EN = ("No change was made. Changing your training plan needs a separa
                  "send your request again.")
 
 
-def _partial_add_turn(app, make_user, monkeypatch, *, request):
+def _partial_add_turn(app, make_user, monkeypatch, *, request, capability=TRAINING):
     from app.observability import assign_request_id
     from app.services.coach_plan_tools import clarifications as clar_mod
     from tests.test_coach_capability_authority import _register
@@ -417,7 +430,7 @@ def _partial_add_turn(app, make_user, monkeypatch, *, request):
         ai_coach._begin_coach_turn(PARTIAL_ADD_EN, history=[], user_id=user.id)
         with ai_consent.operation_scope(ai_consent.OperationAuthority(user.id, "coach", 5, R2)):
             if request:
-                assert request_tool.execute(user.id, {"capability": TRAINING})["outcome"] == "review_offered"
+                assert request_tool.execute(user.id, {"capability": capability})["outcome"] == "review_offered"
             reply, verdict = coach_confirmation.ground_provider_reply(user.id, "en", INSTRUCTED_EN)
             return reply, verdict, clar_mod.load(user.id)
 
@@ -426,6 +439,15 @@ def test_a_training_request_turn_skips_partial_add_recovery(app, make_user, flag
     reply, verdict, clarification = _partial_add_turn(app, make_user, monkeypatch, request=True)
     assert (reply, verdict) == (INSTRUCTED_EN, coach_confirmation.REPLY_MODEL)
     assert clarification is None  # a later "4" has nothing to complete
+
+
+def test_a_nutrition_request_turn_also_skips_partial_add_recovery(
+        app, make_user, flag_on, nutrition_cap, monkeypatch):
+    """IR_PATH_A_01 P2-2: the model may pick the Nutrition enum for this text."""
+    reply, verdict, clarification = _partial_add_turn(
+        app, make_user, monkeypatch, request=True, capability=NUTRITION)
+    assert (reply, verdict) == (INSTRUCTED_EN, coach_confirmation.REPLY_MODEL)
+    assert clarification is None
 
 
 def test_without_a_request_partial_add_recovery_is_unchanged(app, make_user, flag_on, monkeypatch):

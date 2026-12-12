@@ -332,7 +332,7 @@ def test_generator_formatted_siblings_do_not_block_an_edit(c2):
     assert refused["error"] in {"QUANTITY_REQUIRED", "PENDING_CONFIRMATION_EXISTS"}
 
 
-def test_ambiguous_duplicate_item_and_unquantified_legacy_meal_refuse(c2):
+def test_ambiguous_duplicate_item_refuses_and_unquantified_sibling_is_estimated(c2):
     doc = dict(DOCUMENT, aksam={"yemekler": ["Rice - 100 g", "rice - 100 g"],
                                 "kalori": 200, "protein": 5, "karb": 40, "yag": 2})
     row = nutrition_plan_store.newest_plan(c2["owner"])
@@ -346,10 +346,14 @@ def test_ambiguous_duplicate_item_and_unquantified_legacy_meal_refuse(c2):
     row = nutrition_plan_store.newest_plan(c2["owner"])
     row.plan_data = json.dumps(doc)
     db.session.commit()
+    before = _plan(c2["owner"])
     with Turn(c2) as turn:
         legacy, _ = turn.call(nutrition.REMOVE_TOOL, {"meal": "aksam", "item": "Salad - 50 g"})
-    assert legacy["error"] == "QUANTITY_REQUIRED" and legacy["status"] == "needs_user_input"
-    assert not c2["calls"] and Operation.query.count() == 0
+    # IR_PATH_A_01 P2-3: only an introduced item needs a stated amount; the
+    # unchanged legacy "Rice" is estimated as stored and nothing moves before Confirm.
+    assert legacy["status"] == "confirmation_required", legacy
+    assert c2["calls"] == [("Rice",)]
+    assert _plan(c2["owner"]) == before and Record.query.count() == 0
 
 
 @pytest.mark.parametrize("failure", [

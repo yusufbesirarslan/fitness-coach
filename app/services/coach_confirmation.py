@@ -317,10 +317,9 @@ def ground_provider_reply(user_id, language, text):
     """
     reply = text or ""
     requested = coach_plan_tools.capability_request.requested_this_turn(user_id)
-    # P1-WSB-1201 review P2-1: after a Training capability request there is no
-    # write tool to clarify for; recovery would ask for sets next to the card.
-    if (not coach_plan_tools.plan_tool_attempted_this_turn()
-            and requested != _TRAINING_CAPABILITY):
+    # P1-WSB-1201 review P2-1, IR_PATH_A_01 P2-2: after any capability request
+    # recovery would replace the permission reply next to the card.
+    if not coach_plan_tools.plan_tool_attempted_this_turn() and requested is None:
         try:
             recovered = recover_no_tool_partial_add(user_id)
         except clar_mod.ClarificationAuthorityUnavailable:

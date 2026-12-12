@@ -52,8 +52,8 @@ class MealTarget:
 
         Only these need the explicit quantity grammar. The meal's other items
         keep their stored text (often generator output such as
-        "Avokado - yarım adet (75g)"), must state a numeric amount, and are
-        re-estimated as they are (#547 WS-B Q7).
+        "Avokado - yarım adet (75g)") and are re-estimated as they are, with
+        plausibility checks (#547 WS-B Q7, IR_PATH_A_01 P2-3).
         """
         if not self.changed:
             return ()

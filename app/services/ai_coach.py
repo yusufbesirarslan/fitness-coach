@@ -1096,7 +1096,12 @@ def _coach_prompt_tool_state(user_id=None):
     if user_id is None:
         # Mirrors published_plan_tool_defs: no owner inside an operation → none.
         return ai_consent.current_operation() is None, ()
-    training = coach_plan_tools.executor.training_write_authorized(user_id)
+    executor = coach_plan_tools.executor
+    # IR_PATH_A_01 P2-1: a confirm/cancel turn reaching the provider publishes
+    # no command tools, so it must not be told it has them.
+    if executor.current_confirmation_intent() in (executor.CONFIRM, executor.CANCEL):
+        return False, ()
+    training = executor.training_write_authorized(user_id)
     return training, tuple(coach_plan_tools.capability_request.offerable(user_id))
 
 

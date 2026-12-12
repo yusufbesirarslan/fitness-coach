@@ -89,16 +89,24 @@ def test_generator_items_left_unchanged_are_estimated_as_stored(monkeypatch):
     assert calls == [tuple(N_BREAKFAST)]  # whole meal, stored text, one call
 
 
-@pytest.mark.parametrize("edited, meal", [
-    (("Avokado - yarım adet (75g)",), N_BREAKFAST),          # edited item off-grammar
-    (("Yulaf ezmesi - 80g",), ["Yulaf ezmesi - 80g", "Rice"]),  # unchanged, no amount at all
-])
-def test_quantity_refusals_still_precede_any_dispatch(monkeypatch, edited, meal):
+def test_quantity_refusals_still_precede_any_dispatch(monkeypatch):
     calls = []
     _batch(monkeypatch, calls)
     with pytest.raises(EditError, match="item_quantity_unavailable"):
-        estimation.estimate_meal(meal, edited)
+        estimation.estimate_meal(N_BREAKFAST, ("Avokado - yarım adet (75g)",))  # edited, off-grammar
     assert calls == []
+
+
+def test_an_unchanged_amountless_item_never_vetoes_the_edit(monkeypatch):
+    """IR_PATH_A_01 P2-3: only the introduced item is held to a stated amount."""
+    calls = []
+    _batch(monkeypatch, calls)
+    meal = ["Yulaf ezmesi - 80g", "Rice"]
+    result = estimation.estimate_meal(meal, ("Yulaf ezmesi - 80g",))
+    assert result["kalori"] == 2 * FACTS["calories"]
+    assert calls == [tuple(meal)]  # whole meal, stored text
+    with pytest.raises(EditError, match="estimate_unavailable"):  # still plausibility-checked
+        estimation.strict_response(json.dumps({"Rice": {**FACTS, "calories": 999999}}), ["Rice"], ())
 
 
 def test_an_edited_item_outside_the_meal_is_refused(monkeypatch):
