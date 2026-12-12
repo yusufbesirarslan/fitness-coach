@@ -103,6 +103,10 @@ A Training proposal staged by an AI operation before this change carries no capa
   - The purpose comes from `SPECS`, never from the model.
   - `mobile_coach.project_plan_effects` publishes only an exact registered pair (wire: docs/MOBILE_COACH.md §Capability request).
 - **No replay.** After a grant the client returns the user's own message as an unsent draft. The next turn the user sends publishes the write family and no request tool.
+- **Prompt composition (#547 P1-WSB-1201, WS-A record 63).** The system prompt follows the tools published for THIS owner this turn, never the flag alone (`ai_coach._coach_prompt_tool_state`, used by the Bedrock loop, the web stream and the OpenAI loop).
+  - `PLAN_MUTATION_POLICY` (and, with adaptive context, `ADAPTIVE_EDIT_PRECEDENCE`) is composed only while the Training write family is authorized for the owner (`executor.training_write_authorized`, the predicate `published_plan_tool_defs` uses). Before this, an owner without the grant was told it had plan tools and must call `get_current_training_plan`, neither of which was published, and answered "I cannot access your plan" instead of calling the request tool (device QA on b8a4a584 / iOS 101127: 5 of 5).
+  - While `request_coach_capability` is published, `system.capability_request_policy(enum)` appends one fixed block with an entry per capability in the tool's enum (Training: explicit change request; Nutrition: view or explicit change of the saved plan). Training and Nutrition compose independently. The block also tells the model not to claim a pending confirmation, because the reply guard replaces any `onay`/`confirm` claim when nothing is pending.
+  - With neither (flag off, ineligible account, confirm/cancel turn) the composition is byte-identical to the flag-off prompt; a granted owner's prompt is byte-identical to b8a4a584. Tests `tests/test_coach_capability_request_prompt.py`. Model selection itself is qualified only by real-provider runs, never by these tests.
 
 Tests:
 
