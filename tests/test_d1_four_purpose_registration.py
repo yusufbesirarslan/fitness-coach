@@ -141,6 +141,7 @@ def test_endpoints_cohort_and_allowances_are_unchanged():
     assert ai_launch.NATIVE_ENDPOINTS == {
         "mobile_api.send_coach_message": "coach",
         "mobile_api.create_training_plan": "training_plan",
+        "mobile_api.create_replacement_proposal": "training_plan",  # D15, founder 12-12
         "mobile_api.nutrition_plan_generate_native": "nutrition_plan",
         "mobile_api.create_pump_check": "vision",
         "mobile_api.nutrition_menu_analyze": "menu_extract",

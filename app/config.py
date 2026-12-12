@@ -432,6 +432,9 @@ def configure_app(app):
     # Only an explicitly constructed AllowancePolicy configures the ledger.
     from app.services.ai_allowances.launch_policy import installed_policy
     app.config["AI_ALLOWANCE_POLICY"] = installed_policy()
+    # D-3 decided by founder D15 (12-12): a replacement spends the Training
+    # generation allowance (one shared weekly bucket), never a free unit.
+    app.config["AI_ALLOWANCE_APPROVED_EXTENSIONS"] = {"training_replacement": "training_generation"}
     if _gunicorn_logger.handlers:
         app.logger.handlers = _gunicorn_logger.handlers
         # app.logger now writes through gunicorn's own handler. Propagating as
