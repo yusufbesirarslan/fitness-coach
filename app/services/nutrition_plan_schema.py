@@ -39,6 +39,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from decimal import Decimal
 
 MEAL_KEYS = ("kahvalti", "ogle", "aksam", "ara_ogun")
 MEAL_MACRO_KEYS = ("kalori", "protein", "karb", "yag")
@@ -198,3 +199,54 @@ def validate_nutrition_plan_for_save(plan):
     if len(encoded.encode("utf-8")) > DOCUMENT_MAX_BYTES:
         raise NutritionPlanInvalid("document too large")
     return document
+
+
+def with_server_facts(document):
+    """A VALIDATED generated plan with the facts the server can stand behind (F-N2-05).
+
+    The provider writes both the meal facts and the day totals, and nothing
+    checked one against the other: a plan could show filled meals under
+    "Günlük toplam: 0 kcal", or a meal with foods at "0 kcal". Two rules, on a
+    document ``validate_nutrition_plan_for_save`` already accepted:
+
+    * A meal that lists foods but states 0 kcal states no real facts, so all
+      four of its values become unknown (absent, rendered "unknown"), never 0.
+      A zero protein, carbohydrate or fat value in a meal with energy above 0
+      is a legitimate fact and is kept.
+    * The day totals are DERIVED: each total is the exact sum of that value
+      over the plan's meals, present only when every meal states it. A
+      provider-written total is never used, and an incomplete sum is never
+      shown as the day's total.
+
+    Nothing is invented: absent stays absent. The result is validated again,
+    so it is still a document the save path accepts unchanged. Applied to new
+    proposals AND to saved plans on native read (a plan saved before this rule
+    is shown by it; the stored row is never rewritten).
+    """
+    result = {}
+    for key, value in document.items():
+        if key in TOTAL_KEYS:
+            continue
+        result[key] = dict(value) if key in MEAL_KEYS else value
+    meals = [result[slot] for slot in MEAL_KEYS if slot in result]
+    for meal in meals:
+        items = meal.get(ITEMS_KEY)
+        if isinstance(items, list) and items and meal.get("kalori") == 0:
+            for macro in MEAL_MACRO_KEYS:
+                meal.pop(macro, None)
+    for macro, total in zip(MEAL_MACRO_KEYS, TOTAL_KEYS):
+        values = [meal.get(macro) for meal in meals]
+        if not values or any(value is None for value in values):
+            continue
+        # Decimal avoids binary float drift across meals (as Coach edits do).
+        summed = sum((Decimal(str(value)) for value in values), Decimal(0))
+        if not VALUE_MIN <= summed <= VALUE_MAX:
+            continue  # beyond the document bounds: unknown, never clipped
+        result[total] = int(summed) if summed == summed.to_integral() else float(summed)
+    try:
+        return validate_nutrition_plan_for_save(result)
+    except NutritionPlanInvalid:
+        # Only the added totals can grow a valid document past its byte bound;
+        # without them it is a subset of one that validated.
+        return validate_nutrition_plan_for_save(
+            {key: value for key, value in result.items() if key not in TOTAL_KEYS})

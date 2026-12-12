@@ -35,7 +35,8 @@ from app.services.nutrition_plan_mutation.estimation import validate_quantity
 from app.services.nutrition_plan_mutation.read import read_current_plan
 from app.services.nutrition_plan_schema import (
     ESTIMATED_KEY, ITEM_MAX, ITEMS_KEY, ITEMS_MAX, MEAL_KEYS, MEAL_MACRO_KEYS,
-    TOTAL_KEYS,
+    TOTAL_KEYS, NutritionPlanInvalid, validate_nutrition_plan_for_save,
+    with_server_facts,
 )
 from app.services.plan_mutation.context import ACTOR_AI_COACH, MutationContext
 
@@ -512,7 +513,7 @@ def _read(user_id, authorities):
     ai_consent.authorize_capabilities(authorities.capability)
     if snapshot is None:
         return {"domain": DOMAIN, "status": STATUS_NOT_FOUND}
-    document = json.loads(snapshot.raw)
+    document = _facts(snapshot.raw)
     return {"domain": DOMAIN, "status": STATUS_OK,
             "meals": [dict(_meal_view(document, slot), meal=slot)
                       for slot in MEAL_KEYS if slot in document],
@@ -729,6 +730,20 @@ def resolve(user_id, proposal_id, decision):
 
 # ── Views (persisted state only; unknown stays null, never 0) ────────────────
 
+def _facts(raw):
+    """A stored plan document as every view shows it (F-N2-05).
+
+    The same server rule the native Nutrition read applies
+    (``with_server_facts``), so the Coach and the app see the same meal facts
+    and day totals. Views only: proposals, journal rows and stored snapshots
+    are never rewritten, and mutation logic reads the stored document itself.
+    """
+    document = json.loads(raw)
+    try:
+        return with_server_facts(validate_nutrition_plan_for_save(document))
+    except NutritionPlanInvalid:
+        return document
+
 def _number(value):
     return value if type(value) in (int, float) else None
 
@@ -760,7 +775,7 @@ def _edit_from(value):
 def quote_view(quote):
     """Exact before/after of the affected meal and day, from the stored quote."""
     edit = _edit_from(quote.edit)
-    before, after = json.loads(quote.before), json.loads(quote.after)
+    before, after = _facts(quote.before), _facts(quote.after)
     return {"domain": DOMAIN, "change": _change(edit),
             "before": _meal_view(before, edit.meal), "after": _meal_view(after, edit.meal),
             "day_totals": {"before": _totals(before), "after": _totals(after)},
@@ -769,7 +784,7 @@ def quote_view(quote):
 
 
 def _applied_view(edit, plan_data):
-    after = json.loads(plan_data)
+    after = _facts(plan_data)
     return {"domain": DOMAIN, "change": _change(edit), "after": _meal_view(after, edit.meal),
             "day_totals": {"after": _totals(after)},
             "estimate": {"source": service.SOURCE, "whole_meal_reestimated": True,
@@ -854,7 +869,7 @@ def native_proposal(quote, language=None):
     from app.services.nutrition_native.plan import native_document
     from app.i18n import t
     edit = _edit_from(quote.edit)
-    before, after = json.loads(quote.before), json.loads(quote.after)
+    before, after = _facts(quote.before), _facts(quote.after)
     return {
         "proposal_id": quote.proposal_id,
         "change": _change(edit),

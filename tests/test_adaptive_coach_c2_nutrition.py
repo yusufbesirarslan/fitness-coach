@@ -942,3 +942,38 @@ def test_concurrently_resolved_nutrition_quote_does_not_retarget_yes(c2, monkeyp
         reply = coach_confirmation.resolve_pending_turn(owner, "en")
     assert "no longer valid" in reply
     assert _plan(owner) == (c2["raw"], 0)
+
+
+# ── F-N2-05: the Coach and the app read the same server facts ─────────────────
+
+LEGACY = {"isim": "Legacy", "kahvalti": dict(DOCUMENT["kahvalti"]),
+          "aksam": {"yemekler": ["Rice - 100 g"], "kalori": 0, "protein": 0, "karb": 0, "yag": 0},
+          "toplam_kalori": 0, "toplam_protein": 0, "toplam_karb": 0, "toplam_yag": 0}
+
+
+def test_coach_read_and_quote_show_the_apps_facts_for_a_pre_fix_plan(c2, mobile, bearer, alice):
+    raw = json.dumps(LEGACY)
+    db.session.add(NutritionPlan(user_id=alice.id, plan_data=raw,
+                                 created_at=datetime.utcnow() + timedelta(seconds=5)))
+    db.session.commit()
+    with Turn(c2) as turn:
+        read, read_raw = turn.call(nutrition.READ_TOOL)
+    aksam = next(m for m in read["meals"] if m["meal"] == "aksam")
+    assert [aksam[k] for k in ("kalori", "protein", "karb", "yag")] == [None] * 4
+    assert read["totals"] == {k: None for k in ("toplam_kalori", "toplam_protein",
+                                                "toplam_karb", "toplam_yag")}
+    projected = json.loads(coach_privacy.tool_result(nutrition.READ_TOOL, read_raw))
+    assert "toplam_kalori" not in json.dumps(projected)           # unknown, never 0
+    app_plan = mobile.get("/api/v1/nutrition/plan", headers=bearer(alice)).get_json()["plan"]
+    assert app_plan["totals"] == {"energy_kcal": None, "protein_g": None,
+                                  "carbohydrate_g": None, "fat_g": None}
+    assert {m["slot"]: m["nutrition"]["energy_kcal"] for m in app_plan["meals"]} == {
+        "kahvalti": 400, "aksam": None}
+    with Turn(c2, "swap my eggs for chicken") as turn:
+        quote, _ = turn.call(nutrition.REPLACE_TOOL, REPLACE)
+        effects = coach_plan_tools.turn_plan_effects(c2["owner"], "en")
+    assert quote["day_totals"]["before"]["toplam_kalori"] is None
+    assert quote["day_totals"]["after"]["toplam_kalori"] is None   # aksam still unknown
+    assert effects["nutrition_plan"]["proposal"]["totals"]["after"]["energy_kcal"] is None
+    assert effects["nutrition_plan"]["proposal"]["after"]["nutrition"]["energy_kcal"] == 450
+    assert _plan(c2["owner"]) == (raw, 0)                          # stored row untouched

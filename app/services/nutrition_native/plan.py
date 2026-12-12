@@ -45,6 +45,7 @@ from app.services.nutrition_plan_schema import (
     NAME_KEY,
     NutritionPlanInvalid,
     validate_nutrition_plan_for_save,
+    with_server_facts,
 )
 from app.services.nutrition_plan_store import (
     newest_plan,
@@ -119,7 +120,10 @@ def _parsed_document(row):
     """The persisted document as the strict schema sees it, or ``None``."""
     try:
         document = json.loads(row.plan_data)
-        return validate_nutrition_plan_for_save(document)
+        # Facts and totals as the server can stand behind them (F-N2-05), for
+        # rows saved before generation applied the same rule. Read-only: the
+        # stored row and its revision are unchanged.
+        return with_server_facts(validate_nutrition_plan_for_save(document))
     except (TypeError, ValueError, NutritionPlanInvalid):
         return None
 
@@ -469,7 +473,10 @@ def _generate_authorized_proposals(user, secret, request, chat_fn, quota_enabled
         if isinstance(options, list):
             for option in options:
                 try:
-                    documents.append(validate_nutrition_plan_for_save(option))
+                    # Facts and totals are the server's (F-N2-05), fixed before
+                    # the proposal token is issued so the save round-trips.
+                    documents.append(with_server_facts(
+                        validate_nutrition_plan_for_save(option)))
                 except NutritionPlanInvalid:
                     continue
         if not documents:
