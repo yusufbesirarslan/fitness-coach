@@ -202,7 +202,8 @@ def finish_edit(target, estimated_meal):
             values = [updated[slot].get(macro) for slot in MEAL_KEYS
                       if slot in updated]
             if any(value is None for value in values):
-                raise EditError("meal_totals_unavailable")
+                updated.pop(total, None)  # unknown, never partial (F-N2-05)
+                continue
             # Decimal avoids accumulating binary float drift across meals.
             value = sum((Decimal(str(v)) for v in values), Decimal(0))
             updated[total] = int(value) if value == value.to_integral() else float(value)

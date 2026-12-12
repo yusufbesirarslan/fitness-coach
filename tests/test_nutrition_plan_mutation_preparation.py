@@ -142,11 +142,15 @@ def test_bad_or_partial_estimate_is_never_zero_filled(document, bad):
         finish_edit(target, bad)
 
 
-def test_unknown_other_meal_macro_refuses_day_total_calculation(document, estimate):
+def test_unknown_other_meal_macro_leaves_only_that_day_total_unknown(document, estimate):
+    # F-N2-05 Option B: an unrelated unknown value never blocks the edit; the
+    # affected day total is unknown (absent), a stale stored one is removed.
     del document["aksam"]["protein"]
+    document["toplam_protein"] = 999
     target = target_edit(_snapshot(document), Edit("remove", "kahvalti", "Eggs - 2"))
-    with pytest.raises(EditError, match="^meal_totals_unavailable$"):
-        finish_edit(target, estimate)
+    after = json.loads(finish_edit(target, estimate).after.raw)
+    assert "toplam_protein" not in after
+    assert all(isinstance(after[k], (int, float)) for k in ("toplam_kalori", "toplam_karb", "toplam_yag"))
 
 
 def test_caller_cannot_substitute_a_different_target(document, estimate):

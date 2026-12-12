@@ -946,6 +946,8 @@ def test_concurrently_resolved_nutrition_quote_does_not_retarget_yes(c2, monkeyp
 
 # ── F-N2-05: the Coach and the app read the same server facts ─────────────────
 
+_WIRE = ("energy_kcal", "protein_g", "carbohydrate_g", "fat_g")
+
 LEGACY = {"isim": "Legacy", "kahvalti": dict(DOCUMENT["kahvalti"]),
           "aksam": {"yemekler": ["Rice - 100 g"], "kalori": 0, "protein": 0, "karb": 0, "yag": 0},
           "toplam_kalori": 0, "toplam_protein": 0, "toplam_karb": 0, "toplam_yag": 0}
@@ -974,7 +976,9 @@ def test_coach_read_and_quote_show_the_apps_facts_for_a_pre_fix_plan(c2, mobile,
         effects = coach_plan_tools.turn_plan_effects(c2["owner"], "en")
     assert quote["day_totals"]["before"]["toplam_kalori"] is None
     assert quote["day_totals"]["after"]["toplam_kalori"] is None   # aksam still unknown
-    assert effects["nutrition_plan"]["proposal"]["totals"]["after"]["energy_kcal"] is None
+    proposal = effects["nutrition_plan"]["proposal"]
+    unknown = dict.fromkeys(_WIRE)                                 # 101127: all 4 keys, null
+    assert proposal["totals"] == {"before": unknown, "after": unknown}
     assert effects["nutrition_plan"]["proposal"]["after"]["nutrition"]["energy_kcal"] == 450
     assert _plan(c2["owner"]) == (raw, 0)                          # stored row untouched
 
@@ -994,3 +998,46 @@ def test_coach_read_shows_energy_without_an_all_zero_macro_tuple(c2, mobile, bea
     app_plan = mobile.get("/api/v1/nutrition/plan", headers=bearer(alice)).get_json()["plan"]
     assert app_plan["totals"] == {"energy_kcal": 600, "protein_g": None,
                                   "carbohydrate_g": None, "fat_g": None}
+
+
+# F-N2-05 Option B: an unknown unrelated meal never blocks a valid edit.
+@pytest.mark.parametrize("aksam, after_totals", [
+    ({"yemekler": ["Rice - 100 g"]}, {"energy_kcal": None, "protein_g": None,
+                                      "carbohydrate_g": None, "fat_g": None}),
+    ({"yemekler": ["Rice - 100 g"], "kalori": 200},
+     {"energy_kcal": 650, "protein_g": None, "carbohydrate_g": None, "fat_g": None}),
+])
+def test_edit_beside_an_unknown_meal_confirms_with_unknown_totals_and_undoes(
+        c2, mobile, bearer, alice, aksam, after_totals):
+    document = {k: v for k, v in DOCUMENT.items() if not k.startswith("toplam_")}
+    document["aksam"] = aksam
+    raw = json.dumps(document)
+    db.session.add(NutritionPlan(user_id=alice.id, plan_data=raw,
+                                 created_at=datetime.utcnow() + timedelta(seconds=5)))
+    db.session.commit()
+    with Turn(c2, "swap my eggs for chicken") as turn:
+        quote, _ = turn.call(nutrition.REPLACE_TOOL, REPLACE)
+        effects = coach_plan_tools.turn_plan_effects(c2["owner"], "en")
+        reply = coach_confirmation.reply_after_tools(c2["owner"], "en", [quote])
+    assert quote["status"] == "confirmation_required", quote
+    totals = effects["nutrition_plan"]["proposal"]["totals"]
+    assert set(totals["before"]) == set(_WIRE) and set(totals["after"]) == set(_WIRE)
+    assert totals["after"] == after_totals
+    assert set(effects["nutrition_plan"]["proposal"]["after"]["nutrition"]) == set(_WIRE)
+    assert "Confirm this change?" in reply
+    assert _plan(alice.id) == (raw, 0)
+    pid = _proposal(alice.id).public_id
+    assert _answer(mobile, bearer(alice), pid).status_code == 200
+    stored = json.loads(_plan(alice.id)[0])
+    assert stored["kahvalti"]["kalori"] == 450 and "toplam_protein" not in stored
+    plan = mobile.get("/api/v1/nutrition/plan", headers=bearer(alice)).get_json()["plan"]
+    assert plan["totals"] == after_totals
+    assert {m["slot"]: m["loggable"] for m in plan["meals"]} == {"kahvalti": True, "aksam": False}
+    unknown_meal = next(m for m in plan["meals"] if m["slot"] == "aksam")["nutrition"]
+    assert set(unknown_meal) == set(_WIRE)
+    assert Record.query.filter_by(user_id=alice.id).count() == 1        # forward
+    with Turn(c2, "undo that") as turn:
+        undone, _ = turn.call(nutrition.UNDO_TOOL)
+    assert undone["status"] == "applied" and _plan(alice.id) == (raw, 2)
+    assert Record.query.filter_by(user_id=alice.id).count() == 2        # + revert
+    assert len(c2["calls"]) == 1
