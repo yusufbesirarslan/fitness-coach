@@ -542,14 +542,15 @@ def test_scheduled_worker_allows_one_900_second_job(scheduled_worker):
 
 
 def test_aligned_weekly_review_and_analytics_do_not_bias_samples(scheduled_worker):
-    queue, samples, after_enqueue = scheduled_worker(300, stall_at=0)
-    at, _, depth, _ = samples[1]  # t=67: both unique hashes from startup have expired.
-    assert at == 67
-    assert depth == after_enqueue[7]  # report the waiting startup jobs, including expired ids
-    assert after_enqueue[at] == depth + 2
-    assert {name for ts, name in queue.enqueued if ts == at} == {
-        "process_weekly_checkin_reviews", "run_product_analytics_pass",
-    }
+    # Both unique hashes from startup (t=7) expire together after the queue ttl.
+    expiry = 7 + worker.FIXED_ID_TICK_QUEUE_TTL_SECONDS
+    queue, samples, after_enqueue = scheduled_worker(expiry + 60, stall_at=0)
+    at, _, depth, _ = next(sample for sample in samples if sample[0] >= expiry)
+    assert at == expiry
+    assert depth == after_enqueue[at - 15]  # report the waiting jobs, including expired ids
+    enqueued_now = [name for ts, name in queue.enqueued if ts == at]
+    assert after_enqueue[at] == depth + len(enqueued_now)
+    assert {"process_weekly_checkin_reviews", "run_product_analytics_pass"} <= set(enqueued_now)
 
 
 class World:

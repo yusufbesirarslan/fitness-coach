@@ -48,6 +48,16 @@ PRODUCT_ANALYTICS_INTERVAL_SECONDS = 60
 # on the job id, and a tick landing within 5 s of a run's end waits one more
 # interval. failure_ttl stays 0 (R6 FailedJobRegistry inputs unchanged).
 FIXED_ID_JOB_RESULT_TTL_SECONDS = 5
+# Record 74 (rq 2.10.0): ``ttl`` bounds only how long a tick may WAIT in the
+# queue (``Job.perform`` persists the hash once it runs). With ttl 60, a tick
+# queued behind a job that kept the single worker busy for over 60 s expired
+# while its id stayed in the list; ``dequeue_any`` then moved the dead id to
+# the intermediate queue and skipped it, and the next maintenance pass FAILED
+# the next same-id tick (failure_ttl 0, logged at DEBUG only), one
+# Queue-Failed-Jobs episode each time. 1200 s outlasts the longest job the
+# worker enqueues (900 s) and equals the M2 oldest-job-age alarm threshold.
+# unique=True keeps one queued tick per id; cadence and timeouts unchanged.
+FIXED_ID_TICK_QUEUE_TTL_SECONDS = 1200
 # Daily maintenance without user traffic (Support founder receipt 10: the
 # 12-month Support deadline must not depend on requests). Every hour the
 # worker offers the EXISTING daily pass; the job claims the SAME fleet-wide
@@ -153,7 +163,8 @@ def _weekly_review_tick(last_review, now):
                 queue.enqueue_call(
                     process_weekly_checkin_reviews, timeout=240,
                     job_id="axisai-weekly-review-scan-v1", unique=True,
-                    ttl=60, result_ttl=FIXED_ID_JOB_RESULT_TTL_SECONDS, failure_ttl=0,
+                    ttl=FIXED_ID_TICK_QUEUE_TTL_SECONDS,
+                    result_ttl=FIXED_ID_JOB_RESULT_TTL_SECONDS, failure_ttl=0,
                     description="axisai.weekly-review.scan.v1",
                 )
             except DuplicateJobError:
@@ -188,7 +199,7 @@ def _product_analytics_tick(last_pass, now):
                     queue.enqueue_call(
                         run_product_analytics_pass, timeout=300,
                         job_id="axisai-product-analytics-pass-v2", unique=True,
-                        ttl=PRODUCT_ANALYTICS_INTERVAL_SECONDS,
+                        ttl=FIXED_ID_TICK_QUEUE_TTL_SECONDS,
                         result_ttl=FIXED_ID_JOB_RESULT_TTL_SECONDS, failure_ttl=0,
                         description="axisai.product-analytics.pass.v2",
                     )
