@@ -137,6 +137,33 @@ def _preheader(text):
     )
 
 
+def _cta_row(cta_label, cta_url, *, verification=False):
+    """Birincil buton satırı; cta_label None → buton YOK (satır hiç üretilmez).
+
+    Doğrulama e-postası butonsuzdur: kod uygulamadaki doğrulama ekranına girilir;
+    web'de karşılığı olan bir sayfa yoktur (2026-12-15 cihaz testi: /verify 404)."""
+    if cta_label is None:
+        return ""
+    return (
+        '<tr><td class="ax-pad" style="padding:%(cta_pad)s">'
+        '<table role="presentation"%(cta_width)s cellpadding="0" cellspacing="0" border="0"><tr>'
+        '<td bgcolor="%(axis)s" style="border-radius:16px;background-color:%(axis)s;'
+        'mso-padding-alt:15px 28px">'
+        '<a href="%(cta_url)s" style="display:%(cta_display)s;padding:15px 28px;%(cta_align)s'
+        'font-family:%(font)s;font-size:16px;line-height:22px;font-weight:600;'
+        'color:%(on_axis)s;text-decoration:none;border-radius:16px">%(cta_label)s</a>'
+        '</td></tr></table>'
+        '</td></tr>'
+    ) % {
+        "cta_pad": "0 40px 24px" if verification else "8px 32px 32px",
+        "cta_width": ' width="100%"' if verification else "",
+        "cta_display": "block" if verification else "inline-block",
+        "cta_align": "text-align:center;" if verification else "",
+        "axis": _AXIS, "on_axis": _ON_AXIS, "font": _FONT,
+        "cta_url": cta_url, "cta_label": cta_label,
+    }
+
+
 def render_branded_email(body_html, cta_label, cta_url, footer_extra_html="",
                          language=DEFAULT_LANGUAGE, preheader="", *, verification=False):
     """İçeriği ortak AxisAI kabuğuna sar; tam HTML dokümanı döndürür."""
@@ -187,15 +214,7 @@ def render_branded_email(body_html, cta_label, cta_url, footer_extra_html="",
         'font-family:%(font)s;font-size:16px;line-height:24px">'
         '%(body)s'
         '</td></tr>'
-        '<tr><td class="ax-pad" style="padding:%(cta_pad)s">'
-        '<table role="presentation"%(cta_width)s cellpadding="0" cellspacing="0" border="0"><tr>'
-        '<td bgcolor="%(axis)s" style="border-radius:16px;background-color:%(axis)s;'
-        'mso-padding-alt:15px 28px">'
-        '<a href="%(cta_url)s" style="display:%(cta_display)s;padding:15px 28px;%(cta_align)s'
-        'font-family:%(font)s;font-size:16px;line-height:22px;font-weight:600;'
-        'color:%(on_axis)s;text-decoration:none;border-radius:16px">%(cta_label)s</a>'
-        '</td></tr></table>'
-        '</td></tr>'
+        '%(cta_row)s'
         '<tr><td class="ax-pad ax-muted ax-rule" style="padding:%(footer_pad)s;'
         'border-top:%(rule)s;color:%(muted)s;font-family:%(font)s;'
         'font-size:13px;line-height:20px">'
@@ -208,19 +227,15 @@ def render_branded_email(body_html, cta_label, cta_url, footer_extra_html="",
         '</td></tr></table></body></html>'
     ) % {
         "canvas": _CANVAS, "surface": surface, "text": text,
-        "muted": muted, "axis": _AXIS, "on_axis": _ON_AXIS, "font": _FONT,
+        "muted": muted, "font": _FONT,
         "card_border": "0" if verification else "1px solid " + _BORDER,
         "rule": "0" if verification else "1px solid " + _BORDER,
         "brand_pad": "40px 40px 8px" if verification else "32px 32px 8px",
         "body_pad": "24px 40px 8px" if verification else "24px 32px 8px",
-        "cta_pad": "0 40px 24px" if verification else "8px 32px 32px",
         "footer_pad": "0 40px 32px" if verification else "24px 32px 32px",
-        "cta_width": ' width="100%"' if verification else "",
-        "cta_display": "block" if verification else "inline-block",
-        "cta_align": "text-align:center;" if verification else "",
+        "cta_row": _cta_row(cta_label, cta_url, verification=verification),
         "mark": BRAND_MARK_URL, "head_styles": _HEAD_STYLES,
         "preheader": _preheader(preheader), "body": body_html,
-        "cta_label": cta_label, "cta_url": cta_url,
         "footer_extra": footer_extra_html, "social": social,
         "lang": _lang(language),
     }
@@ -269,13 +284,14 @@ _COPY = {
             "text": (
                 "%(greet)s\n\n"
                 "AxisAI hesabını doğrulamak için kodun: %(code)s\n\n"
-                "Kodu %(base)s/verify sayfasına gir.\n\n"
+                "%(instruction)s\n\n"
                 "Bu isteği sen yapmadıysan bu e-postayı yok sayabilirsin.\n"),
             "title": "E-postanı doğrula",
             "intro": "AxisAI hesabını doğrulamak için kodun aşağıda.",
+            "instruction": ("Hesabını doğrulamak için bu kodu AxisAI uygulamasındaki "
+                            "doğrulama ekranına gir."),
             "note": "Bu isteği sen yapmadıysan bu e-postayı yok sayabilirsin.",
             "code_label": "Doğrulama kodu",
-            "cta": "Hesabını doğrula",
         },
         "reset": {
             "subject": "AxisAI — şifre sıfırlama kodun",
@@ -330,13 +346,14 @@ _COPY = {
             "text": (
                 "%(greet)s\n\n"
                 "Your code to verify your AxisAI account: %(code)s\n\n"
-                "Enter the code at %(base)s/verify.\n\n"
+                "%(instruction)s\n\n"
                 "If you didn't request this, you can ignore this email.\n"),
             "title": "Verify your email",
             "intro": "here is your code to verify your AxisAI account.",
+            "instruction": ("Enter this code on the verification screen in the AxisAI app "
+                            "to verify your account."),
             "note": "If you didn't request this, you can ignore this email.",
             "code_label": "Verification code",
-            "cta": "Verify your account",
         },
         "reset": {
             "subject": "AxisAI — your password reset code",
@@ -417,17 +434,21 @@ def verification_code_email(name, code, language=None):
     # A neutral greeting avoids exposing it without changing account attributes.
     greet = _COPY[lang]["greet"]
     lead = "%s %s" % (greet, copy["intro"])
-    text = copy["text"] % {"greet": greet, "code": code, "base": APP_BASE_URL}
+    text = copy["text"] % {"greet": greet, "code": code,
+                           "instruction": copy["instruction"]}
     body_html = (
         '<h1 class="ax-text ax-h1" style="margin:0 0 16px;font-family:%s;'
         'font-size:28px;line-height:34px;font-weight:700;letter-spacing:-0.2px;'
         'color:%s">%s</h1>' % (_FONT, _DARK_TEXT, copy["title"])
         + _P % lead + _code_block(code, copy["code_label"], verification=True)
+        + _P % copy["instruction"]
     )
     note = ('<p class="ax-muted" style="margin:0 0 20px;color:%s;'
             'font-size:14px;line-height:20px">%s</p>' % (_DARK_MUTED, copy["note"]))
+    # No link or button: verification happens only in the app (Cognito
+    # ConfirmSignUp via POST /api/v1/auth/verify). The email only carries the code.
     html = render_branded_email(
-        body_html, copy["cta"], _html.escape(APP_BASE_URL + "/verify", quote=True),
+        body_html, None, None,
         footer_extra_html=note, language=lang, preheader=lead, verification=True)
     return copy["subject"], html, text
 

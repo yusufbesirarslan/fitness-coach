@@ -45,7 +45,8 @@ def test_shared_branding_in_every_email(label, build):
     assert 'src="%s"' % email_templates.BRAND_MARK_URL in html
     assert '>AxisAI</td>' in html
     assert email_templates._AXIS == "#2A62F5"          # tek marka mavisi (CTA)
-    assert "background-color:#2A62F5" in html
+    if label != "verification":                        # doğrulama e-postası butonsuz
+        assert "background-color:#2A62F5" in html
     assert email_templates._CANVAS in html             # açık tema satır-içi
     assert email_templates._DARK_CANVAS in html        # koyu tema <style>'da
     assert "prefers-color-scheme:dark" in html
@@ -75,15 +76,13 @@ def test_only_remote_resource_is_the_static_brand_mark(label, build):
     assert "fonts.googleapis" not in html and "gstatic" not in html
 
 
-@pytest.mark.parametrize("label,build", _ALL_TEMPLATES)
+@pytest.mark.parametrize("label,build", [t for t in _ALL_TEMPLATES if t[0] != "verification"])
 def test_cta_uses_app_base_url(label, build):
     _, html, _ = build()
     assert email_templates.APP_BASE_URL in html
 
 
 def test_cta_targets():
-    assert email_templates.APP_BASE_URL + "/verify" in \
-        email_templates.verification_code_email(_NAME, _CODE)[1]
     assert email_templates.APP_BASE_URL + "/reset-password" in \
         email_templates.reset_code_email(_NAME, _CODE)[1]
     assert email_templates.APP_BASE_URL + "/login" in \
@@ -181,7 +180,17 @@ def test_verification_never_uses_an_account_identifier_as_a_display_name(name, l
     assert "012345" in html and "012345" in text and "012345" not in subject
 
 
-def test_verification_escapes_the_configured_cta_url_without_changing_its_destination(monkeypatch):
+# ── Doğrulama e-postası: web CTA'sı yok, kod uygulamaya girilir (2026-12-15) ──
+
+_IN_APP_INSTRUCTION = {
+    "tr": "Hesabını doğrulamak için bu kodu AxisAI uygulamasındaki doğrulama ekranına gir.",
+    "en": "Enter this code on the verification screen in the AxisAI app to verify your account.",
+}
+
+
+@pytest.mark.parametrize("language", ["tr", "en"])
+def test_verification_has_no_cta_and_no_web_route(language, monkeypatch):
+    """The /verify CTA led to a 404 on the landing site. Only the social footer links remain."""
     from html.parser import HTMLParser
 
     links = []
@@ -189,12 +198,29 @@ def test_verification_escapes_the_configured_cta_url_without_changing_its_destin
     class Links(HTMLParser):
         def handle_starttag(self, tag, attrs):
             if tag == "a":
-                links.append(dict(attrs))
+                links.append(dict(attrs)["href"])
 
-    base = 'https://example.com/a?x="quoted"&y=1'
+    base = "https://base.example"
     monkeypatch.setattr(email_templates, "APP_BASE_URL", base)
-    _, html, text = email_templates.verification_code_email("onboarding", _CODE)
+    subject, html, text = email_templates.verification_code_email("onboarding", _CODE, language)
     Links().feed(html)
-    cta = next(link for link in links if link["href"] == base + "/verify")
-    assert set(cta) == {"href", "style"}
-    assert base + "/verify" in text
+    assert links == [url for _, url in email_templates._SOCIAL_LINKS]
+    assert base not in html and base not in text
+    assert "/verify" not in html and "/verify" not in text
+    assert "background-color:%s" % email_templates._AXIS not in html  # no button
+    for retired in ("Hesabını doğrula<", "Verify your account<"):
+        assert retired not in html
+
+
+@pytest.mark.parametrize("language", ["tr", "en"])
+def test_verification_tells_the_user_to_enter_the_code_in_the_app(language):
+    subject, html, text = email_templates.verification_code_email(None, _CODE, language)
+    instruction = _IN_APP_INSTRUCTION[language]
+    assert instruction in html and instruction in text
+    # The code, greeting, security note and footer are kept, in order.
+    greet, note = {"tr": ("Merhaba,", "Bu isteği sen yapmadıysan bu e-postayı yok sayabilirsin."),
+                   "en": ("Hi,", "If you didn't request this, you can ignore this email.")}[language]
+    assert text.index(greet) < text.index(_CODE) < text.index(instruction) < text.index(note)
+    assert html.index(_CODE) < html.index(instruction) < html.index(note) \
+        < html.index("Find your axis.")
+    assert html.count('class="ax-code"') == 1 and "font-size:40px" in html

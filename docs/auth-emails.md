@@ -47,7 +47,7 @@ yazı tipi). Gizli preheader HTML gelen-kutusu önizlemesini doldurur; HTML'den 
 BRAND-1 (2026-10-26) ile emekliye ayrıldı.
 
 Doğrulama e-postası her iki modda da koyu mobil kartını kullanır; altı haneli
-kod daha büyük, CTA tam genişliktedir. Cognito'nun onboarding öncesi ad alanı
+kod daha büyük; CTA butonu YOKTUR (2026-12-15: `/verify` hedefi landing sitesinde 404 idi): kod, uygulamadaki doğrulama ekranına girilir ve HTML + düz metin bunu söyler. Cognito'nun onboarding öncesi ad alanı
 dahili kullanıcı adı olabileceğinden HTML ve düz metinde nötr selamlama
 kullanılır. Diğer şablonların çıktısı değişmez. Önce/sonra önizlemeleri ve
 istemci doğrulama sınırları: [tasarım incelemesi](design/verification-email/README.md).
