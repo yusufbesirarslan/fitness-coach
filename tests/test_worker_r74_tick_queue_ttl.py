@@ -12,12 +12,19 @@ about once an hour, with zero failed runs in the worker log. rq 2.10.0 cause:
 5. two maintenance passes later ``IntermediateQueue.cleanup`` FAILS that new,
    never-run tick (DEBUG log only) and ``failure_ttl=0`` deletes it.
 
-These tests run that sequence through the real worker ticks and rq's own
+If the next wakeup lands BEFORE the worker reaches the dead id, the id is
+listed twice and the replacement tick runs twice instead.
+
+These tests run both orderings through the real worker ticks and rq's own
 worker loop (``SimpleWorker.work``) on fakeredis, with rq's version probe
 forced to the production LMOVE path. Fakeredis cannot move a clock, so the
 worker's busy span is modelled by shortening the queued job's remaining TTL.
-The control with ttl 60 reproduces the production failure, so the fix test
-cannot pass vacuously.
+The fix is checked at the documented 1800 s backlog (erasure retry and daily
+maintenance, 900 s each, offered in the same hourly iteration). Controls at
+ttl 60 (production, record 74) and ttl 1200 (the reviewed 08eb0ad9 value)
+reproduce the failure for both orderings, so the fix tests cannot pass
+vacuously. No ttl makes an unbounded backlog safe; a wait over the ttl still
+takes one of the two failure paths.
 
     python -m pytest tests/test_worker_r74_tick_queue_ttl.py -v
 """
@@ -38,14 +45,18 @@ from app import jobs
 from app.jobs import tasks
 
 TICKS = {
-    "axisai-product-analytics-pass-v2": (worker._product_analytics_tick, "run_product_analytics_pass", 300),
-    "axisai-weekly-review-scan-v1": (worker._weekly_review_tick, "process_weekly_checkin_reviews", 240),
+    "axisai-product-analytics-pass-v2": (worker._product_analytics_tick, "run_product_analytics_pass", 300,
+                                         worker.PRODUCT_ANALYTICS_INTERVAL_SECONDS),
+    "axisai-weekly-review-scan-v1": (worker._weekly_review_tick, "process_weekly_checkin_reviews", 240,
+                                     worker.WEEKLY_REVIEW_INTERVAL_SECONDS),
 }
 ALL_TICKS = ("_retention_tick", "_health_erasure_tick", "_weekly_review_tick",
              "_product_analytics_tick", "_daily_maintenance_tick")
 LONGEST_JOB_SECONDS = 900          # erasure retry and daily maintenance timeouts
-M2_OLDEST_AGE_THRESHOLD = 1200     # infra/r6-release-monitoring (>1200 s for 3 min)
+DOCUMENTED_BACKLOG_SECONDS = 2 * LONGEST_JOB_SECONDS   # both, offered in one hourly iteration
 RECORD_74_TTL = 60                 # the production value before this fix
+REVIEWED_TTL = 1200                # 08eb0ad9, held by the independent review (P2)
+ORDERINGS = ("replacement_before_dequeue", "dequeue_before_replacement")
 
 
 @pytest.fixture
@@ -93,22 +104,31 @@ def _maintenance_twice(redis, queue, rq_worker, job_id):
     rq_worker.clean_registries()
 
 
-def _record_74_sequence(redis, queue, job_id, busy_seconds):
-    tick = TICKS[job_id][0]
+def _backlog_sequence(redis, queue, job_id, busy_seconds, ordering):
+    """Returns the queued ids the worker meets when it frees."""
+    tick, _, _, interval = TICKS[job_id]
     tick(-1000.0, 0.0)                                  # 1. tick queued
-    _elapse(redis, job_id, busy_seconds)                # 2. worker busy elsewhere
+    if ordering == "replacement_before_dequeue":        # 2. worker busy elsewhere;
+        for _ in range(busy_seconds // interval):       #    every wakeup lands first
+            _elapse(redis, job_id, interval)
+            tick(-1000.0, 0.0)
+    else:                                               #    no wakeup between expiry
+        _elapse(redis, job_id, busy_seconds)            #    and dequeue
+    ids_at_dequeue = queue.job_ids
     rq_worker = _work(queue)                            # 3. worker frees, dequeues
     _elapse(redis, job_id, 15)                          #    result_ttl (5 s) passes
     tick(-1000.0, 0.0)                                  # 4. next same-id tick
     _maintenance_twice(redis, queue, rq_worker, job_id) # 5. maintenance
-    return rq_worker
+    return ids_at_dequeue
 
 
+@pytest.mark.parametrize("ordering", ORDERINGS)
 @pytest.mark.parametrize("job_id", sorted(TICKS))
-def test_tick_queued_behind_the_longest_job_runs_and_is_never_failed(rq_env, job_id):
+def test_tick_survives_the_documented_backlog_and_runs_once(rq_env, job_id, ordering):
     redis, queue, runs = rq_env
-    _record_74_sequence(redis, queue, job_id, LONGEST_JOB_SECONDS)
-    assert runs == [job_id]                             # the delayed tick ran once
+    ids_at_dequeue = _backlog_sequence(redis, queue, job_id, DOCUMENTED_BACKLOG_SECONDS, ordering)
+    assert ids_at_dequeue == [job_id]                   # listed once: no duplicate run
+    assert runs == [job_id]                             # the delayed tick ran exactly once
     assert FailedJobRegistry(queue=queue).get_job_count(cleanup=False) == 0
     assert redis.lrange(queue.intermediate_queue_key, 0, -1) == []
     assert queue.job_ids == [job_id]                    # the next tick is still queued
@@ -121,7 +141,7 @@ def test_control_record_74_ttl_reproduces_the_silent_failed_job(rq_env, monkeypa
     redis, queue, runs = rq_env
     monkeypatch.setattr(worker, "FIXED_ID_TICK_QUEUE_TTL_SECONDS", RECORD_74_TTL)
     caplog.set_level(logging.INFO)
-    _record_74_sequence(redis, queue, job_id, RECORD_74_TTL + 1)
+    _backlog_sequence(redis, queue, job_id, RECORD_74_TTL + 1, "dequeue_before_replacement")
     assert runs == []                                   # neither tick ever ran
     assert FailedJobRegistry(queue=queue).get_job_count(cleanup=False) == 1
     assert queue.job_ids == [] and not redis.exists(Job.key_for(job_id))
@@ -134,12 +154,32 @@ def test_control_record_74_ttl_reproduces_the_silent_failed_job(rq_env, monkeypa
 
 
 @pytest.mark.parametrize("job_id", sorted(TICKS))
+def test_control_reviewed_ttl_dequeue_first_fails_a_never_run_tick(rq_env, monkeypatch, job_id):
+    redis, queue, runs = rq_env
+    monkeypatch.setattr(worker, "FIXED_ID_TICK_QUEUE_TTL_SECONDS", REVIEWED_TTL)
+    _backlog_sequence(redis, queue, job_id, DOCUMENTED_BACKLOG_SECONDS, "dequeue_before_replacement")
+    assert runs == []                                   # neither tick ever ran
+    assert FailedJobRegistry(queue=queue).get_job_count(cleanup=False) == 1
+    assert queue.job_ids == [] and not redis.exists(Job.key_for(job_id))
+
+
+@pytest.mark.parametrize("job_id", sorted(TICKS))
+def test_control_reviewed_ttl_replacement_first_runs_the_tick_twice(rq_env, monkeypatch, job_id):
+    redis, queue, runs = rq_env
+    monkeypatch.setattr(worker, "FIXED_ID_TICK_QUEUE_TTL_SECONDS", REVIEWED_TTL)
+    ids_at_dequeue = _backlog_sequence(redis, queue, job_id, DOCUMENTED_BACKLOG_SECONDS, "replacement_before_dequeue")
+    assert ids_at_dequeue == [job_id, job_id]           # dead id + replacement
+    assert runs == [job_id, job_id]                     # duplicate execution
+    assert FailedJobRegistry(queue=queue).get_job_count(cleanup=False) == 0
+
+
+@pytest.mark.parametrize("job_id", sorted(TICKS))
 def test_wakeups_while_the_tick_waits_collapse_to_one_run(rq_env, job_id):
     redis, queue, runs = rq_env
-    tick = TICKS[job_id][0]
+    tick, _, _, interval = TICKS[job_id]
     tick(-1000.0, 0.0)
-    for _ in range(LONGEST_JOB_SECONDS // worker.WEEKLY_REVIEW_INTERVAL_SECONDS):
-        _elapse(redis, job_id, worker.WEEKLY_REVIEW_INTERVAL_SECONDS)
+    for _ in range(DOCUMENTED_BACKLOG_SECONDS // interval):
+        _elapse(redis, job_id, interval)
         tick(-1000.0, 0.0)                              # DuplicateJobError, swallowed
     assert queue.job_ids == [job_id]
     with pytest.raises(DuplicateJobError):              # the hash is what dedups
@@ -151,7 +191,7 @@ def test_wakeups_while_the_tick_waits_collapse_to_one_run(rq_env, job_id):
 @pytest.mark.parametrize("job_id", sorted(TICKS))
 def test_queue_ttl_only_bounds_the_wait_and_keeps_tick_semantics(rq_env, job_id):
     redis, queue, runs = rq_env
-    tick, task_name, timeout = TICKS[job_id]
+    tick, task_name, timeout, _ = TICKS[job_id]
     tick(-1000.0, 0.0)
     job = queue.fetch_job(job_id)
     assert job.ttl == worker.FIXED_ID_TICK_QUEUE_TTL_SECONDS
@@ -167,7 +207,7 @@ def test_queue_ttl_only_bounds_the_wait_and_keeps_tick_semantics(rq_env, job_id)
     assert 0 < redis.ttl(Job.key_for(job_id)) <= worker.FIXED_ID_JOB_RESULT_TTL_SECONDS
 
 
-def test_queue_ttl_outlasts_every_worker_job_and_stays_within_m2(monkeypatch):
+def test_queue_ttl_outlasts_the_documented_backlog(monkeypatch):
     calls = []
 
     class RecordingQueue:
@@ -180,7 +220,11 @@ def test_queue_ttl_outlasts_every_worker_job_and_stays_within_m2(monkeypatch):
     assert len(calls) == len(ALL_TICKS)
     longest = max(kwargs["timeout"] for _, kwargs in calls)
     assert longest == LONGEST_JOB_SECONDS
-    assert longest < worker.FIXED_ID_TICK_QUEUE_TTL_SECONDS <= M2_OLDEST_AGE_THRESHOLD
+    # The documented backlog: the two longest jobs (erasure retry, daily
+    # maintenance) are offered in the same iteration and run back to back.
+    hourly = [name for name, kwargs in calls if kwargs["timeout"] == longest]
+    assert len(hourly) == 2 and DOCUMENTED_BACKLOG_SECONDS == 2 * longest
+    assert worker.FIXED_ID_TICK_QUEUE_TTL_SECONDS > DOCUMENTED_BACKLOG_SECONDS
     fixed = {kwargs["job_id"]: kwargs for _, kwargs in calls if kwargs.get("unique")}
     assert set(fixed) == set(TICKS)
     assert all(kwargs["ttl"] == worker.FIXED_ID_TICK_QUEUE_TTL_SECONDS for kwargs in fixed.values())

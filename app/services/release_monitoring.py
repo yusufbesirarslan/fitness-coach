@@ -11,7 +11,7 @@ Three operational signals had no alarm in production (R6 readback 2026-11-09):
   (its increase since the previous sample), sampled by the same thread from
   Redis only. Each sample precedes that iteration's recurring enqueues:
   retention (300 s), erasure retry (hourly), weekly review (15 s, unique,
-  ttl 1200 s), analytics (60 s, unique, ttl 1200 s), and daily maintenance
+  ttl 2100 s), analytics (60 s, unique, ttl 2100 s), and daily maintenance
   (hourly). The queue carries work even with zero user traffic. ``QueueDepth``
   is LLEN, which keeps counting ids whose job hash expired (retention uses
   ttl 300). A worker whose main loop stops consuming shows up as a queue
