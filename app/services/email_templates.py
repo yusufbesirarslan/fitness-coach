@@ -298,13 +298,14 @@ _COPY = {
             "text": (
                 "%(greet)s\n\n"
                 "Şifreni sıfırlamak için kodun: %(code)s\n\n"
-                "Kodu %(base)s/reset-password sayfasına gir. Kod kısa süreliğine geçerlidir.\n\n"
+                "%(instruction)s Kod kısa süreliğine geçerlidir.\n\n"
                 "Bu isteği sen yapmadıysan şifren değişmedi; bu e-postayı yok sayabilirsin.\n"),
             "title": "Şifreni sıfırla",
             "intro": "şifreni sıfırlamak için kodun aşağıda. Kod kısa süreliğine geçerlidir.",
+            "instruction": ("Şifreni sıfırlamak için bu kodu AxisAI uygulamasındaki "
+                            "şifre sıfırlama ekranına gir."),
             "note": "Bu isteği sen yapmadıysan şifren değişmedi; bu e-postayı yok sayabilirsin.",
             "code_label": "Sıfırlama kodu",
-            "cta": "Şifreni sıfırla",
         },
         "welcome": {
             "subject_named": "AxisAI'ye hoş geldin, %s!",
@@ -360,15 +361,16 @@ _COPY = {
             "text": (
                 "%(greet)s\n\n"
                 "Your code to reset your password: %(code)s\n\n"
-                "Enter the code at %(base)s/reset-password. The code is valid for a short time.\n\n"
+                "%(instruction)s The code is valid for a short time.\n\n"
                 "If you didn't request this, your password has not changed; "
                 "you can ignore this email.\n"),
             "title": "Reset your password",
             "intro": "here is your code to reset your password. The code is valid for a short time.",
+            "instruction": ("Enter this code on the password reset screen in the AxisAI app "
+                            "to reset your password."),
             "note": ("If you didn't request this, your password has not changed; "
                      "you can ignore this email."),
             "code_label": "Reset code",
-            "cta": "Reset your password",
         },
         "welcome": {
             "subject_named": "Welcome to AxisAI, %s!",
@@ -412,17 +414,20 @@ def _greeting(name, language=None):
     return copy["greet_named"] % _html.escape(name) if name else copy["greet"]
 
 
-def _code_email(kind, name, code, language, path):
-    """Kod taşıyan iki e-postanın (doğrulama, sıfırlama) ortak gövdesi."""
+def _code_email(kind, name, code, language):
+    """Kod taşıyan e-postanın (sıfırlama) gövdesi: kod uygulamada girilir."""
     lang = _lang(language)
     copy = _COPY[lang][kind]
     greet = _greeting(name, lang)
-    text = copy["text"] % {"greet": greet, "code": code, "base": APP_BASE_URL}
+    text = copy["text"] % {"greet": greet, "code": code,
+                           "instruction": copy["instruction"]}
     lead = "%s %s" % (greet, copy["intro"])
     body_html = (_H1 % copy["title"] + _P % lead
-                 + _code_block(code, copy["code_label"]) + _NOTE % copy["note"])
-    html = render_branded_email(body_html, copy["cta"], APP_BASE_URL + path,
-                                language=lang, preheader=lead)
+                 + _code_block(code, copy["code_label"]) + _P % copy["instruction"]
+                 + _NOTE % copy["note"])
+    # No link or button: the reset happens only in the app (Cognito
+    # ConfirmForgotPassword via POST /api/v1/auth/password/reset).
+    html = render_branded_email(body_html, None, None, language=lang, preheader=lead)
     return copy["subject"], html, text
 
 
@@ -455,7 +460,7 @@ def verification_code_email(name, code, language=None):
 
 def reset_code_email(name, code, language=None):
     """Şifre sıfırlama kodu e-postası. (subject, html, text) döndürür."""
-    return _code_email("reset", name, code, language, "/reset-password")
+    return _code_email("reset", name, code, language)
 
 
 def welcome_email(name, language=None):

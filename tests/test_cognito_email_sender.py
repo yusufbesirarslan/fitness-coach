@@ -77,6 +77,10 @@ def test_forgot_password_sends_reset_template(lambda_env):
     assert "sıfırlama kodun" in payload["subject"]
     assert _CODE in payload["html"]
     assert "şifren değişmedi" in payload["text"]
+    # No web CTA (the /reset-password target was a 404); the code is entered in the app.
+    for part in ("html", "text"):
+        assert "/reset-password" not in payload[part]
+        assert "AxisAI uygulamasındaki şifre sıfırlama ekranına gir." in payload[part]
 
 
 @pytest.mark.parametrize("trigger", ["CustomEmailSender_SignUp", "CustomEmailSender_ResendCode"])

@@ -49,7 +49,10 @@ BRAND-1 (2026-10-26) ile emekliye ayrıldı.
 Doğrulama e-postası her iki modda da koyu mobil kartını kullanır; altı haneli
 kod daha büyük; CTA butonu YOKTUR (2026-12-15: `/verify` hedefi landing sitesinde 404 idi): kod, uygulamadaki doğrulama ekranına girilir ve HTML + düz metin bunu söyler. Cognito'nun onboarding öncesi ad alanı
 dahili kullanıcı adı olabileceğinden HTML ve düz metinde nötr selamlama
-kullanılır. Diğer şablonların çıktısı değişmez. Önce/sonra önizlemeleri ve
+kullanılır. Şifre sıfırlama e-postasında da CTA butonu YOKTUR (2026-12-16:
+`/reset-password` hedefi de 404 idi): kod, uygulamadaki şifre sıfırlama ekranına
+girilir; kodun kısa süre geçerli olduğu ve güvenlik notu korunur. Hoş geldin ve
+şifren-değişti çıktısı değişmez. Önce/sonra önizlemeleri ve
 istemci doğrulama sınırları: [tasarım incelemesi](design/verification-email/README.md).
 
 ## Şifre sıfırlama akışı (Sprint 3'te eklendi)
@@ -199,7 +202,7 @@ ve **SNS onay e-postası tıklanmalıdır**, yoksa abonelik aktifleşmez.
 |---|---|---|
 | `RESEND_API_KEY` | Flask `.env` | hoş geldin / şifren-değişti e-postaları (boş → no-op) |
 | `EMAIL_FROM_NAME/ADDRESS`, `EMAIL_REPLY_TO` | Flask `.env` | From/Reply-To (varsayılanlar config.py'de) |
-| `APP_BASE_URL` | Flask `.env` (opsiyonel) | e-postalardaki CTA bağlantı tabanı |
+| `APP_BASE_URL` | Flask `.env` (opsiyonel) | hoş geldin / şifren-değişti CTA bağlantı tabanı (doğrulama ve sıfırlama e-postaları bağlantı taşımaz) |
 | `ResendApiKey`, `AppBaseUrl`, `EmailFrom*` | SAM parametreleri | Lambda'nın kendi kopyaları (`infra/cognito-email-sender/template.yaml`) |
 
 ## Deploy gereksinimleri

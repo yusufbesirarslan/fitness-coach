@@ -4,6 +4,6 @@ Merhaba,
 
 AxisAI hesabını doğrulamak için kodun: 012345
 
-Kodu https://www.axisaiapp.com/verify sayfasına gir.
+Hesabını doğrulamak için bu kodu AxisAI uygulamasındaki doğrulama ekranına gir.
 
 Bu isteği sen yapmadıysan bu e-postayı yok sayabilirsin.

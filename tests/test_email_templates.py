@@ -45,7 +45,7 @@ def test_shared_branding_in_every_email(label, build):
     assert 'src="%s"' % email_templates.BRAND_MARK_URL in html
     assert '>AxisAI</td>' in html
     assert email_templates._AXIS == "#2A62F5"          # tek marka mavisi (CTA)
-    if label != "verification":                        # doğrulama e-postası butonsuz
+    if label not in ("verification", "reset"):         # kod e-postaları butonsuz
         assert "background-color:#2A62F5" in html
     assert email_templates._CANVAS in html             # açık tema satır-içi
     assert email_templates._DARK_CANVAS in html        # koyu tema <style>'da
@@ -76,15 +76,14 @@ def test_only_remote_resource_is_the_static_brand_mark(label, build):
     assert "fonts.googleapis" not in html and "gstatic" not in html
 
 
-@pytest.mark.parametrize("label,build", [t for t in _ALL_TEMPLATES if t[0] != "verification"])
+@pytest.mark.parametrize("label,build",
+                         [t for t in _ALL_TEMPLATES if t[0] not in ("verification", "reset")])
 def test_cta_uses_app_base_url(label, build):
     _, html, _ = build()
     assert email_templates.APP_BASE_URL in html
 
 
 def test_cta_targets():
-    assert email_templates.APP_BASE_URL + "/reset-password" in \
-        email_templates.reset_code_email(_NAME, _CODE)[1]
     assert email_templates.APP_BASE_URL + "/login" in \
         email_templates.welcome_email(_NAME)[1]
     assert email_templates.APP_BASE_URL + "/forgot-password" in \
@@ -224,3 +223,56 @@ def test_verification_tells_the_user_to_enter_the_code_in_the_app(language):
     assert html.index(_CODE) < html.index(instruction) < html.index(note) \
         < html.index("Find your axis.")
     assert html.count('class="ax-code"') == 1 and "font-size:40px" in html
+
+
+# ── Sıfırlama e-postası: web CTA'sı yok, kod uygulamaya girilir (2026-12-16) ──
+
+_RESET_IN_APP_INSTRUCTION = {
+    "tr": "Şifreni sıfırlamak için bu kodu AxisAI uygulamasındaki şifre sıfırlama ekranına gir.",
+    "en": "Enter this code on the password reset screen in the AxisAI app to reset your password.",
+}
+_RESET_EXPIRY = {"tr": "Kod kısa süreliğine geçerlidir.", "en": "The code is valid for a short time."}
+_RESET_NOTE = {
+    "tr": "Bu isteği sen yapmadıysan şifren değişmedi; bu e-postayı yok sayabilirsin.",
+    "en": "If you didn't request this, your password has not changed; you can ignore this email.",
+}
+
+
+@pytest.mark.parametrize("language", ["tr", "en"])
+def test_reset_has_no_cta_and_no_web_route(language, monkeypatch):
+    """The /reset-password CTA led to a 404 on the landing site. Only the social links remain."""
+    from html.parser import HTMLParser
+
+    links = []
+
+    class Links(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            if tag == "a":
+                links.append(dict(attrs)["href"])
+
+    base = "https://base.example"
+    monkeypatch.setattr(email_templates, "APP_BASE_URL", base)
+    subject, html, text = email_templates.reset_code_email(_NAME, _CODE, language)
+    Links().feed(html)
+    assert links == [url for _, url in email_templates._SOCIAL_LINKS]
+    assert base not in html and base not in text
+    assert "/reset-password" not in html and "/reset-password" not in text
+    assert "background-color:%s" % email_templates._AXIS not in html  # no button
+    for retired in ("Şifreni sıfırla<", "Reset your password<"):
+        assert retired not in html.split("</h1>", 1)[1]  # the heading itself is kept
+
+
+@pytest.mark.parametrize("language", ["tr", "en"])
+def test_reset_tells_the_user_to_enter_the_code_in_the_app(language):
+    subject, html, text = email_templates.reset_code_email(_NAME, _CODE, language)
+    instruction = _RESET_IN_APP_INSTRUCTION[language]
+    expiry, note = _RESET_EXPIRY[language], _RESET_NOTE[language]
+    greet = {"tr": "Merhaba yusuf,", "en": "Hi yusuf,"}[language]
+    assert instruction in html and instruction in text
+    # Code, expiry, security note, greeting and footer are kept, in order.
+    assert text.startswith(greet + "\n\n")
+    assert text.index(_CODE) < text.index(instruction) < text.index(expiry) < text.index(note)
+    assert expiry.lower().rstrip(".") in html.lower()  # in the intro line
+    assert html.index(greet) < html.index(_CODE) < html.index(instruction) \
+        < html.index(note) < html.index("Find your axis.")
+    assert html.count('class="ax-code"') == 1 and "font-size:32px" in html

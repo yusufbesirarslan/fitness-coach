@@ -140,7 +140,6 @@ def test_code_in_body_and_text_never_in_subject(kind, lang):
 
 
 @pytest.mark.parametrize("kind,path", [
-    ("reset", "/reset-password"),
     ("welcome", "/login"), ("password_changed", "/forgot-password"),
 ])
 def test_cta_target_is_language_independent(kind, path):
