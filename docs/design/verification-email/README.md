@@ -1,8 +1,10 @@
 # Verification email — founder design review
 
 Verification presentation only: official holo A + AxisAI wordmark, navy card,
-larger selectable six-digit code, full-width blue CTA, and a compact footer.
-The security note follows the CTA. The greeting is always **Merhaba,** (English:
+larger selectable six-digit code, one sentence telling the user to enter the
+code in the AxisAI app, and a compact footer. There is no button or link: the
+former `/verify` CTA led to a 404 on the landing site (2026-12-15), and
+verification happens only in the app. The security note follows the sentence. The greeting is always **Merhaba,** (English:
 **Hi,**) because Cognito can supply an internal username before onboarding.
 No account attributes or authentication behavior change.
 
@@ -27,7 +29,8 @@ Do not merge or deploy to production before founder approval.
 
 ## Source and palette
 
-- Backend baseline: `bfe132a0009f99b808d21fc9bc15e8cc365ee8b7` (`main`).
+- Backend baseline: `7658e7287a91aa030b95351bbd403a3aa331e462` (production, with
+  the `/verify` CTA). The design itself was first reviewed against `bfe132a0`.
 - Mobile token source: `axisai-mobile` at
   `c536fbfe3b122e9a08abb7207765f69b3d6efcf0`,
   `lib/app/theme/axisai_tokens.dart` (`AxisAiPalette`) and
@@ -50,11 +53,14 @@ serves `VerifyUserAttribute`. The canonical template is
 This traces the checked-in production integration; no live AWS configuration
 was read or changed.
 
-The subject, Turkish/English copy, Cognito code, `/verify` destination,
-language selection, sender, recipient, encryption, expiration, and error
-handling are preserved. Plain text changes only its greeting. The configured
-HTML CTA URL is escaped without changing the destination. Reset, welcome, and
-password-changed output is byte-identical to baseline in both languages.
+The subject, Cognito code, language selection, sender, recipient, encryption,
+expiration, and error handling are preserved. The `/verify` CTA and the plain-text
+`/verify` sentence are replaced by "Hesabını doğrulamak için bu kodu AxisAI
+uygulamasındaki doğrulama ekranına gir." (EN: "Enter this code on the
+verification screen in the AxisAI app to verify your account."). The reset,
+welcome and password-changed emails lose their web CTAs in the same PR (their
+`/reset-password`, `/login` and `/forgot-password` targets were 404s too); they
+are covered by `tests/test_email_templates.py`, not by these previews.
 
 ## Validation and client limits
 
@@ -66,8 +72,8 @@ password-changed output is byte-identical to baseline in both languages.
 - 40 browser layout checks pass: TR/EN × light/dark ×
   320/375/390/430/800px × normal/inline-only with images blocked.
   Checks cover horizontal overflow, all six digits including a leading zero,
-  code contrast colors, CTA destination and minimum 48px height, and absence of
-  the internal name. Six rendered comparisons prove unrelated templates unchanged.
+  code contrast colors, that the only links are the two social links (no CTA,
+  no `/verify`), the in-app instruction, and absence of the internal name.
 - Retains presentation tables, inline colors/spacing, `bgcolor` fallbacks,
   Outlook fixed-width wrapper/font/padding fallbacks, and Apple data-detector
   overrides. Responsive rules use the existing width media query, consistent
@@ -76,7 +82,7 @@ password-changed output is byte-identical to baseline in both languages.
   forced color inversion and Outlook's Word engine are not simulated or
   certified. The navy card is readable without head styles; supporting clients
   additionally adapt the surrounding canvas. The image-blocked view retains
-  the AxisAI text wordmark and the usable code/CTA.
+  the AxisAI text wordmark, the usable code and the instruction.
 
 Reproduce with existing development dependencies and the unchanged brand image:
 

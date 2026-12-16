@@ -1,35 +1,9 @@
 {
-  "baseline": "bfe132a0009f99b808d21fc9bc15e8cc365ee8b7",
+  "baseline": "7658e7287a91aa030b95351bbd403a3aa331e462",
   "code": "012345",
   "name": "onboarding",
   "brand_mark_sha256": "10a5de3d0f9b0e7eb3e1881dc65a8607afb2a17fcf61ce05f579485a4662ce59",
   "renderer": "Chromium (browser preview, not an email-client certification)",
-  "unrelated_templates_byte_identical": [
-    [
-      "reset_code_email",
-      "tr"
-    ],
-    [
-      "reset_code_email",
-      "en"
-    ],
-    [
-      "welcome_email",
-      "tr"
-    ],
-    [
-      "welcome_email",
-      "en"
-    ],
-    [
-      "password_changed_email",
-      "tr"
-    ],
-    [
-      "password_changed_email",
-      "en"
-    ]
-  ],
   "checks": [
     {
       "language": "tr",
@@ -38,8 +12,10 @@
       "inline_only": false,
       "scrollWidth": 320,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -51,8 +27,10 @@
       "inline_only": true,
       "scrollWidth": 320,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -64,8 +42,10 @@
       "inline_only": false,
       "scrollWidth": 375,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -77,8 +57,10 @@
       "inline_only": true,
       "scrollWidth": 375,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -90,8 +72,10 @@
       "inline_only": false,
       "scrollWidth": 390,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -103,8 +87,10 @@
       "inline_only": true,
       "scrollWidth": 390,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -116,8 +102,10 @@
       "inline_only": false,
       "scrollWidth": 430,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -129,8 +117,10 @@
       "inline_only": true,
       "scrollWidth": 430,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -142,8 +132,10 @@
       "inline_only": false,
       "scrollWidth": 800,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -155,8 +147,10 @@
       "inline_only": true,
       "scrollWidth": 800,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -168,8 +162,10 @@
       "inline_only": false,
       "scrollWidth": 320,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -181,8 +177,10 @@
       "inline_only": true,
       "scrollWidth": 320,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -194,8 +192,10 @@
       "inline_only": false,
       "scrollWidth": 375,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -207,8 +207,10 @@
       "inline_only": true,
       "scrollWidth": 375,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -220,8 +222,10 @@
       "inline_only": false,
       "scrollWidth": 390,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -233,8 +237,10 @@
       "inline_only": true,
       "scrollWidth": 390,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -246,8 +252,10 @@
       "inline_only": false,
       "scrollWidth": 430,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -259,8 +267,10 @@
       "inline_only": true,
       "scrollWidth": 430,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -272,8 +282,10 @@
       "inline_only": false,
       "scrollWidth": 800,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -285,8 +297,10 @@
       "inline_only": true,
       "scrollWidth": 800,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -298,8 +312,10 @@
       "inline_only": false,
       "scrollWidth": 320,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -311,8 +327,10 @@
       "inline_only": true,
       "scrollWidth": 320,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -324,8 +342,10 @@
       "inline_only": false,
       "scrollWidth": 375,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -337,8 +357,10 @@
       "inline_only": true,
       "scrollWidth": 375,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -350,8 +372,10 @@
       "inline_only": false,
       "scrollWidth": 390,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -363,8 +387,10 @@
       "inline_only": true,
       "scrollWidth": 390,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -376,8 +402,10 @@
       "inline_only": false,
       "scrollWidth": 430,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -389,8 +417,10 @@
       "inline_only": true,
       "scrollWidth": 430,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -402,8 +432,10 @@
       "inline_only": false,
       "scrollWidth": 800,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -415,8 +447,10 @@
       "inline_only": true,
       "scrollWidth": 800,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -428,8 +462,10 @@
       "inline_only": false,
       "scrollWidth": 320,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -441,8 +477,10 @@
       "inline_only": true,
       "scrollWidth": 320,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -454,8 +492,10 @@
       "inline_only": false,
       "scrollWidth": 375,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -467,8 +507,10 @@
       "inline_only": true,
       "scrollWidth": 375,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -480,8 +522,10 @@
       "inline_only": false,
       "scrollWidth": 390,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -493,8 +537,10 @@
       "inline_only": true,
       "scrollWidth": 390,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -506,8 +552,10 @@
       "inline_only": false,
       "scrollWidth": 430,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -519,8 +567,10 @@
       "inline_only": true,
       "scrollWidth": 430,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -532,8 +582,10 @@
       "inline_only": false,
       "scrollWidth": 800,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"
@@ -545,8 +597,10 @@
       "inline_only": true,
       "scrollWidth": 800,
       "code": "012345",
-      "cta": "https://www.axisaiapp.com/verify",
-      "ctaHeight": 52,
+      "links": [
+        "https://www.instagram.com/axisai.app/",
+        "https://x.com/axisaiapp"
+      ],
       "digitsFit": true,
       "card": "rgb(15, 22, 40)",
       "codeColor": "rgb(241, 244, 251)"

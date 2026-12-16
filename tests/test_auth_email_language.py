@@ -139,16 +139,6 @@ def test_code_in_body_and_text_never_in_subject(kind, lang):
     assert _CODE not in subject
 
 
-@pytest.mark.parametrize("kind,path", [
-    ("verification", "/verify"), ("reset", "/reset-password"),
-    ("welcome", "/login"), ("password_changed", "/forgot-password"),
-])
-def test_cta_target_is_language_independent(kind, path):
-    target = 'href="%s%s"' % (email_templates.APP_BASE_URL, path)
-    for lang in ("en", "tr"):
-        assert target in _build(email_templates, kind, lang)[1]
-
-
 @pytest.mark.parametrize("lang", ["en", "tr"])
 @pytest.mark.parametrize("kind", list(_EXPECT))
 def test_name_is_html_escaped_in_every_language(kind, lang):
@@ -195,7 +185,8 @@ def test_password_changed_keeps_support_contact_and_advice(lang, support):
     _, html, text = email_templates.password_changed_email(_NAME, language=lang)
     assert "hello@axisaiapp.com" in html and "hello@axisaiapp.com" in text
     assert support in html
-    assert "/forgot-password" in text
+    flow = {"en": "“Forgot password?”", "tr": "“Şifreni mi unuttun?”"}[lang]
+    assert flow in html and flow in text  # native recovery, no web link
 
 
 def test_english_copy_has_no_turkish_characters():

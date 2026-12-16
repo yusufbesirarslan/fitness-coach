@@ -1,6 +1,6 @@
 AxisAI — e-posta doğrulama kodun
 
-Merhaba onboarding,
+Merhaba,
 
 AxisAI hesabını doğrulamak için kodun: 012345
 

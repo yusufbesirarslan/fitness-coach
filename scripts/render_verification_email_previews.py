@@ -14,7 +14,7 @@ import types
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-BASELINE = "bfe132a0009f99b808d21fc9bc15e8cc365ee8b7"
+BASELINE = "7658e7287a91aa030b95351bbd403a3aa331e462"  # production; /verify CTA (404)
 TEMPLATE = "app/services/email_templates.py"
 
 
@@ -39,15 +39,12 @@ def main():
     report = {"baseline": BASELINE, "code": "012345", "name": "onboarding",
               "brand_mark_sha256": hashlib.sha256(mark).hexdigest(),
               "renderer": "Chromium (browser preview, not an email-client certification)",
-              "unrelated_templates_byte_identical": [], "checks": []}
+              "checks": []}
 
-    # Guard scope using actual rendered output in both existing languages.
-    for name in ("reset_code_email", "welcome_email", "password_changed_email"):
-        for language in ("tr", "en"):
-            values = ("İpek", "012345") if name == "reset_code_email" else ("İpek",)
-            assert getattr(before, name)(*values, language=language) == \
-                getattr(after, name)(*values, language=language), (name, language)
-            report["unrelated_templates_byte_identical"].append([name, language])
+    # No unchanged-template guard: PR #601 removes the web CTA from all four auth
+    # emails (every target was a 404 on www); tests/test_email_templates.py covers
+    # reset, welcome and password-changed.
+    social = sorted(url for _, url in after._SOCIAL_LINKS)
 
     with sync_playwright() as p:
         browser = p.chromium.launch()
@@ -89,15 +86,15 @@ def main():
                         page.set_content(source, wait_until="load")
                         metrics = page.evaluate("""() => {
                             const code = document.querySelector('.ax-digits');
-                            const cta = document.querySelector('a[href$="/verify"]');
                             const range = document.createRange();
                             range.selectNodeContents(code);
                             const digits = range.getBoundingClientRect();
                             const box = code.getBoundingClientRect();
                             return {
                                 scrollWidth: document.documentElement.scrollWidth,
-                                code: code.textContent, cta: cta.getAttribute('href'),
-                                ctaHeight: cta.getBoundingClientRect().height,
+                                code: code.textContent,
+                                links: [...document.querySelectorAll('a')]
+                                    .map(a => a.getAttribute('href')).sort(),
                                 digitsFit: digits.left >= box.left && digits.right <= box.right,
                                 card: getComputedStyle(document.querySelector('.ax-card')).backgroundColor,
                                 codeColor: getComputedStyle(code).color
@@ -105,11 +102,12 @@ def main():
                         }""")
                         assert metrics["scrollWidth"] <= width, metrics
                         assert metrics["code"] == "012345" and metrics["digitsFit"], metrics
-                        assert metrics["cta"] == "https://www.axisaiapp.com/verify", metrics
-                        assert metrics["ctaHeight"] >= 48, metrics
+                        assert metrics["links"] == social, metrics  # no CTA, no /verify
+                        body = page.locator("body").inner_text()
+                        assert after._COPY[language]["verification"]["instruction"] in body
                         assert metrics["card"] == "rgb(15, 22, 40)", metrics
                         assert metrics["codeColor"] == "rgb(241, 244, 251)", metrics
-                        assert "onboarding" not in page.locator("body").inner_text()
+                        assert "onboarding" not in body
                         report["checks"].append({"language": language, "scheme": scheme,
                                                  "width": width, "inline_only": inline_only,
                                                  **metrics})
@@ -119,7 +117,7 @@ def main():
                                             full_page=True)
         browser.close()
     (args.output / "checks.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
-    print(f"Rendered previews; {len(report['checks'])} layout checks and six unchanged-template comparisons passed.")
+    print(f"Rendered previews; {len(report['checks'])} layout checks passed.")
 
 
 if __name__ == "__main__":

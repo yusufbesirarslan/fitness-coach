@@ -78,6 +78,8 @@ _SOCIAL_LINKS = (
 
 # CTA bağlantılarının tabanı. Flask tarafında .env'den, Lambda tarafında SAM
 # parametresinden gelir; ikisinde de yoksa canlı site varsayılır.
+# 2026-12-16: hiçbir auth e-postası artık web bağlantısı taşımaz (www'de bu
+# sayfalar 404'tü; doğrulama, sıfırlama ve giriş yalnızca uygulamada).
 APP_BASE_URL = os.environ.get("APP_BASE_URL", "https://www.axisaiapp.com").rstrip("/")
 
 # app.i18n.AVAILABLE_LOCALES / DEFAULT_LOCALE ile aynı olmalı (test zorlar).
@@ -137,6 +139,33 @@ def _preheader(text):
     )
 
 
+def _cta_row(cta_label, cta_url, *, verification=False):
+    """Birincil buton satırı; cta_label None → buton YOK (satır hiç üretilmez).
+
+    Doğrulama e-postası butonsuzdur: kod uygulamadaki doğrulama ekranına girilir;
+    web'de karşılığı olan bir sayfa yoktur (2026-12-15 cihaz testi: /verify 404)."""
+    if cta_label is None:
+        return ""
+    return (
+        '<tr><td class="ax-pad" style="padding:%(cta_pad)s">'
+        '<table role="presentation"%(cta_width)s cellpadding="0" cellspacing="0" border="0"><tr>'
+        '<td bgcolor="%(axis)s" style="border-radius:16px;background-color:%(axis)s;'
+        'mso-padding-alt:15px 28px">'
+        '<a href="%(cta_url)s" style="display:%(cta_display)s;padding:15px 28px;%(cta_align)s'
+        'font-family:%(font)s;font-size:16px;line-height:22px;font-weight:600;'
+        'color:%(on_axis)s;text-decoration:none;border-radius:16px">%(cta_label)s</a>'
+        '</td></tr></table>'
+        '</td></tr>'
+    ) % {
+        "cta_pad": "0 40px 24px" if verification else "8px 32px 32px",
+        "cta_width": ' width="100%"' if verification else "",
+        "cta_display": "block" if verification else "inline-block",
+        "cta_align": "text-align:center;" if verification else "",
+        "axis": _AXIS, "on_axis": _ON_AXIS, "font": _FONT,
+        "cta_url": cta_url, "cta_label": cta_label,
+    }
+
+
 def render_branded_email(body_html, cta_label, cta_url, footer_extra_html="",
                          language=DEFAULT_LANGUAGE, preheader="", *, verification=False):
     """İçeriği ortak AxisAI kabuğuna sar; tam HTML dokümanı döndürür."""
@@ -187,15 +216,7 @@ def render_branded_email(body_html, cta_label, cta_url, footer_extra_html="",
         'font-family:%(font)s;font-size:16px;line-height:24px">'
         '%(body)s'
         '</td></tr>'
-        '<tr><td class="ax-pad" style="padding:%(cta_pad)s">'
-        '<table role="presentation"%(cta_width)s cellpadding="0" cellspacing="0" border="0"><tr>'
-        '<td bgcolor="%(axis)s" style="border-radius:16px;background-color:%(axis)s;'
-        'mso-padding-alt:15px 28px">'
-        '<a href="%(cta_url)s" style="display:%(cta_display)s;padding:15px 28px;%(cta_align)s'
-        'font-family:%(font)s;font-size:16px;line-height:22px;font-weight:600;'
-        'color:%(on_axis)s;text-decoration:none;border-radius:16px">%(cta_label)s</a>'
-        '</td></tr></table>'
-        '</td></tr>'
+        '%(cta_row)s'
         '<tr><td class="ax-pad ax-muted ax-rule" style="padding:%(footer_pad)s;'
         'border-top:%(rule)s;color:%(muted)s;font-family:%(font)s;'
         'font-size:13px;line-height:20px">'
@@ -208,19 +229,15 @@ def render_branded_email(body_html, cta_label, cta_url, footer_extra_html="",
         '</td></tr></table></body></html>'
     ) % {
         "canvas": _CANVAS, "surface": surface, "text": text,
-        "muted": muted, "axis": _AXIS, "on_axis": _ON_AXIS, "font": _FONT,
+        "muted": muted, "font": _FONT,
         "card_border": "0" if verification else "1px solid " + _BORDER,
         "rule": "0" if verification else "1px solid " + _BORDER,
         "brand_pad": "40px 40px 8px" if verification else "32px 32px 8px",
         "body_pad": "24px 40px 8px" if verification else "24px 32px 8px",
-        "cta_pad": "0 40px 24px" if verification else "8px 32px 32px",
         "footer_pad": "0 40px 32px" if verification else "24px 32px 32px",
-        "cta_width": ' width="100%"' if verification else "",
-        "cta_display": "block" if verification else "inline-block",
-        "cta_align": "text-align:center;" if verification else "",
+        "cta_row": _cta_row(cta_label, cta_url, verification=verification),
         "mark": BRAND_MARK_URL, "head_styles": _HEAD_STYLES,
         "preheader": _preheader(preheader), "body": body_html,
-        "cta_label": cta_label, "cta_url": cta_url,
         "footer_extra": footer_extra_html, "social": social,
         "lang": _lang(language),
     }
@@ -269,26 +286,28 @@ _COPY = {
             "text": (
                 "%(greet)s\n\n"
                 "AxisAI hesabını doğrulamak için kodun: %(code)s\n\n"
-                "Kodu %(base)s/verify sayfasına gir.\n\n"
+                "%(instruction)s\n\n"
                 "Bu isteği sen yapmadıysan bu e-postayı yok sayabilirsin.\n"),
             "title": "E-postanı doğrula",
             "intro": "AxisAI hesabını doğrulamak için kodun aşağıda.",
+            "instruction": ("Hesabını doğrulamak için bu kodu AxisAI uygulamasındaki "
+                            "doğrulama ekranına gir."),
             "note": "Bu isteği sen yapmadıysan bu e-postayı yok sayabilirsin.",
             "code_label": "Doğrulama kodu",
-            "cta": "Hesabını doğrula",
         },
         "reset": {
             "subject": "AxisAI — şifre sıfırlama kodun",
             "text": (
                 "%(greet)s\n\n"
                 "Şifreni sıfırlamak için kodun: %(code)s\n\n"
-                "Kodu %(base)s/reset-password sayfasına gir. Kod kısa süreliğine geçerlidir.\n\n"
+                "%(instruction)s Kod kısa süreliğine geçerlidir.\n\n"
                 "Bu isteği sen yapmadıysan şifren değişmedi; bu e-postayı yok sayabilirsin.\n"),
             "title": "Şifreni sıfırla",
             "intro": "şifreni sıfırlamak için kodun aşağıda. Kod kısa süreliğine geçerlidir.",
+            "instruction": ("Şifreni sıfırlamak için bu kodu AxisAI uygulamasındaki "
+                            "şifre sıfırlama ekranına gir."),
             "note": "Bu isteği sen yapmadıysan şifren değişmedi; bu e-postayı yok sayabilirsin.",
             "code_label": "Sıfırlama kodu",
-            "cta": "Şifreni sıfırla",
         },
         "welcome": {
             "subject_named": "AxisAI'ye hoş geldin, %s!",
@@ -298,13 +317,13 @@ _COPY = {
                 "E-postan doğrulandı, hesabın hazır!\n\n"
                 "AxisAI ile hedefine uygun beslenme ve antrenman planları oluşturabilir, "
                 "ilerlemeni takip edebilir ve AI koçunla her an konuşabilirsin.\n\n"
-                "Giriş yap: %(base)s/login\n"),
+                "%(instruction)s\n"),
             "title": "Hoş geldin%(comma_name)s!",
             "intro": (
                 "E-postan doğrulandı, hesabın hazır. "
                 "AxisAI ile hedefine uygun beslenme ve antrenman planları oluşturabilir, "
                 "ilerlemeni takip edebilir ve AI koçunla her an konuşabilirsin."),
-            "cta": "Giriş yap",
+            "instruction": "Başlamak için AxisAI uygulamasını aç.",
         },
         "password_changed": {
             "subject": "AxisAI — şifren değiştirildi",
@@ -312,14 +331,15 @@ _COPY = {
                 "%(greet)s\n\n"
                 "Hesabının şifresi az önce değiştirildi.\n\n"
                 "Bu işlemi sen yaptıysan yapman gereken bir şey yok.\n"
-                "Sen yapmadıysan hemen şifreni sıfırla (%(base)s/forgot-password) ve "
+                "Sen yapmadıysan hemen AxisAI uygulamasının giriş ekranındaki "
+                "“Şifreni mi unuttun?” seçeneğiyle şifreni sıfırla ve "
                 "hello@axisaiapp.com adresinden bize ulaş.\n"),
             "title": "Şifren değiştirildi",
             "intro": "hesabının şifresi az önce değiştirildi.",
             "note": ("Bu işlemi sen yaptıysan yapman gereken bir şey yok. Sen yapmadıysan "
-                     "hemen şifreni sıfırla ve bize ulaş."),
+                     "hemen AxisAI uygulamasının giriş ekranındaki “Şifreni mi unuttun?” "
+                     "seçeneğiyle şifreni sıfırla ve bize ulaş."),
             "support": "Soruların için:",
-            "cta": "Şifreni sıfırla",
         },
     },
     "en": {
@@ -330,28 +350,30 @@ _COPY = {
             "text": (
                 "%(greet)s\n\n"
                 "Your code to verify your AxisAI account: %(code)s\n\n"
-                "Enter the code at %(base)s/verify.\n\n"
+                "%(instruction)s\n\n"
                 "If you didn't request this, you can ignore this email.\n"),
             "title": "Verify your email",
             "intro": "here is your code to verify your AxisAI account.",
+            "instruction": ("Enter this code on the verification screen in the AxisAI app "
+                            "to verify your account."),
             "note": "If you didn't request this, you can ignore this email.",
             "code_label": "Verification code",
-            "cta": "Verify your account",
         },
         "reset": {
             "subject": "AxisAI — your password reset code",
             "text": (
                 "%(greet)s\n\n"
                 "Your code to reset your password: %(code)s\n\n"
-                "Enter the code at %(base)s/reset-password. The code is valid for a short time.\n\n"
+                "%(instruction)s The code is valid for a short time.\n\n"
                 "If you didn't request this, your password has not changed; "
                 "you can ignore this email.\n"),
             "title": "Reset your password",
             "intro": "here is your code to reset your password. The code is valid for a short time.",
+            "instruction": ("Enter this code on the password reset screen in the AxisAI app "
+                            "to reset your password."),
             "note": ("If you didn't request this, your password has not changed; "
                      "you can ignore this email."),
             "code_label": "Reset code",
-            "cta": "Reset your password",
         },
         "welcome": {
             "subject_named": "Welcome to AxisAI, %s!",
@@ -361,13 +383,13 @@ _COPY = {
                 "Your email is verified and your account is ready!\n\n"
                 "With AxisAI you can create nutrition and training plans that fit your goal, "
                 "track your progress and talk to your AI coach anytime.\n\n"
-                "Sign in: %(base)s/login\n"),
+                "%(instruction)s\n"),
             "title": "Welcome%(comma_name)s!",
             "intro": (
                 "Your email is verified and your account is ready. "
                 "With AxisAI you can create nutrition and training plans that fit your goal, "
                 "track your progress and talk to your AI coach anytime."),
-            "cta": "Sign in",
+            "instruction": "Open the AxisAI app to get started.",
         },
         "password_changed": {
             "subject": "AxisAI — your password was changed",
@@ -375,14 +397,14 @@ _COPY = {
                 "%(greet)s\n\n"
                 "Your account password was just changed.\n\n"
                 "If you made this change, there's nothing you need to do.\n"
-                "If you didn't, reset your password right away (%(base)s/forgot-password) and "
-                "contact us at hello@axisaiapp.com.\n"),
+                "If you didn't, reset your password right away with “Forgot password?” "
+                "on the AxisAI app's sign-in screen and contact us at hello@axisaiapp.com.\n"),
             "title": "Your password was changed",
             "intro": "your account password was just changed.",
             "note": ("If you made this change, there's nothing you need to do. If you didn't, "
-                     "reset your password right away and contact us."),
+                     "reset your password right away with “Forgot password?” on the AxisAI "
+                     "app's sign-in screen and contact us."),
             "support": "Questions?",
-            "cta": "Reset your password",
         },
     },
 }
@@ -395,17 +417,20 @@ def _greeting(name, language=None):
     return copy["greet_named"] % _html.escape(name) if name else copy["greet"]
 
 
-def _code_email(kind, name, code, language, path):
-    """Kod taşıyan iki e-postanın (doğrulama, sıfırlama) ortak gövdesi."""
+def _code_email(kind, name, code, language):
+    """Kod taşıyan e-postanın (sıfırlama) gövdesi: kod uygulamada girilir."""
     lang = _lang(language)
     copy = _COPY[lang][kind]
     greet = _greeting(name, lang)
-    text = copy["text"] % {"greet": greet, "code": code, "base": APP_BASE_URL}
+    text = copy["text"] % {"greet": greet, "code": code,
+                           "instruction": copy["instruction"]}
     lead = "%s %s" % (greet, copy["intro"])
     body_html = (_H1 % copy["title"] + _P % lead
-                 + _code_block(code, copy["code_label"]) + _NOTE % copy["note"])
-    html = render_branded_email(body_html, copy["cta"], APP_BASE_URL + path,
-                                language=lang, preheader=lead)
+                 + _code_block(code, copy["code_label"]) + _P % copy["instruction"]
+                 + _NOTE % copy["note"])
+    # No link or button: the reset happens only in the app (Cognito
+    # ConfirmForgotPassword via POST /api/v1/auth/password/reset).
+    html = render_branded_email(body_html, None, None, language=lang, preheader=lead)
     return copy["subject"], html, text
 
 
@@ -417,24 +442,28 @@ def verification_code_email(name, code, language=None):
     # A neutral greeting avoids exposing it without changing account attributes.
     greet = _COPY[lang]["greet"]
     lead = "%s %s" % (greet, copy["intro"])
-    text = copy["text"] % {"greet": greet, "code": code, "base": APP_BASE_URL}
+    text = copy["text"] % {"greet": greet, "code": code,
+                           "instruction": copy["instruction"]}
     body_html = (
         '<h1 class="ax-text ax-h1" style="margin:0 0 16px;font-family:%s;'
         'font-size:28px;line-height:34px;font-weight:700;letter-spacing:-0.2px;'
         'color:%s">%s</h1>' % (_FONT, _DARK_TEXT, copy["title"])
         + _P % lead + _code_block(code, copy["code_label"], verification=True)
+        + _P % copy["instruction"]
     )
     note = ('<p class="ax-muted" style="margin:0 0 20px;color:%s;'
             'font-size:14px;line-height:20px">%s</p>' % (_DARK_MUTED, copy["note"]))
+    # No link or button: verification happens only in the app (Cognito
+    # ConfirmSignUp via POST /api/v1/auth/verify). The email only carries the code.
     html = render_branded_email(
-        body_html, copy["cta"], _html.escape(APP_BASE_URL + "/verify", quote=True),
+        body_html, None, None,
         footer_extra_html=note, language=lang, preheader=lead, verification=True)
     return copy["subject"], html, text
 
 
 def reset_code_email(name, code, language=None):
     """Şifre sıfırlama kodu e-postası. (subject, html, text) döndürür."""
-    return _code_email("reset", name, code, language, "/reset-password")
+    return _code_email("reset", name, code, language)
 
 
 def welcome_email(name, language=None):
@@ -444,10 +473,11 @@ def welcome_email(name, language=None):
     raw = (name or "").strip()
     safe = _html.escape(raw)
     subject = copy["subject_named"] % raw if raw else copy["subject"]
-    text = copy["text"] % {"greet": _greeting(name, lang), "base": APP_BASE_URL}
+    text = copy["text"] % {"greet": _greeting(name, lang), "instruction": copy["instruction"]}
     title = copy["title"] % {"comma_name": (", " + safe) if safe else ""}
-    body_html = _H1 % title + _P % copy["intro"]
-    html = render_branded_email(body_html, copy["cta"], APP_BASE_URL + "/login",
+    body_html = _H1 % title + _P % copy["intro"] + _P % copy["instruction"]
+    # No link or button: sign-in happens only in the app (no web login page on www).
+    html = render_branded_email(body_html, None, None,
                                 language=lang, preheader=copy["intro"])
     return subject, html, text
 
@@ -457,7 +487,7 @@ def password_changed_email(name, language=None):
     lang = _lang(language)
     copy = _COPY[lang]["password_changed"]
     greet = _greeting(name, lang)
-    text = copy["text"] % {"greet": greet, "base": APP_BASE_URL}
+    text = copy["text"] % {"greet": greet}
     lead = "%s %s" % (greet, copy["intro"])
     body_html = _H1 % copy["title"] + _P % lead + _NOTE % copy["note"]
     footer_extra = (
@@ -466,7 +496,7 @@ def password_changed_email(name, language=None):
         'hello@axisaiapp.com</a></div>'
         % (copy["support"], _AXIS_TEXT)
     )
-    html = render_branded_email(body_html, copy["cta"],
-                                APP_BASE_URL + "/forgot-password", footer_extra,
+    # No link or button: the reset happens in the app's "Forgot password?" flow.
+    html = render_branded_email(body_html, None, None, footer_extra,
                                 language=lang, preheader=lead)
     return copy["subject"], html, text
