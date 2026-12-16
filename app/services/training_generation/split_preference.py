@@ -85,6 +85,9 @@ NEUTRAL_REGIONS = frozenset({"core", "mobility", "cardio"})
 
 
 def supports(split: str, day_count: int) -> bool:
+    """``otomatik`` adds no constraint at all (pre-V1.2 behaviour, any count)."""
+    if split == AUTO:
+        return True
     return day_count in SPLIT_DAY_COUNTS.get(split, frozenset())
 
 

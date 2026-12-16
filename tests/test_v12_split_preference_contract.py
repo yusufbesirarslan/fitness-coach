@@ -116,6 +116,12 @@ def test_every_split_day_count_has_a_complete_role_pattern():
                 assert len(roles) == days and all(r in split.ROLE_LABELS_TR for r in roles)
 
 
+def test_auto_never_constrains_any_day_count():
+    """Callers outside DAY_COUNTS (legacy/internal paths) keep working."""
+    for days in range(0, 8):
+        assert split.supports("otomatik", days)
+
+
 def test_patterns():
     assert split.day_roles("itis_cekis_bacak", 6) == ("push", "pull", "legs") * 2
     assert split.day_roles("ust_alt", 4) == ("upper", "lower") * 2
