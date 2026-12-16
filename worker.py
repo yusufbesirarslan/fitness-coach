@@ -37,6 +37,31 @@ WEEKLY_REVIEW_INTERVAL_SECONDS = 15
 # backstop), then first-party capture only while the flag is ON. Enqueued every
 # interval, flag ON or OFF (first-party pivot, #547 c7284587020 F3).
 PRODUCT_ANALYTICS_INTERVAL_SECONDS = 60
+# FU-RQ-01 (rq 2.10.0, records 62U/71E): the parent's 30 s heartbeat can land
+# just after the work horse deletes its execution record and recreate a partial
+# one (TTL ~90 s, registry entry +60 s). A later run of the SAME fixed job id
+# whose success path deletes the job (result_ttl=0) then reads that record and
+# raises KeyError (partial hash) or ValueError (expired hash, live registry
+# entry), and the worker process exits. A small positive result_ttl makes the
+# success path expire the job instead of deleting it, so that read never
+# happens. 5 s is below both tick intervals: duplicate wakeups still collapse
+# on the job id, and a tick landing within 5 s of a run's end waits one more
+# interval. failure_ttl stays 0 (R6 FailedJobRegistry inputs unchanged).
+FIXED_ID_JOB_RESULT_TTL_SECONDS = 5
+# Record 74 (rq 2.10.0): ``ttl`` bounds only how long a tick may WAIT in the
+# queue (``Job.perform`` persists the hash once it runs). A tick whose hash
+# expires while its id is still listed is either never run and FAILED (the
+# worker reaches the dead id first: ``dequeue_any`` moves it to the
+# intermediate queue and skips it, and a later maintenance pass fails the next
+# same-id tick; failure_ttl 0, DEBUG log only, one Queue-Failed-Jobs episode)
+# or run TWICE (the next wakeup enqueues a replacement first, so the id is
+# listed twice). Supported envelope: a wait of up to 2100 s, the documented
+# 1800 s backlog (erasure retry and daily maintenance, 900 s timeout each,
+# offered in the same hourly iteration) plus 300 s margin. A longer wait still
+# takes one of those two paths. A tick waiting over 1200 s counts toward the
+# unchanged M2 oldest-job-age alarm (>1200 s for 3 min).
+# unique=True keeps one queued tick per id; cadence and timeouts unchanged.
+FIXED_ID_TICK_QUEUE_TTL_SECONDS = 2100
 # Daily maintenance without user traffic (Support founder receipt 10: the
 # 12-month Support deadline must not depend on requests). Every hour the
 # worker offers the EXISTING daily pass; the job claims the SAME fleet-wide
@@ -142,7 +167,8 @@ def _weekly_review_tick(last_review, now):
                 queue.enqueue_call(
                     process_weekly_checkin_reviews, timeout=240,
                     job_id="axisai-weekly-review-scan-v1", unique=True,
-                    ttl=60, result_ttl=0, failure_ttl=0,
+                    ttl=FIXED_ID_TICK_QUEUE_TTL_SECONDS,
+                    result_ttl=FIXED_ID_JOB_RESULT_TTL_SECONDS, failure_ttl=0,
                     description="axisai.weekly-review.scan.v1",
                 )
             except DuplicateJobError:
@@ -177,7 +203,8 @@ def _product_analytics_tick(last_pass, now):
                     queue.enqueue_call(
                         run_product_analytics_pass, timeout=300,
                         job_id="axisai-product-analytics-pass-v2", unique=True,
-                        ttl=PRODUCT_ANALYTICS_INTERVAL_SECONDS, result_ttl=0, failure_ttl=0,
+                        ttl=FIXED_ID_TICK_QUEUE_TTL_SECONDS,
+                        result_ttl=FIXED_ID_JOB_RESULT_TTL_SECONDS, failure_ttl=0,
                         description="axisai.product-analytics.pass.v2",
                     )
                 except DuplicateJobError:
