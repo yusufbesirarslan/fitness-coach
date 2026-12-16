@@ -4,24 +4,6 @@
   "name": "onboarding",
   "brand_mark_sha256": "10a5de3d0f9b0e7eb3e1881dc65a8607afb2a17fcf61ce05f579485a4662ce59",
   "renderer": "Chromium (browser preview, not an email-client certification)",
-  "unrelated_templates_byte_identical": [
-    [
-      "welcome_email",
-      "tr"
-    ],
-    [
-      "welcome_email",
-      "en"
-    ],
-    [
-      "password_changed_email",
-      "tr"
-    ],
-    [
-      "password_changed_email",
-      "en"
-    ]
-  ],
   "checks": [
     {
       "language": "tr",

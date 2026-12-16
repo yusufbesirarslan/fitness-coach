@@ -39,7 +39,7 @@ Lambda'da da çalışsın diye). Lambda'daki kopya bayt-bayt aynı olmalı;
 (axisai-mobile `docs/design/axis-signal/VISUAL_SYSTEM.md`,
 `lib/app/theme/axisai_tokens.dart`) izler: açık tema satır-içi varsayılan
 (canvas #F3F5FA, kart #FFFFFF, metin #0A1020), koyu tema `prefers-color-scheme`
-ile (#080D1A / #0F1628 / #F1F4FB), tek marka mavisi #2A62F5 CTA, resmi
+ile (#080D1A / #0F1628 / #F1F4FB), tek marka mavisi #2A62F5 (CTA satırı destekli; auth e-postalarında buton yok), resmi
 kilit = holo "A" uygulama simgesi (`https://www.axisaiapp.com/icon-holo.png`,
 statik, alıcıdan bağımsız) + "AxisAI" metni. Uzak web fontu yok (platform
 yazı tipi). Gizli preheader HTML gelen-kutusu önizlemesini doldurur; HTML'den önizleme
@@ -52,7 +52,11 @@ dahili kullanıcı adı olabileceğinden HTML ve düz metinde nötr selamlama
 kullanılır. Şifre sıfırlama e-postasında da CTA butonu YOKTUR (2026-12-16:
 `/reset-password` hedefi de 404 idi): kod, uygulamadaki şifre sıfırlama ekranına
 girilir; kodun kısa süre geçerli olduğu ve güvenlik notu korunur. Hoş geldin ve
-şifren-değişti çıktısı değişmez. Önce/sonra önizlemeleri ve
+şifren-değişti e-postalarında da CTA butonu ve web bağlantısı YOKTUR (2026-12-16:
+`/login` ve `/forgot-password` www'de 404 idi): hoş geldin "AxisAI uygulamasını
+aç" der; şifren-değişti, uygulamanın giriş ekranındaki "Şifreni mi unuttun?"
+akışını gösterir, güvenlik uyarısı ve hello@axisaiapp.com destek satırı korunur.
+Önce/sonra önizlemeleri ve
 istemci doğrulama sınırları: [tasarım incelemesi](design/verification-email/README.md).
 
 ## Şifre sıfırlama akışı (Sprint 3'te eklendi)
@@ -202,7 +206,7 @@ ve **SNS onay e-postası tıklanmalıdır**, yoksa abonelik aktifleşmez.
 |---|---|---|
 | `RESEND_API_KEY` | Flask `.env` | hoş geldin / şifren-değişti e-postaları (boş → no-op) |
 | `EMAIL_FROM_NAME/ADDRESS`, `EMAIL_REPLY_TO` | Flask `.env` | From/Reply-To (varsayılanlar config.py'de) |
-| `APP_BASE_URL` | Flask `.env` (opsiyonel) | hoş geldin / şifren-değişti CTA bağlantı tabanı (doğrulama ve sıfırlama e-postaları bağlantı taşımaz) |
+| `APP_BASE_URL` | Flask `.env` (opsiyonel) | kullanılmıyor: 2026-12-16'dan beri hiçbir auth e-postası web bağlantısı taşımaz |
 | `ResendApiKey`, `AppBaseUrl`, `EmailFrom*` | SAM parametreleri | Lambda'nın kendi kopyaları (`infra/cognito-email-sender/template.yaml`) |
 
 ## Deploy gereksinimleri

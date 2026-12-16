@@ -78,6 +78,8 @@ _SOCIAL_LINKS = (
 
 # CTA bağlantılarının tabanı. Flask tarafında .env'den, Lambda tarafında SAM
 # parametresinden gelir; ikisinde de yoksa canlı site varsayılır.
+# 2026-12-16: hiçbir auth e-postası artık web bağlantısı taşımaz (www'de bu
+# sayfalar 404'tü; doğrulama, sıfırlama ve giriş yalnızca uygulamada).
 APP_BASE_URL = os.environ.get("APP_BASE_URL", "https://www.axisaiapp.com").rstrip("/")
 
 # app.i18n.AVAILABLE_LOCALES / DEFAULT_LOCALE ile aynı olmalı (test zorlar).
@@ -315,13 +317,13 @@ _COPY = {
                 "E-postan doğrulandı, hesabın hazır!\n\n"
                 "AxisAI ile hedefine uygun beslenme ve antrenman planları oluşturabilir, "
                 "ilerlemeni takip edebilir ve AI koçunla her an konuşabilirsin.\n\n"
-                "Giriş yap: %(base)s/login\n"),
+                "%(instruction)s\n"),
             "title": "Hoş geldin%(comma_name)s!",
             "intro": (
                 "E-postan doğrulandı, hesabın hazır. "
                 "AxisAI ile hedefine uygun beslenme ve antrenman planları oluşturabilir, "
                 "ilerlemeni takip edebilir ve AI koçunla her an konuşabilirsin."),
-            "cta": "Giriş yap",
+            "instruction": "Başlamak için AxisAI uygulamasını aç.",
         },
         "password_changed": {
             "subject": "AxisAI — şifren değiştirildi",
@@ -329,14 +331,15 @@ _COPY = {
                 "%(greet)s\n\n"
                 "Hesabının şifresi az önce değiştirildi.\n\n"
                 "Bu işlemi sen yaptıysan yapman gereken bir şey yok.\n"
-                "Sen yapmadıysan hemen şifreni sıfırla (%(base)s/forgot-password) ve "
+                "Sen yapmadıysan hemen AxisAI uygulamasının giriş ekranındaki "
+                "“Şifreni mi unuttun?” seçeneğiyle şifreni sıfırla ve "
                 "hello@axisaiapp.com adresinden bize ulaş.\n"),
             "title": "Şifren değiştirildi",
             "intro": "hesabının şifresi az önce değiştirildi.",
             "note": ("Bu işlemi sen yaptıysan yapman gereken bir şey yok. Sen yapmadıysan "
-                     "hemen şifreni sıfırla ve bize ulaş."),
+                     "hemen AxisAI uygulamasının giriş ekranındaki “Şifreni mi unuttun?” "
+                     "seçeneğiyle şifreni sıfırla ve bize ulaş."),
             "support": "Soruların için:",
-            "cta": "Şifreni sıfırla",
         },
     },
     "en": {
@@ -380,13 +383,13 @@ _COPY = {
                 "Your email is verified and your account is ready!\n\n"
                 "With AxisAI you can create nutrition and training plans that fit your goal, "
                 "track your progress and talk to your AI coach anytime.\n\n"
-                "Sign in: %(base)s/login\n"),
+                "%(instruction)s\n"),
             "title": "Welcome%(comma_name)s!",
             "intro": (
                 "Your email is verified and your account is ready. "
                 "With AxisAI you can create nutrition and training plans that fit your goal, "
                 "track your progress and talk to your AI coach anytime."),
-            "cta": "Sign in",
+            "instruction": "Open the AxisAI app to get started.",
         },
         "password_changed": {
             "subject": "AxisAI — your password was changed",
@@ -394,14 +397,14 @@ _COPY = {
                 "%(greet)s\n\n"
                 "Your account password was just changed.\n\n"
                 "If you made this change, there's nothing you need to do.\n"
-                "If you didn't, reset your password right away (%(base)s/forgot-password) and "
-                "contact us at hello@axisaiapp.com.\n"),
+                "If you didn't, reset your password right away with “Forgot password?” "
+                "on the AxisAI app's sign-in screen and contact us at hello@axisaiapp.com.\n"),
             "title": "Your password was changed",
             "intro": "your account password was just changed.",
             "note": ("If you made this change, there's nothing you need to do. If you didn't, "
-                     "reset your password right away and contact us."),
+                     "reset your password right away with “Forgot password?” on the AxisAI "
+                     "app's sign-in screen and contact us."),
             "support": "Questions?",
-            "cta": "Reset your password",
         },
     },
 }
@@ -470,10 +473,11 @@ def welcome_email(name, language=None):
     raw = (name or "").strip()
     safe = _html.escape(raw)
     subject = copy["subject_named"] % raw if raw else copy["subject"]
-    text = copy["text"] % {"greet": _greeting(name, lang), "base": APP_BASE_URL}
+    text = copy["text"] % {"greet": _greeting(name, lang), "instruction": copy["instruction"]}
     title = copy["title"] % {"comma_name": (", " + safe) if safe else ""}
-    body_html = _H1 % title + _P % copy["intro"]
-    html = render_branded_email(body_html, copy["cta"], APP_BASE_URL + "/login",
+    body_html = _H1 % title + _P % copy["intro"] + _P % copy["instruction"]
+    # No link or button: sign-in happens only in the app (no web login page on www).
+    html = render_branded_email(body_html, None, None,
                                 language=lang, preheader=copy["intro"])
     return subject, html, text
 
@@ -483,7 +487,7 @@ def password_changed_email(name, language=None):
     lang = _lang(language)
     copy = _COPY[lang]["password_changed"]
     greet = _greeting(name, lang)
-    text = copy["text"] % {"greet": greet, "base": APP_BASE_URL}
+    text = copy["text"] % {"greet": greet}
     lead = "%s %s" % (greet, copy["intro"])
     body_html = _H1 % copy["title"] + _P % lead + _NOTE % copy["note"]
     footer_extra = (
@@ -492,7 +496,7 @@ def password_changed_email(name, language=None):
         'hello@axisaiapp.com</a></div>'
         % (copy["support"], _AXIS_TEXT)
     )
-    html = render_branded_email(body_html, copy["cta"],
-                                APP_BASE_URL + "/forgot-password", footer_extra,
+    # No link or button: the reset happens in the app's "Forgot password?" flow.
+    html = render_branded_email(body_html, None, None, footer_extra,
                                 language=lang, preheader=lead)
     return copy["subject"], html, text

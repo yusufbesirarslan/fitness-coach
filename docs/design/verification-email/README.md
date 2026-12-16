@@ -57,10 +57,10 @@ The subject, Cognito code, language selection, sender, recipient, encryption,
 expiration, and error handling are preserved. The `/verify` CTA and the plain-text
 `/verify` sentence are replaced by "Hesabını doğrulamak için bu kodu AxisAI
 uygulamasındaki doğrulama ekranına gir." (EN: "Enter this code on the
-verification screen in the AxisAI app to verify your account."). Welcome and
-password-changed output is byte-identical to baseline in both languages; the
-reset email changes in the same PR (its `/reset-password` CTA was a 404 too) and
-is covered by `tests/test_email_templates.py`.
+verification screen in the AxisAI app to verify your account."). The reset,
+welcome and password-changed emails lose their web CTAs in the same PR (their
+`/reset-password`, `/login` and `/forgot-password` targets were 404s too); they
+are covered by `tests/test_email_templates.py`, not by these previews.
 
 ## Validation and client limits
 
@@ -73,8 +73,7 @@ is covered by `tests/test_email_templates.py`.
   320/375/390/430/800px × normal/inline-only with images blocked.
   Checks cover horizontal overflow, all six digits including a leading zero,
   code contrast colors, that the only links are the two social links (no CTA,
-  no `/verify`), the in-app instruction, and absence of the internal name. Four
-  rendered comparisons prove welcome and password-changed unchanged.
+  no `/verify`), the in-app instruction, and absence of the internal name.
 - Retains presentation tables, inline colors/spacing, `bgcolor` fallbacks,
   Outlook fixed-width wrapper/font/padding fallbacks, and Apple data-detector
   overrides. Responsive rules use the existing width media query, consistent

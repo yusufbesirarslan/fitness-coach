@@ -39,16 +39,11 @@ def main():
     report = {"baseline": BASELINE, "code": "012345", "name": "onboarding",
               "brand_mark_sha256": hashlib.sha256(mark).hexdigest(),
               "renderer": "Chromium (browser preview, not an email-client certification)",
-              "unrelated_templates_byte_identical": [], "checks": []}
+              "checks": []}
 
-    # Guard scope using actual rendered output in both existing languages.
-    # The reset email changes on purpose (its /reset-password CTA was a 404 too);
-    # tests/test_email_templates.py covers it.
-    for name in ("welcome_email", "password_changed_email"):
-        for language in ("tr", "en"):
-            assert getattr(before, name)("İpek", language=language) == \
-                getattr(after, name)("İpek", language=language), (name, language)
-            report["unrelated_templates_byte_identical"].append([name, language])
+    # No unchanged-template guard: PR #601 removes the web CTA from all four auth
+    # emails (every target was a 404 on www); tests/test_email_templates.py covers
+    # reset, welcome and password-changed.
     social = sorted(url for _, url in after._SOCIAL_LINKS)
 
     with sync_playwright() as p:
@@ -122,7 +117,7 @@ def main():
                                             full_page=True)
         browser.close()
     (args.output / "checks.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
-    print(f"Rendered previews; {len(report['checks'])} layout checks and four unchanged-template comparisons passed.")
+    print(f"Rendered previews; {len(report['checks'])} layout checks passed.")
 
 
 if __name__ == "__main__":

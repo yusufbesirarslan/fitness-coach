@@ -44,9 +44,8 @@ def test_shared_branding_in_every_email(label, build):
     assert email_templates.BRAND_MARK_URL == "https://www.axisaiapp.com/icon-holo.png"
     assert 'src="%s"' % email_templates.BRAND_MARK_URL in html
     assert '>AxisAI</td>' in html
-    assert email_templates._AXIS == "#2A62F5"          # tek marka mavisi (CTA)
-    if label not in ("verification", "reset"):         # kod e-postaları butonsuz
-        assert "background-color:#2A62F5" in html
+    assert email_templates._AXIS == "#2A62F5"          # tek marka mavisi
+    assert "background-color:#2A62F5" not in html      # hiçbir auth e-postası butonlu değil
     assert email_templates._CANVAS in html             # açık tema satır-içi
     assert email_templates._DARK_CANVAS in html        # koyu tema <style>'da
     assert "prefers-color-scheme:dark" in html
@@ -76,18 +75,40 @@ def test_only_remote_resource_is_the_static_brand_mark(label, build):
     assert "fonts.googleapis" not in html and "gstatic" not in html
 
 
-@pytest.mark.parametrize("label,build",
-                         [t for t in _ALL_TEMPLATES if t[0] not in ("verification", "reset")])
-def test_cta_uses_app_base_url(label, build):
-    _, html, _ = build()
-    assert email_templates.APP_BASE_URL in html
+_RETIRED_WEB_ROUTES = ("/verify", "/reset-password", "/login", "/forgot-password")
 
 
-def test_cta_targets():
-    assert email_templates.APP_BASE_URL + "/login" in \
-        email_templates.welcome_email(_NAME)[1]
-    assert email_templates.APP_BASE_URL + "/forgot-password" in \
-        email_templates.password_changed_email(_NAME)[1]
+@pytest.mark.parametrize("language", ["tr", "en"])
+@pytest.mark.parametrize("kind", ["verification", "reset", "welcome", "password_changed"])
+def test_no_auth_email_links_to_the_web(kind, language, monkeypatch):
+    """2026-12-15/16: every web CTA target was a 404 on www. Only the social links
+    (and the password-changed support mailto) remain, in HTML and plain text."""
+    from html.parser import HTMLParser
+
+    links = []
+
+    class Links(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            if tag == "a":
+                links.append(dict(attrs)["href"])
+
+    base = "https://base.example"
+    monkeypatch.setattr(email_templates, "APP_BASE_URL", base)
+    build = {
+        "verification": lambda: email_templates.verification_code_email(_NAME, _CODE, language),
+        "reset": lambda: email_templates.reset_code_email(_NAME, _CODE, language),
+        "welcome": lambda: email_templates.welcome_email(_NAME, language),
+        "password_changed": lambda: email_templates.password_changed_email(_NAME, language),
+    }[kind]
+    _, html, text = build()
+    Links().feed(html)
+    expected = [url for _, url in email_templates._SOCIAL_LINKS]
+    if kind == "password_changed":
+        expected = ["mailto:hello@axisaiapp.com"] + expected
+    assert links == expected
+    assert base not in html and base not in text
+    for route in _RETIRED_WEB_ROUTES:
+        assert route not in html and route not in text, route
 
 
 # ── Kod içeren şablonlar: kod gövdede VAR, konuda ASLA yok ──────────────────
@@ -276,3 +297,36 @@ def test_reset_tells_the_user_to_enter_the_code_in_the_app(language):
     assert html.index(greet) < html.index(_CODE) < html.index(instruction) \
         < html.index(note) < html.index("Find your axis.")
     assert html.count('class="ax-code"') == 1 and "font-size:32px" in html
+
+
+# ── Hoş geldin ve şifren-değişti: web CTA'sı yok, uygulamaya yönlendirir (2026-12-16) ──
+
+@pytest.mark.parametrize("language,instruction,greet", [
+    ("tr", "Başlamak için AxisAI uygulamasını aç.", "Merhaba yusuf,"),
+    ("en", "Open the AxisAI app to get started.", "Hi yusuf,"),
+])
+def test_welcome_tells_the_user_to_open_the_app(language, instruction, greet):
+    subject, html, text = email_templates.welcome_email(_NAME, language)
+    assert instruction in html and instruction in text
+    assert text.startswith(greet + "\n\n") and text.endswith(instruction + "\n")
+    intro = {"tr": "hesabın hazır", "en": "your account is ready"}[language]
+    assert html.index(intro) < html.index(instruction) < html.index("Find your axis.")
+    for retired in ("Giriş yap", "Sign in"):
+        assert retired not in html and retired not in text
+
+
+@pytest.mark.parametrize("language,flow,warning,support", [
+    ("tr", "AxisAI uygulamasının giriş ekranındaki “Şifreni mi unuttun?” seçeneğiyle şifreni sıfırla",
+     "Sen yapmadıysan hemen", "Soruların için:"),
+    ("en", "reset your password right away with “Forgot password?” on the AxisAI app's sign-in screen",
+     "If you didn't,", "Questions?"),
+])
+def test_password_changed_points_to_the_native_forgot_password_flow(language, flow, warning, support):
+    subject, html, text = email_templates.password_changed_email(_NAME, language)
+    for part in (html, text):
+        assert flow in part.replace("&#x27;", "'")
+        assert warning in part
+        assert "hello@axisaiapp.com" in part
+    assert support in html
+    assert html.index(flow.split("“")[0].strip()) < html.index("Find your axis.")
+    assert "Şifreni sıfırla<" not in html and "Reset your password<" not in html
