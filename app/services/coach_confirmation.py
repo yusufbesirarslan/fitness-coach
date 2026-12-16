@@ -317,6 +317,15 @@ def ground_provider_reply(user_id, language, text):
     """
     reply = text or ""
     requested = coach_plan_tools.capability_request.requested_this_turn(user_id)
+    if requested is None:
+        # V12-04: the user explicitly asked for a change their grants do not
+        # allow yet and the model answered in prose instead of calling the
+        # request tool. Record the same offer the tool would have (same
+        # server predicates) and answer with the same truthful copy; the
+        # card comes from the unchanged ``turn_effect``.
+        fallback = coach_plan_tools.capability_request.record_server_fallback(user_id)
+        if fallback is not None:
+            return _display_copy(_REQUEST_COPY[fallback][1], language), REPLY_SERVER
     # P1-WSB-1201 review P2-1, IR_PATH_A_01 P2-2: after any capability request
     # recovery would replace the permission reply next to the card.
     if not coach_plan_tools.plan_tool_attempted_this_turn() and requested is None:

@@ -194,3 +194,117 @@ def turn_effect(user_id):
     if spec is None or not _open(user_id, capability):
         return None
     return {"capability": capability, "purpose": spec.purpose}
+
+
+# --- V12-04: server fallback for an explicit request the model did not route --
+#
+# The request tool above depends on the model calling it. Founder QA
+# (2026-12-16) saw explicit "change my plan" turns answered with a refusal and
+# no way to grant the permission: the model answered in prose instead. The
+# fallback below closes that gap without a new mechanism. When the turn ends
+# with NO request recorded and NO plan tool attempted, and the user's OWN text
+# this turn is an explicit edit (Training) or saved-plan (Nutrition) request,
+# the server records the same request the tool would have, under the same
+# predicates (``offerable`` + ``_open``: missing, grantable, active Coach
+# operation, user text, not a confirm/cancel). It grants, reads and writes
+# nothing; the effect is the existing ``plan_effects.capability_request``.
+# Provider prose is never an input, only the raw user turn.
+
+import re as _re
+import unicodedata as _unicodedata
+
+FALLBACK_OUTCOME = "review_offered_fallback"
+
+
+def _fold(text):
+    stripped = _unicodedata.normalize("NFKD", str(text or ""))
+    return "".join(c for c in stripped if not _unicodedata.combining(c)).casefold().replace("ı", "i")
+
+
+_EDIT_VERB = _re.compile(
+    r"\b(?:add|remove|delete|drop|replace|swap|switch|change|update|modify|edit|move"
+    r"|increase|decrease|reduce|lower|raise|rearrange|rebuild|redo|adjust)\b"
+    r"|\b(?:ekle|cikar|sil|kaldir|degistir|guncelle|tasi|artir|azalt|dusur|duzenle)\w*"
+    r"|\byerine\b")
+_NUTRITION_READ_VERB = _re.compile(
+    r"\b(?:show|read|open|see|check|look at|what(?:'s| is) (?:in|on))\b|\b(?:goster|oku|ac)\w*")
+#: Imperative negation ("don't change", TR "değiştirme"/"ekleme" at word end).
+_NEGATED = _re.compile(
+    r"\b(?:don'?t|do not|never|stop)\b"
+    r"|\b(?:ekle|cikar|sil|kaldir|degistir|guncelle|tasi|artir|azalt|dusur|duzenle)(?:me|ma)\b")
+#: Advice questions are not a request to act.
+_ADVICE = _re.compile(
+    r"\b(?:should i|shall i|should we|is it (?:ok|okay|good|better|worth|bad)|what if|why|"
+    r"do you think|would it be|is there any point)\b"
+    r"|\w+(?:meli|mali) ?(?:mi|mı|miyim|miyiz|mi\?)\b|\bsence\b|\bmantikli mi\b|\biyi (?:olur )?mu\b"
+    r"|\bneden\b")
+_TRAINING_OBJECT = _re.compile(
+    r"\b(?:plan|program|programme|routine|split|workouts?|training|exercises?|sets?|reps?"
+    r"|monday|tuesday|wednesday|thursday|friday|saturday|sunday|leg day|push day|pull day)\b"
+    r"|\b(?:plan|program|antrenman|egzersiz|hareket|idman|set|tekrar)\w*"
+    r"|\b(?:pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar)\w*")
+_NUTRITION_PLAN_OBJECT = _re.compile(
+    r"\b(?:nutrition|meal|diet|eating|food) plan\b|\bmeal prep plan\b|\bdiet\b"
+    r"|\bbeslenme (?:plan|program)\w*|\b(?:diyet|ogun) ?(?:plan|program)?\w*")
+#: Logging food is a diary action, never the saved Nutrition Plan.
+_DIARY = _re.compile(r"\b(?:log|logged|diary|journal)\b|\b(?:gunlug|kaydet)\w*")
+
+
+def _named_exercise(message):
+    """A catalog exercise named in the user's text (lexical + exact catalog)."""
+    try:
+        from .exercise_grounding import KIND_UNKNOWN, resolve_destination
+        from .grounding import _exercise_from_text
+        name = _exercise_from_text(message)
+        return bool(name) and resolve_destination(name).kind != KIND_UNKNOWN
+    except Exception:
+        return False
+
+
+def explicit_intent_capability(message):
+    """The capability an EXPLICIT user request needs, else ``None``. Pure.
+
+    Training: an edit verb plus a training object (plan, day, exercise, sets)
+    or a catalog exercise. Nutrition: an edit or read verb plus the saved
+    Nutrition Plan (never diary logging). Advice questions and negated
+    imperatives are not requests.
+    """
+    if not isinstance(message, str) or not message.strip():
+        return None
+    text = _fold(message)
+    if _ADVICE.search(text) or _NEGATED.search(text):
+        return None
+    if _NUTRITION_PLAN_OBJECT.search(text) and not _DIARY.search(text):
+        if _EDIT_VERB.search(text) or _NUTRITION_READ_VERB.search(text):
+            return coach_capabilities.NUTRITION_PLAN_ACCESS
+        return None
+    if _EDIT_VERB.search(text) and (_TRAINING_OBJECT.search(text) or _named_exercise(message)):
+        return coach_capabilities.TRAINING_PLAN_WRITE
+    return None
+
+
+def record_server_fallback(user_id):
+    """Record the request the model did not make; return the capability or None.
+
+    Only when nothing was requested and no plan tool ran this turn, the
+    user's own text is an explicit request (``explicit_intent_capability``)
+    and the capability is offerable AND open now. First request still wins.
+    """
+    if requested_this_turn(user_id) is not None:
+        return None
+    try:
+        from . import plan_tool_attempted_this_turn
+        if plan_tool_attempted_this_turn():
+            return None
+        from .grounding import current_user_message
+        capability = explicit_intent_capability(current_user_message())
+        if (capability is None or capability not in offerable(user_id)
+                or not _open(user_id, capability)):
+            return None
+        if getattr(g, _REQUEST_ATTR, None) is not None:
+            return None
+        setattr(g, _REQUEST_ATTR, (user_id, capability))
+    except RuntimeError:
+        return None
+    executor._log(REQUEST_CAPABILITY_TOOL, FALLBACK_OUTCOME)
+    return capability
