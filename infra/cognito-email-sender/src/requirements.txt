@@ -1,4 +1,22 @@
 # Yalnızca Lambda paketi için — Flask uygulamasının requirements.txt'ine EKLENMEZ
 # (handler._decrypt_code lazy import eder; Flask test ortamı bu paketi kurmaz).
 # Cognito, CustomEmailSender kodunu AWS Encryption SDK formatında şifreler.
-aws-encryption-sdk>=4.0,<5
+#
+# Exact pins = the full transitive set vendored in the LIVE production package
+# (CodeSha256 sToUma0c…, read back 2026-12-16). The former range
+# `aws-encryption-sdk>=4.0,<5` re-resolved at every `sam build` and would have
+# silently upgraded boto3/botocore/cryptography on a template-only deploy.
+# Change a version only as a deliberate, separately reviewed dependency update.
+attrs==26.1.0
+aws-encryption-sdk==4.0.7
+boto3==1.43.118
+botocore==1.43.118
+cffi==2.1.1
+cryptography==50.0.2
+jmespath==1.1.0
+pycparser==3.12
+python-dateutil==2.9.0.post0
+s3transfer==0.19.3
+six==1.17.0
+urllib3==2.8.0
+wrapt==2.5.1
