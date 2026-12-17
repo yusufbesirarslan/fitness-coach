@@ -428,3 +428,16 @@ def test_comparison_withdrawn_before_finalize_does_not_publish(
     row = PumpCheckComparison.query.one()
     assert row.status == "failed"
     assert row.analysis is None
+
+
+@pytest.mark.parametrize("registered", [False, True])
+def test_capture_selection_hands_confirmed_ids_to_separate_operation(monkeypatch, registered):
+    from app.blueprints import mobile_pump_check_comparisons
+    from app.blueprints.mobile_pump_checks import _comparison_selection
+
+    monkeypatch.setattr(mobile_pump_check_comparisons, "comparison_registered", lambda: registered)
+    result = _comparison_selection(CURRENT_TOKEN, BASELINE_TOKEN)
+    if registered:
+        assert result == {"status": "selection_received", **_command()}
+    else:
+        assert result == {"status": "unavailable", "code": "AI_CONSENT_DISCLOSURE_UNAVAILABLE"}

@@ -13,11 +13,14 @@ from app.services.mobile_pump_check_comparisons.analysis import FEATURE, PURPOSE
 from app.services.mobile_pump_checks.analysis import resolve_content_language
 
 
-def compare_confirmed(owner, key, command, *, language):
-    # Publishing and registering this route are separate activation decisions.
+def comparison_registered():
     binding = ai_consent.BINDINGS.get(FEATURE)
-    if (ai_launch.NATIVE_ENDPOINTS.get("mobile_api.create_pump_check_comparison") != FEATURE
-            or binding is None or binding[0] != PURPOSE):
+    return (ai_launch.NATIVE_ENDPOINTS.get("mobile_api.create_pump_check_comparison") == FEATURE
+            and binding is not None and binding[0] == PURPOSE)
+
+
+def compare_confirmed(owner, key, command, *, language):
+    if not comparison_registered():
         raise ai_consent.ConsentDenied("AI_CONSENT_DISCLOSURE_UNAVAILABLE")
     with health_consent.processing(owner):
         ai_launch.admit_endpoint(owner, FEATURE)

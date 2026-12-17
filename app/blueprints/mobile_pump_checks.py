@@ -1,6 +1,4 @@
 """Owner-only canonical mobile Pump Check HTTP contract."""
-import hashlib
-
 from flask import current_app, g, jsonify, request
 
 from app.blueprints.mobile_api import bp, mobile_error
@@ -80,8 +78,7 @@ def create_pump_check():
         language = resolve_content_language(g.mobile_user.language)
         row, created = service.create_or_replay(
             owner, key, command, language=language)
-        comparison = None if baseline is None else _compare_with(
-            owner, key, row.public_id, baseline, language)
+        comparison = None if baseline is None else _comparison_selection(row.public_id, baseline)
         return _response(row, 201 if created else 200, comparison)
     except service.InvalidCommand:
         return mobile_error(
@@ -113,28 +110,18 @@ def create_pump_check():
 
 
 
-def _compare_with(owner, key, current_token, baseline, language):
-    from app.blueprints.mobile_pump_check_comparisons import compare_confirmed
-    from app.services import ai_consent, health_consent
-    from app.services.ai_allowances.execution import ExecutionRefused
-    from app.services.mobile_pump_check_comparisons import service as comparisons
+def _comparison_selection(current_token, baseline):
+    from app.blueprints.mobile_pump_check_comparisons import comparison_registered
 
-    # The Pump Check has already committed. Comparison has its own ledger.
-    comparison_key = hashlib.sha256(f"pump-check-followup:{key}".encode()).hexdigest()
-    command = comparisons.CreateCommand(baseline, current_token)
-    try:
-        row, _ = compare_confirmed(owner, comparison_key, command, language=language)
-        return {"status": row.status, "result": comparisons.serialize_comparison(row)}
-    except (ai_consent.ConsentDenied, health_consent.HealthConsentDenied) as error:
-        return {"status": "unavailable", "code": error.code}
-    except comparisons.PumpCheckNotFound:
-        return {"status": "unavailable", "code": "PUMP_CHECK_NOT_FOUND"}
-    except comparisons.ChecksNotComparable:
-        return {"status": "unavailable", "code": "PUMP_CHECKS_NOT_COMPARABLE"}
-    except comparisons.IdempotencyConflict:
-        return {"status": "unavailable", "code": "IDEMPOTENCY_CONFLICT"}
-    except (comparisons.ComparisonUnavailable, ExecutionRefused):
-        return {"status": "unavailable", "code": "PUMP_CHECK_COMPARISON_UNAVAILABLE"}
+    if not comparison_registered():
+        return {"status": "unavailable", "code": "AI_CONSENT_DISCLOSURE_UNAVAILABLE"}
+    # The client submits this explicitly confirmed pair as a separate operation.
+    # The single-photo response remains fenced by its original authority.
+    return {
+        "status": "selection_received",
+        "baseline_pump_check_id": baseline,
+        "current_pump_check_id": current_token,
+    }
 
 
 @bp.get("/pump-checks")
