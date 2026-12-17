@@ -150,3 +150,64 @@ def test_native_admission_uses_current_selected_feature(client, headers, depende
     assert result.status_code == 201
     selected.assert_called_once_with(mobile_user.id, "vision")
     admitted.assert_called_once_with(mobile_user.id, profile_goal.FEATURE)
+
+
+def test_context_used_marks_only_results_whose_prompt_carried_the_goal(monkeypatch, expanded):
+    send = Mock(return_value=json.dumps(_valid()))
+    monkeypatch.setattr(ai, "_bedrock_validate_image", send)
+
+    def analyze(goal):
+        return analysis.analyze_image(_image_bytes(), "image/jpeg", {"goal": goal}, language="en")
+
+    assert "context_used" not in analyze("build_muscle")  # legacy operation
+    with ai_consent.operation_scope(expanded):
+        assert analyze("build_muscle")["context_used"] == ["goal"]
+        # The expanded grant alone is not use: nothing saved, nothing marked.
+        for goal in (None, "unrecognised"):
+            assert "context_used" not in analyze(goal)
+            assert '"goal"' not in send.call_args.args[2]
+        # The member is the server's statement; the provider cannot write it.
+        send.return_value = json.dumps(_valid(context_used=["goal"]))
+        with pytest.raises(analysis.InvalidAnalysis):
+            analyze(None)
+
+
+@pytest.mark.usefixtures("synthetic_ai_layer")
+@pytest.mark.parametrize("used", [True, False])
+def test_context_used_is_published_per_stored_result_and_only_on_opt_in(
+        client, headers, dependencies, monkeypatch, used):
+    from app.models import PumpCheck
+    from app.services.mobile_pump_check_comparisons import service as comparisons
+    from app.services.mobile_pump_checks import service
+    from tests.test_mobile_pump_check_api import (
+        COACHING, PATH, _analysis, _assert_legacy_shape, _command)
+
+    stored = {**_analysis(), "coaching_feedback": COACHING}
+    if used:
+        stored["context_used"] = ["goal"]
+    monkeypatch.setattr(service, "analyze_image", lambda *args, **kwargs: dict(stored))
+    expected = {"version": "pump-check-analysis/v2", "coaching_feedback": COACHING}
+    if used:
+        expected["context_used"] = ["goal"]
+
+    created = client.post(f"{PATH}?include_personalized=1", data=_command(), headers=headers)
+    check = created.get_json()["pump_check"]
+    assert check["personalized_analysis"] == expected
+    assert check["analysis"] == _analysis()
+    detail = f'{PATH}/{check["id"]}'
+    assert client.get(f"{detail}?include_personalized=1", headers=headers).get_json() == created.get_json()
+    _assert_legacy_shape(client.post(PATH, data=_command(), headers=headers).get_json())
+    _assert_legacy_shape(client.get(detail, headers=headers).get_json())
+    assert "context_used" not in client.get(PATH, headers=headers).get_data(as_text=True)
+    assert comparisons._source_quality(PumpCheck.query.one()) == "sufficient"
+
+
+@pytest.mark.usefixtures("synthetic_ai_layer")
+def test_context_marker_without_coaching_never_reaches_a_client(client, headers, dependencies, monkeypatch):
+    from app.services.mobile_pump_checks import service
+    from tests.test_mobile_pump_check_api import PATH, _analysis, _assert_legacy_shape, _command
+
+    monkeypatch.setattr(service, "analyze_image",
+                        lambda *args, **kwargs: {**_analysis(), "context_used": ["goal"]})
+    for query in ("", "?include_personalized=1"):
+        _assert_legacy_shape(client.post(PATH + query, data=_command(), headers=headers).get_json())

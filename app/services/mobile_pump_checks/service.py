@@ -19,6 +19,7 @@ from app.models import PumpCheck
 from app.services.mobile_pump_checks.analysis import (
     ANALYSIS_VERSION,
     COACHING_FIELD,
+    CONTEXT_USED_FIELD,
     PERSONALIZED_VERSION,
     InvalidAnalysis,
     analyze_image,
@@ -464,14 +465,17 @@ def serialize_pump_check(row, user_id, secret, *, personalized=False):
         "analysis_version": row.analysis_version,
         "analysis": analysis,
     }
-    if isinstance(analysis, dict) and COACHING_FIELD in analysis:
+    if isinstance(analysis, dict):
         payload["analysis"] = {
-            field: value for field, value in analysis.items() if field != COACHING_FIELD
+            field: value for field, value in analysis.items()
+            if field not in (COACHING_FIELD, CONTEXT_USED_FIELD)
         }
-        if not personalized:
-            return payload
-        payload["personalized_analysis"] = {
-            "version": PERSONALIZED_VERSION,
-            COACHING_FIELD: analysis[COACHING_FIELD],
-        }
+        if personalized and COACHING_FIELD in analysis:
+            payload["personalized_analysis"] = {
+                "version": PERSONALIZED_VERSION,
+                COACHING_FIELD: analysis[COACHING_FIELD],
+            }
+            if analysis.get(CONTEXT_USED_FIELD):
+                payload["personalized_analysis"][CONTEXT_USED_FIELD] = list(
+                    analysis[CONTEXT_USED_FIELD])
     return payload
