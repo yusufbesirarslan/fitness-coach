@@ -51,12 +51,16 @@ def authorize(owner, context):
     return authority
 
 
-def review(owner, language, evidence, authority):
-    _require_policy()
-    message = json.dumps({
-        "language": language, "evidence": evidence,
+def request_message(language, evidence):
+    return json.dumps({
+        "language": language, "evidence": contract.provider_evidence(evidence),
         "suggested_actions": contract.suggested_actions(evidence),
     }, ensure_ascii=False, separators=(",", ":"))
+
+
+def review(owner, language, evidence, authority):
+    _require_policy()
+    message = request_message(language, evidence)
     with ai_spend_guard.subject_scope(owner), ai_consent.operation_scope(authority):
         completion = ai._heavy_complete(
             [{"role": "user", "content": message}],

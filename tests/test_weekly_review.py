@@ -144,3 +144,101 @@ def test_longitudinal_query_is_owner_scoped_and_excludes_old_sparse_and_future_r
     row(owner.id, anchor)
     row(owner.id, anchor + timedelta(seconds=1))
     assert evidence.queries.recent_full_checkins(owner.id, current.id, current) == [tied_before, oldest]
+
+
+# --- 101127 compatibility (WS-A) -------------------------------------------
+# Build 101127 (frozen 57df5628) lib/features/weekly_check_in/data/
+# weekly_check_in_evaluation_wire.dart: _hasKeys checks LENGTH and membership,
+# so the evaluation must be exactly these four members, and next_week_actions
+# items at most 180 characters.
+LEGACY_EVALUATION_KEYS = {"language", "summary", "changes", "next_week_actions"}
+
+
+def _stored(longitudinal=True):
+    value = {"language": "en", "summary": "Sleep quality was recorded as 2 of 5.",
+             "changes": [], "next_week_actions": ["Keep a consistent bedtime this week."]}
+    if longitudinal:
+        value["longitudinal"] = {"version": 1, "window_weeks": 12,
+                                 "previous_check_in_day": "2026-11-17",
+                                 "trends": {}, "recommendations": []}
+    return SimpleNamespace(review_status="completed", review_updated_at=datetime(2026, 11, 25),
+                           review_failure=None,
+                           review_result={"version": contract.VERSION, "value": value})
+
+
+@pytest.fixture
+def stored_review(monkeypatch):
+    from app.services.weekly_review import allowance, operations, provider
+
+    row = _stored()
+    monkeypatch.setattr(operations.queries, "full_checkin_by_id", lambda owner, check_in_id: row)
+    monkeypatch.setattr(provider, "enabled", lambda: False)
+    monkeypatch.setattr(allowance, "admission_for", lambda row: None)
+    return operations
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_101127_evaluation_keeps_exactly_the_legacy_members(stored_review, version):
+    """Regression: V12-09 published longitudinal inside every evaluation."""
+    body = stored_review.read(7, 11, version)
+    assert set(body["evaluation"]) == LEGACY_EVALUATION_KEYS
+    assert set(body) == {"contract_version", "check_in_id", "status", "evaluation"} | (
+        {"allowance"} if version == 2 else set())
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_v12_longitudinal_is_published_only_on_opt_in(stored_review, version):
+    body = stored_review.read(7, 11, version, longitudinal=True)
+    assert set(body["evaluation"]) == LEGACY_EVALUATION_KEYS | {"longitudinal"}
+    assert body["evaluation"]["longitudinal"]["version"] == 1
+    # The stored review is never rewritten by a projection.
+    assert "longitudinal" in _stored().review_result["value"]
+
+
+def test_every_action_text_fits_the_101127_item_bound():
+    for english, turkish in contract._ACTIONS.values():
+        assert 0 < len(english) <= 180 and 0 < len(turkish) <= 180
+
+
+def _history(count):
+    current = _row(answer="yes", weight=80, rating=None)
+    prior = [_row(rating=None, answer=("no", "partly", "yes")[index % 3],
+                  weight=80 + index * 0.4, fatigue=1 + index % 5,
+                  at=current.created_at - timedelta(days=7 * (index + 1)))
+             for index in range(count)]
+    return current, prior
+
+
+def test_full_window_provider_request_stays_inside_the_input_budget():
+    """Regression: the provider got every trajectory point, so about four
+    earlier check-ins pushed the weekly review past its input budget and the
+    review was refused before dispatch (restored, no evaluation)."""
+    from app.services import ai_input_budget
+    from app.services.weekly_review import provider
+
+    current, prior = _history(11)
+    snapshot = {
+        "analysis_day": "2026-11-24",
+        "recorded": {"training_intensity": 4, "fatigue": 3, "sleep_quality": 2,
+                     "progressive_overload": "partial", "weight_kg": 80.0,
+                     "nutrition_adherence": {"scale": "ternary_v2", "value": "yes"}},
+        "changes": {"weight_kg": {"before": 80.4, "after": 80.0, "delta": -0.4}},
+        "longitudinal": evidence.trends.build(current, prior, evidence._METRICS),
+    }
+    payload = {
+        "model": "bound-probe", "max_tokens": contract.MAX_OUTPUT_TOKENS,
+        "system": contract.INSTRUCTIONS, "temperature": 0.0,
+        "messages": [{"role": "user", "content": provider.request_message("tr", snapshot)}],
+    }
+    bound, images = ai_input_budget.input_upper_bound(payload)
+    assert images == 0
+    assert bound <= ai_input_budget.INPUT_BUDGETS["coach_weekly_review"] - 256
+    sent = json.loads(payload["messages"][0]["content"])["evidence"]["longitudinal"]
+    assert all("points" not in series
+               for metric in sent["trends"].values() for series in metric)
+    assert sent["trends"]["fatigue"][0]["count"] == 12
+    # The stored/opted-in output is still rendered from the full evidence.
+    selection = json.dumps({"language": "tr", "summary": ["sleep_quality"], "changes": [],
+                            "next_week_actions": ["sleep_wind_down"]})
+    result = contract.validate(selection, "tr", snapshot)
+    assert len(result["longitudinal"]["trends"]["fatigue"][0]["points"]) == 12

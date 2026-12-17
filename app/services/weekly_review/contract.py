@@ -98,6 +98,40 @@ def suggested_actions(evidence):
     return actions
 
 
+def provider_evidence(evidence):
+    """The evidence the provider sees: trajectories as directions only.
+
+    The model selects keys; it never renders a trajectory point, so it gets
+    each series' scale, direction and point count. The full points stay in
+    ``evidence`` for ``validate``, which renders the stored ``longitudinal``
+    member deterministically. Sending every point pushed a full 12-week
+    window past the ``coach_weekly_review`` input budget, so the review was
+    refused before dispatch.
+    """
+    if "longitudinal" not in evidence:
+        return evidence
+    longitudinal = evidence["longitudinal"]
+    return {**evidence, "longitudinal": {
+        "window_weeks": longitudinal["window_weeks"],
+        "previous_check_in_day": longitudinal["previous_check_in_day"],
+        "trends": {
+            metric: [{"scale": item["scale"], "direction": item["direction"],
+                      "count": len(item["points"])} for item in series]
+            for metric, series in longitudinal["trends"].items()
+        },
+    }}
+
+
+LONGITUDINAL_FIELD = "longitudinal"
+
+
+def legacy_projection(value):
+    """The evaluation exactly as build 101127 parses it (``_hasKeys``)."""
+    if not isinstance(value, dict) or LONGITUDINAL_FIELD not in value:
+        return value
+    return {key: item for key, item in value.items() if key != LONGITUDINAL_FIELD}
+
+
 def _direction(trajectories, metric):
     series = trajectories.get(metric)
     return series[0]["direction"] if series else None
