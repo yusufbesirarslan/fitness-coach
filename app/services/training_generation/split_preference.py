@@ -5,7 +5,8 @@ One preference token (``bolunme``) chooses how strength days are organized.
 generation exactly as before. Every other value fixes a deterministic
 per-day ROLE pattern for the requested training-day count, and a generated
 plan is valid for that split only when every strength exercise on a day is
-allowed by that day's role (``validate_split``). Training-day count, cardio,
+allowed by that day's role AND the day positively contains that role's work
+(``validate_split``; neutral core/mobility never satisfies a role). Training-day count, cardio,
 rest, equipment and injury constraints keep their own authorities; this
 module adds a constraint, it never relaxes one.
 
@@ -138,6 +139,52 @@ def role_allows(role: str, region: str, movement: str) -> bool:
     return False
 
 
+#: Movements that never count as evidence for a role (a lower-body mobility
+#: drill is not a leg day), whatever their region.
+_NON_EVIDENCE_MOVES = frozenset({"mobility", "cardio"})
+
+
+def _is_push(region, movement):
+    return region == "chest" or (region in {"shoulders", "arms"} and movement in _PUSH_MOVES)
+
+
+def _is_pull(region, movement):
+    return region == "back" or (region in {"shoulders", "arms"} and movement in _PULL_MOVES)
+
+
+#: PR #603 review P3: what a day must positively CONTAIN for its role. Every
+#: requirement needs at least one non-neutral exercise; neutral work (core,
+#: mobility, cardio) may accompany a role but never satisfies one. A combined
+#: role needs each of its parts. ``ROLE_FULL`` keeps its own rule below.
+_ROLE_EVIDENCE = MappingProxyType({
+    ROLE_PUSH: (_is_push,),
+    ROLE_PULL: (_is_pull,),
+    ROLE_PUSH_LEGS: (_is_push, lambda r, m: r == "lower_body" and m in _KNEE_MOVES),
+    ROLE_PULL_LEGS: (_is_pull, lambda r, m: r == "lower_body" and m == "hinge"),
+    ROLE_LEGS: (lambda r, m: r == "lower_body",),
+    ROLE_LOWER: (lambda r, m: r == "lower_body",),
+    ROLE_UPPER: (lambda r, m: r in _UPPER,),
+    ROLE_CHEST: (lambda r, m: r == "chest",),
+    ROLE_BACK: (lambda r, m: r == "back",),
+    ROLE_SHOULDERS: (lambda r, m: r == "shoulders",),
+    ROLE_ARMS: (lambda r, m: r == "arms",),
+    ROLE_SHOULDERS_ARMS: (lambda r, m: r == "shoulders", lambda r, m: r == "arms"),
+})
+
+
+def role_satisfied(role: str, identities) -> bool:
+    """Whether ``identities`` (``(region, movement)`` pairs) positively evidence ``role``."""
+    evidence = [(r, m) for r, m in identities
+                if r not in NEUTRAL_REGIONS and m not in _NON_EVIDENCE_MOVES]
+    if role == ROLE_FULL:
+        regions = {r for r, _m in evidence}
+        return "full_body" in regions or bool(regions & _UPPER and regions & _LOWER)
+    requirements = _ROLE_EVIDENCE.get(role)
+    if not requirements:
+        return False
+    return all(any(test(r, m) for r, m in evidence) for test in requirements)
+
+
 class SplitViolation(ValueError):
     """A generated plan does not follow the selected split (closed reasons)."""
 
@@ -161,7 +208,7 @@ def validate_split(strength_days, split: str, lookup) -> None:
     if roles is None:
         raise SplitViolation("SPLIT_DAY_COUNT_UNSUPPORTED")
     for index, (role, exercise_ids) in enumerate(zip(roles, strength_days)):
-        regions = set()
+        identities = []
         for exercise_id in exercise_ids:
             identity = lookup(exercise_id)
             if identity is None:
@@ -169,10 +216,11 @@ def validate_split(strength_days, split: str, lookup) -> None:
             region, movement = identity
             if not role_allows(role, region, movement):
                 raise SplitViolation("SPLIT_ROLE_MISMATCH", index)
-            regions.add(region)
-        if role == ROLE_FULL and not (
-                "full_body" in regions or (regions & _UPPER and regions & _LOWER)):
-            raise SplitViolation("SPLIT_FULL_BODY_INCOMPLETE", index)
+            identities.append((region, movement))
+        if not role_satisfied(role, identities):
+            # A day of only neutral work (e.g. core) never stands in for its role.
+            raise SplitViolation("SPLIT_FULL_BODY_INCOMPLETE" if role == ROLE_FULL
+                                 else "SPLIT_ROLE_UNSATISFIED", index)
 
 
 def prompt_directive(split: str, day_count: int) -> str:

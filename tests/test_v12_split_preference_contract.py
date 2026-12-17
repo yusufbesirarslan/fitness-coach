@@ -213,3 +213,74 @@ def test_core_and_mobility_are_allowed_on_every_role_day():
     for role in split.ROLE_LABELS_TR:
         for region, movement in (("core", "core_dynamic"), ("mobility", "mobility")):
             assert split.role_allows(role, region, movement)
+
+
+# ── PR #603 review P3: positive role evidence ────────────────────────────
+
+def test_review_p3_three_core_only_days_never_pass_as_push_pull_legs():
+    core_day = _ids("core", n=2)
+    with pytest.raises(split.SplitViolation) as error:
+        split.validate_split([core_day] * 3, "itis_cekis_bacak", lookup)
+    assert (error.value.reason, error.value.day_index) == ("SPLIT_ROLE_UNSATISFIED", 0)
+
+
+@pytest.mark.parametrize("value", ["itis_cekis_bacak", "itis_cekis", "ust_alt", "bolgesel", "tum_vucut"])
+def test_neutral_only_or_empty_days_never_satisfy_any_fixed_role(value):
+    days = sorted(split.SPLIT_DAY_COUNTS[value])[0]
+    for filler in ([], _ids("core"), _ids("mobility", "mobility") + _ids("core")):
+        with pytest.raises(split.SplitViolation) as error:
+            split.validate_split([filler] * days, value, lookup)
+        assert error.value.reason in {"SPLIT_ROLE_UNSATISFIED", "SPLIT_FULL_BODY_INCOMPLETE"}
+
+
+def test_each_ppl_day_needs_its_own_role_work():
+    push, pull, legs = _ppl_week()
+    for index, day in enumerate((push, pull, legs)):
+        week = [push, pull, legs]
+        week[index] = [e for e in day if lookup(e)[0] == "core"] or _ids("core")
+        with pytest.raises(split.SplitViolation) as error:
+            split.validate_split(week, "itis_cekis_bacak", lookup)
+        assert (error.value.reason, error.value.day_index) == ("SPLIT_ROLE_UNSATISFIED", index)
+
+
+def test_core_may_accompany_a_satisfied_role():
+    push, pull, legs = _ppl_week()
+    split.validate_split([push + _ids("core"), pull + _ids("core"), legs + _ids("core")],
+                         "itis_cekis_bacak", lookup)
+
+
+def test_calves_or_lower_body_mobility_alone_are_not_a_leg_day():
+    push, pull, _legs = _ppl_week()
+    for legs in (_ids("calves"), _ids("lower_body", "mobility")):
+        with pytest.raises(split.SplitViolation) as error:
+            split.validate_split([push, pull, legs], "itis_cekis_bacak", lookup)
+        assert (error.value.reason, error.value.day_index) == ("SPLIT_ROLE_UNSATISFIED", 2)
+
+
+def test_two_way_push_pull_days_need_both_parts():
+    push = _ids("chest") + _ids("lower_body", "squat")
+    pull = _ids("back") + _ids("lower_body", "hinge")
+    for bad_push in (_ids("chest"), _ids("lower_body", "squat")):
+        with pytest.raises(split.SplitViolation) as error:
+            split.validate_split([bad_push, pull, push, pull], "itis_cekis", lookup)
+        assert (error.value.reason, error.value.day_index) == ("SPLIT_ROLE_UNSATISFIED", 0)
+    for bad_pull in (_ids("back"), _ids("lower_body", "hinge")):
+        with pytest.raises(split.SplitViolation) as error:
+            split.validate_split([push, bad_pull, push, pull], "itis_cekis", lookup)
+        assert (error.value.reason, error.value.day_index) == ("SPLIT_ROLE_UNSATISFIED", 1)
+
+
+def test_regional_shoulders_arms_day_needs_both():
+    week = [_ids("chest"), _ids("back"), _ids("lower_body", "squat"),
+            _ids("shoulders", "vertical_push") + _ids("arms", "curl")]
+    split.validate_split(week, "bolgesel", lookup)
+    for partial in (_ids("shoulders", "vertical_push"), _ids("arms", "curl")):
+        week[3] = partial
+        with pytest.raises(split.SplitViolation) as error:
+            split.validate_split(week, "bolgesel", lookup)
+        assert (error.value.reason, error.value.day_index) == ("SPLIT_ROLE_UNSATISFIED", 3)
+
+
+def test_auto_is_still_unconstrained_by_role_evidence():
+    split.validate_split([_ids("core")] * 3, "otomatik", lookup)
+    split.validate_split([[]] * 7, "otomatik", lookup)
