@@ -113,7 +113,7 @@ def _state(row):
     )
 
 
-def _canonical_meal(row, secret, user_id, *, locale=None):
+def _canonical_meal(row, secret, user_id):
     from app.services import food_display_locale
     shown = provider_retention.published(row)
     projected = SimpleNamespace(
@@ -138,7 +138,7 @@ def _canonical_meal(row, secret, user_id, *, locale=None):
         lambda entry: diary_entry_revision(secret, _state(row)),
     )
 
-    meal.update(food_display_locale.meal_fields(row, shown, locale))
+    meal.update(food_display_locale.meal_fields(row, shown, food_display_locale.current()))
     return meal
 
 
@@ -181,14 +181,14 @@ def _locked_current_row(user_id, diary_date, entry_token, revision, secret):
     return row
 
 
-def set_slot(user_id, diary_date, entry_token, revision, command, secret, *, locale=None):
+def set_slot(user_id, diary_date, entry_token, revision, command, secret):
     if not isinstance(command, SetSlotCommand):
         raise TypeError("command must be SetSlotCommand")
     row = _locked_current_row(
         user_id, diary_date, entry_token, revision, secret)
     row.ogun = SLOT_LABELS[command.slot]
     db.session.flush()
-    meal = _canonical_meal(row, secret, user_id, locale=locale)
+    meal = _canonical_meal(row, secret, user_id)
     db.session.commit()
     return meal
 

@@ -8,7 +8,7 @@ The rows leave here as frozen value objects rather than ORM instances so that
 the projection layer can stay pure — and so a lazy attribute access can never
 turn one read into N (docs/MOBILE_NUTRITION.md "Performance and concurrency").
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from app.models import MealLog, UserSession
@@ -24,6 +24,7 @@ class LedgerEntry:
     projection's job, not this layer's.
     """
 
+    display_fields: dict | None = field(default=None, kw_only=True)
     user_id: int
     entry_id: int
     meal_label: str
@@ -38,7 +39,6 @@ class LedgerEntry:
     idempotency_fingerprint: "str | None"
     photo_key: "str | None"
     created_at: "datetime | None"
-    display_fields: dict | None = None
 
 
 def fetch_ledger_entries(user_id, day_key):
@@ -69,6 +69,7 @@ def fetch_published_ledger(user_id, day_key, *, locale=None):
         (row for row in rows if provider_retention.withholds(row)))
     return tuple(
         LedgerEntry(
+            display_fields=food_display_locale.meal_fields(row, shown[row.id], locale),
             user_id=row.user_id,
             entry_id=row.id,
             meal_label=row.ogun,
@@ -83,7 +84,6 @@ def fetch_published_ledger(user_id, day_key, *, locale=None):
             idempotency_fingerprint=row.idempotency_fingerprint,
             photo_key=row.photo_key,
             created_at=row.created_at,
-            display_fields=food_display_locale.meal_fields(row, shown[row.id], locale),
         )
         for row in rows
     ), withheld

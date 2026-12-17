@@ -1,7 +1,7 @@
 """Display-only locale projection over US FatSecret facts and PD8's vocabulary."""
 from functools import wraps
 
-from flask import g, request
+from flask import g, has_request_context, request
 
 from app.services import food_search_vocabulary, provider_retention
 
@@ -19,6 +19,10 @@ def read_locale(view):
         return view(*args, **kwargs)
 
     return wrapped
+
+
+def current():
+    return getattr(g, "food_display_locale", None) if has_request_context() else None
 
 
 def _approved_turkish_name(name):

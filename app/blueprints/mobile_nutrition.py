@@ -20,11 +20,10 @@ from app.blueprints.mobile_api import bp, mobile_error
 from app.extensions import db
 from app.mobile_auth_middleware import require_mobile_auth
 from app.observability import current_request_id
-from app.services import mobile_nutrition
+from app.services import food_display_locale, mobile_nutrition
 from app.services import (fatsecret_egress_policy, food_search_vocabulary,
                           mobile_food_discovery)
 from app.services.barcode import normalize_barcode
-from app.services import food_display_locale
 from app.services import meal_idempotency, mobile_log_food
 from app.services import mobile_diary_mutation
 from app.timeutil import day_key
@@ -337,7 +336,6 @@ def nutrition_set_log_slot(entry_token):
             revision,
             command,
             current_app.config["SECRET_KEY"],
-            **({"locale": g.food_display_locale} if g.food_display_locale else {}),
         )
     except mobile_diary_mutation.InvalidDiaryMutation:
         return _mutation_error(
