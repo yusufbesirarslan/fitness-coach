@@ -221,33 +221,104 @@ def _fold(text):
     return "".join(c for c in stripped if not _unicodedata.combining(c)).casefold().replace("ı", "i")
 
 
-_EDIT_VERB = _re.compile(
-    r"\b(?:add|remove|delete|drop|replace|swap|switch|change|update|modify|edit|move"
-    r"|increase|decrease|reduce|lower|raise|rearrange|rebuild|redo|adjust)\b"
-    r"|\b(?:ekle|cikar|sil|kaldir|degistir|guncelle|tasi|artir|azalt|dusur|duzenle)\w*"
-    r"|\byerine\b")
-_NUTRITION_READ_VERB = _re.compile(
-    r"\b(?:show|read|open|see|check|look at|what(?:'s| is) (?:in|on))\b|\b(?:goster|oku|ac)\w*")
-#: Imperative negation ("don't change", TR "değiştirme"/"ekleme" at word end).
-_NEGATED = _re.compile(
-    r"\b(?:don'?t|do not|never|stop)\b"
-    r"|\b(?:ekle|cikar|sil|kaldir|degistir|guncelle|tasi|artir|azalt|dusur|duzenle)(?:me|ma)\b")
-#: Advice questions are not a request to act.
+#: PR #603 review P2: the fallback needs POSITIVE evidence that the user told
+#: Coach to act on the saved plan, not plan vocabulary. A clause qualifies only
+#: in a directive form (EN: imperative / "can you" / "I want you to" at the
+#: clause start; TR: imperative, "-ir misin", "-meni istiyorum" verb forms),
+#: and the whole message is disqualified by any question, advice, hypothetical,
+#: negation, diary or non-plan domain marker. A miss only means the pre-V12
+#: behaviour (the model's own reply); a false offer is the defect.
+_EN_EDIT = (r"add|remove|delete|drop|replace|swap|switch|change|update|modify|edit|move"
+            r"|increase|decrease|reduce|lower|raise|rearrange|rebuild|redo|adjust")
+_EN_READ = r"show|open|display|view"
+_EN_LEAD = r"(?:(?:and|also|now|then|ok|okay|so|hey|coach|just|please|pls|kindly)\s+)*"
+_EN_ASK = (r"(?:(?:can|could|would|will)\s+you\s+|i\s+(?:want|need|would\s+like|'d\s+like)"
+           r"\s+you\s+to\s+|go\s+ahead\s+and\s+|let'?s\s+)?(?:(?:please|just|kindly)\s+)*")
+
+
+def _en_directive(verbs):
+    return _re.compile(r"^" + _EN_LEAD + _EN_ASK + r"(?:" + verbs + r")\b")
+
+
+_EN_EDIT_DIRECTIVE = _en_directive(_EN_EDIT)
+_EN_READ_DIRECTIVE = _en_directive(_EN_READ)
+
+_TR_EDIT_STEMS = (r"ekle|cikar|sil|kaldir|degistir|guncelle|tasi|artir|arttir|azalt|dusur"
+                  r"|duzenle|koy")
+_TR_READ_STEMS = r"goster|ac"
+
+
+def _tr_forms(stems):
+    """One-token TR directive forms of ``stems`` (folded, full-token match)."""
+    return _re.compile(
+        r"(?:" + stems + r")(?:y?[iu]n(?:[iu]z)?|sene|sana|senize|saniza|y?[ea]l[iu]m)?")
+
+
+def _tr_asks(stems):
+    """Two-token TR request forms: '<stem>… misin' / '<stem>meni istiyorum'."""
+    return _re.compile(
+        r"\b(?:" + stems + r")\w*\s+m[iu]s[iu]n(?:[iu]z)?\b"
+        r"|\b(?:" + stems + r")y?m[ea](?:n[iu]|n[iu]z[iu]|s[iu]n[iu])\s+"
+        r"(?:istiyorum|isterim|istiyoruz|isteriz|rica)\w*")
+
+
+_TR_EDIT_TOKEN, _TR_EDIT_ASK = _tr_forms(_TR_EDIT_STEMS), _tr_asks(_TR_EDIT_STEMS)
+_TR_READ_TOKEN, _TR_READ_ASK = _tr_forms(_TR_READ_STEMS), _tr_asks(_TR_READ_STEMS)
+
+#: Whole-message vetoes: a question about how/why, advice, a hypothetical, or
+#: a negation anywhere means the user did not tell Coach to act.
+_QUESTION = _re.compile(
+    r"\b(?:how|why|what|which|when|where|whether)\b"
+    r"|\b(?:nasil|neden|niye|nicin|ne zaman|hangi\w*|ne yapmali\w*)\b")
 _ADVICE = _re.compile(
-    r"\b(?:should i|shall i|should we|is it (?:ok|okay|good|better|worth|bad)|what if|why|"
-    r"do you think|would it be|is there any point)\b"
-    r"|\w+(?:meli|mali) ?(?:mi|mı|miyim|miyiz|mi\?)\b|\bsence\b|\bmantikli mi\b|\biyi (?:olur )?mu\b"
-    r"|\bneden\b")
+    r"\b(?:should|shall|ought|is it (?:ok|okay|good|better|worth|bad)|do you think"
+    r"|would it be|is there any point|recommend|suggest|advice)\b"
+    r"|\w+(?:meli|mali)\w*|\bsence\b|\bmantikli\b|\biyi (?:olur )?mu\b|\boner\w*|\btavsiye\w*"
+    r"|\w+(?:[ea]y[iu]m|[ea]l[iu]m|sem|sam|sek|sak) m[iu]\w*")
+_HYPOTHETICAL = _re.compile(
+    r"\b(?:if|suppose|supposing|hypothetically|imagine|in theory|in case|wondering|curious)\b"
+    r"|\b(?:eger|farz\w*|diyelim|varsay\w*|olsa\w*|teorik\w*|merak\w*)\b|\w+s[ae]ydi\w*")
+_NEGATED = _re.compile(
+    r"\b(?:don'?t|do not|doesn'?t|does not|never|no longer|stop|leave|keep|won'?t|without)\b"
+    r"|\b(?:" + _TR_EDIT_STEMS + r")y?m[ea](?:y[iu]n(?:[iu]z)?|s[iu]n|s[iu]n[iu]z)?\b"
+    r"|\b(?:istemiyorum|istemem|istemiyoruz|dokunma\w*|elleme\w*|kalsin)\b")
+#: Logging food or anything diary-like is never the saved plan.
+_DIARY = _re.compile(
+    r"\b(?:log|logs|logged|logging|diary|journal|entry|entries|tracker)\b"
+    r"|\b(?:gunlug\w*|gunluk\w*|kaydet\w*|kayit\w*|kayd\w*)\b")
+#: Plan vocabulary of another domain (account, billing, schedule, settings).
+_OTHER_DOMAIN = _re.compile(
+    r"\b(?:subscription|payment|billing|premium|membership|account|profile|password|email"
+    r"|notifications?|reminders?|language|settings?|username|phone|meeting|appointment"
+    r"|calendar|travel|trip|data plan)\b"
+    r"|\b(?:abonelik\w*|odeme\w*|uyelik\w*|hesab\w*|hesap\w*|profil\w*|sifre\w*|bildirim\w*"
+    r"|hatirlat\w*|ayar\w*|toplanti\w*|randevu\w*|takvim\w*|seyahat\w*|tatil\w*)\b")
+#: Food words keep a message out of the Training capability.
+_FOOD = _re.compile(
+    r"\b(?:food|foods|meal|meals|breakfast|lunch|dinner|snack|snacks|calorie|calories|macro"
+    r"|macros|protein|carbs?|fat intake|recipe|nutrition|diet|eating)\b"
+    r"|\b(?:yemek\w*|ogun\w*|kahvalti\w*|kalori\w*|atistirma\w*|tarif\w*|beslenme\w*"
+    r"|diyet\w*|protein\w*)\b")
 _TRAINING_OBJECT = _re.compile(
     r"\b(?:plan|program|programme|routine|split|workouts?|training|exercises?|sets?|reps?"
-    r"|monday|tuesday|wednesday|thursday|friday|saturday|sunday|leg day|push day|pull day)\b"
-    r"|\b(?:plan|program|antrenman|egzersiz|hareket|idman|set|tekrar)\w*"
-    r"|\b(?:pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar)\w*")
+    r"|leg day|push day|pull day|upper day|lower day|rest day"
+    r"|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b"
+    r"|\b(?:plan\w*|program\w*|antrenman\w*|egzersiz\w*|hareket\w*|idman\w*|set\w*"
+    r"|pazartesi\w*|sali\w*|carsamba\w*|persembe\w*|cuma\w*|cumartesi\w*|pazar\w*)\b")
 _NUTRITION_PLAN_OBJECT = _re.compile(
-    r"\b(?:nutrition|meal|diet|eating|food) plan\b|\bmeal prep plan\b|\bdiet\b"
-    r"|\bbeslenme (?:plan|program)\w*|\b(?:diyet|ogun) ?(?:plan|program)?\w*")
-#: Logging food is a diary action, never the saved Nutrition Plan.
-_DIARY = _re.compile(r"\b(?:log|logged|diary|journal)\b|\b(?:gunlug|kaydet)\w*")
+    r"\b(?:nutrition|meal|diet|eating|food) plan\b|\bmeal prep plan\b"
+    r"|\bbeslenme (?:plan|program)\w*|\b(?:diyet|ogun) ?(?:plan|program)\w*")
+_CLAUSE = _re.compile(r"[.!?;,\n]+|\s+(?:and then|then|but|ama|fakat|sonra)\s+")
+
+
+def _clauses(text):
+    return [c.strip() for c in _CLAUSE.split(text) if c and c.strip()]
+
+
+def _directive(clause, en, tr_token, tr_ask):
+    if en.search(clause) or tr_ask.search(clause):
+        return True
+    return any(tr_token.fullmatch(token) for token in _re.findall(r"\w+", clause))
 
 
 def _named_exercise(message):
@@ -262,24 +333,36 @@ def _named_exercise(message):
 
 
 def explicit_intent_capability(message):
-    """The capability an EXPLICIT user request needs, else ``None``. Pure.
+    """The capability an EXPLICIT saved-plan request needs, else ``None``. Pure.
 
-    Training: an edit verb plus a training object (plan, day, exercise, sets)
-    or a catalog exercise. Nutrition: an edit or read verb plus the saved
-    Nutrition Plan (never diary logging). Advice questions and negated
-    imperatives are not requests.
+    Positive evidence only (PR #603 P2): some clause must be a directive to
+    Coach (``_directive``) about the saved plan in that same clause. Training:
+    an edit directive plus a training object or a catalog exercise, and no
+    food words. Nutrition: an edit or show directive plus the saved Nutrition
+    Plan. Any question/advice/hypothetical/negation/diary/other-domain marker
+    in the message disqualifies it, so "How can I change my workout plan?",
+    "I don't want you to change my workout plan.", "Please update Monday's
+    food diary entry." and "Beslenme planımı nasıl değiştirebilirim?" offer
+    nothing.
     """
     if not isinstance(message, str) or not message.strip():
         return None
-    text = _fold(message)
-    if _ADVICE.search(text) or _NEGATED.search(text):
-        return None
-    if _NUTRITION_PLAN_OBJECT.search(text) and not _DIARY.search(text):
-        if _EDIT_VERB.search(text) or _NUTRITION_READ_VERB.search(text):
+    text = _fold(message).replace("’", "'").replace("‘", "'").replace("ʼ", "'")
+    for veto in (_QUESTION, _ADVICE, _HYPOTHETICAL, _NEGATED, _DIARY, _OTHER_DOMAIN):
+        if veto.search(text):
+            return None
+    clauses = _clauses(text)
+    for clause in clauses:
+        if _NUTRITION_PLAN_OBJECT.search(clause) and (
+                _directive(clause, _EN_EDIT_DIRECTIVE, _TR_EDIT_TOKEN, _TR_EDIT_ASK)
+                or _directive(clause, _EN_READ_DIRECTIVE, _TR_READ_TOKEN, _TR_READ_ASK)):
             return coach_capabilities.NUTRITION_PLAN_ACCESS
+    if _NUTRITION_PLAN_OBJECT.search(text) or _FOOD.search(text):
         return None
-    if _EDIT_VERB.search(text) and (_TRAINING_OBJECT.search(text) or _named_exercise(message)):
-        return coach_capabilities.TRAINING_PLAN_WRITE
+    for clause in clauses:
+        if _directive(clause, _EN_EDIT_DIRECTIVE, _TR_EDIT_TOKEN, _TR_EDIT_ASK) and (
+                _TRAINING_OBJECT.search(clause) or _named_exercise(clause)):
+            return coach_capabilities.TRAINING_PLAN_WRITE
     return None
 
 

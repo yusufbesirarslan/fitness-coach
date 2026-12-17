@@ -19,6 +19,13 @@ from tests.test_coach_capability_request import (  # noqa: F401  (fixtures)
 TRAINING = caps.TRAINING_PLAN_WRITE
 NUTRITION = caps.NUTRITION_PLAN_ACCESS
 PROSE = "I can't edit your plan directly, but here is some advice."
+#: PR #603 independent review P2: each produced a permission offer at 3a649cbb.
+REVIEW_P2_MESSAGES = (
+    "How can I change my workout plan?",
+    "I don't want you to change my workout plan.",
+    "Please update Monday's food diary entry.",
+    "Beslenme planımı nasıl değiştirebilirim?",
+)
 
 
 @pytest.mark.parametrize("message", [
@@ -31,6 +38,13 @@ PROSE = "I can't edit your plan directly, but here is some advice."
     "Pazartesi gününden squat'ı çıkar",
     "Programımı güncelle, bench press yerine dumbbell press koy",
     "Planıma bir set ekler misin?",
+    "Remove squats from Monday please",
+    "Coach, swap Monday and Tuesday workouts",
+    "I want you to replace leg press with squats in my plan",
+    "Let's add a pull day to my program",
+    "Programımı değiştirmeni istiyorum",
+    "Antrenman programımı güncelleyebilir misin?",
+    "Planımı güncelleyin",
 ])
 def test_explicit_training_requests(message):
     assert request_tool.explicit_intent_capability(message) == TRAINING
@@ -41,6 +55,8 @@ def test_explicit_training_requests(message):
     "Show my meal plan",
     "Beslenme planımı göster",
     "Diyet planımdaki kahvaltıyı değiştir",
+    "Diyet planımı değiştirir misin?",
+    "Please show my nutrition plan",
 ])
 def test_explicit_nutrition_plan_requests(message):
     assert request_tool.explicit_intent_capability(message) == NUTRITION
@@ -60,6 +76,32 @@ def test_explicit_nutrition_plan_requests(message):
     "Bugünkü öğünü günlüğe kaydet",
     "What should I eat after training?",
     "I feel tired today",
+    # PR #603 review P2: the independently reported false offers.
+    *REVIEW_P2_MESSAGES,
+    # Advice / informational.
+    "Can you explain how to change my plan",
+    "Antrenman planımı nasıl güncellerim?",
+    "My plan says to add a set each week",
+    # Hypothetical.
+    "If I removed squats from my plan, would I lose strength?",
+    "What if you changed my workout plan?",
+    "Planımı değiştirsem mi?",
+    "Squat'ı çıkarayım mı?",
+    "Eğer squat çıkarırsam ne olur?",
+    # Negated.
+    "I don\u2019t want you to change my workout plan.",
+    "Programımı değiştirmeni istemiyorum",
+    "Change my diet plan? no, never mind",
+    # Food diary / nutrition log, not the saved plan.
+    "Add chicken to my Monday lunch",
+    "Please add oats to breakfast",
+    "Pazartesi öğün günlüğümü güncelle",
+    # Plan vocabulary of another domain.
+    "Change my subscription plan",
+    "Update my profile, I moved to a new city",
+    "Move my meeting to Monday",
+    # Not addressed to Coach as a directive.
+    "I want to change my workout plan",
 ])
 def test_not_explicit_requests(message):
     assert request_tool.explicit_intent_capability(message) is None
@@ -171,3 +213,33 @@ def test_fallback_never_grants_or_writes(app, flag_on, coach_turn, monkeypatch, 
     before = (d1.generation, dict(d1.grants))
     _ground(coach_turn, "Add Romanian deadlifts to my leg day")
     assert (d1.generation, d1.grants) == before
+
+
+@pytest.mark.parametrize("message,language", list(zip(REVIEW_P2_MESSAGES, ("en", "en", "en", "tr"))))
+def test_review_p2_messages_keep_the_model_reply_and_offer_nothing(
+        app, flag_on, coach_turn, monkeypatch, training, nutrition_cap, message, language):
+    """PR #603 P2: both capabilities offerable and open, yet none of the reported
+    turns records a request: the model's reply stands and no typed
+    ``capability_request`` effect is produced."""
+    FakeD1(monkeypatch, **{"coach.conversation": _record(R2), "nutrition.plan": _record(NUTRITION_PLAN)})
+    _quiet(monkeypatch)
+    with coach_turn(message="Add Romanian deadlifts to my leg day"):
+        assert set(request_tool.offerable(OWNER)) >= {TRAINING, NUTRITION}
+    reply, verdict, requested, effect = _ground(coach_turn, message, language=language)
+    assert (reply, verdict) == (PROSE, coach_confirmation.REPLY_MODEL)
+    assert (requested, effect) == (None, None)
+
+
+@pytest.mark.parametrize("message,language,capability,wire", [
+    ("Add Romanian deadlifts to my leg day", "en", TRAINING, TRAINING_WIRE),
+    ("Pazartesi gününden squat'ı çıkar", "tr", TRAINING, TRAINING_WIRE),
+    ("Show my meal plan", "en", NUTRITION, NUTRITION_WIRE),
+    ("Diyet planımı değiştirir misin?", "tr", NUTRITION, NUTRITION_WIRE),
+])
+def test_explicit_requests_still_get_the_offer_with_both_offerable(
+        app, flag_on, coach_turn, monkeypatch, training, nutrition_cap, message, language,
+        capability, wire):
+    FakeD1(monkeypatch, **{"coach.conversation": _record(R2), "nutrition.plan": _record(NUTRITION_PLAN)})
+    _quiet(monkeypatch)
+    reply, verdict, requested, effect = _ground(coach_turn, message, language=language)
+    assert (verdict, requested, effect) == (coach_confirmation.REPLY_SERVER, capability, wire)
