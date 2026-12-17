@@ -156,6 +156,33 @@ def test_same_key_same_command_replays_without_duplicate_or_second_analysis(
 
 
 @pytest.mark.usefixtures("synthetic_ai_layer")
+def test_omitted_capture_time_is_stamped_once_and_replayed(client, headers, dependencies):
+    data = _command()
+    del data["captured_at"]
+    first = client.post(PATH, data=data, headers=headers)
+
+    data = _command()
+    del data["captured_at"]
+    replay = client.post(PATH, data=data, headers=headers)
+
+    assert first.status_code == 201
+    assert replay.status_code == 200
+    assert replay.get_json() == first.get_json()
+    check = first.get_json()["pump_check"]
+    assert check["captured_at"].endswith("Z")
+    assert check["captured_at"] >= "2026-08-13T05:00:00Z"
+    assert dependencies["analysis"] == 1
+    assert client.post(PATH, data=_command(), headers=headers).status_code == 409
+
+    older = client.post(PATH, data=_command(), headers={
+        **headers, "Idempotency-Key": "pump-explicit-older-0001",
+    })
+    assert older.status_code == 201
+    assert older.get_json()["pump_check"]["captured_at"] == "2026-08-13T05:00:00Z"
+    history = client.get(PATH, headers=headers).get_json()["pump_checks"]
+    assert [item["id"] for item in history] == [check["id"], older.get_json()["pump_check"]["id"]]
+
+@pytest.mark.usefixtures("synthetic_ai_layer")
 def test_same_key_different_command_is_conflict(client, headers, dependencies):
     assert client.post(PATH, data=_command("first"), headers=headers).status_code == 201
     conflict = client.post(PATH, data=_command("different"), headers=headers)
@@ -313,23 +340,3 @@ def test_storage_and_invalid_analysis_have_distinct_stable_errors(
     invalid = client.post(PATH, data=_command(), headers=headers)
     assert invalid.status_code == 503
     assert invalid.get_json()["error"]["code"] == "PUMP_CHECK_ANALYSIS_INVALID"
-
-
-@pytest.mark.usefixtures("synthetic_ai_layer")
-def test_omitted_capture_time_is_stamped_once_and_replayed(client, headers, dependencies):
-    data = _command()
-    del data["captured_at"]
-    first = client.post(PATH, data=data, headers=headers)
-
-    data = _command()
-    del data["captured_at"]
-    replay = client.post(PATH, data=data, headers=headers)
-
-    assert first.status_code == 201
-    assert replay.status_code == 200
-    assert replay.get_json() == first.get_json()
-    check = first.get_json()["pump_check"]
-    assert check["captured_at"].endswith("Z")
-    assert check["captured_at"] >= "2026-08-13T05:00:00Z"
-    assert dependencies["analysis"] == 1
-    assert client.post(PATH, data=_command(), headers=headers).status_code == 409
