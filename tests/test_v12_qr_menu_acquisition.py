@@ -374,10 +374,14 @@ def test_product_style_cards_need_menu_context_and_respect_section_boundaries(wi
     assert [row["name"] for row in menu_acquisition_v2.acquire(ROOT)["items"]] == ["Tart", "Mousse"]
 
 
-def test_large_malformed_data_initializer_is_refused(wire):
+@pytest.mark.parametrize("initializer", [
+    "const MENU_DATA = {items: [" + ("a" * 100_000) + "]};",
+    "const MENU_DATA = {items: []}" + (" " * 100_000) + "invalid",
+])
+def test_large_malformed_data_initializer_is_refused(wire, initializer):
     data = "https://public.example/menu-data.js"
     wire.route(ROOT, '<script src="/menu-data.js"></script>')
-    wire.route(data, "const MENU_DATA = {items: [" + ("a" * 100_000) + "]};",
+    wire.route(data, initializer,
                headers={"Content-Type": "application/javascript"})
     with pytest.raises(MenuAcquisitionError, match="INSUFFICIENT_DATA"):
         menu_acquisition_v2.acquire(ROOT)

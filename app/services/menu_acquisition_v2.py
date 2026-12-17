@@ -481,8 +481,7 @@ def _wordpress(url, raw_html):
     return None
 
 
-_SCRIPT_WRAPPER = re.compile(
-    r"\s*(?:/\*[\s\S]*?\*/\s*)?(?:const|let|var)\s+MENU_DATA\s*=\s*(\{[\s\S]*\})\s*;?\s*")
+_SCRIPT_ASSIGNMENT = re.compile(r"(?:const|let|var)\s+MENU_DATA\s*=\s*")
 _SCRIPT_TOKEN = re.compile(
     r'(?P<string>"(?:[^"\\]|\\.)*")|(?P<identifier>[A-Za-z_$][\w$]*)'
     r'|(?P<literal>-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|[][{}:,])|(?P<space>\s+)')
@@ -524,10 +523,19 @@ def _data_literal(text):
 
 def _script_records(text):
     """Read one static data initializer. No evaluation, imports or script execution."""
-    match = _SCRIPT_WRAPPER.fullmatch(text)
+    text = text.lstrip()
+    if text.startswith("/*"):
+        end = text.find("*/", 2)
+        if end < 0:
+            return
+        text = text[end + 2:].lstrip()
+    match = _SCRIPT_ASSIGNMENT.match(text)
     if not match:
         return
-    document = bounded_json(_data_literal(match[1]))
+    literal = text[match.end():].rstrip().removesuffix(";").rstrip()
+    if not literal.startswith("{") or not literal.endswith("}"):
+        return
+    document = bounded_json(_data_literal(literal))
     if not isinstance(document, dict) or not isinstance(document.get("categories"), list):
         return
     categories = {row["id"]: row.get("name") for row in document["categories"]
