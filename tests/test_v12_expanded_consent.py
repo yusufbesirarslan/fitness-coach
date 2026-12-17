@@ -81,6 +81,35 @@ def test_relation_is_static_and_only_widens_categories(legacy, expanded, legacy_
     assert not consent.covers(legacy)                                     # never L -> S
 
 
+@pytest.mark.parametrize("change", ["equal_categories", "other_purpose", "extra_recipient",
+                                    "external_scope", "binding_drift"])
+def test_a_declared_relation_that_does_not_strictly_widen_is_not_honoured(monkeypatch, open_switch,
+                                                                          change):
+    from dataclasses import replace
+    from types import MappingProxyType
+    legacy = consent.POLICIES[PUMP_L]
+    expanded = consent.POLICIES[PUMP_S]
+    bindings = dict(consent.BINDINGS)
+    if change == "equal_categories":
+        expanded = replace(expanded, categories=legacy.categories)
+        bindings["vision_goal"] = (expanded.purpose, expanded.categories)
+    elif change == "other_purpose":
+        expanded = replace(expanded, purpose="qr_menu.analysis")
+    elif change == "extra_recipient":
+        expanded = replace(expanded, recipients=expanded.recipients + (("openai", "gpt-4o-mini"),))
+    elif change == "external_scope":
+        expanded = replace(expanded, external_scopes=("public_https_menu_source",))
+    else:
+        bindings["vision_goal"] = (expanded.purpose, expanded.categories[:-1] + ("tool_results",))
+    monkeypatch.setattr(consent, "POLICIES", MappingProxyType(dict(consent.POLICIES, **{PUMP_S: expanded})))
+    monkeypatch.setattr(consent, "BINDINGS", MappingProxyType(bindings))
+    open_switch(PUMP_S)
+    assert not consent.covers(PUMP_S)
+    assert not consent.expansion_open(PUMP_S)
+    assert consent.admitted_version(PUMP_S) is None      # never admitted under either binding
+    assert copy.upgrade_disclosures() == []
+
+
 def test_goal_and_workout_categories_exist_only_in_the_expanded_contracts():
     assert set(consent.POLICIES[PUMP_S].categories) - set(consent.POLICIES[PUMP_L].categories) \
         == {"fitness_preferences"}                                        # FD-4 goal
