@@ -51,5 +51,5 @@ def test_serializer_and_provider_boundary_do_not_publish_internal_authority():
     assert "row.public_id" in serializer_source
     assert '"image_key":' not in serializer_source
     assert '"user_id":' not in serializer_source
-    assert "parse_analysis(raw)" in adapter_source
+    assert "parse_analysis(raw, allow_coaching=True)" in adapter_source
     assert "_bedrock_validate_image" in adapter_source
