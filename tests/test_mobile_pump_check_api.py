@@ -313,3 +313,21 @@ def test_storage_and_invalid_analysis_have_distinct_stable_errors(
     invalid = client.post(PATH, data=_command(), headers=headers)
     assert invalid.status_code == 503
     assert invalid.get_json()["error"]["code"] == "PUMP_CHECK_ANALYSIS_INVALID"
+
+
+@pytest.mark.usefixtures("synthetic_ai_layer")
+def test_personalized_analysis_adds_a_separate_versioned_member(
+        client, headers, dependencies, monkeypatch):
+    feedback = ["Keep the elbow angle consistent for the next check at home."]
+    monkeypatch.setattr(
+        service, "analyze_image", lambda *args, **kwargs: {**_analysis(), "coaching_feedback": feedback})
+
+    response = client.post(PATH, data=_command(), headers=headers)
+    assert response.status_code == 201
+    check = response.get_json()["pump_check"]
+    assert check["analysis_version"] == "pump-check-analysis/v1"
+    assert check["analysis"] == _analysis()
+    assert check["personalized_analysis"] == {
+        "version": "pump-check-analysis/v2", "coaching_feedback": feedback,
+    }
+    assert client.get(f'{PATH}/{check["id"]}', headers=headers).get_json() == response.get_json()
