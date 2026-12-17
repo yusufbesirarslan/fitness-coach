@@ -109,7 +109,7 @@ def _env_positive(name, default):
 # provider's context window.
 _INPUT_DEFAULTS = {
     "coach": 64000,
-    "coach_weekly_review": 8000,  # Up to 12 check-ins across six metrics.
+    "coach_weekly_review": 4096,
     "training_plan": 32000,
     "nutrition_plan": 32000,
     "nutrition": 16000,
