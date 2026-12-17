@@ -38,6 +38,7 @@ class LedgerEntry:
     idempotency_fingerprint: "str | None"
     photo_key: "str | None"
     created_at: "datetime | None"
+    display_fields: dict | None = None
 
 
 def fetch_ledger_entries(user_id, day_key):
@@ -50,7 +51,7 @@ def fetch_ledger_entries(user_id, day_key):
     return fetch_published_ledger(user_id, day_key)[0]
 
 
-def fetch_published_ledger(user_id, day_key):
+def fetch_published_ledger(user_id, day_key, *, locale=None):
     """``(entries, withheld)`` for one day.
 
     Entries publish no per-item FatSecret values once those are due
@@ -62,7 +63,7 @@ def fetch_published_ledger(user_id, day_key):
             .filter_by(user_id=user_id, tarih=day_key)
             .order_by(MealLog.created_at.asc(), MealLog.id.asc())
             .all())
-    from app.services import provider_retention
+    from app.services import food_display_locale, provider_retention
     shown = {row.id: provider_retention.published(row) for row in rows}
     withheld = provider_retention.withheld_sum(
         (row for row in rows if provider_retention.withholds(row)))
@@ -82,6 +83,7 @@ def fetch_published_ledger(user_id, day_key):
             idempotency_fingerprint=row.idempotency_fingerprint,
             photo_key=row.photo_key,
             created_at=row.created_at,
+            display_fields=food_display_locale.meal_fields(row, shown[row.id], locale),
         )
         for row in rows
     ), withheld

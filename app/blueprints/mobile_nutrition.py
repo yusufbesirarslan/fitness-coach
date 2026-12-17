@@ -24,6 +24,7 @@ from app.services import mobile_nutrition
 from app.services import (fatsecret_egress_policy, food_search_vocabulary,
                           mobile_food_discovery)
 from app.services.barcode import normalize_barcode
+from app.services import food_display_locale
 from app.services import meal_idempotency, mobile_log_food
 from app.services import mobile_diary_mutation
 from app.timeutil import day_key
@@ -31,6 +32,7 @@ from app.timeutil import day_key
 
 @bp.get("/nutrition/diary/today")
 @require_mobile_auth
+@food_display_locale.read_locale
 def nutrition_diary_today():
     """The canonical diary day for the authenticated mobile user.
 
@@ -40,7 +42,8 @@ def nutrition_diary_today():
     """
     try:
         payload = mobile_nutrition.build_diary_day(
-            g.mobile_user.id, current_app.config["SECRET_KEY"])
+            g.mobile_user.id, current_app.config["SECRET_KEY"],
+            **({"locale": g.food_display_locale} if g.food_display_locale else {}))
     except Exception as error:
         # Fail closed with a nutrition-shaped error instead of falling through
         # to the blueprint's auth-flavoured handler: a storage fault here is not
@@ -88,6 +91,8 @@ def _concept_search(concept_id):
     resolution = food_search_vocabulary.Resolution("concept", entry, [], [])
     try:
         foods = mobile_food_discovery.search(entry["search_term"])
+        foods = [dict(food, **food_display_locale.name_fields(
+            food["name"], g.food_display_locale)) for food in foods]
     except Exception as error:
         return _discovery_failure(error)
     return jsonify({"foods": foods,
@@ -122,6 +127,7 @@ def _body_query():
 
 @bp.route("/nutrition/foods/search", methods=["GET", "POST"])
 @require_mobile_auth
+@food_display_locale.read_locale
 def nutrition_food_search():
     if request.method == "GET":
         # Only an AxisAI concept identifier may be in the URL. Typed text in
@@ -161,6 +167,8 @@ def nutrition_food_search():
                         "resolution": food_search_vocabulary.wire(resolution)})
     try:
         foods = mobile_food_discovery.search(resolution.entry["search_term"])
+        foods = [dict(food, **food_display_locale.name_fields(
+            food["name"], g.food_display_locale)) for food in foods]
     except Exception as error:
         return _discovery_failure(error)
     return jsonify({"foods": foods,
@@ -169,6 +177,7 @@ def nutrition_food_search():
 
 @bp.get("/nutrition/foods/fatsecret/<food_id>/servings")
 @require_mobile_auth
+@food_display_locale.read_locale
 def nutrition_food_servings(food_id):
     if not food_id or len(food_id) > 128:
         return mobile_error("INVALID_FOOD_ID", "Invalid food identifier.", 400, False)
@@ -178,11 +187,13 @@ def nutrition_food_servings(food_id):
         return _discovery_failure(error)
     if not food:
         return mobile_error("FOOD_NOT_FOUND", "Food was not found.", 404, False)
-    return jsonify({"food": food})
+    return jsonify({"food": dict(food, **food_display_locale.name_fields(
+        food["name"], g.food_display_locale))})
 
 
 @bp.get("/nutrition/foods/barcode")
 @require_mobile_auth
+@food_display_locale.read_locale
 def nutrition_food_barcode():
     code = request.args.get("code", "").strip()
     if not code.isascii() or not code.isdigit() or not normalize_barcode(code):
@@ -193,11 +204,13 @@ def nutrition_food_barcode():
         return _discovery_failure(error)
     if not food:
         return mobile_error("FOOD_NOT_FOUND", "Food was not found.", 404, False)
-    return jsonify({"food": food})
+    return jsonify({"food": dict(food, **food_display_locale.name_fields(
+        food["name"], g.food_display_locale))})
 
 
 @bp.post("/nutrition/logs")
 @require_mobile_auth
+@food_display_locale.read_locale
 def nutrition_log_food():
     key = meal_idempotency.read_idempotency_key()
     if key is None:
@@ -235,7 +248,8 @@ def nutrition_log_food():
             "Nutrition data is temporarily unavailable.", 503, True)
     response = jsonify({
         "meal": mobile_log_food.response_meal(
-            entry, current_app.config["SECRET_KEY"], g.mobile_user.id)
+            entry, current_app.config["SECRET_KEY"], g.mobile_user.id,
+            locale=g.food_display_locale)
     })
     response.status_code = 201 if created else 200
     return response
@@ -308,6 +322,7 @@ def _mutation_error(code, message, status):
 
 @bp.patch("/nutrition/logs/<entry_token>")
 @require_mobile_auth
+@food_display_locale.read_locale
 def nutrition_set_log_slot(entry_token):
     revision, error_response = _mutation_precondition()
     if error_response is not None:
@@ -322,6 +337,7 @@ def nutrition_set_log_slot(entry_token):
             revision,
             command,
             current_app.config["SECRET_KEY"],
+            **({"locale": g.food_display_locale} if g.food_display_locale else {}),
         )
     except mobile_diary_mutation.InvalidDiaryMutation:
         return _mutation_error(

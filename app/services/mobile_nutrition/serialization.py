@@ -92,6 +92,7 @@ def nutrient_facts(energy_kcal, protein_g, carbohydrate_g, fat_g):
 
 def logged_meal(entry, entry_id_for, revision_for):
     return {
+        **(getattr(entry, "display_fields", None) or {}),
         "id": entry_id_for(entry.entry_id),
         "revision": revision_for(entry),
         "slot": slot_token(entry.meal_label),

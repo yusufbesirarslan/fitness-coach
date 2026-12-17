@@ -15,6 +15,8 @@ Logs carry an event name, an exception TYPE and the request id only.
 
 Contract: docs/NUTRITION_VNEXT_PR7.md
 """
+from app.services import food_display_locale
+
 from flask import current_app, g, jsonify, request
 from flask_limiter.errors import RateLimitExceeded
 
@@ -221,11 +223,13 @@ def nutrition_hydration_set():
 
 @bp.get("/nutrition/history")
 @require_mobile_auth
+@food_display_locale.read_locale
 def nutrition_history_page():
     def operation():
         limit = history.parse_limit(request.args.get("limit"))
         return jsonify(history.read_page(
-            g.mobile_user.id, _secret(), request.args.get("cursor"), limit))
+            g.mobile_user.id, _secret(), request.args.get("cursor"), limit,
+            **({"locale": g.food_display_locale} if g.food_display_locale else {})))
     return _run("history_read_failed", errors.HistoryUnavailable, operation)
 
 
