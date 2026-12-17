@@ -891,10 +891,16 @@ def upgrade_disclosures():
 DISCLOSURE_GROUPS = (
     ("training", ("training.plan",)),
     ("nutrition", ("nutrition.plan", "qr_menu.analysis")),
-    ("coach_weekly_checkin", ("coach.conversation", "coach.weekly_checkin_review",
-                              "coach.training_plan_edit", "coach.nutrition_plan_access")),
+    ("coach_weekly_checkin", ("coach.conversation", "coach.weekly_checkin_review")),
     ("visual_progress", ("pump_check.analysis",)),
 )
+
+#: WS-C record 45 §7.1 (R-1): the two Coach capabilities stay offered IN
+#: CONTEXT only (#533 capability request card, Settings), never in a group, so
+#: grouped onboarding does not present them. Explicit set, not mere absence
+#: from the tuple: the ``other`` fallback would otherwise show them.
+#: ``available_disclosures`` is unaffected (C-1).
+CONTEXT_ONLY_PURPOSES = frozenset({"coach.training_plan_edit", "coach.nutrition_plan_access"})
 
 
 def disclosure_groups(disclosures):
@@ -904,8 +910,10 @@ def disclosure_groups(disclosures):
     capability) is left out; a group with nothing offered is omitted. A
     purpose missing from every group cannot be hidden by this projection:
     it is appended in an ``other`` group so a client still shows it.
+    A context-only purpose (``CONTEXT_ONLY_PURPOSES``) is in no group at all.
     """
-    offered = [entry["purpose"] for entry in disclosures]
+    offered = [entry["purpose"] for entry in disclosures
+               if entry["purpose"] not in CONTEXT_ONLY_PURPOSES]
     grouped = []
     placed = set()
     for group_id, purposes in DISCLOSURE_GROUPS:

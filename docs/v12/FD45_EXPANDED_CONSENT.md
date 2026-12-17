@@ -80,6 +80,7 @@ Interfaces:
 Every dispatch still rechecks:
 - `_authorize` and `_check_operation` compare categories against the contract the stored grant is admitted under now (`admitted_version`).
 - An expanded operation started before the switch closed is refused (`AI_CONSENT_RECIPIENT_OR_SCOPE_UNAVAILABLE`).
+- Both expanded features are operation-scoped (`NATIVE_OPERATION_FEATURES`): a dispatch outside a captured operation is refused (`AI_CONSENT_PATH_UNAVAILABLE`).
 - `ai_launch.admit_endpoint(owner, "vision_goal")` is refused while closed (`AI_CONSENT_DISCLOSURE_UNAVAILABLE`).
 
 Not wired on this branch, deliberately, because that is WS-E scope:
@@ -92,6 +93,6 @@ Out of scope here: `v12-pump-check-comparison-v1` (`pump_check.comparison`, reco
 
 ## Tests
 
-- `tests/test_v12_expanded_consent.py` (26): registration and pins; C-1 (both with real `LAUNCH_VERSIONS` and with `LAUNCH_VERSIONS` empty); C-2 shape; C-7 per purpose; X-2; the C-4/X-5/V-1 matrix; operation stop on close.
+- `tests/test_v12_expanded_consent.py` (31): registration and pins; C-1 (both with real `LAUNCH_VERSIONS` and with `LAUNCH_VERSIONS` empty); C-2 shape; C-7 per purpose; X-2; the C-4/X-5/V-1 matrix; operation stop on close.
 - `tests/test_v12_expanded_consent_pg.py` (17, PG): real route, policies and cohort gate. T-1..T-9 and C-3/C-5/C-6/C-7, for both purposes.
 - Updated registry pins in `test_ai_consent`, `test_d1_phase2_structure`, `test_lp21_d1_operation_fencing`, `test_final_binding_coach_capability_candidates`, `consent_projection_support` and `test_v12_consent_disclosure_groups` (status key set). `test_d1_launch_integration`'s synthetic fixture now covers launched bindings only.

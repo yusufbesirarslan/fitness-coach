@@ -197,7 +197,8 @@ EXPANSIONS = MappingProxyType({
 
 # A physical taxonomy label cannot turn legacy image/tool paths into a new
 # purpose. These native families require original logical-operation authority.
-NATIVE_OPERATION_FEATURES = frozenset({"coach", "vision", "vision_goal", "menu_extract"})
+NATIVE_OPERATION_FEATURES = frozenset({"coach", "vision", "vision_goal", "menu_extract",
+                                       "coach_weekly_review_workouts"})
 
 
 def covers(version):

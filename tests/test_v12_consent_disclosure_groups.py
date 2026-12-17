@@ -17,7 +17,10 @@ def _entry(purpose):
 def test_groups_cover_every_launched_purpose_exactly_once(year_end_coach_capabilities):
     grouped = [purpose for _, purposes in copy.DISCLOSURE_GROUPS for purpose in purposes]
     assert len(grouped) == len(set(grouped))
-    assert set(grouped) == set(copy.LAUNCH_VERSIONS)
+    # WS-C 45_ §7.1 (R-1): every launched purpose is grouped exactly once,
+    # except the context-only Coach capabilities, which are in no group.
+    assert not set(grouped) & copy.CONTEXT_ONLY_PURPOSES
+    assert set(grouped) | copy.CONTEXT_ONLY_PURPOSES == set(copy.LAUNCH_VERSIONS)
     assert tuple(group_id for group_id, _ in copy.DISCLOSURE_GROUPS) == GROUP_IDS
 
 
@@ -45,7 +48,8 @@ _EMPTY = {"generation": 0, "grants": {}}
 def test_status_groups_exactly_the_published_disclosures(year_end_coach_capabilities):
     status = consent._public(dict(_EMPTY))
     assert {d["purpose"] for d in status["available_disclosures"]} == set(copy.LAUNCH_VERSIONS)
-    offered = [d["purpose"] for d in status["available_disclosures"]]
+    offered = [d["purpose"] for d in status["available_disclosures"]
+               if d["purpose"] not in copy.CONTEXT_ONLY_PURPOSES]
     grouped = [p for group in status["disclosure_groups"] for p in group["purposes"]]
     assert sorted(grouped) == sorted(offered)
     assert [g["id"] for g in status["disclosure_groups"]] == [
@@ -78,3 +82,31 @@ def test_native_status_is_additive_for_older_clients(client, make_user, bearer, 
     for group in body["disclosure_groups"]:
         assert set(group) == {"id", "purposes"}
     assert [g["id"] for g in body["disclosure_groups"]] == list(GROUP_IDS)
+
+
+def test_coach_capabilities_are_context_only_never_grouped(year_end_coach_capabilities):
+    """WS-C 45_ §7.1 (R-1): #533 offers the capabilities in context only."""
+    from app.services import coach_capabilities
+    assert copy.CONTEXT_ONLY_PURPOSES == {"coach.training_plan_edit",
+                                          "coach.nutrition_plan_access"}
+    assert copy.CONTEXT_ONLY_PURPOSES == set(coach_capabilities.CAPABILITY_PURPOSES)
+    status = consent._public(dict(_EMPTY))
+    offered = {d["purpose"] for d in status["available_disclosures"]}
+    # Still published for the request card and Settings (C-1: listing unchanged) ...
+    assert copy.CONTEXT_ONLY_PURPOSES <= offered
+    # ... but in no group, not even the ``other`` fallback.
+    grouped = {p for group in status["disclosure_groups"] for p in group["purposes"]}
+    assert not grouped & copy.CONTEXT_ONLY_PURPOSES
+    assert "other" not in {g["id"] for g in status["disclosure_groups"]}
+    assert "coach.weekly_checkin_review" in dict(
+        (g["id"], g["purposes"]) for g in status["disclosure_groups"])["coach_weekly_checkin"]
+    direct = copy.disclosure_groups([_entry(p) for p in sorted(copy.CONTEXT_ONLY_PURPOSES)])
+    assert direct == []
+
+
+def test_available_disclosures_listing_is_unchanged_by_r1(year_end_coach_capabilities, monkeypatch):
+    before = copy.available_disclosures()
+    monkeypatch.setattr(copy, "CONTEXT_ONLY_PURPOSES", frozenset())
+    assert copy.available_disclosures() == before
+    status = consent._public(dict(_EMPTY))
+    assert status["available_disclosures"] == before

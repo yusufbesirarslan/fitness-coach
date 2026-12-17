@@ -272,7 +272,13 @@ def test_an_expanded_operation_stops_when_the_switch_closes(open_switch, monkeyp
 
 
 def test_expanded_operation_family_requires_operation_authority():
-    assert "vision_goal" in consent.NATIVE_OPERATION_FEATURES
+    expanded = {entry.feature for entry in consent.EXPANSIONS.values()}
+    assert expanded == {"vision_goal", "coach_weekly_review_workouts"}
+    for feature in expanded:
+        # No captured operation: refused, never a fallback to the current generation.
+        with pytest.raises(consent.ConsentDenied) as refused:
+            consent.admission_generation(7, feature)
+        assert refused.value.code == "AI_CONSENT_PATH_UNAVAILABLE"
     assert consent.OperationAuthority.from_context(
         7, {"owner": 7, "feature": "coach_weekly_review_workouts", "generation": 2,
             "version": WEEK_S}).feature == "coach_weekly_review_workouts"
