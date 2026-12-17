@@ -53,4 +53,4 @@ VQ breakfast (original founder case): 27 rows before, 122 now; breakfast section
 
 ## Remaining gaps
 
-51 of 94 pages give no menu: 20 have no readable dishes (mostly script-only pages), 18 need the closed PDF or OCR scope, 10 refuse the connection, 3 exceed the 1 MB page limit. Partial menus such as Hopdoddy are returned without a completeness warning. Founder acceptance needs a real analysis and logging run, which this task does not authorize.
+51 of 94 pages give no menu: 20 have no readable dishes (mostly script-only pages), 18 need the closed PDF or OCR scope, 10 refuse the connection, 3 exceed the 1.5 MB page limit. Partial menus such as Hopdoddy are returned without a completeness warning. Founder acceptance needs a real analysis and logging run, which this task does not authorize.
