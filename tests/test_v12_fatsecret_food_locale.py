@@ -166,3 +166,19 @@ def test_historical_turkish_and_unknown_names_cannot_be_labeled_english(raw_clie
     ]
     assert [m["revision"] for m in english] == [m["revision"] for m in turkish]
     assert journey == []
+
+
+@pytest.mark.parametrize(("name", "localized"), [
+    ("Chicken breast (raw)", "Tavuk göğsü (çiğ)"),
+    ("Tuna canned in water", "Ton balığı (suda konserve)"),
+    ("Chicken breast (skin not eaten)", None),
+    ("Chipotle Glazed Chicken Bites", None),
+])
+def test_display_only_exact_pd8_labels_keep_unknown_variants_visible(name, localized):
+    from app.services import food_display_locale, food_search_vocabulary
+
+    vocabulary = food_search_vocabulary.current()
+    key = food_search_vocabulary.normalize(name)
+    assert key not in vocabulary.primary
+    assert food_display_locale.name_fields(name, "tr")["display_name"] == localized
+    assert food_display_locale.name_fields(name, "en")["display_name"] == name

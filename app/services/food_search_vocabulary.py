@@ -369,12 +369,22 @@ class Vocabulary:
         self.entries = {entry["id"]: entry for entry in doc["entries"]}
         self.order = {entry["id"]: index for index, entry in enumerate(doc["entries"])}
         self.primary = {}
+        label_owners = {}
         for entry in doc["entries"]:
             if entry["status"] != "active":
                 continue
             for lang in ("tr", "en"):
                 for alias in entry["aliases"][lang]:
                     self.primary[normalize(alias)] = entry["id"]
+                label_owners.setdefault(normalize(entry["label"][lang]), set()).add(entry["id"])
+        # Display labels are independent of search resolution. A label shared
+        # by several concepts or claimed as another entry's alias stays ambiguous.
+        self.display_labels = {}
+        for key, owners in label_owners.items():
+            if key and len(owners) == 1:
+                cid = next(iter(owners))
+                if self.primary.get(key, cid) == cid:
+                    self.display_labels[key] = cid
         # Exact aliases first; validate() refuses any variant that would
         # claim a key owned by a different entry, so order cannot matter.
         self.derived = dict(self.primary)

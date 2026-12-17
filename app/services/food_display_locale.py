@@ -30,7 +30,8 @@ def _known_alias(name):
     key = food_search_vocabulary.normalize(name)
     if vocabulary is None or not key:
         return None, frozenset()
-    entry = vocabulary.concept(vocabulary.primary.get(key))
+    cid = vocabulary.primary.get(key) or vocabulary.display_labels.get(key)
+    entry = vocabulary.concept(cid)
     if entry is None or entry["match"] != "exact":
         return None, frozenset()
     spellings = {
