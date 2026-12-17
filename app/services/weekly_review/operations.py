@@ -291,7 +291,9 @@ def drain():
             _finish_failure(owner, check_in_id, claimed_at, failure)
 
 
-def read(owner, check_in_id, version=1):
+def read(owner, check_in_id, version=1, *, longitudinal=False):
+    """``longitudinal`` is the V1.2 opt-in; without it the evaluation is
+    exactly the four members build 101127 accepts. Stored rows never change."""
     row = queries.full_checkin_by_id(owner, check_in_id)
     if row is None or row.review_status is None:
         return None
@@ -307,6 +309,8 @@ def read(owner, check_in_id, version=1):
     if status == "completed":
         if row.review_result["version"] == contract.VERSION:
             result = row.review_result["value"]
+            if not longitudinal:
+                result = contract.legacy_projection(result)
         else:
             status = "unavailable"
     payload = {"contract_version": version, "check_in_id": check_in_id,

@@ -174,10 +174,16 @@ def read_check_in_evaluation(check_in_id):
     versions = _contract_versions()
     if versions not in (["1"], ["2"]):
         return _invalid_request()
+    # V1.2 opt-in, absent or exactly one "1". Build 101127 never sends it and
+    # parses the evaluation with _hasKeys (exactly four members).
+    longitudinal = request.args.getlist("include_longitudinal")
+    if longitudinal not in ([], ["1"]):
+        return _invalid_request()
     owner = g.mobile_user.id
     try:
         with coherent_read_snapshot():
-            body = operations.read(owner, check_in_id, int(versions[0]))
+            body = operations.read(owner, check_in_id, int(versions[0]),
+                                   longitudinal=longitudinal == ["1"])
     except Exception as error:
         return _checkin_unavailable(error, "evaluation_read_failed")
     if body is None:
