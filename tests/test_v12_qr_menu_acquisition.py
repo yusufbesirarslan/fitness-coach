@@ -282,7 +282,7 @@ def test_semantic_projection_preserves_significant_text_limits(wire):
 
 def test_public_turkish_item_cards_keep_public_prices_and_grounded_names(wire):
     wire.route(ROOT, """
-      <div data-urun-adi="Türk Kahvesi" data-urun-fiyati="120₺"
+      <title>Restaurant QR Menü</title><div data-urun-adi="Türk Kahvesi" data-urun-fiyati="120₺"
            data-devremulk-urun-fiyati="90₺"><h3>90₺</h3></div>
       <a class="product-open-modal"><h3 class="product-title">Çoban Kavurma</h3>
         <div class="fiyat">Fiyat:1.250 TL</div>
@@ -356,3 +356,29 @@ def test_price_fragments_are_not_dish_names(wire):
       <li>Fruit tart £6</li><li>Rice pudding £7</li></ul></main>""")
     items = menu_acquisition_v2.acquire(ROOT)["items"]
     assert [item["name"] for item in items] == ["Fruit tart", "Rice pudding"]
+
+
+def test_product_style_cards_need_menu_context_and_respect_section_boundaries(wire):
+    private_cards = """
+      <div data-urun-adi="Private room" data-urun-fiyati="£50"></div>
+      <a class="product-open-modal"><h3 class="product-title">Table hold</h3>
+           <div class="fiyat">£25</div></a>
+      <div data-urun-adi="Cancellation" data-urun-fiyati="£25"></div>"""
+    wire.route(ROOT, "<main>" + private_cards + "</main>")
+    with pytest.raises(MenuAcquisitionError, match="INSUFFICIENT_DATA"):
+        menu_acquisition_v2.acquire(ROOT)
+    wire.route(ROOT, "<main><h1>Dinner Menu</h1><h4>Reservations</h4>"
+               + private_cards + "<h4>Desserts</h4>"
+               + '<div data-urun-adi="Tart" data-urun-fiyati="£8"></div>'
+               + '<div data-urun-adi="Mousse" data-urun-fiyati="£9"></div></main>')
+    assert [row["name"] for row in menu_acquisition_v2.acquire(ROOT)["items"]] == ["Tart", "Mousse"]
+
+
+def test_large_malformed_data_initializer_is_refused(wire):
+    data = "https://public.example/menu-data.js"
+    wire.route(ROOT, '<script src="/menu-data.js"></script>')
+    wire.route(data, "const MENU_DATA = {items: [" + ("a" * 100_000) + "]};",
+               headers={"Content-Type": "application/javascript"})
+    with pytest.raises(MenuAcquisitionError, match="INSUFFICIENT_DATA"):
+        menu_acquisition_v2.acquire(ROOT)
+    assert wire.urls() == [ROOT, data]

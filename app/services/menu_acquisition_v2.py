@@ -157,23 +157,33 @@ def _json_ld(soup):
                 continue
 
 
-def _explicit_cards(scope):
-    for row in scope.select("a[href^='/detay/'] > .content > .text"):
-        name = row.find(("h3", "h4", "h5", "h6"), recursive=False)
-        price = row.find("p", class_="price", recursive=False)
-        if name and price and re.fullmatch(PRICE, bounded_text(price, 48), re.IGNORECASE):
-            yield _item(bounded_text(name, 160), price=bounded_text(price, 48))
-    for card in scope.select("[data-urun-adi][data-urun-fiyati], .product-open-modal"):
-        if card.has_attr("data-urun-adi"):
-            yield _item(card["data-urun-adi"], description=card.get("data-urun-aciklamasi"),
-                        price=card["data-urun-fiyati"])
-            continue
-        name = card.select_one(".product-title")
-        price = card.select_one(".fiyat")
-        description = card.select_one(".slider-icerik")
+def _is_explicit_card(tag):
+    return (tag.has_attr("data-urun-adi") and tag.has_attr("data-urun-fiyati")
+            or "product-open-modal" in tag.get("class", ())
+            or tag.name == "a" and tag.get("href", "").startswith("/detay/"))
+
+
+def _explicit_card(tag, category):
+    classes = tag.get("class", ())
+    if tag.has_attr("data-urun-adi") and tag.has_attr("data-urun-fiyati"):
+        return _item(tag["data-urun-adi"], category, tag.get("data-urun-aciklamasi"),
+                     tag["data-urun-fiyati"])
+    if "product-open-modal" in classes:
+        name = tag.select_one(".product-title")
+        price = tag.select_one(".fiyat")
+        description = tag.select_one(".slider-icerik")
         if name and price:
-            yield _item(bounded_text(name, 160), price=bounded_text(price, 48),
-                        description=bounded_text(description, 500) if description else None)
+            return _item(bounded_text(name, 160), category,
+                         bounded_text(description, 500) if description else None,
+                         bounded_text(price, 48))
+    if tag.name == "a" and tag.get("href", "").startswith("/detay/"):
+        row = tag.select_one(":scope > .content > .text")
+        if row:
+            name = row.find(("h3", "h4", "h5", "h6"), recursive=False)
+            price = row.find("p", class_="price", recursive=False)
+            if name and price and re.fullmatch(PRICE, bounded_text(price, 48), re.IGNORECASE):
+                return _item(bounded_text(name, 160), category, price=bounded_text(price, 48))
+    return None
 
 
 def _html_rows(soup):
@@ -184,11 +194,7 @@ def _html_rows(soup):
                       "noscript", "iframe", "svg", "aside", "form"]):
         tag.decompose()
 
-    yield from _explicit_cards(scope)
-    for card in scope.select("[data-urun-adi][data-urun-fiyati], .product-open-modal"):
-        if card.parent:
-            card.decompose()
-
+    title_is_menu = bool(soup.title and MENU_LINK.search(bounded_text(soup.title, 256)))
     category = None
     menu_heading = False
     excluded_heading = None
@@ -217,16 +223,12 @@ def _html_rows(soup):
             tag.decompose()
 
     headings = ("h1", "h2", "h3", "h4", "h5", "h6")
-    for tag in scope.find_all((*headings, "li", "tr", "p", "dt", "div")):
+    for tag in scope.find_all((*headings, "li", "tr", "p", "dt", "div", "a")):
         if not tag.parent:
             continue
-        lines = list(tag.stripped_strings)
-        if not lines or len(lines) > 10:
-            continue
-        tag_classes = set(tag.get("class", ()))
         if tag.name in headings:
             level = int(tag.name[1])
-            heading = " ".join(lines)
+            heading = _field(bounded_text(tag, 160), 160) or ""
             if excluded_heading is not None and level <= excluded_heading:
                 excluded_heading = None
             if excluded_heading is None and NON_MENU_SECTION.search(heading):
@@ -236,8 +238,29 @@ def _html_rows(soup):
             elif level in (2, 3):
                 category = heading
             continue
+        explicit_card = tag.name in ("div", "li", "a") and _is_explicit_card(tag)
         if excluded_heading is not None:
+            if explicit_card:
+                tag.decompose()
             continue
+        ancestors = [
+            " ".join((parent.get("id", ""), *parent.get("class", ())))
+            for parent in tag.parents if parent is not soup
+        ]
+        menu_context = (menu_heading or FOOD_CONTEXT.search(category or "")
+                        or any(FOOD_CONTEXT.search(hint) for hint in ancestors))
+        if explicit_card:
+            if (title_is_menu or menu_context) and not any(NON_MENU_SECTION.search(
+                    hint.replace("-", " ").replace("_", " ")) for hint in ancestors):
+                yield _explicit_card(tag, category)
+            tag.decompose()
+            continue
+        if tag.name == "a":
+            continue
+        lines = list(tag.stripped_strings)
+        if not lines or len(lines) > 10:
+            continue
+        tag_classes = set(tag.get("class", ()))
         if tag.name in ("li", "div") and tag_classes.intersection(
                 {"menu-item", "menuItem", "dish-item", "has-prices", "menu-card"}):
             label = tag.select_one(
@@ -256,9 +279,7 @@ def _html_rows(soup):
                 continue
         if tag.name == "div" and tag.find(("li", "p", "tr", "div", "dt", "h2", "h3", "h4")):
             continue
-        if not (menu_heading or FOOD_CONTEXT.search(category or "") or any(
-                FOOD_CONTEXT.search(" ".join((parent.get("id", ""), *parent.get("class", ()))))
-                for parent in tag.parents if parent is not soup)):
+        if not menu_context:
             continue
         if len(lines) >= 3 and re.fullmatch(CURRENCY, lines[-2], re.IGNORECASE):
             joined = f"{lines[-2]}{lines[-1]}"
@@ -462,8 +483,43 @@ def _wordpress(url, raw_html):
 
 _SCRIPT_WRAPPER = re.compile(
     r"\s*(?:/\*[\s\S]*?\*/\s*)?(?:const|let|var)\s+MENU_DATA\s*=\s*(\{[\s\S]*\})\s*;?\s*")
-_SCRIPT_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|(?P<comment>//[^\r\n]*|/\*[\s\S]*?\*/)'
-    r'|(?P<key>[A-Za-z_$][\w$]*)(?=\s*:)')
+_SCRIPT_TOKEN = re.compile(
+    r'(?P<string>"(?:[^"\\]|\\.)*")|(?P<identifier>[A-Za-z_$][\w$]*)'
+    r'|(?P<literal>-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|[][{}:,])|(?P<space>\s+)')
+_SCRIPT_KEY_END = re.compile(r'\s*:')
+
+
+def _data_literal(text):
+    """Project a fixed initializer to JSON, scanning each token once."""
+    parts = []
+    offset = 0
+    while offset < len(text):
+        if text.startswith("//", offset):
+            end = text.find("\n", offset + 2)
+            offset = len(text) if end < 0 else end + 1
+            parts.append(" ")
+            continue
+        if text.startswith("/*", offset):
+            end = text.find("*/", offset + 2)
+            if end < 0:
+                raise ValueError("MENU_SCRIPT_INVALID")
+            offset = end + 2
+            parts.append(" ")
+            continue
+        token = _SCRIPT_TOKEN.match(text, offset)
+        if token is None:
+            raise ValueError("MENU_SCRIPT_INVALID")
+        value = token[0]
+        offset = token.end()
+        if token["identifier"]:
+            if _SCRIPT_KEY_END.match(text, offset):
+                value = json.dumps(value)
+            elif value not in {"true", "false", "null"}:
+                raise ValueError("MENU_SCRIPT_INVALID")
+        parts.append(value)
+        if len(parts) > MAX_NODES * 4:
+            raise ValueError("MENU_PARSE_LIMIT")
+    return "".join(parts)
 
 
 def _script_records(text):
@@ -471,13 +527,7 @@ def _script_records(text):
     match = _SCRIPT_WRAPPER.fullmatch(text)
     if not match:
         return
-    def json_token(token):
-        if token["comment"]:
-            return " "
-        return json.dumps(token["key"]) if token["key"] else token[0]
-
-    literal = _SCRIPT_TOKEN.sub(json_token, match[1])
-    document = bounded_json(literal)
+    document = bounded_json(_data_literal(match[1]))
     if not isinstance(document, dict) or not isinstance(document.get("categories"), list):
         return
     categories = {row["id"]: row.get("name") for row in document["categories"]
