@@ -92,6 +92,7 @@ def test_disabled_mobile_routes_are_unavailable(monkeypatch):
         ("post", "/api/v1/nutrition/supplements"),
         ("patch", "/api/v1/nutrition/supplements/abc"),
         ("delete", "/api/v1/nutrition/supplements/abc"),
+        ("get", "/api/v1/nutrition/capabilities"),
         ("post", "/api/v1/nutrition/menu/analyze"),
         ("post", "/api/v1/nutrition/menu/log"),
         ("get", "/api/v1/progress/summary"),
@@ -242,6 +243,8 @@ def test_enabled_startup_exposes_only_approved_mobile_routes(monkeypatch):
             ("/api/v1/nutrition/supplements/<supplement_token>", ("DELETE",)),
             # LP15-C native menu analysis (HTTPS URL in, bounded DTO out;
             # read-only). Admitted by exact path like every nutrition route.
+            # V1.2 read-only Nutrition contract discovery.
+            ("/api/v1/nutrition/capabilities", ("GET",)),
             ("/api/v1/nutrition/menu/analyze", ("POST",)),
             ("/api/v1/nutrition/menu/log", ("POST",)),
             ("/api/v1/pump-checks", ("POST",)),
