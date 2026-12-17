@@ -38,6 +38,7 @@ class LedgerEntry:
     idempotency_fingerprint: "str | None"
     photo_key: "str | None"
     created_at: "datetime | None"
+    portion: dict | None = None
 
 
 def fetch_ledger_entries(user_id, day_key):
@@ -82,6 +83,7 @@ def fetch_published_ledger(user_id, day_key):
             idempotency_fingerprint=row.idempotency_fingerprint,
             photo_key=row.photo_key,
             created_at=row.created_at,
+            portion=provider_retention.editable_portion(row),
         )
         for row in rows
     ), withheld

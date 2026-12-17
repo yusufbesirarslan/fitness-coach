@@ -24,7 +24,7 @@ from app.services.mobile_nutrition.revision import (
 )
 from app.services.mobile_nutrition.serialization import logged_meal
 
-from .commands import SLOT_LABELS, SetSlotCommand
+from .commands import SLOT_LABELS, SetPortionCommand, SetSlotCommand
 
 
 # Module logger, not `current_app.logger`: this boundary stays transport-free
@@ -35,6 +35,10 @@ logger = logging.getLogger(__name__)
 
 
 class EntryNotFound(Exception):
+    pass
+
+
+class DiaryPortionNotEditable(Exception):
     pass
 
 
@@ -130,6 +134,7 @@ def _canonical_meal(row, secret, user_id):
         idempotency_key=row.idempotency_key,
         idempotency_fingerprint=row.idempotency_fingerprint,
         photo_key=row.photo_key,
+        portion=provider_retention.editable_portion(row),
     )
     return logged_meal(
         projected,
@@ -183,6 +188,42 @@ def set_slot(user_id, diary_date, entry_token, revision, command, secret):
     row = _locked_current_row(
         user_id, diary_date, entry_token, revision, secret)
     row.ogun = SLOT_LABELS[command.slot]
+    db.session.flush()
+    meal = _canonical_meal(row, secret, user_id)
+    db.session.commit()
+    return meal
+
+
+def set_portion(user_id, diary_date, entry_token, revision, command, secret):
+    from app.services import launch_food_search
+    from app.services.provider_food_snapshot import ProviderPersistenceHeld, resolve_provider_food
+
+    if not isinstance(command, SetPortionCommand):
+        raise TypeError("command must be SetPortionCommand")
+    row = _locked_current_row(user_id, diary_date, entry_token, revision, secret)
+    current = provider_retention.editable_portion(row)
+    if current is None:
+        raise DiaryPortionNotEditable
+    if not launch_food_search.discovery_source_available(row.source):
+        raise ProviderPersistenceHeld
+    basis = command.portion or current["basis"]
+    # Release the row lock before provider I/O, then revalidate the owner,
+    # revision and retention deadline under the lock before storing anything.
+    db.session.rollback()
+    snapshot = resolve_provider_food(
+        current["provider"], current["food_id"], current["serving_id"],
+        command.quantity, portion=basis)
+    row = _locked_current_row(user_id, diary_date, entry_token, revision, secret)
+    if provider_retention.editable_portion(row) != current:
+        raise StaleDiaryEntry
+
+    row.provider_items = [provider_retention.provider_component(
+        snapshot.food_id, snapshot.serving_id, snapshot.quantity, portion=basis)]
+    row.yemekler = snapshot.description
+    row.kalori = float(snapshot.nutrition.energy_kcal)
+    row.protein = float(snapshot.nutrition.protein_g)
+    row.karb = float(snapshot.nutrition.carbohydrate_g)
+    row.yag = float(snapshot.nutrition.fat_g)
     db.session.flush()
     meal = _canonical_meal(row, secret, user_id)
     db.session.commit()
