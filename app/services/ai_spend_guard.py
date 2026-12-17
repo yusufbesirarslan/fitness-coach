@@ -330,11 +330,11 @@ def _planned_keys(cls, subject, now, feature=None):
             key = f"{_KEY_PREFIX}:user:{subject}:feature:{feature}:heavy:d:{_bucket(now, 'd')}"
             planned.append((key, max(1, daily // 3),
                             _WINDOW_SECONDS["d"] + _KEY_TTL_GRACE_SECONDS, "feature"))
-    if feature == "coach_weekly_review":
+    if feature in {"coach_weekly_review", "coach_weekly_review_workouts"}:
         cap = WEEKLY_REVIEW_DAILY_ATTEMPT_LIMIT
         if type(cap) is not int or cap <= 0 or subject is None:
             return []
-        key = f"{_KEY_PREFIX}:global:feature:{feature}:d:{_bucket(now, 'd')}"
+        key = f"{_KEY_PREFIX}:global:feature:coach_weekly_review:d:{_bucket(now, 'd')}"
         planned.append((key, cap, _WINDOW_SECONDS["d"] + _KEY_TTL_GRACE_SECONDS, "global"))
     # Global first: when both are exceeded the operator must see the global one.
     planned.sort(key=lambda item: item[3] != "global")
@@ -439,7 +439,7 @@ def charge(provider, feature=None):
     now = time.time()
     planned = _planned_keys(cls, subject, now, feature)
     if not planned:
-        if feature == "coach_weekly_review":
+        if feature in {"coach_weekly_review", "coach_weekly_review_workouts"}:
             _record_rejection("backend", cls, provider, subject)
             raise AISpendLimitExceeded("backend", cls)
         return
@@ -457,7 +457,7 @@ def charge(provider, feature=None):
         except _RedisUnavailable:
             _warn_redis_degraded()
             entry = _BACKEND_REFUSAL
-    elif feature == "coach_weekly_review":
+    elif feature in {"coach_weekly_review", "coach_weekly_review_workouts"}:
         entry = _BACKEND_REFUSAL
     else:
         entry = _local_admit(planned, now)

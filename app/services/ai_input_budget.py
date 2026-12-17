@@ -57,6 +57,7 @@ import os
 
 FEATURES = (
     "coach",           # Coach tool loop (blocking + streaming), coach feedback
+    "coach_weekly_review_workouts",
     "coach_weekly_review",  # Separate purpose and small, tool-free payload
     "training_plan",   # training-plan generation + its one repair call
     "nutrition_plan",  # nutrition-plan generation
@@ -110,6 +111,7 @@ def _env_positive(name, default):
 _INPUT_DEFAULTS = {
     "coach": 64000,
     "coach_weekly_review": 4096,
+    "coach_weekly_review_workouts": 16000,
     "training_plan": 32000,
     "nutrition_plan": 32000,
     "nutrition": 16000,
@@ -139,6 +141,7 @@ COACH_OUTPUT_HARD_CAP = 2048
 _OUTPUT_DEFAULTS = {
     "coach": COACH_OUTPUT_HARD_CAP,
     "coach_weekly_review": 520,
+    "coach_weekly_review_workouts": 520,
     "training_plan": 7000,
     "nutrition_plan": 2000,
     "nutrition": 4000,

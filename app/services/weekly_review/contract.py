@@ -1,6 +1,8 @@
 """V1 provider-selected evidence and actions rendered as localized plain text."""
 import json
 
+from .workouts import compare_recorded_load
+
 VERSION = 1
 MAX_OUTPUT_TOKENS = 520
 INSTRUCTIONS = (
@@ -12,6 +14,12 @@ INSTRUCTIONS = (
     "array of one or two distinct keys from suggested_actions, in priority order. Prioritize "
     "concrete, sustainable habits relevant to the current evidence and longitudinal trends. Use only supplied keys. "
     "No explanatory prose, additional keys, plans or diagnoses."
+)
+
+WORKOUT_INSTRUCTIONS = (
+    " Use completed workout records only. An empty or partial history gives no evidence "
+    "of missed sessions. When comparable logged sets support it, prioritize checking how "
+    "load changes at the same rep count before recommending another increase."
 )
 
 _LABELS = {
@@ -59,7 +67,23 @@ _ACTIONS.update({
                          "Düzenine uymanın en zor olduğu gün için bir yedek öğün seç."),
 })
 
+_WORKOUT_ACTIONS = {
+    "compare_recorded_load": (
+        "Compare the load at the same rep count on a lift you logged on two days. "
+        "Keep the load steady if you cannot repeat the reps with good form.",
+        "İki farklı günde kaydettiğin bir harekette aynı tekrar sayısında kullandığın "
+        "ağırlığı karşılaştır. Tekrarları düzgün formla tamamlayamıyorsan ağırlığı sabit tut.",
+    ),
+    "record_working_set": (
+        "Pick one exercise you logged and record its working weight and reps again on your next session.",
+        "Kaydettiğin bir hareketi seç ve bir sonraki antrenmanda çalışma ağırlığını ve tekrar sayısını yeniden kaydet.",
+    ),
+}
+_ACTIONS.update(_WORKOUT_ACTIONS)
+
 _ACTION_METRICS = {
+    "compare_recorded_load": ("progressive_overload", "training_intensity"),
+    "record_working_set": ("progressive_overload", "training_intensity"),
     "bedtime": ("sleep_quality",),
     "sleep_wind_down": ("sleep_quality",),
     "recovery": ("fatigue", "training_intensity"),
@@ -85,6 +109,9 @@ def suggested_actions(evidence):
         actions["nutrition_routine"] = _ACTIONS["nutrition_routine"][0]
     if "weight_kg" in recorded:
         actions["weigh_in_routine"] = _ACTIONS["weigh_in_routine"][0]
+    workout_action = _workout_action(evidence.get("workouts"))
+    if workout_action is not None:
+        actions[workout_action] = _WORKOUT_ACTIONS[workout_action][0]
     if "longitudinal" not in evidence:
         return actions
     trajectories = evidence["longitudinal"]["trends"]
@@ -127,9 +154,46 @@ LONGITUDINAL_FIELD = "longitudinal"
 
 def legacy_projection(value):
     """The evaluation exactly as build 101127 parses it (``_hasKeys``)."""
-    if not isinstance(value, dict) or LONGITUDINAL_FIELD not in value:
+    if not isinstance(value, dict):
         return value
-    return {key: item for key, item in value.items() if key != LONGITUDINAL_FIELD}
+    return {key: item for key, item in value.items()
+            if key not in {LONGITUDINAL_FIELD, "workout_evidence"}}
+
+
+def _workout_action(workouts):
+    if workouts is None or not any(item["exercises"] for item in workouts["sessions"]):
+        return None
+    if compare_recorded_load(workouts) is not None:
+        return "compare_recorded_load"
+    return "record_working_set"
+
+
+def _workout_response(workouts, actions, translation):
+    direction = compare_recorded_load(workouts)
+    if direction is not None:
+        status = "comparable_sets"
+        messages = {
+            "higher": ("For one logged exercise, your latest comparable set used more weight at the same rep count.",
+                       "Kaydettiğin bir harekette son karşılaştırılabilir sette aynı tekrar sayısında daha fazla ağırlık kullandın."),
+            "lower": ("For one logged exercise, your latest comparable set used less weight at the same rep count.",
+                      "Kaydettiğin bir harekette son karşılaştırılabilir sette aynı tekrar sayısında daha az ağırlık kullandın."),
+            "same": ("For one logged exercise, your comparable sets used the same weight at the same rep count.",
+                     "Kaydettiğin bir harekette karşılaştırılabilir setlerde aynı tekrar sayısında aynı ağırlığı kullandın."),
+        }[direction]
+    elif workouts["sessions"]:
+        status = "limited"
+        messages = ("Completed workouts were recorded. Comparable set data is limited.",
+                    "Tamamlanan antrenmanlar kaydedildi. Karşılaştırılabilir set verisi sınırlı.")
+    else:
+        status = "no_records"
+        messages = ("No completed workouts were available in the review window.",
+                    "Değerlendirme döneminde tamamlanmış antrenman kaydı bulunamadı.")
+    return {"version": 1, "status": status, "load_direction": direction,
+            "summary": messages[translation],
+            "recommendations": [
+                {"action": action, "text": _WORKOUT_ACTIONS[action][translation]}
+                for action in actions if action in _WORKOUT_ACTIONS
+            ]}
 
 
 def _direction(trajectories, metric):
@@ -228,4 +292,6 @@ def validate(raw, language, evidence):
                        for metric in _ACTION_METRICS[action])
             ],
         }
+    if "workouts" in evidence:
+        result["workout_evidence"] = _workout_response(evidence["workouts"], actions, translation)
     return result

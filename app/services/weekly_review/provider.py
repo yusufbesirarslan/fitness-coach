@@ -9,7 +9,27 @@ from . import allowance, contract
 
 FLAG = "FITX_WEEKLY_CHECKIN_AI_REVIEW_ENABLED"
 FEATURE = "coach_weekly_review"
+WORKOUT_FEATURE = "coach_weekly_review_workouts"
+WORKOUT_VERSION = "d1-pd6-weekly-checkin-review-v2"
+WORKOUT_ROUTE = ("bedrock", "eu.anthropic.claude-sonnet-5-5")
 PURPOSE = "coach.weekly_checkin_review"
+WORKOUT_BINDING = (PURPOSE, ("body_metrics", "recovery_ratings", "fitness_checkin", "training_history"))
+
+
+def _select(owner):
+    select = getattr(ai_launch, "select_operation_feature", None)
+    feature = select(owner, FEATURE) if select is not None else FEATURE
+    if feature == WORKOUT_FEATURE:
+        if (ai_consent.BINDINGS.get(feature) != WORKOUT_BINDING
+                or ai.heavy_primary_route() != WORKOUT_ROUTE):
+            raise ai_consent.ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
+    elif feature != FEATURE:
+        raise ai_consent.ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
+    return feature
+
+
+def expanded(authority):
+    return authority.feature == WORKOUT_FEATURE and authority.version == WORKOUT_VERSION
 
 
 def enabled():
@@ -32,9 +52,12 @@ def capture_intent(owner):
     intent = {"health_generation": health_consent.current_generation(), "authority": None}
     try:
         _require_policy()
-        ai_launch.admit_endpoint(owner, FEATURE)
-        intent["authority"] = ai_consent.begin_operation(
-            owner, FEATURE, *ai.heavy_primary_route()).to_context()
+        feature = _select(owner)
+        ai_launch.admit_endpoint(owner, feature)
+        authority = ai_consent.begin_operation(owner, feature, *ai.heavy_primary_route())
+        if feature == WORKOUT_FEATURE and not expanded(authority):
+            raise ai_consent.ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
+        intent["authority"] = authority.to_context()
     except Exception as error:
         current_app.logger.info("weekly_review event=authority_not_captured type=%s",
                                 type(error).__name__)
@@ -44,9 +67,9 @@ def capture_intent(owner):
 def authorize(owner, context):
     _require_policy()
     authority = ai_consent.OperationAuthority.from_context(owner, context["authority"])
-    if authority.feature != FEATURE:
+    if authority.feature != FEATURE and (not expanded(authority) or _select(owner) != WORKOUT_FEATURE):
         raise ai_consent.ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
-    ai_launch.admit_endpoint(owner, FEATURE)
+    ai_launch.admit_endpoint(owner, authority.feature)
     ai_consent.authorize_operation(authority)
     return authority
 
@@ -60,13 +83,26 @@ def request_message(language, evidence):
 
 def review(owner, language, evidence, authority):
     _require_policy()
+    use_workouts = expanded(authority)
+    if use_workouts != ("workouts" in evidence):
+        raise ai_consent.ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
+    if use_workouts and _select(owner) != WORKOUT_FEATURE:
+        raise ai_consent.ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
     message = request_message(language, evidence)
     with ai_spend_guard.subject_scope(owner), ai_consent.operation_scope(authority):
-        completion = ai._heavy_complete(
-            [{"role": "user", "content": message}],
-            system_prompt=contract.INSTRUCTIONS, max_tokens=contract.MAX_OUTPUT_TOKENS,
-            temperature=0.0, feature="coach_weekly_review",
-        )
-    if completion.truncated or completion.provider not in {"bedrock", "openai"}:
+        messages = [{"role": "user", "content": message}]
+        if use_workouts:
+            completion = ai._heavy_complete(
+                messages, system_prompt=contract.INSTRUCTIONS + contract.WORKOUT_INSTRUCTIONS,
+                max_tokens=contract.MAX_OUTPUT_TOKENS, temperature=0.0,
+                feature="coach_weekly_review_workouts",
+            )
+        else:
+            completion = ai._heavy_complete(
+                messages, system_prompt=contract.INSTRUCTIONS, max_tokens=contract.MAX_OUTPUT_TOKENS,
+                temperature=0.0, feature="coach_weekly_review",
+            )
+    recipients = {"bedrock"} if use_workouts else {"bedrock", "openai"}
+    if completion.truncated or completion.provider not in recipients:
         raise contract.InvalidReview()
     return contract.validate(completion.text, language, evidence)

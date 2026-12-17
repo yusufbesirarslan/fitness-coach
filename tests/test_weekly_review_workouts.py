@@ -1,0 +1,64 @@
+from datetime import timedelta
+import json
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+from app.services import ai, ai_consent, ai_launch
+from app.services.weekly_review import contract, provider, workouts
+from tests.exercise_history_support import ANCHOR, SQUAT, candidate, day, persist, straight, utc_noon
+
+
+def test_workout_projection_limits_owner_completed_dates_and_performed_sets(make_user):
+    owner = make_user("weekly-workouts-owner").id
+    stranger = make_user("weekly-workouts-stranger").id
+    persist(owner, candidate("too-old", day(-84)))
+    persist(owner, candidate("window-edge", day(-83), [(SQUAT, straight(40.0, 8))]))
+    persist(owner, candidate("completed", day(-2), [(SQUAT, [(0, True, 8, 45.0), (1, False, 7, 99.0)])]))
+    persist(owner, candidate("future", ANCHOR, [(SQUAT, straight(60.0, 8))]))
+    persist(owner, candidate("incomplete", day(-1)), status="active")
+    persist(stranger, candidate("foreign", day(-3)))
+    block = workouts.load(owner, utc_noon(ANCHOR) - timedelta(minutes=1))
+    assert [item["day"] for item in block["sessions"]] == [day(-2).isoformat(), day(-83).isoformat()]
+    assert block["sessions"][0]["exercises"][0]["sets"] == [{"weight_kg": 45.0, "reps": 8}]
+    assert "public_id" not in json.dumps(block)
+    assert workouts.compare_recorded_load(block) == "higher"
+
+
+@pytest.mark.parametrize("language", ["en", "tr"])
+def test_expanded_dispatch_and_localized_response(monkeypatch, language):
+    monkeypatch.setattr(provider, "_require_policy", lambda: None)
+    monkeypatch.setattr(ai_consent, "BINDINGS", {
+        **ai_consent.BINDINGS, provider.WORKOUT_FEATURE: provider.WORKOUT_BINDING})
+    monkeypatch.setattr(ai, "heavy_primary_route", lambda: provider.WORKOUT_ROUTE)
+    monkeypatch.setattr(ai_launch, "select_operation_feature", lambda owner, legacy: provider.WORKOUT_FEATURE,
+                        raising=False)
+    raw = json.dumps({"language": language, "summary": ["training_intensity"], "changes": [],
+                      "next_week_actions": ["compare_recorded_load"]})
+    send = Mock(return_value=SimpleNamespace(text=raw, truncated=False, provider="bedrock"))
+    monkeypatch.setattr(ai, "_heavy_complete", send)
+    snapshot = {"recorded": {"training_intensity": 4}, "changes": {}, "workouts": {"sessions": [
+        {"day": date, "exercises": [{"exercise": "Barbell Squat", "sets": [{"reps": 8, "weight_kg": weight}]}]}
+        for date, weight in (("2026-12-01", 50.0), ("2026-12-08", 55.0))]}}
+    authority = ai_consent.OperationAuthority(1, provider.WORKOUT_FEATURE, 1, provider.WORKOUT_VERSION)
+    result = provider.review(1, language, snapshot, authority)
+    assert send.call_args.kwargs["feature"] == provider.WORKOUT_FEATURE
+    assert json.loads(send.call_args.args[0][0]["content"])["evidence"]["workouts"] == snapshot["workouts"]
+    response = result["workout_evidence"]
+    assert response["status"] == "comparable_sets" and response["load_direction"] == "higher"
+    assert "ağırlık" in response["summary"] if language == "tr" else "more weight" in response["summary"]
+    assert "Barbell Squat" not in json.dumps(result)
+    assert set(contract.legacy_projection(dict(result, longitudinal={}))) == {
+        "language", "summary", "changes", "next_week_actions",
+    }
+    monkeypatch.setattr(ai_launch, "select_operation_feature", lambda owner, legacy: legacy)
+    send.reset_mock()
+    with pytest.raises(ai_consent.ConsentDenied):
+        provider.review(1, language, snapshot, authority)
+    send.assert_not_called()
+
+
+def test_empty_workout_records_never_create_a_missed_workout_or_training_action():
+    raised = contract.suggested_actions({"recorded": {}, "workouts": {"sessions": []}})
+    assert "compare_recorded_load" not in raised and "record_working_set" not in raised
