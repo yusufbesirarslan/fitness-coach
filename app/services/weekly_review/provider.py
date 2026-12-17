@@ -56,7 +56,7 @@ def review(owner, language, evidence, authority):
     message = json.dumps({
         "language": language, "evidence": evidence,
         "suggested_actions": contract.suggested_actions(evidence),
-    }, ensure_ascii=False)
+    }, ensure_ascii=False, separators=(",", ":"))
     with ai_spend_guard.subject_scope(owner), ai_consent.operation_scope(authority):
         completion = ai._heavy_complete(
             [{"role": "user", "content": message}],
