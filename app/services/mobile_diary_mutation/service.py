@@ -217,8 +217,9 @@ def set_portion(user_id, diary_date, entry_token, revision, command, secret):
     if provider_retention.editable_portion(row) != current:
         raise StaleDiaryEntry
 
-    row.provider_items = [provider_retention.provider_component(
-        snapshot.food_id, snapshot.serving_id, snapshot.quantity, portion=basis)]
+    component = provider_retention.provider_component(
+        snapshot.food_id, snapshot.serving_id, snapshot.quantity, portion=basis)
+    provider_retention.stamp(row, [component], row.provider_acquired_at)
     row.yemekler = snapshot.description
     row.kalori = float(snapshot.nutrition.energy_kcal)
     row.protein = float(snapshot.nutrition.protein_g)
