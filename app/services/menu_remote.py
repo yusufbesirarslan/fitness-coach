@@ -172,6 +172,8 @@ def retrieve(url, byte_limit, request_limit, redirect_limit, seconds, allow_pdf=
                 if declared.isdigit() and int(declared) > byte_limit:
                     raise ValueError("MENU_BODY_LIMIT")
                 body = bytearray()
+                pdf_prefix = b""
+                sniff_pdf = media != "application/pdf"
                 # read1 returns available bytes without waiting to fill a large
                 # buffer; supervisor also kills DNS/headers/drip stalls.
                 while True:
@@ -182,6 +184,14 @@ def retrieve(url, byte_limit, request_limit, redirect_limit, seconds, allow_pdf=
                         break
                     if len(body) + len(chunk) > byte_limit:
                         raise ValueError("MENU_BODY_LIMIT")
+                    if sniff_pdf:
+                        head = chunk if pdf_prefix else chunk.lstrip()
+                        pdf_prefix += head[:5 - len(pdf_prefix)]
+                        # A mislabelled document can be identified from its
+                        # signature without downloading the rest of its body.
+                        if pdf_prefix == b"%PDF-":
+                            raise ValueError("MENU_MEDIA_UNSUPPORTED")
+                        sniff_pdf = b"%PDF-".startswith(pdf_prefix)
                     body.extend(chunk)
                 is_pdf = body.lstrip().startswith(b"%PDF-")
                 if is_pdf != (media == "application/pdf"):

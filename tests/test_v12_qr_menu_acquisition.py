@@ -386,3 +386,24 @@ def test_large_malformed_data_initializer_is_refused(wire, initializer):
     with pytest.raises(MenuAcquisitionError, match="INSUFFICIENT_DATA"):
         menu_acquisition_v2.acquire(ROOT)
     assert wire.urls() == [ROOT, data]
+
+
+def test_mislabeled_pdf_stops_at_signature_without_reading_rest(wire, monkeypatch):
+    wire.route(ROOT, b"%PDF-1.4" + b"0" * 30_000)
+    original_send = wire.send
+    calls = []
+
+    def wrapped_send(*args, **kwargs):
+        response = original_send(*args, **kwargs)
+        chunks = iter((b"%P", b"DF-1.4"))
+        def read1(size, decode_content=False):
+            calls.append(size)
+            return next(chunks)
+        response.raw.read1 = read1
+        return response
+
+    monkeypatch.setattr(wire, "send", wrapped_send)
+    with pytest.raises(MenuAcquisitionError) as error:
+        menu_acquisition_v2.acquire(ROOT)
+    assert error.value.detail == "MENU_MEDIA_UNSUPPORTED"
+    assert len(calls) == 2
