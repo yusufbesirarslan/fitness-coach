@@ -1,4 +1,5 @@
 """Bounded acquisition for native QR Menu V2. Every candidate has source evidence."""
+import json
 import re
 import subprocess
 import sys
@@ -8,33 +9,43 @@ from urllib.parse import urlencode, urljoin, urlsplit
 
 import requests
 
-from app.services import menu_pdf_text
+from app.services import ai_consent, menu_pdf_text
 from app.services.menu_analysis import MenuAcquisitionError
 from app.services.menu_fetch import _safe_requests_get, _validate_menu_url
-from app.services.menu_parse import bounded_json, bounded_soup, bounded_text
-from app.services.menu_remote import menu_operation, operation_seconds_remaining
+from app.services.menu_parse import MAX_DEPTH, MAX_NODES, bounded_json, bounded_text, menu_html_soup
+from app.services.menu_remote import SCRIPT_MEDIA, menu_operation, operation_seconds_remaining
 
 MAX_ITEMS = 160
 MAX_HTML = 1_500_000
 MAX_DYNAMIC = 600_000
-PRICE_NUMBER = r"\d{1,5}(?:[.,]\d{2})?"
+PRICE_NUMBER = r"(?:\d{1,5}|\d{1,3}(?:[., ]\d{3}){1,2})(?:[.,]\d{1,2})?"
 CURRENCY = r"US\$|CA\$|A\$|[$£€₺₹]|USD|CAD|EUR|GBP|TRY|TL|AUD|INR"
 PRICE = rf"(?:(?:{CURRENCY})\s*{PRICE_NUMBER}|{PRICE_NUMBER}\s*(?:{CURRENCY}))"
 PRICE_LINE = re.compile(rf"^(?P<name>.+?)\s+(?P<price>{PRICE})$", re.IGNORECASE)
 PRICE_VALUE = re.compile(rf"(?:{PRICE}|{PRICE_NUMBER})", re.IGNORECASE)
+PRICE_PART = rf"(?:{PRICE}|{PRICE_NUMBER})"
+PRICE_LABEL = re.compile(
+    rf"(?:\+?\s*{PRICE_PART}(?:\s*/\s*{PRICE_PART}){{0,3}}"
+    r"|market price|m\.?p\.?|güncel fiyat)", re.IGNORECASE)
+FRAMED_PRICE = re.compile(r"[-–—]{1,3}\s*(\d{1,5}[.,]\d{1,2})\s*[-–—]{1,3}")
 MENU_LINK = re.compile(r"menu|menü|speisekarte|menù|carte|carta", re.IGNORECASE)
 FOOD_CONTEXT = re.compile(
     r"\b(?:menu|menü|breakfast|brunch|lunch|dinner|appeti[sz]ers?|starters?|mains?|"
     r"desserts?|drinks?|coffees?|pizzas?|salads?|sandwiches|soups?|kahvalt[ıi]|"
-    r"tatl[ıi]lar|içecekler|yemekler|carte|speisekarte)\b", re.IGNORECASE)
+    r"tatl[ıi]lar|içecekler|yemekler|kahveler|çorbalar|başlangıçlar|"
+    r"mezeler|salatalar|ızgaralar|makarnalar|carte|speisekarte)\b", re.IGNORECASE)
 NON_DISH = re.compile(r"^(?:gift (?:cards?|vouchers?)|opening hours|service charge|reservation deposit|cancellation fee)\b"
-                      r"|^(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)$",
+                      r"|^(?:fiyat|price|menü|menu|monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
+                      r"pazartesi|salı|çarşamba|perşembe|cuma|cumartesi|pazar)$"
+                      r"|^(?:kuver|servis ücreti|kargo ücreti|hediye kartı|rezervasyon)\b",
                       re.IGNORECASE)
-NON_MENU_SECTION = re.compile(r"\b(?:hours|reservations|private events|contact|gift cards)\b",
+NON_MENU_SECTION = re.compile(r"\b(?:hours|reservations|private events|contact|gift cards|book a table|rezervasyon|"
+                              r"iletişim|çalışma saatleri|hediye kartları)\b",
                               re.IGNORECASE)
 IMAGE_PATH = re.compile(r"\.(?:png|jpe?g|webp|gif)$", re.IGNORECASE)
 DECIMAL_PRICE = re.compile(r"(?<!\w)\d{1,5}[.,]\d{2}(?!\w)")
-DOTTED_PRICE = re.compile(rf"^(?P<name>[^.].*?)\s*\.{2,}\s*(?P<price>{PRICE_NUMBER})$")
+PRICE_SENTENCE = re.compile(r"\b(?:for|from|için)$", re.IGNORECASE)
+DOTTED_PRICE = re.compile(rf"^(?P<name>[^.].*?)\s*(?:\.{2,}|\s[|·]\s)\s*(?P<price>{PRICE_NUMBER})$")
 
 
 def _field(value, limit):
@@ -47,16 +58,19 @@ def _field(value, limit):
 
 
 def _key(name):
-    return unicodedata.normalize("NFKC", name).casefold()
+    text = unicodedata.normalize("NFKC", name).casefold().replace("i\u0307", "i")
+    return re.sub(r"\s*[–—]\s*", " - ", text).strip()
 
 
 def _item(name, category=None, description=None, price=None):
     name = _field(name, 160)
-    if not name or NON_DISH.search(name) or not any(c.isalpha() for c in name):
+    if not name or name.startswith("+") or NON_DISH.search(name) or not any(c.isalpha() for c in name):
         return None
     price = _field(price, 48)
-    if price and not any(character.isdecimal() for character in price):
-        price = None
+    if price:
+        price = re.sub(r"^(?:fiyat|price)\s*:\s*", "", price, flags=re.IGNORECASE)
+        if not PRICE_LABEL.fullmatch(price):
+            price = None
     return {"name": name, "category": _field(category, 80) or "Menu",
             "description": _field(description, 500), "price": price}
 
@@ -70,6 +84,8 @@ def _records(items):
         count += 1
         key = _key(item["name"])
         current = unique.setdefault(key, item)
+        if current["category"] == "Menu" and item["category"] != "Menu":
+            current["category"] = item["category"]
         # Fill missing facts from compatible duplicate markup. Conflicting
         # prices/descriptions stay with the first listing.
         for field, other in (("price", "description"), ("description", "price")):
@@ -80,14 +96,36 @@ def _records(items):
 
 
 def _structured_tree(document):
-    pending = [(document, None)]
+    # Index only explicit JSON-LD graph identities. A reference never fetches
+    # a URL and the active path set prevents recursive graph links.
+    graphs = document if isinstance(document, list) else [document]
+    nodes = {}
+    for graph in graphs:
+        if isinstance(graph, dict) and isinstance(graph.get("@graph"), list):
+            for entry in graph["@graph"]:
+                if isinstance(entry, dict) and isinstance(entry.get("@id"), str) and len(entry) > 1:
+                    nodes.setdefault(entry["@id"], entry)
+    pending = [(document, None, frozenset())]
+    entered = 0
     while pending:
-        node, category = pending.pop()
+        node, category, path = pending.pop()
+        entered += 1
+        if entered > MAX_NODES:
+            return
         if isinstance(node, list):
-            pending.extend((child, category) for child in reversed(node))
+            pending.extend((child, category, path) for child in reversed(node))
             continue
         if not isinstance(node, dict):
             continue
+        ref = node.get("@id")
+        if isinstance(ref, str):
+            if ref in path:
+                continue
+            path = path | {ref}
+            if len(path) > MAX_DEPTH:
+                continue
+            if len(node) == 1:
+                node = nodes.get(ref, node)
         types = node.get("@type")
         types = types if isinstance(types, list) else [types]
         types = {t.rsplit("/", 1)[-1] for t in types if isinstance(t, str)}
@@ -107,7 +145,7 @@ def _structured_tree(document):
             yield _item(node.get("name"), category, node.get("description"), price)
         for field in ("@graph", "mainEntity", "hasMenu", "menu", "hasMenuSection", "hasMenuItem"):
             if field in node:
-                pending.append((node[field], category))
+                pending.append((node[field], category, path))
 
 
 def _json_ld(soup):
@@ -119,6 +157,25 @@ def _json_ld(soup):
                 continue
 
 
+def _explicit_cards(scope):
+    for row in scope.select("a[href^='/detay/'] > .content > .text"):
+        name = row.find(("h3", "h4", "h5", "h6"), recursive=False)
+        price = row.find("p", class_="price", recursive=False)
+        if name and price and re.fullmatch(PRICE, bounded_text(price, 48), re.IGNORECASE):
+            yield _item(bounded_text(name, 160), price=bounded_text(price, 48))
+    for card in scope.select("[data-urun-adi][data-urun-fiyati], .product-open-modal"):
+        if card.has_attr("data-urun-adi"):
+            yield _item(card["data-urun-adi"], description=card.get("data-urun-aciklamasi"),
+                        price=card["data-urun-fiyati"])
+            continue
+        name = card.select_one(".product-title")
+        price = card.select_one(".fiyat")
+        description = card.select_one(".slider-icerik")
+        if name and price:
+            yield _item(bounded_text(name, 160), price=bounded_text(price, 48),
+                        description=bounded_text(description, 500) if description else None)
+
+
 def _html_rows(soup):
     # Prefer menu-specific markup and list rows where the provider keeps a
     # dish, its description and price in separate child tags.
@@ -126,6 +183,11 @@ def _html_rows(soup):
     for tag in scope(["script", "style", "template", "nav", "footer", "header",
                       "noscript", "iframe", "svg", "aside", "form"]):
         tag.decompose()
+
+    yield from _explicit_cards(scope)
+    for card in scope.select("[data-urun-adi][data-urun-fiyati], .product-open-modal"):
+        if card.parent:
+            card.decompose()
 
     category = None
     menu_heading = False
@@ -177,17 +239,17 @@ def _html_rows(soup):
         if excluded_heading is not None:
             continue
         if tag.name in ("li", "div") and tag_classes.intersection(
-                {"menu-item", "menuItem", "dish-item", "has-prices"}):
+                {"menu-item", "menuItem", "dish-item", "has-prices", "menu-card"}):
             label = tag.select_one(
                 ".menu-item__heading--name, .menu-item__heading, .menu-item-name, "
-                ".dish-name, .dish-title, .dish, h3, h4, dt")
+                ".dish-name, .dish-title, .dish, h3, h4, h5, dt")
             if label:
                 desc = tag.select_one(
                     ".menu-item__details--description, .menu-item-description, "
-                    ".dish-description")
+                    ".dish-description, .menu-info > p")
                 price = tag.select_one(
                     ".menu-item__details--price, .menu-item__price, .menu-item-price, "
-                    ".dish-price, .prices")
+                    ".dish-price, .prices, .price")
                 yield _item(bounded_text(label, 160), category,
                             bounded_text(desc, 500) if desc else None,
                             bounded_text(price, 48).replace("\n", " ") if price else None)
@@ -202,14 +264,17 @@ def _html_rows(soup):
             joined = f"{lines[-2]}{lines[-1]}"
             if re.fullmatch(PRICE, joined, re.IGNORECASE):
                 lines[-2:] = [joined]
-        if len(lines) >= 2 and PRICE_VALUE.fullmatch(lines[-1]):
+        framed = FRAMED_PRICE.fullmatch(lines[-1]) if len(lines) >= 2 else None
+        if framed and tag.name in ("p", "li", "tr"):
+            yield _item(lines[0], category, " ".join(lines[1:-1]), framed[1])
+        elif len(lines) >= 2 and PRICE_VALUE.fullmatch(lines[-1]):
             # An isolated bare number is allowed in a real table/list row.
             if not re.fullmatch(PRICE, lines[-1], re.IGNORECASE) and tag.name not in ("li", "tr"):
                 continue
             yield _item(lines[0], category, " ".join(lines[1:-1]), lines[-1])
         elif len(lines) == 1:
             match = PRICE_LINE.fullmatch(lines[0])
-            if match:
+            if match and not PRICE_SENTENCE.search(match["name"].rstrip()):
                 yield _item(match["name"], category, price=match["price"])
 
 
@@ -236,8 +301,9 @@ def _pdf_rows(text):
 def _links(soup, base):
     pdfs = []
     pages = []
+    scripts = []
     image_found = False
-    for tag in soup.find_all(("a", "img", "embed", "object", "link", "iframe"), limit=400):
+    for tag in soup.find_all(("a", "img", "embed", "object", "link", "iframe", "script"), limit=400):
         target = tag.get("href") or tag.get("src") or tag.get("data")
         if not target:
             continue
@@ -262,13 +328,20 @@ def _links(soup, base):
               and (tag.name != "link" or
                    ("alternate" in tag.get("rel", ()) and tag.get("type") == "application/json"))):
             if clean != base:
-                pages.append(clean)
-    return list(dict.fromkeys(pdfs))[:2], list(dict.fromkeys(pages))[:1], image_found
+                priority = 0 if tag.name in ("iframe", "link") else 1
+                if not NON_MENU_SECTION.search(hint) and not re.search(
+                        r"privacy|allergen|gift.card|#|wp-admin", target, re.IGNORECASE):
+                    pages.append((priority, clean, False))
+        elif (tag.name == "script" and parsed.netloc == urlsplit(base).netloc
+              and re.search(r"(?:^|/)menu[-_]data\.js$", parsed.path, re.IGNORECASE)):
+            scripts.append((0, clean, True))
+    return list(dict.fromkeys(pdfs))[:2], sorted(scripts + pages, key=lambda row: row[0])[:1], image_found
 
 
-def _get(url, *, max_bytes=MAX_HTML, pdf=False, seconds=7):
+def _get(url, *, max_bytes=MAX_HTML, pdf=False, seconds=7, dynamic=False, script=False):
     response = _safe_requests_get(url, timeout=seconds, max_bytes=max_bytes,
-                                  max_redirects=3, allow_pdf=pdf, max_seconds=seconds)
+                                  max_redirects=3, allow_pdf=pdf, max_seconds=seconds,
+                                  same_origin_text=dynamic, allow_menu_script=script)
     response.raise_for_status()
     return response
 
@@ -276,10 +349,24 @@ def _get(url, *, max_bytes=MAX_HTML, pdf=False, seconds=7):
 def _pdf_text(response):
     if response.headers.get("Content-Type") != "application/pdf":
         return ""
+    with ai_consent.menu_source_dispatch(media_scope=ai_consent.MENU_DOCUMENT_SCOPE):
+        return _run_pdf_worker(response.content)
+
+
+def _ocr_rows(image_bytes, content_type):
+    """Dormant OCR adapter. The currently published QR grant has no OCR scope."""
+    from app.services import menu_ocr
+
+    with ai_consent.menu_source_dispatch(media_scope=ai_consent.MENU_OCR_SCOPE):
+        text = menu_ocr._extract_text_from_image(image_bytes, content_type)
+    return list(_pdf_rows(text))
+
+
+def _run_pdf_worker(content):
     worker = str(Path(menu_pdf_text.__file__).resolve())
     try:
         result = subprocess.run(
-            [sys.executable, worker], input=response.content, stdout=subprocess.PIPE,
+            [sys.executable, worker], input=content, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, timeout=min(4, operation_seconds_remaining()),
             env={"LANG": "C.UTF-8"}, check=True)
     except (subprocess.SubprocessError, OSError):
@@ -291,7 +378,7 @@ def _html(response):
     if response.headers.get("Content-Type") not in ("text/html", "application/xhtml+xml",
                                                      "text/plain", "text/csv"):
         return None
-    return bounded_soup(response.text)
+    return menu_html_soup(response.text)
 
 
 def _microdata(soup):
@@ -342,14 +429,15 @@ def _scan(records, kind, url, title):
 
 
 def _prefer_visible(static, structured, url, title):
-    # Preserve the richer structured menu when the visible stage only found
-    # a partial price list. Never let a smaller JSON-LD sample drop visible rows.
+    # Explicit MenuItem entries can be more complete than visible rows on
+    # tabbed menus. Conversely, keep visible rows over a smaller schema sample.
     visible = _scan(static, "static_html", url, title)
     schema = _scan(structured, "structured", url, title)
     if visible and schema:
         visible_quality, schema_quality = visible["quality"], schema["quality"]
-        if (schema_quality["item_count"] >= visible_quality["item_count"]
-                and schema_quality["score"] > visible_quality["score"]):
+        if (schema_quality["item_count"] > visible_quality["item_count"]
+                or (schema_quality["item_count"] == visible_quality["item_count"]
+                    and schema_quality["score"] > visible_quality["score"])):
             return schema
     return visible or schema
 
@@ -361,23 +449,63 @@ def _wordpress(url, raw_html):
     slug = parsed.path.rstrip("/").rsplit("/", 1)[-1] or "menu"
     query = urlencode({"slug": slug, "per_page": 1, "_fields": "content"})
     response = _get(f"{parsed.scheme}://{parsed.netloc}/wp-json/wp/v2/pages?{query}",
-                    max_bytes=MAX_DYNAMIC, seconds=5)
+                    max_bytes=MAX_DYNAMIC, seconds=5, dynamic=True)
     if response.headers.get("Content-Type") != "application/json":
         return None
     pages = bounded_json(response.text)
     if isinstance(pages, list) and pages and isinstance(pages[0], dict):
         content = pages[0].get("content")
         if isinstance(content, dict) and isinstance(content.get("rendered"), str):
-            return bounded_soup(content["rendered"])
+            return menu_html_soup(content["rendered"])
     return None
+
+
+_SCRIPT_WRAPPER = re.compile(
+    r"\s*(?:/\*[\s\S]*?\*/\s*)?(?:const|let|var)\s+MENU_DATA\s*=\s*(\{[\s\S]*\})\s*;?\s*")
+_SCRIPT_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|(?P<comment>//[^\r\n]*|/\*[\s\S]*?\*/)'
+    r'|(?P<key>[A-Za-z_$][\w$]*)(?=\s*:)')
+
+
+def _script_records(text):
+    """Read one static data initializer. No evaluation, imports or script execution."""
+    match = _SCRIPT_WRAPPER.fullmatch(text)
+    if not match:
+        return
+    def json_token(token):
+        if token["comment"]:
+            return " "
+        return json.dumps(token["key"]) if token["key"] else token[0]
+
+    literal = _SCRIPT_TOKEN.sub(json_token, match[1])
+    document = bounded_json(literal)
+    if not isinstance(document, dict) or not isinstance(document.get("categories"), list):
+        return
+    categories = {row["id"]: row.get("name") for row in document["categories"]
+                  if isinstance(row, dict) and isinstance(row.get("id"), str)}
+    items = document.get("items")
+    if not isinstance(items, list):
+        return
+    for row in items:
+        if not isinstance(row, dict) or not isinstance(row.get("categoryId"), str):
+            continue
+        category = categories.get(row["categoryId"])
+        price = row.get("price")
+        if category and type(price) in (str, int, float):
+            yield _item(row.get("title"), category, row.get("description"), str(price))
 
 
 def _dynamic(url, raw_html, links, title):
     # One public request only. No JS execution, cookies or follow-up discovery.
     try:
         if links:
-            response = _get(links[0], max_bytes=MAX_DYNAMIC, seconds=5)
-            if response.headers.get("Content-Type") == "application/json":
+            _, target, script = links[0]
+            response = _get(target, max_bytes=MAX_DYNAMIC, seconds=5, dynamic=True, script=script)
+            media = response.headers.get("Content-Type")
+            if script:
+                if media in SCRIPT_MEDIA:
+                    return _scan(_records(_script_records(response.text)), "dynamic", url, title)
+                return None
+            if media == "application/json":
                 records = _records(_structured_tree(bounded_json(response.text)))
                 return _scan(records, "dynamic", url, title)
             soup = _html(response)
@@ -396,10 +524,13 @@ def acquire(url):
     parsed, clean, error = _validate_menu_url(url)
     if error or parsed.scheme != "https":
         raise MenuAcquisitionError("URL_INVALID")
+    pdf_allowed = ai_consent.menu_media_available(ai_consent.MENU_DOCUMENT_SCOPE)
+    if parsed.path.lower().endswith(".pdf") and not pdf_allowed:
+        raise MenuAcquisitionError("INSUFFICIENT_DATA", "PDF_SCOPE_UNAVAILABLE")
     if IMAGE_PATH.search(parsed.path):
         raise MenuAcquisitionError("INSUFFICIENT_DATA", "OCR_SCOPE_UNAVAILABLE")
     try:
-        response = _get(clean, max_bytes=menu_pdf_text.MAX_BYTES, pdf=True)
+        response = _get(clean, max_bytes=menu_pdf_text.MAX_BYTES, pdf=pdf_allowed)
         if response.headers.get("Content-Type") == "application/pdf":
             result = _scan(_records(_pdf_rows(_pdf_text(response))), "pdf", clean, None)
             if result:
@@ -422,7 +553,7 @@ def acquire(url):
     result = _prefer_visible(static, structured, clean, title)
     if result:
         return result
-    for pdf in pdfs:
+    for pdf in pdfs if pdf_allowed else ():
         try:
             resource = _get(pdf, max_bytes=menu_pdf_text.MAX_BYTES, pdf=True, seconds=5)
             result = _scan(_records(_pdf_rows(_pdf_text(resource))), "pdf", clean, title)
@@ -434,5 +565,10 @@ def acquire(url):
     result = _dynamic(final_url, response.text, pages, title)
     if result:
         return result
-    reason = "OCR_SCOPE_UNAVAILABLE" if image_found else "NO_GROUNDED_MENU_ITEMS"
+    if pdfs and not pdf_allowed:
+        reason = "PDF_SCOPE_UNAVAILABLE"
+    elif image_found:
+        reason = "OCR_SCOPE_UNAVAILABLE"
+    else:
+        reason = "NO_GROUNDED_MENU_ITEMS"
     raise MenuAcquisitionError("INSUFFICIENT_DATA", reason)

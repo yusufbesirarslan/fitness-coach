@@ -1,9 +1,10 @@
 """Native V2 acquisition over the real guarded fetch boundary and canonical DTO."""
 import json
+from contextlib import nullcontext
 
 import pytest
 
-from app.services import menu_acquisition_v2, menu_ocr, menu_remote
+from app.services import ai_consent, menu_acquisition_v2, menu_ocr, menu_remote
 from app.services.menu_analysis import MenuAcquisitionError
 from menu_wire_support import PUBLIC, routed_wire  # noqa: F401
 from test_menu_ocr import _minimal_pdf
@@ -55,7 +56,14 @@ def test_json_ld_preserves_unpriced_item_and_ignores_non_menu_json(wire):
     assert scan["quality"]["price_coverage"] == 0.5
 
 
-def test_linked_menu_pdf_uses_local_bounded_worker(wire, monkeypatch):
+@pytest.fixture
+def synthetic_pdf_scope(monkeypatch):
+    monkeypatch.setattr(ai_consent, "menu_media_available",
+                        lambda scope: scope == ai_consent.MENU_DOCUMENT_SCOPE)
+    monkeypatch.setattr(ai_consent, "menu_source_dispatch", lambda **kwargs: nullcontext())
+
+
+def test_linked_menu_pdf_uses_local_bounded_worker(wire, monkeypatch, synthetic_pdf_scope):
     monkeypatch.setattr(menu_ocr, "_extract_text_from_image",
                         lambda *a: pytest.fail("native QR grant must not dispatch OCR"))
     wire.route(ROOT, f'<main><a href="{DOC}">Lunch menu PDF</a></main>')
@@ -69,7 +77,7 @@ def test_linked_menu_pdf_uses_local_bounded_worker(wire, monkeypatch):
 
 @pytest.mark.parametrize("destination", ["https://private.example/secret",
                                          "http://cdn.example/daily.pdf"])
-def test_linked_pdf_redirects_reuse_ip_and_https_checks(wire, destination):
+def test_linked_pdf_redirects_reuse_ip_and_https_checks(wire, destination, synthetic_pdf_scope):
     wire.host("private.example", "127.0.0.1")
     wire.route(ROOT, f'<a href="{DOC}">Lunch menu PDF</a>')
     wire.redirect(DOC, destination)
@@ -100,7 +108,7 @@ def test_image_scope_and_untrusted_low_quality_are_closed(wire):
     assert wire.urls() == [ROOT]
 
 
-def test_pdf_cannot_opt_into_legacy_fetch_or_bypass_body_cap(wire, monkeypatch):
+def test_pdf_cannot_opt_into_legacy_fetch_or_bypass_body_cap(wire, monkeypatch, synthetic_pdf_scope):
     pdf = _minimal_pdf()
     wire.route(DOC, pdf, headers={"Content-Type": "application/pdf"})
     with pytest.raises(ValueError, match="MENU_MEDIA_UNSUPPORTED"):
@@ -171,3 +179,180 @@ def test_menu_heading_does_not_admit_a_nested_non_menu_section(wire):
     </main>""")
     scan = menu_acquisition_v2.acquire(ROOT)
     assert [i["name"] for i in scan["items"]] == ["Rice Pudding", "Fruit Tart"]
+
+
+@pytest.mark.parametrize("mode", ["direct", "linked", "redirect", "opaque_mime"])
+@pytest.mark.parametrize("legacy_grant", [False, True])
+def test_legacy_qr_grant_never_dispatches_pdf(wire, monkeypatch, mode, legacy_grant):
+    from types import SimpleNamespace
+
+    if legacy_grant:
+        authority = SimpleNamespace(feature="menu_extract", owner=1,
+                                    version="d1-closure02-qr-menu-candidate")
+        monkeypatch.setattr(ai_consent, "current_operation", lambda: authority)
+        monkeypatch.setattr(ai_consent, "_operation_binding", lambda *args: None)
+        monkeypatch.setattr(ai_consent, "_transaction", lambda *args: nullcontext(None))
+        monkeypatch.setattr(ai_consent, "_state", lambda *args: None)
+        monkeypatch.setattr(ai_consent, "_check_operation", lambda *args: None)
+
+    monkeypatch.setattr(menu_acquisition_v2, "_run_pdf_worker",
+                        lambda *args: pytest.fail("legacy grant entered PDF worker"))
+    opaque = "https://public.example/restaurant"
+    wire.route(DOC, _minimal_pdf(), headers={"Content-Type": "application/pdf"})
+    if mode == "direct":
+        target, paths = DOC, []
+    elif mode == "linked":
+        target, paths = ROOT, [ROOT]
+        wire.route(ROOT, f'<a href="{DOC}">Lunch menu PDF</a>')
+    elif mode == "redirect":
+        target, paths = ROOT, [ROOT]
+        wire.redirect(ROOT, DOC)
+    else:
+        target, paths = opaque, [opaque]
+        wire.route(opaque, _minimal_pdf(), headers={"Content-Type": "application/pdf"})
+    with pytest.raises(MenuAcquisitionError):
+        menu_acquisition_v2.acquire(target)
+    assert wire.urls() == paths
+    with pytest.raises(ai_consent.ConsentDenied):
+        menu_remote.fetch(DOC, allow_pdf=True)
+
+
+def test_ocr_adapter_is_closed_without_a_registered_disclosure(monkeypatch):
+    monkeypatch.setattr(menu_ocr, "_extract_text_from_image",
+                        lambda *args: pytest.fail("OCR processor reached"))
+    with pytest.raises(ai_consent.ConsentDenied):
+        menu_acquisition_v2._ocr_rows(b"synthetic", "image/png")
+
+
+def test_public_qr_data_script_is_parsed_as_data_and_never_follows_asset_urls(wire):
+    data = "https://public.example/assets/menu-data.js?v=3"
+    wire.route(ROOT, '<script src="/assets/menu-data.js?v=3"></script>')
+    wire.route(data, '''
+        /* public menu export */
+        const MENU_DATA = {
+          categories: [{id: "sicak", name: "Sıcak İçecekler"}],
+          items: [
+            {categoryId: "sicak", title: "Türk Kahvesi", price: 140, description: "Orta"},
+            {categoryId: "sicak", title: "Latte", price: "₺170", bgImage: "https://cdn.example/latte.jpg"}
+          ]
+        };
+    ''', headers={"Content-Type": "application/javascript"})
+    result = menu_acquisition_v2.acquire(ROOT)
+    assert result["source_kind"] == "dynamic"
+    assert [(item["name"], item["price"]) for item in result["items"]] == [
+        ("Türk Kahvesi", "140"), ("Latte", "₺170"),
+    ]
+    assert wire.urls() == [ROOT, data]
+
+
+def test_public_data_fallback_does_not_follow_cross_origin_redirect(wire):
+    data = "https://public.example/menu-data.js"
+    wire.route(ROOT, '<script src="/menu-data.js"></script>')
+    wire.redirect(data, "https://cdn.example/menu-data.js")
+    with pytest.raises(MenuAcquisitionError):
+        menu_acquisition_v2.acquire(ROOT)
+    assert wire.urls() == [ROOT, data]
+
+
+@pytest.mark.parametrize("text", [
+    "const MENU_DATA = fetch('/private');",
+    'const MENU_DATA = {categories: [], items: []}; fetch("/private");',
+    'const MENU_DATA = {categories: [], items: [getItem()]};',
+])
+def test_script_fallback_rejects_executable_content(text):
+    try:
+        assert list(menu_acquisition_v2._script_records(text)) == []
+    except ValueError:
+        pass
+
+
+def test_semantic_projection_recovers_menu_behind_large_svg(wire):
+    chrome = "<svg>" + "<path d='M0 0'/>" * 7000 + "</svg>"
+    wire.route(ROOT, chrome + MENU)
+    scan = menu_acquisition_v2.acquire(ROOT)
+    assert [row["name"] for row in scan["items"]] == ["Lentil Soup", "Roasted Aubergine"]
+
+
+def test_semantic_projection_preserves_significant_text_limits(wire):
+    wire.route(ROOT, "<main>" + "<p>Significant text</p>" * 7000 + MENU + "</main>")
+    with pytest.raises(MenuAcquisitionError, match="FETCH_REJECTED") as error:
+        menu_acquisition_v2.acquire(ROOT)
+    assert error.value.detail == "MENU_PARSE_LIMIT"
+
+
+def test_public_turkish_item_cards_keep_public_prices_and_grounded_names(wire):
+    wire.route(ROOT, """
+      <div data-urun-adi="Türk Kahvesi" data-urun-fiyati="120₺"
+           data-devremulk-urun-fiyati="90₺"><h3>90₺</h3></div>
+      <a class="product-open-modal"><h3 class="product-title">Çoban Kavurma</h3>
+        <div class="fiyat">Fiyat:1.250 TL</div>
+        <div class="slider-icerik">Domates ve biber</div></a>
+    """)
+    result = menu_acquisition_v2.acquire(ROOT)
+    assert [(item["name"], item["price"]) for item in result["items"]] == [
+        ("Türk Kahvesi", "120₺"), ("Çoban Kavurma", "1.250 TL"),
+    ]
+
+
+def test_json_ld_resolves_local_graph_references_only(wire):
+    document = {"@graph": [
+        {"@type": "Restaurant", "hasMenu": {"@id": "#menu"}},
+        {"@type": "Menu", "@id": "#menu", "hasMenuSection": {"@id": "#section"}},
+        {"@type": "MenuSection", "@id": "#section", "name": "Tatlılar", "hasMenuItem": [
+            {"@id": "#one"}, {"@id": "#two"}, {"@id": "https://cdn.example/menu.json"},
+        ]},
+        {"@type": "MenuItem", "@id": "#one", "name": "Sütlaç"},
+        {"@type": "MenuItem", "@id": "#two", "name": "Kazandibi", "hasMenu": {"@id": "#menu"}},
+    ]}
+    wire.route(ROOT, '<script type="application/ld+json">' + json.dumps(document) + '</script>')
+    scan = menu_acquisition_v2.acquire(ROOT)
+    assert [(item["name"], item["category"]) for item in scan["items"]] == [
+        ("Sütlaç", "Tatlılar"), ("Kazandibi", "Tatlılar"),
+    ]
+    assert wire.urls() == [ROOT]
+
+
+def test_visible_subset_does_not_override_larger_structured_menu(wire):
+    document = {"@type": "Menu", "hasMenuItem": [
+        {"@type": "MenuItem", "name": name}
+        for name in ("Lentil Soup", "Roasted Aubergine", "Spinach Pie", "Carrots")
+    ]}
+    wire.route(ROOT, MENU + '<script type="application/ld+json">'
+               + json.dumps(document) + '</script>')
+    scan = menu_acquisition_v2.acquire(ROOT)
+    assert scan["source_kind"] == "structured"
+    assert len(scan["items"]) == 4
+
+
+def test_explicit_menu_price_keeps_variant_strings(wire):
+    wire.route(ROOT, """
+      <main><h1>Menü</h1><div class="menu-item"><div class="menu-info">
+        <h4>Espresso (S/M)</h4><p>Yoğun aromalı</p></div>
+        <div class="price">120₺ / 140₺</div></div>
+        <div class="menu-item"><h4>Latte</h4><div class="price">170₺</div></div>
+      </main>
+    """)
+    items = menu_acquisition_v2.acquire(ROOT)["items"]
+    assert len(items) == 2
+    assert (items[0]["price"], items[0]["description"]) == ("120₺ / 140₺", "Yoğun aromalı")
+
+
+def test_framed_prices_preserve_name_without_calorie_rows(wire):
+    wire.route(ROOT, """
+      <main><h1>Menu</h1><h2>Steak</h2>
+        <p>Flat Iron Steak<br>–– 15.0 ––</p><p>325 kcal</p>
+        <p>Aged Ribeye<br>— 20.0 —</p><p>416 kcal</p>
+      </main>
+    """)
+    items = menu_acquisition_v2.acquire(ROOT)["items"]
+    assert [(item["name"], item["price"]) for item in items] == [
+        ("Flat Iron Steak", "15.0"), ("Aged Ribeye", "20.0"),
+    ]
+
+
+def test_price_fragments_are_not_dish_names(wire):
+    wire.route(ROOT, """<main><h1>Dessert Menu</h1><ul>
+      <li>One scoop for £3</li><li>Add ginger for £1</li><li>+cheese £2</li>
+      <li>Fruit tart £6</li><li>Rice pudding £7</li></ul></main>""")
+    items = menu_acquisition_v2.acquire(ROOT)["items"]
+    assert [item["name"] for item in items] == ["Fruit tart", "Rice pudding"]

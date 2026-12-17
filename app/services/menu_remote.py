@@ -30,6 +30,7 @@ MAX_TOTAL_BYTES = 8_000_000
 MAX_REQUESTS = 48
 MAX_REDIRECTS = 5
 OPERATION_SECONDS = 30
+SCRIPT_MEDIA = {"application/javascript", "text/javascript", "application/x-javascript"}
 ALLOWED_MEDIA = {"text/html", "application/xhtml+xml", "text/plain", "text/csv", "application/json"}
 OUTBOUND_HEADERS = {"User-Agent": "AxisAI-Public-Menu/1.0", "Accept": "text/html,text/plain,text/csv,application/json,application/xhtml+xml", "Accept-Encoding": "identity"}
 
@@ -118,14 +119,18 @@ def pinned_adapter(ip):
     return adapter
 
 
-def retrieve(url, byte_limit, request_limit, redirect_limit, seconds, allow_pdf=False):
+def retrieve(url, byte_limit, request_limit, redirect_limit, seconds, allow_pdf=False,
+             same_origin_text=False, allow_menu_script=False):
     deadline = time.monotonic() + seconds
     used = 0
     current = url
+    origin = urlsplit(url).netloc.lower()
     for hop in range(redirect_limit + 1):
         if used >= request_limit or time.monotonic() >= deadline:
             raise ValueError("MENU_WORK_LIMIT")
         p = validate_url(current)
+        if not allow_pdf and p.path.lower().endswith(".pdf"):
+            raise ValueError("MENU_MEDIA_UNSUPPORTED")
         ip = resolve(p.hostname)[0]
         remaining = deadline - time.monotonic()
         if remaining <= 0:
@@ -151,12 +156,15 @@ def retrieve(url, byte_limit, request_limit, redirect_limit, seconds, allow_pdf=
                     target_p = validate_url(target)
                     if p.scheme == "https" and target_p.scheme == "http":
                         raise ValueError("MENU_HTTPS_DOWNGRADE")
+                    if same_origin_text and target_p.netloc.lower() != origin:
+                        raise ValueError("MENU_DESTINATION_BLOCKED")
                     if hop == redirect_limit:
                         raise ValueError("MENU_REDIRECT_LIMIT")
                     current = target
                     continue
                 media = resp.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
-                if media not in ALLOWED_MEDIA and not (allow_pdf and media == "application/pdf"):
+                if (media not in ALLOWED_MEDIA and not (allow_pdf and media == "application/pdf")
+                        and not (same_origin_text and allow_menu_script and media in SCRIPT_MEDIA)):
                     raise ValueError("MENU_MEDIA_UNSUPPORTED")
                 if resp.headers.get("Content-Encoding", "identity").strip().lower() not in ("", "identity"):
                     raise ValueError("MENU_ENCODING_UNSUPPORTED")
@@ -243,21 +251,25 @@ def run_worker(payload, seconds):
 
 
 def fetch(url, *, max_bytes=None, max_redirects=MAX_REDIRECTS,
-          allow_pdf=False, max_seconds=None):
+          allow_pdf=False, max_seconds=None, same_origin_text=False, allow_menu_script=False):
     # Import only in the parent; the isolated network worker has no app/auth
     # context, credentials, user targets or database access.
     from app.services import ai_consent
-    with ai_consent.menu_source_dispatch():
+    scope = ai_consent.MENU_DOCUMENT_SCOPE if allow_pdf else None
+    with ai_consent.menu_source_dispatch(**({"media_scope": scope} if scope else {})):
         if ai_consent.current_operation() is not None and validate_url(url).scheme != "https":
             raise ValueError("MENU_HTTPS_REQUIRED")
+        options = {}
         if allow_pdf or max_seconds is not None:
-            return _fetch_authorized(url, max_bytes=max_bytes, max_redirects=max_redirects,
-                                     allow_pdf=allow_pdf, max_seconds=max_seconds)
-        return _fetch_authorized(url, max_bytes=max_bytes, max_redirects=max_redirects)
+            options.update(allow_pdf=allow_pdf, max_seconds=max_seconds)
+        if same_origin_text:
+            options.update(same_origin_text=True, allow_menu_script=allow_menu_script)
+        return _fetch_authorized(url, max_bytes=max_bytes, max_redirects=max_redirects, **options)
 
 
 def _fetch_authorized(url, *, max_bytes=None, max_redirects=MAX_REDIRECTS,
-                      allow_pdf=False, max_seconds=None):
+                      allow_pdf=False, max_seconds=None, same_origin_text=False,
+                      allow_menu_script=False):
     validate_url(url)  # no subprocess/network for malformed/userinfo URLs
     budget = _budget.get() or Budget()
     left = MAX_REQUESTS - budget.requests
@@ -270,6 +282,8 @@ def _fetch_authorized(url, *, max_bytes=None, max_redirects=MAX_REDIRECTS,
     budget.bytes += cap
     seconds = min(budget.remaining(), max_seconds) if max_seconds else budget.remaining()
     options = {"allow_pdf": True} if allow_pdf else {}
+    if same_origin_text:
+        options.update(same_origin_text=True, allow_menu_script=allow_menu_script)
     result = run_worker({"url": url, "byte_limit": cap, "request_limit": left,
                          "redirect_limit": hops, "seconds": seconds, **options}, seconds)
     budget.remaining()

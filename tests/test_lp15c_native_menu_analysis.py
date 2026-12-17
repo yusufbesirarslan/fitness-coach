@@ -1177,7 +1177,7 @@ def test_route_issues_proofs_without_extra_calls_or_stored_proof_state(
 
 
 @pytest.mark.usefixtures("synthetic_ai_layer")
-def test_v2_returns_grounded_metadata_unknown_nutrition_and_no_write(
+def test_v2_returns_grounded_metadata_and_writes_only_after_confirmation(
         mobile, bearer, alice, wire, provider):
     wire.route(MENU_URL, """<main><h2>Lunch</h2><ul>
       <li><strong>Izgara Tavuk</strong><small>Lemon</small><span>320 TL</span></li>
@@ -1199,6 +1199,24 @@ def test_v2_returns_grounded_metadata_unknown_nutrition_and_no_write(
     assert unknown["confirmation_token"] is None
     assert not any(feature == "menu_extract" for feature, _ in provider.prompts)
     assert _nutrition_rows() == before
+
+    headers = {**bearer(alice), "Idempotency-Key": "qr-v2-fixture-confirm-001"}
+    path = "/api/v1/nutrition/menu/log"
+    command = {"confirmation_token": items["Izgara Tavuk"]["confirmation_token"],
+               "confirmed": False, "quantity": 1, "slot": "ogle"}
+    refused = mobile.post(path, headers=headers, json=command)
+    assert refused.status_code == 400
+    assert _nutrition_rows() == before
+    command["confirmed"] = True
+    logged = mobile.post(path, headers=headers, json=command)
+    assert logged.status_code == 201, logged.json
+    assert logged.json["meal"]["nutrition"] == {
+        key: items["Izgara Tavuk"]["nutrition"][key]
+        for key in ("energy_kcal", "protein_g", "carbohydrate_g", "fat_g")
+    }
+    replay = mobile.post(path, headers=headers, json=command)
+    assert replay.status_code == 200
+    assert replay.json["meal"]["id"] == logged.json["meal"]["id"]
 
 
 @pytest.mark.usefixtures("synthetic_ai_layer")
