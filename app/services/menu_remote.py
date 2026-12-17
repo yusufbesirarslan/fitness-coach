@@ -32,6 +32,9 @@ MAX_REDIRECTS = 5
 OPERATION_SECONDS = 30
 SCRIPT_MEDIA = {"application/javascript", "text/javascript", "application/x-javascript"}
 ALLOWED_MEDIA = {"text/html", "application/xhtml+xml", "text/plain", "text/csv", "application/json"}
+SIGNATURE_WINDOW = 1024
+IMAGE_SIGNATURES = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a", b"II*\x00", b"MM\x00*")
+IMAGE_BRANDS = {b"avif", b"avis", b"heic", b"heix", b"mif1"}
 OUTBOUND_HEADERS = {"User-Agent": "AxisAI-Public-Menu/1.0", "Accept": "text/html,text/plain,text/csv,application/json,application/xhtml+xml", "Accept-Encoding": "identity"}
 
 
@@ -119,6 +122,18 @@ def pinned_adapter(ip):
     return adapter
 
 
+def _is_document(head):
+    """A PDF or an image, whatever the Content-Type says.
+
+    PDF readers accept the header anywhere in the first 1024 bytes, so leading
+    bytes must not hide it. Image signatures count only at the start.
+    """
+    head = head[:SIGNATURE_WINDOW]
+    return (b"%PDF-" in head or head.startswith(IMAGE_SIGNATURES)
+            or head[:4] == b"RIFF" and head[8:12] == b"WEBP"
+            or head[4:8] == b"ftyp" and head[8:12] in IMAGE_BRANDS)
+
+
 def retrieve(url, byte_limit, request_limit, redirect_limit, seconds, allow_pdf=False,
              same_origin_text=False, allow_menu_script=False):
     deadline = time.monotonic() + seconds
@@ -172,8 +187,6 @@ def retrieve(url, byte_limit, request_limit, redirect_limit, seconds, allow_pdf=
                 if declared.isdigit() and int(declared) > byte_limit:
                     raise ValueError("MENU_BODY_LIMIT")
                 body = bytearray()
-                pdf_prefix = b""
-                sniff_pdf = media != "application/pdf"
                 # read1 returns available bytes without waiting to fill a large
                 # buffer; supervisor also kills DNS/headers/drip stalls.
                 while True:
@@ -184,17 +197,13 @@ def retrieve(url, byte_limit, request_limit, redirect_limit, seconds, allow_pdf=
                         break
                     if len(body) + len(chunk) > byte_limit:
                         raise ValueError("MENU_BODY_LIMIT")
-                    if sniff_pdf:
-                        head = chunk if pdf_prefix else chunk.lstrip()
-                        pdf_prefix += head[:5 - len(pdf_prefix)]
-                        # A mislabelled document can be identified from its
-                        # signature without downloading the rest of its body.
-                        if pdf_prefix == b"%PDF-":
-                            raise ValueError("MENU_MEDIA_UNSUPPORTED")
-                        sniff_pdf = b"%PDF-".startswith(pdf_prefix)
+                    # A mislabelled document can be identified from its
+                    # signature without downloading the rest of its body.
+                    if (media != "application/pdf" and len(body) < SIGNATURE_WINDOW
+                            and _is_document(bytes(body) + chunk)):
+                        raise ValueError("MENU_MEDIA_UNSUPPORTED")
                     body.extend(chunk)
-                is_pdf = body.lstrip().startswith(b"%PDF-")
-                if is_pdf != (media == "application/pdf"):
+                if media == "application/pdf" and not body.lstrip().startswith(b"%PDF-"):
                     raise ValueError("MENU_MEDIA_UNSUPPORTED")
                 return {"status": resp.status_code, "media": media,
                         "body": base64.b64encode(body).decode("ascii"),

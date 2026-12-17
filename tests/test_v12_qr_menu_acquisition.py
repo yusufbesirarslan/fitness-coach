@@ -407,3 +407,25 @@ def test_mislabeled_pdf_stops_at_signature_without_reading_rest(wire, monkeypatc
         menu_acquisition_v2.acquire(ROOT)
     assert error.value.detail == "MENU_MEDIA_UNSUPPORTED"
     assert len(calls) == 2
+
+
+@pytest.mark.parametrize("body", [
+    b"\xef\xbb\xbf%PDF-1.4 Soup 7.50", b"\x00" * 900 + b"%PDF-1.7 Soup 7.50",
+    b"\x89PNG\r\n\x1a\nSoup 7.50", b"\xff\xd8\xff\xe0Soup 7.50", b"GIF89aSoup 7.50",
+    b"RIFF\x00\x00\x00\x00WEBPSoup", b"\x00\x00\x00\x20ftypavifSoup",
+])
+@pytest.mark.parametrize("redirected", [False, True])
+def test_documents_behind_a_text_content_type_are_refused(wire, body, redirected):
+    target = "https://public.example/real" if redirected else ROOT
+    if redirected:
+        wire.redirect(ROOT, target)
+    wire.route(target, body)
+    with pytest.raises(MenuAcquisitionError) as error:
+        menu_acquisition_v2.acquire(ROOT)
+    assert error.value.detail == "MENU_MEDIA_UNSUPPORTED"
+
+
+def test_a_document_signature_split_across_reads_is_found():
+    assert not menu_remote._is_document(b"<html>%PD")
+    assert menu_remote._is_document(b"<html>%PD" + b"F-1.4")
+    assert not menu_remote._is_document(b"<main>" + b" " * 1024 + b"%PDF-")

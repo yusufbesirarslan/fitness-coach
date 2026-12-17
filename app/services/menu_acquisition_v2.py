@@ -46,8 +46,14 @@ FOOD_CONTEXT = re.compile(
     r"kahvalt[ıi](?:lar)?|tatl[ıi]lar|içecekler|yemekler|kahveler|çaylar|çorbalar|başlangıçlar|"
     r"mezeler|salatalar|[ıi]zgaralar|makarnalar|burgerler|pizzalar|tostlar|sandviçler|kebaplar|aperatifler|ara s[ıi]caklar|"
     r"dönerler|pideler|dürümler|tavuklar|köfteler|bal[ıi]klar|meşrubatlar|carte|speisekarte)\b", re.IGNORECASE)
+SECTION_WORD = re.compile(
+    r"menus?|menü(?:ler|müz)?|breakfast|brunch|lunch|dinner|supper|appeti[sz]ers|starters|mains|"
+    r"desserts|drinks|beverages|cocktails|wines?|beers|coffees|teas|pizzas|pastas|burgers|salads|"
+    r"sides|sandwiches|soups|snacks|specials|christmas|festive|kids|group|dining|all|day|evening|"
+    r"and|the|our|set|food|fast|hot|cold|soft|"
+    r"kahvaltı|omlet|ana|ara|sıcak|soğuk|taze|ve|özel|[^\W\d_]{3,}(?:lar|ler)", re.IGNORECASE)
 NON_DISH = re.compile(r"^(?:gift (?:cards?|vouchers?)|opening hours|service charge|reservation deposit|cancellation fee)\b"
-                      r"|^(?:fiyat|price|menü|menu|monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
+                      r"|^(?:fiyat|price|save|title goes here|menü|menu|monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
                       r"pazartesi|salı|çarşamba|perşembe|cuma|cumartesi|pazar)$"
                       r"|^(?:kuver|servis ücreti|kargo ücreti|hediye kartı|rezervasyon)\b",
                       re.IGNORECASE)
@@ -78,6 +84,7 @@ def _field(value, limit):
 
 def _key(name):
     text = unicodedata.normalize("NFKC", name).casefold().replace("i\u0307", "i")
+    text = re.sub(r"\s*\(\s*\d[\d.,]*\s*(?:k?cal|kkal|kalori)\s*\)", "", text)  # a fact, not the name
     return re.sub(r"\s*[–—]\s*", " - ", text).strip()
 
 
@@ -114,7 +121,17 @@ def _records(items):
             if not current[field] and (not current[other] or not item[other]
                                        or current[other] == item[other]):
                 current[field] = item[field]
-    return list(unique.values())[:MAX_ITEMS], count
+    found = list(unique.values())[:MAX_ITEMS]
+    return ([], count) if _is_index(found) else (found, count)
+
+
+def _is_index(items):
+    """Tiles such as "Breakfast", "Desserts", "Drinks" link to menus. They are not dishes."""
+    if not items or any(item["price"] for item in items):
+        return False
+    sections = sum(all(SECTION_WORD.fullmatch(word) for word in re.findall(r"[^\W_]+", item["name"]))
+                   for item in items)
+    return 2 * sections >= len(items)
 
 
 def _structured_tree(document):

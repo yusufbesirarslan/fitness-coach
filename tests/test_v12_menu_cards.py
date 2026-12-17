@@ -254,3 +254,20 @@ def test_slogans_sizes_and_prices_are_not_names(wire):
                               "Marinara", "Tiramisu", "Dr. Pepper"))
     assert [n for n, _ in _items(wire, f"<main><h1>Menu</h1>{cards}</main>")] == [
         "Margherita", "Marinara", "Tiramisu", "Dr. Pepper"]
+
+
+def test_category_tiles_are_an_index_and_their_pages_supply_the_dishes(wire):
+    tiles = "".join(
+        f'<div class="menu-item"><h3><a href="/menu/{n}">{name}</a></h3><p>Until 11am, daily</p></div>'
+        for n, name in enumerate(("Kahvaltı & Omlet", "Ana Yemekler", "Tatlılar/Dondurmalar",
+                                  "Sıcak İçecekler", "Frozen")))
+    wire.route(ROOT + "/1", "<main><h2>Ana Yemekler</h2><ul><li>Köfte 320 TL</li>"
+                            "<li>Tavuk Şiş 280 TL</li></ul></main>")
+    assert _items(wire, f"<main><h1>Menü</h1>{tiles}</main>") == [
+        ("Köfte", "320 TL"), ("Tavuk Şiş", "280 TL")]
+
+
+def test_calories_in_one_copy_of_a_name_do_not_make_a_second_dish(wire):
+    assert [n for n, _ in _items(wire, "<main><h1>Menu</h1><ul><li>Latte (64 kcal) £3.50</li>"
+                                       "<li>Latte £3.50</li><li>Mocha £4</li></ul></main>")] == [
+        "Latte (64 kcal)", "Mocha"]
