@@ -34,6 +34,7 @@ from app.services.mobile_pump_checks.analysis import (
     parse_analysis as parse_source_analysis,
 )
 from app.services.mobile_pump_checks.identity import is_valid_pump_check_id
+from app.timeutil import app_date_of
 from app.services.vision_images import (
     ImagePreparationError,
     prepare_image_for_vision,
@@ -196,7 +197,7 @@ def _photo_context(row):
     return {
         "setting": row.location_type or "",
         "description": row.description or "",
-        "capture_date": row.captured_at.date().isoformat(),
+        "capture_date": app_date_of(row.captured_at).isoformat(),
     }
 
 

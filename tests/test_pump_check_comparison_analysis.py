@@ -391,3 +391,17 @@ def test_parser_allows_non_causal_coaching_uses_of_matcher_words(ordinary):
         json.dumps(_valid(summary=ordinary)), "comparable"
     )
     assert payload["summary"] == ordinary
+
+
+def test_prompt_forbids_the_digits_the_validator_refuses():
+    assert "Write no digits, dates or times" in build_prompt({"body_region": "upper_body"})
+
+
+def test_capture_date_is_the_istanbul_day():
+    from datetime import datetime
+    from types import SimpleNamespace
+    from app.services.mobile_pump_check_comparisons import service
+
+    row = SimpleNamespace(location_type="gym", description=None,
+                          captured_at=datetime(2026, 12, 16, 22, 30))
+    assert service._photo_context(row)["capture_date"] == "2026-12-17"
