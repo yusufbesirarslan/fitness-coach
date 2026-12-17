@@ -534,6 +534,8 @@ jobs:
           tests/test_f01_training_source_candidate_pg.py
           tests/test_d1_four_purpose_registration_pg.py
           tests/test_v12_expanded_consent_pg.py
+          tests/test_wse_record45_composed_pg.py
+          tests/test_v12_ws_e_composed_pg.py
           tests/test_coach_capability_authority_pg.py
           tests/test_coach_capability_request_pg.py
           tests/test_launch_usable_result_pg.py
