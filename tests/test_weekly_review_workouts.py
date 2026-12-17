@@ -62,3 +62,66 @@ def test_expanded_dispatch_and_localized_response(monkeypatch, language):
 def test_empty_workout_records_never_create_a_missed_workout_or_training_action():
     raised = contract.suggested_actions({"recorded": {}, "workouts": {"sessions": []}})
     assert "compare_recorded_load" not in raised and "record_working_set" not in raised
+
+@pytest.mark.parametrize(("stored", "switch", "last_event", "expected"), [
+    ("legacy", True, "legacy", provider.FEATURE),
+    ("expanded", True, "expanded", provider.WORKOUT_FEATURE),
+    ("expanded", False, "expanded", provider.FEATURE),
+    ("expanded", True, "legacy", provider.WORKOUT_FEATURE),
+    ("revoked", True, "revoked", None),
+    ("unknown", True, "unknown", None),
+    (None, True, None, None),
+])
+def test_stored_selection_drives_weekly_payload(app, monkeypatch, stored, switch, last_event, expected):
+    legacy_version = "d1-pd6-weekly-checkin-review-v1"
+    grant = {"stored": {"legacy": legacy_version, "expanded": provider.WORKOUT_VERSION,
+                        "unknown": "unknown"}.get(stored), "last_event": last_event}
+
+    def select(owner, feature):
+        assert (owner, feature) == (1, provider.FEATURE)
+        if grant["stored"] not in {legacy_version, provider.WORKOUT_VERSION}:
+            raise ai_consent.ConsentDenied()
+        if switch and grant["stored"] == provider.WORKOUT_VERSION:
+            return provider.WORKOUT_FEATURE
+        return feature
+
+    def capture(owner, feature, *_route):
+        return ai_consent.OperationAuthority(owner, select(owner, feature), 1, grant["stored"])
+
+    monkeypatch.setitem(app.config, provider.FLAG, True)
+    monkeypatch.setattr(provider, "_require_policy", lambda: None)
+    monkeypatch.setattr(ai_launch, "select_operation_feature", select, raising=False)
+    monkeypatch.setattr(ai_launch, "admit_endpoint", Mock())
+    monkeypatch.setattr(ai_consent, "authorize_operation", Mock())
+    monkeypatch.setattr(ai_consent, "begin_selected_operation", capture, raising=False)
+    monkeypatch.setattr(ai_consent, "BINDINGS", {
+        **ai_consent.BINDINGS, provider.WORKOUT_FEATURE: provider.WORKOUT_BINDING})
+    monkeypatch.setattr(ai, "heavy_primary_route", lambda: provider.WORKOUT_ROUTE)
+    raw = json.dumps({"language": "en", "summary": ["training_intensity"], "changes": [],
+                      "next_week_actions": ["recovery"]})
+    send = Mock(return_value=SimpleNamespace(text=raw, truncated=False, provider="bedrock"))
+    monkeypatch.setattr(ai, "_heavy_complete", send)
+
+    intent = provider.capture_intent(1)
+    if expected is None:
+        with pytest.raises(ai_consent.ConsentDenied):
+            provider.authorize(1, intent)
+        send.assert_not_called()
+        return
+
+    authority = provider.authorize(1, intent)
+    assert authority.feature == expected
+    snapshot = {"recorded": {"training_intensity": 4}, "changes": {}}
+    if provider.expanded(authority):
+        snapshot["workouts"] = {"sessions": []}
+    provider.review(1, "en", snapshot, authority)
+    evidence = json.loads(send.call_args.args[0][0]["content"])["evidence"]
+    assert ("workouts" in evidence) == (expected == provider.WORKOUT_FEATURE)
+
+    grant["stored"] = None
+    send.reset_mock()
+    with pytest.raises(ai_consent.ConsentDenied):
+        provider.authorize(1, intent)
+    with pytest.raises(ai_consent.ConsentDenied):
+        provider.review(1, "en", snapshot, authority)
+    send.assert_not_called()

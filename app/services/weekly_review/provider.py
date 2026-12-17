@@ -16,20 +16,22 @@ PURPOSE = "coach.weekly_checkin_review"
 WORKOUT_BINDING = (PURPOSE, ("body_metrics", "recovery_ratings", "fitness_checkin", "training_history"))
 
 
-def _select(owner):
+def expanded(authority):
+    return authority.feature == WORKOUT_FEATURE and authority.version == WORKOUT_VERSION
+
+
+def _require_feature(owner, authority):
     select = getattr(ai_launch, "select_operation_feature", None)
-    feature = select(owner, FEATURE) if select is not None else FEATURE
+    feature = authority.feature
     if feature == WORKOUT_FEATURE:
-        if (ai_consent.BINDINGS.get(feature) != WORKOUT_BINDING
+        if (select is None or not expanded(authority)
+                or ai_consent.BINDINGS.get(feature) != WORKOUT_BINDING
                 or ai.heavy_primary_route() != WORKOUT_ROUTE):
             raise ai_consent.ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
     elif feature != FEATURE:
         raise ai_consent.ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
-    return feature
-
-
-def expanded(authority):
-    return authority.feature == WORKOUT_FEATURE and authority.version == WORKOUT_VERSION
+    if select is not None and select(owner, FEATURE) != feature:
+        raise ai_consent.ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
 
 
 def enabled():
@@ -52,11 +54,15 @@ def capture_intent(owner):
     intent = {"health_generation": health_consent.current_generation(), "authority": None}
     try:
         _require_policy()
-        feature = _select(owner)
-        ai_launch.admit_endpoint(owner, feature)
-        authority = ai_consent.begin_operation(owner, feature, *ai.heavy_primary_route())
-        if feature == WORKOUT_FEATURE and not expanded(authority):
-            raise ai_consent.ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
+        route = ai.heavy_primary_route()
+        begin_selected = getattr(ai_consent, "begin_selected_operation", None)
+        if begin_selected is None:
+            # The existing v1 admission remains authoritative on this stack.
+            ai_launch.admit_endpoint(owner, FEATURE)
+            authority = ai_consent.begin_operation(owner, FEATURE, *route)
+        else:
+            authority = begin_selected(owner, FEATURE, *route)
+            _require_feature(owner, authority)
         intent["authority"] = authority.to_context()
     except Exception as error:
         current_app.logger.info("weekly_review event=authority_not_captured type=%s",
@@ -67,8 +73,7 @@ def capture_intent(owner):
 def authorize(owner, context):
     _require_policy()
     authority = ai_consent.OperationAuthority.from_context(owner, context["authority"])
-    if authority.feature != FEATURE and (not expanded(authority) or _select(owner) != WORKOUT_FEATURE):
-        raise ai_consent.ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
+    _require_feature(owner, authority)
     ai_launch.admit_endpoint(owner, authority.feature)
     ai_consent.authorize_operation(authority)
     return authority
@@ -86,8 +91,7 @@ def review(owner, language, evidence, authority):
     use_workouts = expanded(authority)
     if use_workouts != ("workouts" in evidence):
         raise ai_consent.ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
-    if use_workouts and _select(owner) != WORKOUT_FEATURE:
-        raise ai_consent.ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
+    _require_feature(owner, authority)
     message = request_message(language, evidence)
     with ai_spend_guard.subject_scope(owner), ai_consent.operation_scope(authority):
         messages = [{"role": "user", "content": message}]
