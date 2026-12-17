@@ -63,6 +63,25 @@ def test_empty_workout_records_never_create_a_missed_workout_or_training_action(
     raised = contract.suggested_actions({"recorded": {}, "workouts": {"sessions": []}})
     assert "compare_recorded_load" not in raised and "record_working_set" not in raised
 
+
+@pytest.mark.parametrize(("sessions", "status"), [
+    (None, None),
+    ([], "no_records"),
+    ([{"day": "2026-12-08", "exercises": []}], "limited"),
+    ([{"day": "2026-12-08", "exercises": [
+        {"exercise": "Barbell Squat", "sets": [{"reps": 8, "weight_kg": 55.0}]}]}], "limited"),
+])
+def test_workout_evidence_status_states_whether_records_contributed(sessions, status):
+    """Clients show a "used your workouts" note from this, never from the grant."""
+    snapshot = {"recorded": {"training_intensity": 4}, "changes": {}}
+    if sessions is not None:
+        snapshot["workouts"] = {"sessions": sessions}
+    raw = json.dumps({"language": "en", "summary": ["training_intensity"], "changes": [],
+                      "next_week_actions": ["recovery"]})
+    result = contract.validate(raw, "en", snapshot)
+    assert result.get("workout_evidence", {}).get("status") == status
+
+
 @pytest.mark.parametrize(("stored", "switch", "last_event", "expected"), [
     ("legacy", True, "legacy", provider.FEATURE),
     ("expanded", True, "expanded", provider.WORKOUT_FEATURE),
