@@ -63,6 +63,7 @@ FEATURES = (
     "nutrition",       # food/macro/serving estimates, meal review
     "menu_extract",    # menu text -> categorized items
     "menu_ocr",        # menu image / scanned-PDF page OCR
+    "vision_goal",
     "vision",          # image validation, pump-check analysis/compare
     "summary",         # conversation summaries
     "health_probe",    # deep-health Bedrock reachability probe
@@ -115,6 +116,7 @@ _INPUT_DEFAULTS = {
     "nutrition": 16000,
     "menu_extract": 64000,
     "menu_ocr": 56000,     # one high-detail image (48,169) + prompt
+    "vision_goal": 12000,
     "vision": 12000,       # up to two images (3,200) + prompt
     "summary": 16000,
     "health_probe": 2048,
@@ -144,6 +146,7 @@ _OUTPUT_DEFAULTS = {
     "nutrition": 4000,
     "menu_extract": 5000,
     "menu_ocr": 4000,
+    "vision_goal": 600,
     "vision": 1200,
     "summary": 500,
     "health_probe": 1,
@@ -151,7 +154,7 @@ _OUTPUT_DEFAULTS = {
 }
 
 # Images per provider call. Anything else carrying an image is refused.
-_IMAGE_LIMITS = {"vision": 2, "menu_ocr": 1}
+_IMAGE_LIMITS = {"vision": 2, "vision_goal": 1, "menu_ocr": 1}
 
 INPUT_BUDGETS = {
     f: _env_positive(f"AI_INPUT_BUDGET_{f.upper()}", d) for f, d in _INPUT_DEFAULTS.items()

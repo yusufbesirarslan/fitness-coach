@@ -10,7 +10,9 @@ from sqlalchemy.exc import IntegrityError
 
 import s3_helper
 from app.extensions import db
+from app.services import ai_consent, health_consent
 from app.services.ai_allowances import execution as meter
+from app.services.mobile_pump_checks import profile_goal
 from app.services.ai_spend_guard import AISpendLimitExceeded
 from app.i18n import DEFAULT_LOCALE
 from app.models import PumpCheck
@@ -259,19 +261,23 @@ def _run_pump_analysis(row_id, user_id, command, created, language):
             db.session.commit()
         if not _owns_attempt(row_id, user_id, attempt):
             return db.session.get(PumpCheck, row_id), created
+        context = {
+            "body_region": command.body_region,
+            "environment": command.environment,
+            "description": command.description,
+        }
+        goal = profile_goal.load(user_id)
+        if goal is not None:
+            context["goal"] = goal
         analysis = analyze_image(
-            command.image_bytes,
-            command.media_type,
-            {
-                "body_region": command.body_region,
-                "environment": command.environment,
-                "description": command.description,
-            },
-            language=language,
-        )
+            command.image_bytes, command.media_type, context, language=language)
         if _finalize_success(row_id, user_id, attempt, analysis):
             meter.canonical_success()
         return db.session.get(PumpCheck, row_id), created
+    except (ai_consent.ConsentDenied, health_consent.HealthConsentDenied):
+        db.session.rollback()
+        _finalize_failure(row_id, user_id, attempt, "authorization")
+        raise
     except PersistenceFinalizationUncertain as exc:
         db.session.rollback()
         raise PumpCheckPersistenceUnavailable(

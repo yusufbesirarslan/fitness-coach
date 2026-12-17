@@ -50,6 +50,10 @@ COACH_NESTED_NUTRITION_EDIT = "nutrition_plan"
 
 def physical_allowed(family, feature, owner):
     """Whether a logical ``family`` action may fund this physical ``feature``."""
+    if family == "pump_check" and feature == "vision_goal":
+        authority = ai_consent.current_operation()
+        return (isinstance(authority, ai_consent.OperationAuthority)
+                and authority.owner == owner and authority.feature == feature)
     if feature in PHYSICAL_FEATURES.get(family, ()):
         return True
     if family != "coach" or feature != COACH_NESTED_NUTRITION_EDIT:
@@ -413,8 +417,14 @@ def prepare(owner, feature, command, *, key=None):
             _refuse("AI_FEATURE_NOT_IN_PLAN")
     authority = ai_consent.current_operation()
     if authority is None:
-        from app.services import ai
-        authority = ai_consent.begin_operation(owner, CONSENT_FEATURE[feature], *ai.heavy_primary_route())
+        from app.services import ai, ai_launch
+        consent_feature = CONSENT_FEATURE[feature]
+        select = getattr(ai_launch, "select_operation_feature", None)
+        if feature == "pump_check" and select is not None:
+            consent_feature = select(owner, consent_feature)
+            if consent_feature not in {"vision", "vision_goal"}:
+                raise ai_consent.ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
+        authority = ai_consent.begin_operation(owner, consent_feature, *ai.heavy_primary_route())
     elif authority.owner != owner:
         raise ai_consent.ConsentDenied()
     ai_consent.authorize_operation(authority)
