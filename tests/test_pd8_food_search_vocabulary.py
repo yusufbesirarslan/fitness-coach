@@ -202,7 +202,7 @@ def _entry(doc, cid):
     (lambda d: _entry(d, "fruit.apple")["aliases"]["tr"].append("elma😀"), "normalisable"),
     (lambda d: d["brand_tokens"].append("elma"), "brand"),
     (lambda d: d.update(schema_version=2), "schema_version"),
-    (lambda d: _entry(d, "fruit.apple").update(since=2), "since"),
+    (lambda d: _entry(d, "fruit.apple").update(since=d["vocabulary_version"] + 1), "since"),
 ])
 def test_validator_refuses(mutate, fragment):
     errors = _mutated(mutate)
@@ -214,15 +214,16 @@ def test_backward_compatibility_rules():
 
     def bumped(mutate):
         doc = copy.deepcopy(old)
-        doc["vocabulary_version"] = 2
+        doc["vocabulary_version"] = old["vocabulary_version"] + 1
         mutate(doc)
         return vocab.validate(doc, previous=old)
 
     assert bumped(lambda d: None) == []
-    added = {"id": "fruit.lychee", "kind": "concept", "status": "active", "since": 2,
-             "group": "fruit", "label": {"tr": "Liçi", "en": "Lychee"},
-             "search_term": "lychee", "match": "exact", "qualifiers": {}, "refine": [],
-             "aliases": {"tr": ["liçi"], "en": ["lychee"]}}
+    added = {"id": "fruit.jackfruit", "kind": "concept", "status": "active",
+             "since": old["vocabulary_version"] + 1,
+             "group": "fruit", "label": {"tr": "Jak meyvesi", "en": "Jackfruit"},
+             "search_term": "jackfruit", "match": "exact", "qualifiers": {}, "refine": [],
+             "aliases": {"tr": ["jak meyvesi"], "en": ["jackfruit"]}}
     assert bumped(lambda d: d["entries"].append(added)) == []
     assert bumped(lambda d: _entry(d, "fruit.apple").update(status="retired")) == []
     assert any("removed" in e for e in bumped(
@@ -472,12 +473,14 @@ def test_mobile_wire_fixtures_are_current():
     assert json.loads(path.read_text(encoding="utf-8")) == qualification.wire_examples()
 
 
-def test_authoring_source_reproduces_the_pinned_artifact(tmp_path):
+@pytest.mark.parametrize("pin", vocab.RETAINED)
+def test_authoring_source_reproduces_the_pinned_artifact(tmp_path, pin):
     import subprocess
     import sys
     root = vocab.ASSET_DIR.parents[2]
-    out = tmp_path / "v1.json"
+    out = tmp_path / pin.file
+    source = "author_" + pin.file.replace(".json", ".py")
     subprocess.run([sys.executable, str(root / "scripts" / "food_search_vocabulary_authoring"
-                                        / "author_vocabulary_v1.py"), str(out), str(root)],
+                                        / source), str(out), str(root)],
                    check=True, capture_output=True)
-    assert out.read_bytes() == (vocab.ASSET_DIR / vocab.ACTIVE.file).read_bytes()
+    assert out.read_bytes() == (vocab.ASSET_DIR / pin.file).read_bytes()

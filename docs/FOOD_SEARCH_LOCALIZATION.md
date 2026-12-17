@@ -29,11 +29,11 @@ Unambiguous searches are never asked to confirm. The automatic search and its
 
 | Where | What |
 |---|---|
-| `app/services/food_search_assets/vocabulary_v1.json` | The vocabulary artifact (canonical JSON, SHA-256 pinned) |
+| `app/services/food_search_assets/vocabulary_v{1,2}.json` | The vocabulary artifacts (canonical JSON, SHA-256 pinned; `ACTIVE` = v2, v1 retained for rollback) |
 | `app/services/food_search_vocabulary.py` | Normalisation, validation, lookup, suggestions, resolution, loader (pin + canonical form + validation), wire projection |
 | `app/blueprints/mobile_nutrition.py` | `POST /api/v1/nutrition/foods/search` with body `{"q"}` (F5; `GET ?q=` is refused): `q` is resolved by the server; `GET ?concept=<id>`; additive `resolution` member |
 | `scripts/food_search_vocabulary.py` | `check`, `digest`, `stats`, `canonicalize`, `emit-dart` |
-| `scripts/food_search_vocabulary_authoring/author_vocabulary_v1.py` | The human-edited source. It reproduces the pinned JSON byte for byte (tested) |
+| `scripts/food_search_vocabulary_authoring/author_vocabulary_v{1,2}.py` | The human-edited sources. Each reproduces its pinned JSON byte for byte (tested); v2 = v1 + `since: 2` entries |
 | `qualification/food_search_localization/` | Corpus (dev + holdout), runner, cross-runtime golden, wire fixtures |
 | mobile `docs/food-search-vocabulary/` | Byte-identical mirror, golden and wire fixtures |
 | mobile `lib/features/nutrition/data/food_search_vocabulary_data.g.dart` + `food_search_vocabulary_codec.dart`; `domain/food_search_vocabulary.dart` | Generated const and its decoder (data layer); the Dart resolver (domain, golden parity) |

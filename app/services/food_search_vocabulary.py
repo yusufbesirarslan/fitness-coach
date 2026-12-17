@@ -43,11 +43,14 @@ NORMALIZATION = "axisai-fold-1"
 ASSET_DIR = Path(__file__).with_name("food_search_assets")
 
 Pin = namedtuple("Pin", "file sha256")
-ACTIVE = Pin("vocabulary_v1.json",
-             "4046da210b045ad5e41341f13eaebdfc2686ebf82d183487ae6d5e0ec5b14dd3")
+V1 = Pin("vocabulary_v1.json",
+         "4046da210b045ad5e41341f13eaebdfc2686ebf82d183487ae6d5e0ec5b14dd3")
+V2 = Pin("vocabulary_v2.json",
+         "d3f031de90885218fb960305a6c266a6edd7db45d3132159db5aba79c2a69eac")
+ACTIVE = V2
 # Valid versions kept in the image for a one-line rollback of ACTIVE. The
 # newest first; tests validate every retained file and its pin.
-RETAINED = (ACTIVE,)
+RETAINED = (V2, V1)
 
 ID_RE = re.compile(r"[a-z]+(?:\.[a-z0-9_]+){1,3}")
 MAX_ID_CHARS = 64
