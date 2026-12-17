@@ -143,7 +143,9 @@ def test_longitudinal_query_is_owner_scoped_and_excludes_old_sparse_and_future_r
     current = row(owner.id, anchor)
     row(owner.id, anchor)
     row(owner.id, anchor + timedelta(seconds=1))
-    assert evidence.queries.recent_full_checkins(owner.id, current.id, current) == [tied_before, oldest]
+    since = current.created_at - timedelta(weeks=evidence.queries.WINDOW_WEEKS)
+    assert evidence.queries.recent_full_checkins(
+        owner.id, current.id, current, since) == [tied_before, oldest]
 
 
 # --- 101127 compatibility (WS-A) -------------------------------------------

@@ -1,4 +1,5 @@
 """Minimal evidence captured from committed rows at the worker's first read."""
+from datetime import timedelta
 import math
 
 from app.services.mobile_weekly_checkin.contract import OVERLOAD_STORED_TO_WIRE
@@ -23,7 +24,9 @@ def load(owner, check_in_id, current):
     if day is None:
         return None
 
-    prior = queries.recent_full_checkins(owner, check_in_id, current)
+    prior = queries.recent_full_checkins(
+        owner, check_in_id, current,
+        current.created_at - timedelta(weeks=queries.WINDOW_WEEKS))
     previous = prior[0] if prior else None
     weight_row = next((row for row in prior if app_date_of(row.created_at) < day
                        and trends.recorded_weight(row) is not None), None)
