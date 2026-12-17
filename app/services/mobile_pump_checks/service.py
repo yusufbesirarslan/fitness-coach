@@ -434,7 +434,13 @@ def _iso(value):
     return value.replace(tzinfo=timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def serialize_pump_check(row, user_id, secret):
+def serialize_pump_check(row, user_id, secret, *, personalized=False):
+    """The canonical Pump Check object.
+
+    Without ``personalized`` the members are exactly the ones build 101127
+    parses with exactKeys (pump_check and analysis). Stored V1.2 coaching is
+    published only to a client that opted in, as a separate versioned member.
+    """
     image_url = None
     if row.image_key and s3_helper.is_enabled():
         image_url = s3_helper.generate_presigned_url(
@@ -456,6 +462,8 @@ def serialize_pump_check(row, user_id, secret):
         payload["analysis"] = {
             field: value for field, value in analysis.items() if field != COACHING_FIELD
         }
+        if not personalized:
+            return payload
         payload["personalized_analysis"] = {
             "version": PERSONALIZED_VERSION,
             COACHING_FIELD: analysis[COACHING_FIELD],
