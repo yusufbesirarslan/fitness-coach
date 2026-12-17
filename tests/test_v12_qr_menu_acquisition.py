@@ -161,3 +161,13 @@ def test_business_hours_and_gift_cards_do_not_become_menu_items(wire):
     </table><ul><li>Gift Card $25</li><li>Gift Voucher $50</li></ul></main>""")
     with pytest.raises(MenuAcquisitionError, match="INSUFFICIENT_DATA"):
         menu_acquisition_v2.acquire(ROOT)
+
+
+def test_menu_heading_does_not_admit_a_nested_non_menu_section(wire):
+    wire.route(ROOT, """
+    <main><h1>Dinner Menu</h1><h4>Reservations</h4>
+      <div><p>Private room $50</p><p>Table hold $25</p></div>
+      <h4>Dessert</h4><ul><li>Rice Pudding $9</li><li>Fruit Tart $12</li></ul>
+    </main>""")
+    scan = menu_acquisition_v2.acquire(ROOT)
+    assert [i["name"] for i in scan["items"]] == ["Rice Pudding", "Fruit Tart"]

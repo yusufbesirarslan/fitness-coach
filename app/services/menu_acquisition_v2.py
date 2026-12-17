@@ -27,7 +27,7 @@ FOOD_CONTEXT = re.compile(
     r"\b(?:menu|menü|breakfast|brunch|lunch|dinner|appeti[sz]ers?|starters?|mains?|"
     r"desserts?|drinks?|coffees?|pizzas?|salads?|sandwiches|soups?|kahvalt[ıi]|"
     r"tatl[ıi]lar|içecekler|yemekler|carte|speisekarte)\b", re.IGNORECASE)
-NON_DISH = re.compile(r"^(?:gift (?:cards?|vouchers?)|opening hours|service charge)\b"
+NON_DISH = re.compile(r"^(?:gift (?:cards?|vouchers?)|opening hours|service charge|reservation deposit|cancellation fee)\b"
                       r"|^(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)$",
                       re.IGNORECASE)
 NON_MENU_SECTION = re.compile(r"\b(?:hours|reservations|private events|contact|gift cards)\b",
@@ -129,6 +129,7 @@ def _html_rows(soup):
 
     category = None
     menu_heading = False
+    excluded_heading = None
     # Explicitly labelled menu cards in collapsed tabs are still menu data.
     # Keep them apart from the generic visible-text heuristic below.
     for tag in scope.select(".menu_item"):
@@ -153,18 +154,27 @@ def _html_rows(soup):
         if tag.parent:
             tag.decompose()
 
-    for tag in scope.find_all(("h1", "h2", "h3", "h4", "li", "tr", "p", "dt", "div")):
+    headings = ("h1", "h2", "h3", "h4", "h5", "h6")
+    for tag in scope.find_all((*headings, "li", "tr", "p", "dt", "div")):
         if not tag.parent:
             continue
         lines = list(tag.stripped_strings)
         if not lines or len(lines) > 10:
             continue
         tag_classes = set(tag.get("class", ()))
-        if tag.name in ("h1", "h2", "h3") and len(lines) == 1:
-            if tag.name == "h1":
-                menu_heading = bool(FOOD_CONTEXT.search(lines[0]))
-            else:
-                category = lines[0]
+        if tag.name in headings:
+            level = int(tag.name[1])
+            heading = " ".join(lines)
+            if excluded_heading is not None and level <= excluded_heading:
+                excluded_heading = None
+            if excluded_heading is None and NON_MENU_SECTION.search(heading):
+                excluded_heading = level
+            if level == 1:
+                menu_heading = bool(FOOD_CONTEXT.search(heading))
+            elif level in (2, 3):
+                category = heading
+            continue
+        if excluded_heading is not None:
             continue
         if tag.name in ("li", "div") and tag_classes.intersection(
                 {"menu-item", "menuItem", "dish-item", "has-prices"}):
@@ -183,8 +193,6 @@ def _html_rows(soup):
                             bounded_text(price, 48).replace("\n", " ") if price else None)
                 continue
         if tag.name == "div" and tag.find(("li", "p", "tr", "div", "dt", "h2", "h3", "h4")):
-            continue
-        if NON_MENU_SECTION.search(category or ""):
             continue
         if not (menu_heading or FOOD_CONTEXT.search(category or "") or any(
                 FOOD_CONTEXT.search(" ".join((parent.get("id", ""), *parent.get("class", ()))))
