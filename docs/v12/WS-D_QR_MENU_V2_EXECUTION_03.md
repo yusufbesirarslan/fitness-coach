@@ -49,7 +49,9 @@ VQ breakfast (original founder case): 27 rows before, 122 now; breakfast section
 - Index pages follow up to four same-origin menu pages. Category tiles are never dishes.
 - Published page state as a fallback, food facts required. A bare integer price (minor units) states no price.
 - Suppliers, add-ons, slogans, sizes, continuations and placeholders are refused.
-- Document signatures are refused under any text content type.
+- Document signatures are refused under any text content type. The delta review found that a PDF header starting at offsets 1020–1023 escaped the 1024-byte cut. That is fixed: the sniff now reads `SIGNATURE_WINDOW + 4` bytes, with tests for offsets 1019–1023 and for the chunked wire.
+- Streamed page-state pushes are decoded only when they are a JSON string literal. No structure is decoded there.
+- Residual (P3, not changed): on a page whose address or title says menu and that shows no visible items, records whose only food fact is `nutrition*` or `ingredients` count as dishes. A recipe site can therefore contribute rows. Any change to this rule needs a re-benchmark.
 
 ## Remaining gaps
 

@@ -429,3 +429,16 @@ def test_a_document_signature_split_across_reads_is_found():
     assert not menu_remote._is_document(b"<html>%PD")
     assert menu_remote._is_document(b"<html>%PD" + b"F-1.4")
     assert not menu_remote._is_document(b"<main>" + b" " * 1024 + b"%PDF-")
+
+
+@pytest.mark.parametrize("offset", [1019, 1020, 1021, 1022, 1023])
+def test_a_pdf_header_starting_inside_the_window_is_found_at_its_last_offsets(offset):
+    assert menu_remote._is_document(b" " * offset + b"%PDF-1.7")
+
+
+@pytest.mark.parametrize("offset", [1020, 1023])
+def test_a_late_pdf_header_split_across_reads_is_refused(wire, offset):
+    wire.route(ROOT, b" " * offset + b"%PDF-1.7 Soup 7.50")
+    with pytest.raises(MenuAcquisitionError) as error:
+        menu_acquisition_v2.acquire(ROOT)
+    assert error.value.detail == "MENU_MEDIA_UNSUPPORTED"

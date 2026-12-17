@@ -222,6 +222,28 @@ def test_streamed_state_rows_are_framed_by_byte_length(wire):
     assert [n for n, _ in _items(wire, html)] == DISHES
 
 
+def test_a_streamed_push_that_is_not_a_string_row_is_never_decoded(wire, monkeypatch):
+    rows = json.dumps([_dish(n) for n in DISHES])
+    decoded = []
+
+    class Spy:
+        JSONDecodeError = json.JSONDecodeError
+
+        @staticmethod
+        def loads(text, *args, **kwargs):
+            decoded.append(text[:1])
+            return json.loads(text, *args, **kwargs)
+
+        def __getattr__(self, name):
+            return getattr(json, name)
+
+    monkeypatch.setattr(menu_acquisition_v2, "json", Spy())
+    hostile = "<script>self.__next_f.push([1,[" + "[" * 50 + "]" * 50 + "]])</script>"
+    html = _flight(f"2:{rows}\n").replace("</main>", "</main>" + hostile)
+    assert [n for n, _ in _items(wire, html)] == DISHES
+    assert set(decoded) <= {'"'}
+
+
 @pytest.mark.parametrize("record", [
     {"name": "Cinnamon Wreath", "price": 3500, "description": "fresh cut"},
     {"name": "Logo tee", "price": "$25.00"},

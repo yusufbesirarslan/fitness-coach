@@ -538,8 +538,11 @@ def _state_documents(html):
         if end < 0:
             break
         offset = end
+        literal = html[begin:end].strip()
+        if not literal.startswith('"'):
+            continue    # only a string row is state text; never decode a structure here
         try:
-            chunk = json.loads(html[begin:end])
+            chunk = json.loads(literal)
         except (ValueError, RecursionError):
             continue
         if isinstance(chunk, str):

@@ -33,6 +33,10 @@ OPERATION_SECONDS = 30
 SCRIPT_MEDIA = {"application/javascript", "text/javascript", "application/x-javascript"}
 ALLOWED_MEDIA = {"text/html", "application/xhtml+xml", "text/plain", "text/csv", "application/json"}
 SIGNATURE_WINDOW = 1024
+PDF_MAGIC = b"%PDF-"
+# Bytes to read before the guard can decide: a header that STARTS at the last
+# offset of the window still ends inside this prefix.
+SNIFF_BYTES = SIGNATURE_WINDOW + len(PDF_MAGIC) - 1
 IMAGE_SIGNATURES = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a", b"II*\x00", b"MM\x00*")
 IMAGE_BRANDS = {b"avif", b"avis", b"heic", b"heix", b"mif1"}
 OUTBOUND_HEADERS = {"User-Agent": "AxisAI-Public-Menu/1.0", "Accept": "text/html,text/plain,text/csv,application/json,application/xhtml+xml", "Accept-Encoding": "identity"}
@@ -128,8 +132,8 @@ def _is_document(head):
     PDF readers accept the header anywhere in the first 1024 bytes, so leading
     bytes must not hide it. Image signatures count only at the start.
     """
-    head = head[:SIGNATURE_WINDOW]
-    return (b"%PDF-" in head or head.startswith(IMAGE_SIGNATURES)
+    head = head[:SNIFF_BYTES]
+    return (PDF_MAGIC in head or head.startswith(IMAGE_SIGNATURES)
             or head[:4] == b"RIFF" and head[8:12] == b"WEBP"
             or head[4:8] == b"ftyp" and head[8:12] in IMAGE_BRANDS)
 
@@ -199,7 +203,7 @@ def retrieve(url, byte_limit, request_limit, redirect_limit, seconds, allow_pdf=
                         raise ValueError("MENU_BODY_LIMIT")
                     # A mislabelled document can be identified from its
                     # signature without downloading the rest of its body.
-                    if (media != "application/pdf" and len(body) < SIGNATURE_WINDOW
+                    if (media != "application/pdf" and len(body) < SNIFF_BYTES
                             and _is_document(bytes(body) + chunk)):
                         raise ValueError("MENU_MEDIA_UNSUPPORTED")
                     body.extend(chunk)
