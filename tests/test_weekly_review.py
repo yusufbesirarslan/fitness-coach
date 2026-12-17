@@ -114,3 +114,20 @@ def test_longitudinal_trends_keep_all_six_metrics_and_separate_nutrition_scales(
         "increasing", "insufficient",
     ]
     assert result["previous_check_in_day"] == "2026-11-18"
+
+
+@pytest.mark.parametrize("language", ["en", "tr"])
+def test_longitudinal_recommendation_is_keyed_to_recorded_evidence(language):
+    current = _row(answer="no")
+    snapshot = {
+        "recorded": {"nutrition_adherence": {"scale": "ternary_v2", "value": "no"}},
+        "changes": {},
+        "longitudinal": evidence.trends.build(current, [], evidence._METRICS),
+    }
+    selection = json.dumps({"language": language, "summary": ["nutrition_adherence"],
+                            "changes": [], "next_week_actions": ["plan_backup_meal"]})
+    result = contract.validate(selection, language, snapshot)
+    recommendation, = result["longitudinal"]["recommendations"]
+    assert recommendation["metrics"] == ["nutrition_adherence"]
+    assert recommendation["text"] == result["next_week_actions"][0]
+    assert result["longitudinal"]["previous_check_in_day"] is None

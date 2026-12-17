@@ -50,6 +50,26 @@ _ACTIONS = {
     "weigh_in_routine": ("If you track weight again, use similar conditions and look at the longer trend.",
                          "Tekrar tartılırsan benzer koşulları seç ve uzun vadeli değişime bak."),
 }
+_ACTIONS.update({
+    "sleep_wind_down": ("Set a reminder to start winding down before your planned bedtime.",
+                        "Planladığın uyku saatinden önce gevşemeye başlamak için hatırlatıcı kur."),
+    "repeat_working_load": ("Repeat the load on one lift and record whether you can match the reps.",
+                            "Bir harekette aynı ağırlığı kullan ve tekrar sayısını koruyup koruyamadığını kaydet."),
+    "plan_backup_meal": ("Pick one backup meal for the day when your routine is hardest to follow.",
+                         "Düzenine uymanın en zor olduğu gün için bir yedek öğün seç."),
+})
+
+_ACTION_METRICS = {
+    "bedtime": ("sleep_quality",),
+    "sleep_wind_down": ("sleep_quality",),
+    "recovery": ("fatigue", "training_intensity"),
+    "training_log": ("progressive_overload", "training_intensity"),
+    "repeat_working_load": ("progressive_overload",),
+    "nutrition_routine": ("nutrition_adherence",),
+    "plan_backup_meal": ("nutrition_adherence",),
+    "weigh_in_routine": ("weight_kg",),
+}
+
 
 
 class InvalidReview(ValueError):
@@ -65,7 +85,22 @@ def suggested_actions(evidence):
         actions["nutrition_routine"] = _ACTIONS["nutrition_routine"][0]
     if "weight_kg" in recorded:
         actions["weigh_in_routine"] = _ACTIONS["weigh_in_routine"][0]
+    if "longitudinal" not in evidence:
+        return actions
+    trajectories = evidence["longitudinal"]["trends"]
+    if recorded.get("sleep_quality", 5) <= 2 or _direction(trajectories, "sleep_quality") == "decreasing":
+        actions["sleep_wind_down"] = _ACTIONS["sleep_wind_down"][0]
+    if recorded.get("progressive_overload") in ("no", "partial"):
+        actions["repeat_working_load"] = _ACTIONS["repeat_working_load"][0]
+    adherence = recorded.get("nutrition_adherence", {}).get("value")
+    if adherence in ("no", "partly", 1, 2):
+        actions["plan_backup_meal"] = _ACTIONS["plan_backup_meal"][0]
     return actions
+
+
+def _direction(trajectories, metric):
+    series = trajectories.get(metric)
+    return series[0]["direction"] if series else None
 
 
 def _object(pairs):
@@ -146,24 +181,17 @@ def validate(raw, language, evidence):
     }
 
     if "longitudinal" in evidence:
-        action_metrics = {
-            "bedtime": ("sleep_quality",),
-            "recovery": ("fatigue", "training_intensity"),
-            "training_log": ("progressive_overload", "training_intensity"),
-            "nutrition_routine": ("nutrition_adherence",),
-            "weigh_in_routine": ("weight_kg",),
-        }
         longitudinal = evidence["longitudinal"]
         result["longitudinal"] = {
             "version": 1,
             **longitudinal,
             "recommendations": [
                 {"action": action, "text": _ACTIONS[action][translation],
-                 "metrics": [metric for metric in action_metrics[action]
+                 "metrics": [metric for metric in _ACTION_METRICS[action]
                              if metric in longitudinal["trends"] and metric in evidence["recorded"]]}
                 for action in actions
                 if any(metric in longitudinal["trends"] and metric in evidence["recorded"]
-                       for metric in action_metrics[action])
+                       for metric in _ACTION_METRICS[action])
             ],
         }
     return result
