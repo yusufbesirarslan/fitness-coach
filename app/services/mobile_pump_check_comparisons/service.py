@@ -569,16 +569,18 @@ def _iso(value):
     return value.replace(tzinfo=timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def serialize_comparison(row):
-    return {
+def serialize_comparison(row, *, include_dates=False):
+    result = {
         "id": row.public_id,
         "baseline_pump_check_id": row.baseline_pump_check.public_id,
         "current_pump_check_id": row.current_pump_check.public_id,
-        "baseline_captured_at": _iso(row.baseline_pump_check.captured_at),
-        "current_captured_at": _iso(row.current_pump_check.captured_at),
         "status": row.status,
         "comparability": row.comparability,
         "analysis": row.analysis,
         "analysis_version": row.analysis_version,
         "created_at": _iso(row.created_at),
     }
+    if include_dates:
+        result["baseline_captured_at"] = _iso(row.baseline_pump_check.captured_at)
+        result["current_captured_at"] = _iso(row.current_pump_check.captured_at)
+    return result

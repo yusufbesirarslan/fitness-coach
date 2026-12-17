@@ -255,7 +255,7 @@ def test_serializer_exposes_only_public_directional_contract(
         owner, eligible_pair):
     row = _comparison(owner, eligible_pair)
 
-    payload = service.serialize_comparison(row)
+    payload = service.serialize_comparison(row, include_dates=True)
 
     assert set(payload) == {
         "id", "baseline_pump_check_id", "current_pump_check_id",

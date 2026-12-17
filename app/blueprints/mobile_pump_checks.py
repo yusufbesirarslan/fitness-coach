@@ -71,9 +71,7 @@ def create_pump_check():
             request.form.get("description"),
             request.form.get("captured_at"),
         )
-        baseline = request.form.get("compare_with")
-        if baseline is not None and not service.is_valid_pump_check_id(baseline):
-            raise service.InvalidCommand("comparison source token is invalid")
+        baseline = request.form.get("compare_with") or None
         owner = g.mobile_user.id
         language = resolve_content_language(g.mobile_user.language)
         row, created = service.create_or_replay(
@@ -115,7 +113,10 @@ def _comparison_selection(current_token, baseline):
 
     if not comparison_registered():
         return {"status": "unavailable", "code": "AI_CONSENT_DISCLOSURE_UNAVAILABLE"}
-    # The client submits this explicitly confirmed pair as a separate operation.
+    if not service.is_valid_pump_check_id(baseline) or baseline == current_token:
+        return {"status": "unavailable", "code": "INVALID_PUMP_CHECK_COMPARISON"}
+    # This echoes a syntactically usable pair. Source ownership and availability
+    # are checked only by the separately authorized comparison operation.
     # The single-photo response remains fenced by its original authority.
     return {
         "status": "selection_received",

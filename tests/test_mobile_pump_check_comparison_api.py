@@ -182,7 +182,7 @@ def test_create_and_get_share_private_shape(
     assert set(comparison) == {
         "id", "baseline_pump_check_id", "current_pump_check_id",
         "status", "comparability", "analysis",
-        "analysis_version", "created_at", "baseline_captured_at", "current_captured_at",
+        "analysis_version", "created_at",
     }
     assert comparison["baseline_pump_check_id"] == BASELINE_TOKEN
     assert comparison["current_pump_check_id"] == CURRENT_TOKEN
@@ -195,6 +195,13 @@ def test_create_and_get_share_private_shape(
 
     assert fetched.status_code == 200
     assert fetched.get_json()["pump_check_comparison"] == comparison
+    expanded = client.get(f"{PATH}/{comparison['id']}?include_dates=1", headers=auth_headers)
+    dated = expanded.get_json()["pump_check_comparison"]
+    assert dated["baseline_captured_at"] < dated["current_captured_at"]
+    assert set(dated) == set(comparison) | {"baseline_captured_at", "current_captured_at"}
+    replay = client.post(f"{PATH}?include_dates=1", json=_command(), headers=auth_headers)
+    assert replay.status_code == 200
+    assert replay.get_json()["pump_check_comparison"] == dated
     assert dependencies["bedrock"] == 1
 
 
@@ -441,3 +448,14 @@ def test_capture_selection_hands_confirmed_ids_to_separate_operation(monkeypatch
         assert result == {"status": "selection_received", **_command()}
     else:
         assert result == {"status": "unavailable", "code": "AI_CONSENT_DISCLOSURE_UNAVAILABLE"}
+
+
+def test_malformed_comparison_selection_is_a_preview_error(monkeypatch):
+    from app.blueprints import mobile_pump_check_comparisons
+    from app.blueprints.mobile_pump_checks import _comparison_selection
+
+    monkeypatch.setattr(mobile_pump_check_comparisons, "comparison_registered", lambda: True)
+    for baseline in ("invalid", CURRENT_TOKEN):
+        assert _comparison_selection(CURRENT_TOKEN, baseline) == {
+            "status": "unavailable", "code": "INVALID_PUMP_CHECK_COMPARISON",
+        }
