@@ -1,13 +1,19 @@
 """Strict analysis contract for comparing two canonical Pump Check images."""
 import json
 import re
+from functools import partial
 
 from app.i18n import DEFAULT_LOCALE
 from app.services.mobile_pump_checks.analysis import (
     InvalidAnalysis as _InvalidSingleImageAnalysis,
+    _tr_folded,
     _plain_text as _single_image_plain_text,
     content_language_instruction,
 )
+
+FEATURE = "vision_comparison"
+PURPOSE = "pump_check.comparison"
+DISCLOSURE_VERSION = "v12-pump-check-comparison-v1"
 
 ANALYSIS_VERSION = "pump-check-comparison-analysis/v1"
 COMPARABILITY_VALUES = frozenset({
@@ -78,7 +84,11 @@ def _plain_text(value, maximum):
     if _PROGRESS_SCORE_RE.search(text):
         raise InvalidComparisonAnalysis(
             "comparison contains a prohibited progress score")
-    if _CAUSAL_CLAIM_RE.search(text):
+    if re.search(r"\d", text):
+        raise InvalidComparisonAnalysis("comparison contains a prohibited number")
+    if (_CAUSAL_CLAIM_RE.search(text)
+            or re.search(r"\b(?:nedeniyle|kaynaklan\w*|sebebiyle|sayesinde|dolayisiyla)\b",
+                         _tr_folded(text))):
         raise InvalidComparisonAnalysis(
             "comparison contains a prohibited causal claim")
     return text
@@ -95,6 +105,8 @@ def parse_analysis(raw, source_quality_cap):
     comparability = _comparability(value.pop("comparability"))
     if source_quality_cap == "limited" and comparability == "comparable":
         raise InvalidComparisonAnalysis("source quality caps comparability")
+    if comparability == "not_comparable" and (value["observed_changes"] or value["stable_areas"]):
+        raise InvalidComparisonAnalysis("unusable pair cannot support visual changes")
     return comparability, {
         "summary": _plain_text(value["summary"], 400),
         "observed_changes": _text_list(value["observed_changes"], 5, 240),
@@ -110,12 +122,25 @@ def parse_analysis(raw, source_quality_cap):
 
 def build_prompt(context, *, language=DEFAULT_LOCALE):
     safe_context = {"body_region": str(context.get("body_region", ""))[:50]}
+    for photo in ("baseline", "current"):
+        if photo in context:
+            safe_context[photo] = {
+                key: str(context[photo].get(key, ""))[:limit]
+                for key, limit in (("setting", 50), ("description", 200), ("capture_date", 10))
+            }
     encoded_context = json.dumps(
         safe_context, ensure_ascii=True, sort_keys=True
     ).replace("<", r"\u003c").replace(">", r"\u003e")
     return content_language_instruction(language) + (
         "You are a fitness-coaching image comparison observer. Compare Image A "
         "(baseline) with Image B (current) using cautious observational language. "
+        "Describe visible differences in vein visibility, definition, posing or "
+        "apparent fullness only where both images support it. Distinguish visual "
+        "appearance from physiological change. Treat descriptions as self-report. "
+        "Check pose, camera angle, crop, lighting and clothing before comparing. "
+        "Call the pair limited if only some areas match and not_comparable if "
+        "there is no reliable overlap. For not_comparable, leave observed_changes "
+        "and stable_areas empty and explain the obstacle. "
         "Return one JSON object with exactly these keys: summary, "
         "observed_changes, stable_areas, focus_areas, limitations, "
         "comparability_reasons, next_check_guidance, comparability. "
@@ -138,8 +163,14 @@ def analyze_images(
         baseline, current, context, source_quality_cap, provider=None, *,
         language=DEFAULT_LOCALE):
     if provider is None:
+        from app.services import ai_consent, health_consent
         from app.services.ai import _bedrock_compare_images
-        provider = _bedrock_compare_images
+        authority = ai_consent.current_operation()
+        if authority is None or authority.feature != FEATURE:
+            raise ai_consent.ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
+        if health_consent.current_generation() is None:
+            raise health_consent.HealthConsentDenied()
+        provider = partial(_bedrock_compare_images, feature=FEATURE)
     baseline_bytes, baseline_media_type = baseline
     current_bytes, current_media_type = current
     raw = provider(

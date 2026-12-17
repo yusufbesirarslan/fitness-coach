@@ -8,6 +8,7 @@ from sqlalchemy import null as sa_null
 from sqlalchemy.exc import IntegrityError
 
 import s3_helper
+from app.services import ai_consent
 from app.extensions import db
 from app.services.ai_allowances import execution as meter
 from app.i18n import DEFAULT_LOCALE
@@ -18,6 +19,7 @@ from app.models import (
 )
 from app.services.mobile_pump_check_comparisons.analysis import (
     ANALYSIS_VERSION,
+    FEATURE,
     InvalidComparisonAnalysis,
     analyze_images,
 )
@@ -94,7 +96,7 @@ class SourceMedia:
 
     baseline_key: str
     current_key: str
-    body_region: str
+    context: dict
     source_quality_cap: str
 
 
@@ -129,8 +131,10 @@ def _owned_source(user_id, token):
 def _source_quality(row):
     """Re-validate the stored PR1 analysis instead of trusting the column."""
     try:
-        analysis = parse_source_analysis(json.dumps(row.analysis))
-    except (InvalidAnalysis, TypeError, ValueError) as exc:
+        analysis = parse_source_analysis(json.dumps({
+            key: value for key, value in row.analysis.items() if key != "coaching_feedback"
+        }))
+    except (InvalidAnalysis, AttributeError, TypeError, ValueError) as exc:
         raise ChecksNotComparable("source analysis is not usable") from exc
     return analysis.get("quality")
 
@@ -188,11 +192,23 @@ def resolve_eligible_sources(user_id, command):
         baseline=baseline, current=current, source_quality_cap=cap)
 
 
+def _photo_context(row):
+    return {
+        "setting": row.location_type or "",
+        "description": row.description or "",
+        "capture_date": row.captured_at.date().isoformat(),
+    }
+
+
 def _media_of(sources):
     return SourceMedia(
         baseline_key=sources.baseline.image_key,
         current_key=sources.current.image_key,
-        body_region=sources.baseline.body_region,
+        context={
+            "body_region": sources.baseline.body_region,
+            "baseline": _photo_context(sources.baseline),
+            "current": _photo_context(sources.current),
+        },
         source_quality_cap=sources.source_quality_cap,
     )
 
@@ -355,7 +371,7 @@ def _run_or_reuse_analysis(user_id, row_id, created, media, *,
             return _fresh(row_id), False
         comparability, analysis = analyze_images(
             baseline_image, current_image,
-            {"body_region": media.body_region},
+            media.context,
             media.source_quality_cap, language=language)
         if not _finalize_success(
                 row_id, user_id, attempt, comparability, analysis):
@@ -366,6 +382,10 @@ def _run_or_reuse_analysis(user_id, row_id, created, media, *,
             attempt=attempt,
             duration_ms=_elapsed_ms(started))
         return _fresh(row_id), created
+    except ai_consent.ConsentDenied:
+        db.session.rollback()
+        _finalize_failure(row_id, user_id, attempt, "authorization")
+        raise
     except PersistenceFinalizationUncertain as exc:
         db.session.rollback()
         _log_outcome("failed", status="failed", attempt=attempt,
@@ -467,6 +487,9 @@ def _owns_attempt(row_id, user_id, attempt):
 
 
 def _finalize_success(row_id, user_id, attempt, comparability, analysis):
+    authority = ai_consent.current_operation()
+    if authority is not None:
+        ai_consent.fence(authority, user_id, FEATURE)
     meter.canonical_within(user_id)
     updated = PumpCheckComparison.query.filter_by(
         id=row_id,
@@ -551,6 +574,8 @@ def serialize_comparison(row):
         "id": row.public_id,
         "baseline_pump_check_id": row.baseline_pump_check.public_id,
         "current_pump_check_id": row.current_pump_check.public_id,
+        "baseline_captured_at": _iso(row.baseline_pump_check.captured_at),
+        "current_captured_at": _iso(row.current_pump_check.captured_at),
         "status": row.status,
         "comparability": row.comparability,
         "analysis": row.analysis,

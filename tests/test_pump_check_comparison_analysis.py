@@ -141,7 +141,7 @@ def test_list_item_character_limit_accepts_240_and_rejects_241(field):
     ],
 )
 def test_list_count_limits_accept_boundary_and_reject_overflow(field, maximum):
-    values = [f"item {index}" for index in range(maximum)]
+    values = [f"item {chr(97 + index)}" for index in range(maximum)]
     _, payload = parse_analysis(
         json.dumps(_valid(**{field: values})), "comparable"
     )
@@ -221,7 +221,8 @@ def test_limited_source_rejects_provider_comparable_claim():
 @pytest.mark.parametrize("comparability", ["limited", "not_comparable"])
 def test_limited_source_accepts_provider_claim_at_or_below_cap(comparability):
     actual, payload = parse_analysis(
-        json.dumps(_valid(comparability)), "limited"
+        json.dumps({**_valid(comparability), **({"observed_changes": [], "stable_areas": []}
+                    if comparability == "not_comparable" else {})}), "limited"
     )
     assert actual == comparability
     assert payload["summary"] == _valid()["summary"]

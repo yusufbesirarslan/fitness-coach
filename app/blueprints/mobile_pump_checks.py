@@ -1,4 +1,6 @@
 """Owner-only canonical mobile Pump Check HTTP contract."""
+import hashlib
+
 from flask import current_app, g, jsonify, request
 
 from app.blueprints.mobile_api import bp, mobile_error
@@ -13,10 +15,13 @@ from app.services.mobile_pump_checks.analysis import resolve_content_language
 from app.services.validators import validate_uploaded_pump_check_image
 
 
-def _response(row, status=200):
+def _response(row, status=200, comparison=None):
     payload = service.serialize_pump_check(
         row, g.mobile_user.id, current_app.config["SECRET_KEY"])
-    response = jsonify({"pump_check": payload})
+    document = {"pump_check": payload}
+    if comparison is not None:
+        document["comparison"] = comparison
+    response = jsonify(document)
     response.status_code = status
     return response
 
@@ -68,10 +73,16 @@ def create_pump_check():
             request.form.get("description"),
             request.form.get("captured_at"),
         )
+        baseline = request.form.get("compare_with")
+        if baseline is not None and not service.is_valid_pump_check_id(baseline):
+            raise service.InvalidCommand("comparison source token is invalid")
+        owner = g.mobile_user.id
+        language = resolve_content_language(g.mobile_user.language)
         row, created = service.create_or_replay(
-            g.mobile_user.id, key, command,
-            language=resolve_content_language(g.mobile_user.language))
-        return _response(row, 201 if created else 200)
+            owner, key, command, language=language)
+        comparison = None if baseline is None else _compare_with(
+            owner, key, row.public_id, baseline, language)
+        return _response(row, 201 if created else 200, comparison)
     except service.InvalidCommand:
         return mobile_error(
             "INVALID_PUMP_CHECK", "Invalid Pump Check input.", 400, False)
@@ -99,6 +110,31 @@ def create_pump_check():
             code = "PUMP_CHECK_PROVIDER_UNAVAILABLE"
         return mobile_error(
             code, "Pump Check is temporarily unavailable.", 503, True)
+
+
+
+def _compare_with(owner, key, current_token, baseline, language):
+    from app.blueprints.mobile_pump_check_comparisons import compare_confirmed
+    from app.services import ai_consent, health_consent
+    from app.services.ai_allowances.execution import ExecutionRefused
+    from app.services.mobile_pump_check_comparisons import service as comparisons
+
+    # The Pump Check has already committed. Comparison has its own ledger.
+    comparison_key = hashlib.sha256(f"pump-check-followup:{key}".encode()).hexdigest()
+    command = comparisons.CreateCommand(baseline, current_token)
+    try:
+        row, _ = compare_confirmed(owner, comparison_key, command, language=language)
+        return {"status": row.status, "result": comparisons.serialize_comparison(row)}
+    except (ai_consent.ConsentDenied, health_consent.HealthConsentDenied) as error:
+        return {"status": "unavailable", "code": error.code}
+    except comparisons.PumpCheckNotFound:
+        return {"status": "unavailable", "code": "PUMP_CHECK_NOT_FOUND"}
+    except comparisons.ChecksNotComparable:
+        return {"status": "unavailable", "code": "PUMP_CHECKS_NOT_COMPARABLE"}
+    except comparisons.IdempotencyConflict:
+        return {"status": "unavailable", "code": "IDEMPOTENCY_CONFLICT"}
+    except (comparisons.ComparisonUnavailable, ExecutionRefused):
+        return {"status": "unavailable", "code": "PUMP_CHECK_COMPARISON_UNAVAILABLE"}
 
 
 @bp.get("/pump-checks")
