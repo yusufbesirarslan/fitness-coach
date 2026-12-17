@@ -91,7 +91,7 @@ def nutrient_facts(energy_kcal, protein_g, carbohydrate_g, fat_g):
 
 
 def logged_meal(entry, entry_id_for, revision_for):
-    return {
+    payload = {
         "id": entry_id_for(entry.entry_id),
         "revision": revision_for(entry),
         "slot": slot_token(entry.meal_label),
@@ -102,6 +102,11 @@ def logged_meal(entry, entry_id_for, revision_for):
             entry.energy_kcal, entry.protein_g,
             entry.carbohydrate_g, entry.fat_g),
     }
+
+    portion = getattr(entry, "portion", None)
+    if portion is not None:
+        payload["portion"] = portion
+    return payload
 
 
 def day_totals(entries, retained=None):

@@ -300,3 +300,77 @@ def test_same_key_is_independent_between_users(
     assert second.status_code == 201
     assert first.json["meal"]["id"] != second.json["meal"]["id"]
     assert MealLog.query.count() == 2
+
+
+@pytest.mark.parametrize(("amount", "energy"), [(0.25, 30), (0.5, 60), (1.5, 180)])
+def test_fractional_portion_replay_and_readback(client, mobile_user, as_mobile, provider,
+                                               amount, energy):
+    headers = as_mobile(mobile_user)
+    command = provider_command(quantity=amount)
+    response = client.post(LOG_PATH, json=command, headers=headers)
+    assert response.status_code == 201
+    meal = response.json["meal"]
+    assert meal["nutrition"]["energy_kcal"] == energy
+    assert meal["portion"]["quantity"] == str(amount)
+    assert meal["portion"]["basis"] == "serving"
+    replay = client.post(LOG_PATH, json=dict(command, portion="serving"), headers=headers)
+    assert replay.status_code == 200
+    assert replay.json["meal"] == meal
+    diary = client.get("/api/v1/nutrition/diary/today", headers=headers).json
+    assert diary["meals"][0]["portion"] == meal["portion"]
+    assert diary["meals"][0]["revision"] == meal["revision"]
+
+
+def test_grams_edit_and_replay(client, mobile_user, as_mobile, provider, app):
+    headers = as_mobile(mobile_user)
+    command = provider_command(quantity=175, portion="gram")
+    response = client.post(LOG_PATH, json=command, headers=headers)
+    assert response.status_code == 201
+    meal = response.json["meal"]
+    assert meal["nutrition"] == {
+        "energy_kcal": 420, "protein_g": 14, "carbohydrate_g": 70, "fat_g": 10.5,
+    }
+    assert meal["portion"]["basis"] == "gram"
+    with app.app_context():
+        acquired = MealLog.query.one().provider_acquired_at
+
+    url = f"{LOG_PATH}/{meal['id']}"
+    correction = {"operation": "set_portion", "quantity": "0.25", "portion": "serving"}
+    patch_headers = dict(headers, **{"If-Match": f'"{meal["revision"]}"'})
+    edited = client.patch(url, json=correction, headers=patch_headers)
+    assert edited.status_code == 200
+    updated = edited.json["meal"]
+    assert updated["nutrition"]["energy_kcal"] == 30
+    assert updated["portion"]["quantity"] == "0.25"
+    assert updated["portion"]["basis"] == "serving"
+    assert updated["revision"] != meal["revision"]
+    assert client.patch(url, json=correction, headers=patch_headers).status_code == 412
+    replay = client.post(LOG_PATH, json=command, headers=headers)
+    assert replay.status_code == 200
+    assert replay.json["meal"]["revision"] == updated["revision"]
+    assert client.post(LOG_PATH, json=dict(command, portion="serving"),
+                       headers=headers).status_code == 409
+    with app.app_context():
+        row = MealLog.query.one()
+        assert (row.kalori, row.protein, row.karb, row.yag) == (30, 1, 5, 0.75)
+        assert row.provider_acquired_at == acquired
+
+
+def test_unsupported_conversion_does_not_write(client, mobile_user, as_mobile, provider, app):
+    provider["servings"][0]["metric_mass"] = None
+    headers = as_mobile(mobile_user)
+    gram_post = client.post(LOG_PATH, json=provider_command(quantity=175, portion="gram"),
+                            headers=headers)
+    assert gram_post.status_code == 422
+    assert gram_post.json["error"]["code"] == "UNSUPPORTED_PORTION_CONVERSION"
+    created = client.post(LOG_PATH, json=provider_command(), headers=headers)
+    assert created.status_code == 201
+    meal = created.json["meal"]
+    gram_patch = client.patch(
+        f"{LOG_PATH}/{meal['id']}",
+        json={"operation": "set_portion", "quantity": 175, "portion": "gram"},
+        headers=dict(headers, **{"If-Match": f'"{meal["revision"]}"'}))
+    assert gram_patch.status_code == 422
+    assert gram_patch.json["error"]["code"] == "UNSUPPORTED_PORTION_CONVERSION"
+    with app.app_context():
+        assert MealLog.query.one().kalori == 120
