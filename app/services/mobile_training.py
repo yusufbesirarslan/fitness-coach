@@ -79,6 +79,26 @@ class InvalidSessionsExpansion(ValueError):
     """``include_sessions`` was present but not exactly ``1``."""
 
 
+# V12-10: per-request opt-in to the workout split (``bolunme``), same strict
+# shape. Build 101127 decodes the preferences response and the current plan
+# with exact keys and builds its request from exactly the eleven fields, so
+# absent → byte-identical legacy contract; exactly ``1`` → the split members.
+INCLUDE_SPLIT_PARAM = "include_split"
+
+
+class InvalidSplitExpansion(ValueError):
+    """``include_split`` was present but not exactly ``1``."""
+
+
+def split_requested(args) -> bool:
+    values = args.getlist(INCLUDE_SPLIT_PARAM)
+    if not values:
+        return False
+    if values == ["1"]:
+        return True
+    raise InvalidSplitExpansion(INCLUDE_SPLIT_PARAM)
+
+
 def sessions_requested(args) -> bool:
     values = args.getlist(INCLUDE_SESSIONS_PARAM)
     if not values:
@@ -119,7 +139,8 @@ class WorkoutStale(LookupError):
     """A well-formed reference does not match the owner's current revision."""
 
 
-def preference_contract(minor: bool = False, *, sessions: bool = False) -> dict:
+def preference_contract(minor: bool = False, *, sessions: bool = False,
+                        split: bool = False) -> dict:
     """Return deterministic rendering metadata from the canonical vocabularies.
 
     ``minor`` (profile age < 18) omits the choices the youth boundary refuses,
@@ -128,7 +149,7 @@ def preference_contract(minor: bool = False, *, sessions: bool = False) -> dict:
     from app.services.training_generation import youth_safety
     styles = set(STYLE_RULE_KEYS) - (youth_safety.REFUSED_STYLES if minor else set())
     focus = set(FOCUS_VALUES) - (youth_safety.REFUSED_FOCUS if minor else set())
-    return {
+    contract = {
         "contract_version": CONTRACT_VERSION,
         "fields": {
             "gun_sayisi": _integer_field(3, DAY_COUNTS),
@@ -145,6 +166,15 @@ def preference_contract(minor: bool = False, *, sessions: bool = False) -> dict:
         },
         "capability_constraints": public_capability_constraints(sessions=sessions),
     }
+    if split:
+        # V12-10 opt-in only: one more token field (last) and its constraints.
+        from app.services.training_generation import split_preference
+        from app.services.training_generation.capability import public_split_constraints
+        contract["fields"]["bolunme"] = _token_field(
+            split_preference.DEFAULT_SPLIT, split_preference.PUBLISHED_SPLITS)
+        contract["capability_constraints"] = (
+            contract["capability_constraints"] + public_split_constraints())
+    return contract
 
 
 def build_current_plan(
@@ -152,6 +182,7 @@ def build_current_plan(
     include_origin: bool = False,
     include_editor_revision: bool = False,
     include_sessions: bool = False,
+    include_split: bool = False,
 ) -> dict:
     """Project the authenticated owner's current plan inside one read snapshot."""
     try:
@@ -163,7 +194,7 @@ def build_current_plan(
                 plan, user_id, secret, sessions_enabled=sessions_enabled,
                 include_origin=include_origin,
                 include_editor_revision=include_editor_revision,
-                include_sessions=include_sessions)
+                include_sessions=include_sessions, include_split=include_split)
     except PlanUnprojectable:
         raise
     except WorkoutStateReadError as error:
@@ -177,6 +208,7 @@ def project_current_plan(
     include_origin: bool = False,
     include_editor_revision: bool = False,
     include_sessions: bool = False,
+    include_split: bool = False,
 ) -> dict:
     """Project a known canonical row through the same current-plan authority."""
     try:
@@ -207,6 +239,12 @@ def project_current_plan(
             # never sees this key or pays this read. A failed read raises
             # below; it is never downgraded to an ``unknown`` origin.
             projected["origin"] = resolve_plan_origin(plan, user_id)
+        if include_split:
+            # V12-10 opt-in only: the split this plan was GENERATED with
+            # (provenance; a later edit may depart from it). NULL column =
+            # not recorded (otomatik, pre-V1.2 or non-generator plan) → null.
+            recorded = getattr(plan, "split_preference", None)
+            projected["split"] = None if recorded is None else {"bolunme": recorded}
         return {"plan": projected}
     except PlanUnprojectable:
         raise
