@@ -76,7 +76,7 @@ def bounded_soup(text):
     return soup
 
 
-def bounded_json(text):
+def bounded_json(text, *, max_nodes=MAX_NODES):
     if not isinstance(text, str) or len(text.encode("utf-8")) > MAX_INPUT:
         raise ValueError("MENU_PARSE_LIMIT")
     depth = nodes = 0
@@ -99,7 +99,7 @@ def bounded_json(text):
             depth -= 1
         elif ch == ",":
             nodes += 1
-        if depth > MAX_DEPTH or nodes > MAX_NODES:
+        if depth > MAX_DEPTH or nodes > max_nodes:
             raise ValueError("MENU_PARSE_LIMIT")
     return json.loads(text)
 

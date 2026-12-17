@@ -26,9 +26,13 @@ _FOOD_TOKENS = frozenset({"menu", "dish", "food", "product", "meal", "drink", "u
 _CARD_TOKENS = frozenset({"item", "card", "kart", "tile", "box", "block", "content", "dish"})
 _HEADINGS = frozenset({"h2", "h3", "h4", "h5", "h6", "dt"})
 _KCAL = re.compile(r"\(?\s*\d[\d.,]{0,6}\s*(?:k?cals?|kkal|kalori)\b\.?\s*\)?", re.IGNORECASE)
+_CURRENCY = re.compile(r"[$£€₺₹]|\b(?:USD|CAD|EUR|GBP|TRY|TL|AUD|INR)\b", re.IGNORECASE)
+_LABELLED_PRICE = re.compile(r"[$£€₺₹]\s*\d")
 _LOOSE_PRICE = re.compile(r"[$£€₺₹]\s*\d|\d[.,]\d{1,2}(?!\w)")
 # A line that continues the dish above it is not a name of its own.
 CONTINUATION = re.compile(r"(?:with|and|or|add|extra toppings?|ekstra malzeme|served (?:with|on|in)|includes?|ile|ve|veya|yanında)\b|.*:$", re.IGNORECASE)
+# "Only overdress on Sundays." is a section slogan; "Dr. Pepper" is not.
+_SENTENCE = re.compile(r"(?:\S+\s+){2,}\S*[^\W\d_]{3}[.!]$")
 # Portion labels that sit beside a price and never name a dish.
 _SIZE = re.compile(
     r"(?:x?[sml]|xl|small|medium|regular|large|single|double|half|full|glass|bottle|cup|"
@@ -41,6 +45,12 @@ MAX_CARD_NODES = 80
 MAX_VARIANTS = 4
 MIN_REPEATED = 4
 MIN_LISTED = 6
+
+
+def not_a_dish(name, price):
+    """Text that only looks like a name: a size, a continuation, a slogan, a price."""
+    return bool(CONTINUATION.match(name) or _SIZE.fullmatch(name)
+                or not price and (_SENTENCE.match(name) or _LABELLED_PRICE.search(name)))
 
 
 @dataclass
@@ -151,6 +161,10 @@ def find_cards(scope, price_pattern, *, menu_page=False):
         if not _inside(tag, anchors):
             if not tag.find(True):
                 text = _flat(tag, 40)
+                if _CURRENCY.search(text) and price_pattern.fullmatch(without_diet_marks(text)):
+                    # A whole element that is only `$3.75` needs no class name.
+                    anchors[id(tag)] = (tag, without_diet_marks(text))
+                    continue
                 if _KCAL.fullmatch(text):
                     anchors[id(tag)] = (tag, None)
                     continue
@@ -186,7 +200,7 @@ def find_cards(scope, price_pattern, *, menu_page=False):
 
     def describe(nodes, root, name):
         for wanted in (lambda node: id(node) in descriptions,
-                       lambda node: node.name == "p" and id(node) not in names
+                       lambda node: node.name in ("p", "small") and id(node) not in names
                        and id(node) not in anchors
                        and not _inside(node, names, root)
                        and not _inside(node, anchors, root)):
@@ -241,14 +255,24 @@ def find_cards(scope, price_pattern, *, menu_page=False):
 
     # Menu-item markup without a price: only as a repeated pattern, and only
     # the innermost container that holds exactly one name.
-    container_ids = {id(tag) for tag in containers}
-    groups = {}
+    # A part such as `menu-item__image` has the words of a card but no name.
+    named = {}
     for tag in containers:
         nodes = _members(tag)
-        if (nodes is None or any(id(node) in container_ids for node in nodes)
+        if nodes is None:
+            continue
+        # The dish heading outranks labels such as `stat-title` beside it.
+        headings = [text for node in nodes if isinstance(node, Tag) and node.name in _HEADINGS
+                    and id(node) in names and (text := label(node))]
+        if found := headings if len(headings) == 1 else names_in(nodes, tag):
+            named[id(tag)] = (tag, nodes, found, len(headings) == 1)
+    groups = {}
+    for tag, nodes, found, headed in named.values():
+        if (any(id(node) in named and (named[id(node)][3] or not headed) for node in nodes)
+                or any(id(parent) in named and named[id(parent)][3] for parent in tag.parents
+                       if not headed)
                 or id(tag) in cards or _inside(tag, cards) or anchors_in(nodes)):
             continue
-        found = names_in(nodes, tag)
         if len(found) == 1:
             groups.setdefault((tag.name, tuple(tag.get("class", ()))), []).append(
                 Card(tag, found[0], describe(nodes, tag, found[0])))

@@ -5,6 +5,7 @@ import subprocess
 import sys
 import time
 import unicodedata
+from html import unescape
 from pathlib import Path
 from urllib.parse import urlencode, urljoin, urlsplit
 
@@ -12,7 +13,7 @@ import requests
 
 from app.services import ai_consent, menu_pdf_text
 from app.services.menu_analysis import MenuAcquisitionError
-from app.services.menu_cards import CONTINUATION, MIN_REPEATED, find_cards, without_diet_marks
+from app.services.menu_cards import MIN_REPEATED, find_cards, not_a_dish, without_diet_marks
 from app.services.menu_fetch import _safe_requests_get, _validate_menu_url
 from app.services.menu_parse import MAX_DEPTH, MAX_NODES, bounded_json, bounded_text, menu_html_soup
 from app.services.menu_remote import SCRIPT_MEDIA, menu_operation, operation_seconds_remaining
@@ -40,10 +41,10 @@ URL_HINT = re.compile(r"(?:^|[./_-])(?:qr|menu|menü|carte|speisekarte)|(?:menu|
                       re.IGNORECASE)
 MENU_LINK = re.compile(r"menu|menü|speisekarte|menù|carte|carta", re.IGNORECASE)
 FOOD_CONTEXT = re.compile(
-    r"\b(?:menu|menü|breakfast|brunch|lunch|dinner|appeti[sz]ers?|starters?|mains?|"
+    r"\b(?:menus?|menü(?:ler|müz)?|breakfast|brunch|lunch|dinner|appeti[sz]ers?|starters?|mains?|"
     r"desserts?|drinks?|coffees?|teas?|pizzas?|pastas?|burgers?|salads?|sides?|sandwiches|soups?|"
     r"kahvalt[ıi](?:lar)?|tatl[ıi]lar|içecekler|yemekler|kahveler|çaylar|çorbalar|başlangıçlar|"
-    r"mezeler|salatalar|[ıi]zgaralar|makarnalar|burgerler|pizzalar|tostlar|sandviçler|kebaplar|"
+    r"mezeler|salatalar|[ıi]zgaralar|makarnalar|burgerler|pizzalar|tostlar|sandviçler|kebaplar|aperatifler|ara s[ıi]caklar|"
     r"dönerler|pideler|dürümler|tavuklar|köfteler|bal[ıi]klar|meşrubatlar|carte|speisekarte)\b", re.IGNORECASE)
 NON_DISH = re.compile(r"^(?:gift (?:cards?|vouchers?)|opening hours|service charge|reservation deposit|cancellation fee)\b"
                       r"|^(?:fiyat|price|menü|menu|monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
@@ -82,7 +83,9 @@ def _key(name):
 
 def _item(name, category=None, description=None, price=None):
     name = _field(name, 160)
-    if not name or name.startswith("+") or NON_DISH.search(name) or CONTINUATION.match(name) or not any(c.isalpha() for c in name):
+    if name and price and name.endswith(":"):
+        name = name[:-1].rstrip()  # "Tavuk Döner: 85 TL"
+    if not name or name.startswith("+") or NON_DISH.search(name) or not_a_dish(name, price) or not any(c.isalpha() for c in name):
         return None
     price = _field(price, 48)
     if price:
@@ -224,6 +227,8 @@ def _html_rows(soup, url=""):
     # Prefer menu-specific markup and list rows where the provider keeps a
     # dish, its description and price in separate child tags.
     scope = soup.find("main") or soup.find(attrs={"role": "main"}) or soup
+    if scope is not soup and 3 * len(scope.find_all(True)) < len(soup.find_all(True)):
+        scope = soup  # a nearly empty landmark: the menu sits outside it
     for tag in scope(["script", "style", "template", "nav", "footer", "header",
                       "noscript", "iframe", "svg", "aside", "form"]):
         tag.decompose()
@@ -485,6 +490,103 @@ def _structured_and_static(soup, url=""):
     return static, structured
 
 
+# -- Page state published as data (Next.js and similar) ---------------------------
+_STATE_NAMES = ("name", "title", "productName", "itemName", "adi", "urunAdi", "baslik")
+_STATE_DESCRIPTIONS = ("description", "shortDescription", "desc", "aciklama", "ingredients", "icerik")
+_STATE_PRICES = ("price", "fiyat", "basePrice", "unitPrice", "displayPrice")
+# A name alone is navigation, and a name with a price is also a gift wreath or a
+# T-shirt. Only a food fact makes a record a dish.
+_STATE_EVIDENCE = re.compile(
+    r"k?cal(?:orie)?s?|nutrition\w*|nutritionals|allergens?|"
+    r"ingredients|icerik|suitablefor\w+", re.IGNORECASE)
+_STATE_FOREIGN = re.compile(r"address|latitude|phone|email|author|published|postcode|openinghours",
+                            re.IGNORECASE)
+_TEXT_ROW = re.compile(rb"\n?[0-9a-f]{1,6}:T([0-9a-f]{1,6}),")
+MAX_STATE_NODES = 200_000
+MIN_STATE_ITEMS = 4
+
+
+def _state_documents(html):
+    """JSON the page ships for its own hydration. Parsed as data, never executed."""
+    start = html.find('id="__NEXT_DATA__"')
+    if start >= 0:
+        begin = html.find(">", start) + 1
+        end = html.find("</script>", begin)
+        if begin and end > begin:
+            yield html[begin:end]
+    marker, offset, chunks = "self.__next_f.push([1,", 0, []
+    while (begin := html.find(marker, offset)) >= 0:
+        begin += len(marker)
+        end = html.find("])</script>", begin)
+        if end < 0:
+            break
+        offset = end
+        try:
+            chunk = json.loads(html[begin:end])
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(chunk, str):
+            chunks.append(chunk)
+    # Rows are `id:value\n`, or `id:T<hex byte length>,text` with no newline.
+    stream, position = "".join(chunks).encode("utf-8", "replace"), 0
+    while position < len(stream):
+        if text := _TEXT_ROW.match(stream, position):
+            position = text.end() + int(text[1], 16)
+            continue
+        end = stream.find(b"\n", position)
+        end = len(stream) if end < 0 else end
+        key, _, value = stream[position:end].partition(b":")
+        if len(key) <= 8 and value[:1] in (b"[", b"{") and len(value) > 200:
+            yield value.decode("utf-8", "replace")
+        position = end + 1
+
+
+def _state_price(value):
+    # A bare integer may be minor units (375 for $3.75), so it states no price.
+    if isinstance(value, str):
+        return value if PRICE_VALUE.fullmatch(value.strip()) and not value.strip().isdigit() else None
+    return f"{value:.2f}" if isinstance(value, float) and value > 0 else None
+
+
+def _state_item(node):
+    keys = {key for key, value in node.items() if value not in (None, "", [], {})}
+    if (not any(_STATE_EVIDENCE.fullmatch(key) for key in keys)
+            or any(_STATE_FOREIGN.search(key) for key in keys)):
+        return None
+    text = [next((node[key] for key in choices if isinstance(node.get(key), str)
+                  and node[key].strip() and not node[key].startswith("$")), None)
+            for choices in (_STATE_NAMES, _STATE_DESCRIPTIONS)]
+    if text[0] is None or len(text[0]) > 120:
+        return None
+    plain = [re.sub(r"<[^<>]{0,200}>", "", value) if value else None for value in text]
+    price = next((found for key in _STATE_PRICES if (found := _state_price(node.get(key)))), None)
+    return _item(unescape(plain[0]), None, unescape(plain[1]) if plain[1] else None, price)
+
+
+def _state_records(html):
+    """Dish records from published page state: sibling lists of evidenced dishes."""
+    found = []
+    budget = MAX_STATE_NODES
+    for text in _state_documents(html):
+        try:
+            pending = [bounded_json(text, max_nodes=budget)]
+        except (ValueError, RecursionError):
+            continue
+        while pending and budget > 0:
+            node = pending.pop()
+            budget -= 1
+            if isinstance(node, dict):
+                pending.extend(reversed([v for v in node.values() if isinstance(v, (dict, list))]))
+            else:
+                rows = [row for row in node if isinstance(row, dict)]
+                items = [item for row in rows if (item := _state_item(row))]
+                if items and (len(items) >= MIN_STATE_ITEMS or 2 * len(items) >= len(rows)):
+                    found.extend(items)
+                else:
+                    pending.extend(reversed([v for v in node if isinstance(v, (dict, list))]))
+    return found if len({_key(item["name"]) for item in found}) >= MIN_STATE_ITEMS else []
+
+
 def _scan(records, kind, url, title):
     items, seen = records
     if len(items) < 2:
@@ -506,6 +608,13 @@ def _scan(records, kind, url, title):
                         "name_coverage": 1.0,
                         "description_coverage": round(description_coverage, 3),
                         "duplicate_ratio": round(duplicate_ratio, 3)}}
+
+
+def _with_state(static, structured, soup, html, url):
+    """Published page state, only for a menu page with no readable menu of its own."""
+    if static[0] or structured[0] or not (_menu_title(soup) or _menu_address(url)):
+        return structured
+    return _records(_state_records(html))
 
 
 def _prefer_visible(static, structured, url, title):
@@ -623,8 +732,10 @@ def _linked_records(target, script):
     soup = _html(response)
     if soup is None:
         return []
-    static, structured = _structured_and_static(soup, response.url or target)
-    return static[0] if _scan(static, "dynamic", target, None) else structured[0]
+    address = response.url or target
+    static, structured = _structured_and_static(soup, address)
+    structured = _with_state(static, structured, soup, response.text, address)
+    return static[0] if len(static[0]) >= len(structured[0]) else structured[0]
 
 
 def _dynamic(url, raw_html, links, title):
@@ -682,6 +793,7 @@ def acquire(url):
     title = _field(bounded_text(soup.title, 256), 256) if soup.title else None
     pdfs, pages, image_found = _links(soup, final_url)
     static, structured = _structured_and_static(soup, final_url)
+    structured = _with_state(static, structured, soup, response.text, final_url)
     result = _prefer_visible(static, structured, clean, title)
     if result:
         return result

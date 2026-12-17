@@ -1,4 +1,5 @@
 """Generic dish cards: what counts as evidence, and what must never be a dish."""
+import json
 import time
 
 import pytest
@@ -151,3 +152,105 @@ def test_hostile_markup_stays_within_the_card_budget():
     assert time.process_time() - started < 3
     assert MAX_CARD_NODES <= 100
     assert menu_remote.OPERATION_SECONDS == 30
+
+
+def test_dish_heading_outranks_the_stat_labels_beside_it(wire):
+    html = "<main><h1>Bowls</h1>" + "".join(
+        f'<li class="menu-item"><article class="menu-item__container">'
+        f'<div class="menu-item__image"></div><h2 class="menu-item__title">{name}</h2>'
+        f'<div class="menu-item__description">rice, kale</div><ul>'
+        f'<li class="menu-item__stat-item"><b>610</b><span class="menu-item__stat-title">Calories</span></li>'
+        f'<li class="menu-item__stat-item"><b>30g</b><span class="menu-item__stat-title">Protein</span></li>'
+        f"</ul></article></li>" for name in ("Harvest", "Shroomami", "Miso", "Pesto")) + "</main>"
+    assert [n for n, _ in _items(wire, html)] == ["Harvest", "Shroomami", "Miso", "Pesto"]
+
+
+def test_bare_currency_element_is_a_price_but_a_bare_number_is_not(wire):
+    def card(price):
+        return (f'<div class="row"><h3>oatmeal cookie</h3><p class="h4">{price}</p></div>'
+                f'<div class="row"><h3>croissant</h3><p class="h4">{price}</p></div>')
+    assert _items(wire, f"<main><h1>Desserts</h1>{card('$3.75')}</main>") == [
+        ("oatmeal cookie", "$3.75"), ("croissant", "$3.75")]
+    _refused(wire, f"<main><h1>Desserts</h1>{card('375')}</main>")
+
+
+def test_name_with_a_trailing_colon_before_its_price(wire):
+    assert _items(wire, "<main><h2>Menüler</h2><ul><li>Tavuk Döner Dürüm: 85 TL</li>"
+                        "<li>Et Döner: 140 TL</li></ul></main>") == [
+        ("Tavuk Döner Dürüm", "85 TL"), ("Et Döner", "140 TL")]
+
+
+def test_nearly_empty_landmark_does_not_hide_the_menu(wire):
+    html = '<div role="main"><p>Welcome</p></div><section><h2>Breakfast</h2>' + "".join(
+        f'<div class="item"><h4 class="item-title">{n}</h4><span class="price">$4</span></div>'
+        for n in ("Egg Sandwich", "Bagel")) + "</section>"
+    assert _items(wire, html) == [("Egg Sandwich", "$4"), ("Bagel", "$4")]
+
+
+# -- Published page state ----------------------------------------------------------
+DISHES = ["Falafel Kutusu", "Izgara Tavuk", "Mercimek Çorbası", "Better Brownie"]
+
+
+def _dish(name, **extra):
+    return {"name": name, "description": "nohut, tahin", "allergens": [{"title": "Sesame"}],
+            "nutritionInfo": {"kcal": 480}, **extra}
+
+
+def _next_data(payload):
+    return ('<title>Menü</title><main><div>Yükleniyor</div></main><script id="__NEXT_DATA__" '
+            f'type="application/json">{json.dumps({"props": payload})}</script>')
+
+
+def _flight(*rows):
+    text = "".join(rows)
+    middle = len(text) // 2
+    return "<title>Menu</title><main><div>Loading</div></main>" + "".join(
+        f"<script>self.__next_f.push([1,{json.dumps(part)}])</script>"
+        for part in (text[:middle], text[middle:]))
+
+
+def test_published_state_supplies_a_script_rendered_menu(wire):
+    html = _next_data({"items": [_dish(n) for n in DISHES]})
+    assert [n for n, _ in _items(wire, html)] == DISHES
+
+
+def test_streamed_state_rows_are_framed_by_byte_length(wire):
+    note = "SÜT, ŞEKER\n9:[not json"
+    rows = json.dumps([{"title": "News", "tags": []}] * 6 + [
+        _dish(n, ingredients="$14", description="$15") for n in DISHES])
+    html = _flight(f"14:T{len(note.encode()):x},{note}", f"2:{rows}\n")
+    assert [n for n, _ in _items(wire, html)] == DISHES
+
+
+@pytest.mark.parametrize("record", [
+    {"name": "Cinnamon Wreath", "price": 3500, "description": "fresh cut"},
+    {"name": "Logo tee", "price": "$25.00"},
+    {"name": "About us", "url": "/about"},
+    {"name": "Soho", "allergens": ["x"], "address": "1 High St"},
+])
+def test_state_without_a_food_fact_is_not_a_menu(wire, record):
+    _refused(wire, _next_data({"items": [{**record, "name": f"{record['name']} {c}"}
+                                         for c in "ABCDEF"]}))
+
+
+def test_state_never_replaces_a_visible_menu_and_minor_units_state_no_price(wire):
+    hidden = _next_data({"items": [_dish(n, price=375) for n in DISHES]})
+    visible = hidden.replace("<div>Yükleniyor</div>", "<h2>Tatlılar</h2><ul><li>Sütlaç 90 TL</li><li>Künefe 150 TL</li></ul>")
+    assert _items(wire, visible) == [("Sütlaç", "90 TL"), ("Künefe", "150 TL")]
+    assert {price for _, price in _items(wire, hidden, ROOT + "/2")} == {None}
+
+
+def test_state_is_ignored_off_a_menu_page_and_when_malformed_or_oversized(wire):
+    html = _next_data({"items": [_dish(n) for n in DISHES]}).replace("Menü", "Blog")
+    _refused(wire, html, "https://public.example/blog")
+    for body in ('{"props": [', "[" * 5000, "[" + "1," * 300_000 + "1]"):
+        _refused(wire, '<title>Menu</title><main><p>x</p></main>'
+                       f'<script id="__NEXT_DATA__">{body}</script>')
+
+
+def test_slogans_sizes_and_prices_are_not_names(wire):
+    cards = "".join(f'<div class="menu-item"><h4 class="title">{n}</h4><p>tomato, basil</p></div>'
+                    for n in ("Only overdress on Sundays.", "Large", "Jumbo $ 139.95", "Margherita",
+                              "Marinara", "Tiramisu", "Dr. Pepper"))
+    assert [n for n, _ in _items(wire, f"<main><h1>Menu</h1>{cards}</main>")] == [
+        "Margherita", "Marinara", "Tiramisu", "Dr. Pepper"]
