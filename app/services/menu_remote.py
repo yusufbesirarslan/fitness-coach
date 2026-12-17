@@ -118,7 +118,7 @@ def pinned_adapter(ip):
     return adapter
 
 
-def retrieve(url, byte_limit, request_limit, redirect_limit, seconds):
+def retrieve(url, byte_limit, request_limit, redirect_limit, seconds, allow_pdf=False):
     deadline = time.monotonic() + seconds
     used = 0
     current = url
@@ -156,7 +156,7 @@ def retrieve(url, byte_limit, request_limit, redirect_limit, seconds):
                     current = target
                     continue
                 media = resp.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
-                if media not in ALLOWED_MEDIA:
+                if media not in ALLOWED_MEDIA and not (allow_pdf and media == "application/pdf"):
                     raise ValueError("MENU_MEDIA_UNSUPPORTED")
                 if resp.headers.get("Content-Encoding", "identity").strip().lower() not in ("", "identity"):
                     raise ValueError("MENU_ENCODING_UNSUPPORTED")
@@ -175,9 +175,12 @@ def retrieve(url, byte_limit, request_limit, redirect_limit, seconds):
                     if len(body) + len(chunk) > byte_limit:
                         raise ValueError("MENU_BODY_LIMIT")
                     body.extend(chunk)
-                if body.lstrip().startswith(b"%PDF-"):
+                is_pdf = body.lstrip().startswith(b"%PDF-")
+                if is_pdf != (media == "application/pdf"):
                     raise ValueError("MENU_MEDIA_UNSUPPORTED")
-                return {"status": resp.status_code, "media": media, "body": base64.b64encode(body).decode("ascii"), "requests": used}
+                return {"status": resp.status_code, "media": media,
+                        "body": base64.b64encode(body).decode("ascii"),
+                        "requests": used, "url": current}
     raise ValueError("MENU_REDIRECT_LIMIT")
 
 
@@ -222,7 +225,7 @@ def run_worker(payload, seconds):
             output, _ = proc.communicate(json.dumps(payload).encode(), timeout=max(0.001, seconds - (time.monotonic() - started)))
         except subprocess.TimeoutExpired:
             raise requests.Timeout("MENU_DEADLINE") from None
-        if proc.returncode or len(output) > 4 * MAX_BYTES // 3 + 4096:
+        if proc.returncode or len(output) > 4 * MAX_BYTES // 3 + 32768:
             raise requests.ConnectionError("MENU_FETCH_FAILED")
         result = json.loads(output)
         if "error" in result:
@@ -239,17 +242,22 @@ def run_worker(payload, seconds):
         _workers.release()
 
 
-def fetch(url, *, max_bytes=None, max_redirects=MAX_REDIRECTS):
+def fetch(url, *, max_bytes=None, max_redirects=MAX_REDIRECTS,
+          allow_pdf=False, max_seconds=None):
     # Import only in the parent; the isolated network worker has no app/auth
     # context, credentials, user targets or database access.
     from app.services import ai_consent
     with ai_consent.menu_source_dispatch():
         if ai_consent.current_operation() is not None and validate_url(url).scheme != "https":
             raise ValueError("MENU_HTTPS_REQUIRED")
+        if allow_pdf or max_seconds is not None:
+            return _fetch_authorized(url, max_bytes=max_bytes, max_redirects=max_redirects,
+                                     allow_pdf=allow_pdf, max_seconds=max_seconds)
         return _fetch_authorized(url, max_bytes=max_bytes, max_redirects=max_redirects)
 
 
-def _fetch_authorized(url, *, max_bytes=None, max_redirects=MAX_REDIRECTS):
+def _fetch_authorized(url, *, max_bytes=None, max_redirects=MAX_REDIRECTS,
+                      allow_pdf=False, max_seconds=None):
     validate_url(url)  # no subprocess/network for malformed/userinfo URLs
     budget = _budget.get() or Budget()
     left = MAX_REQUESTS - budget.requests
@@ -260,7 +268,10 @@ def _fetch_authorized(url, *, max_bytes=None, max_redirects=MAX_REDIRECTS):
     # Failures consume the reserved work too; repeated failures cannot reset it.
     budget.requests += hops + 1
     budget.bytes += cap
-    result = run_worker({"url": url, "byte_limit": cap, "request_limit": left, "redirect_limit": hops, "seconds": budget.remaining()}, budget.remaining())
+    seconds = min(budget.remaining(), max_seconds) if max_seconds else budget.remaining()
+    options = {"allow_pdf": True} if allow_pdf else {}
+    result = run_worker({"url": url, "byte_limit": cap, "request_limit": left,
+                         "redirect_limit": hops, "seconds": seconds, **options}, seconds)
     budget.remaining()
     budget.requests -= hops + 1 - result["requests"]
     body = base64.b64decode(result["body"], validate=True)
@@ -273,7 +284,7 @@ def _fetch_authorized(url, *, max_bytes=None, max_redirects=MAX_REDIRECTS):
     resp._content = body
     resp._content_consumed = True
     resp.encoding = "utf-8"
-    resp.url = url
+    resp.url = result.get("url", url)
     return resp
 
 
@@ -283,6 +294,13 @@ def _failure_code(exc):
     if isinstance(exc, ValueError) and str(exc).startswith("MENU_"):
         return str(exc)
     return "MENU_FETCH_FAILED"
+
+
+def operation_seconds_remaining():
+    budget = _budget.get()
+    if budget is None:
+        raise RuntimeError("menu operation is required")
+    return budget.remaining()
 
 
 if __name__ == "__main__":

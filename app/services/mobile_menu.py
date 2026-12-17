@@ -64,7 +64,10 @@ class MenuHttpsRequired(ValueError):
 
 def parse_request(data):
     """Return the admitted HTTPS URL, or raise one of the three intake errors."""
-    if not isinstance(data, dict) or set(data) != _REQUEST_KEYS:
+    if not isinstance(data, dict) or set(data) not in (_REQUEST_KEYS, _REQUEST_KEYS | {"acquisition_version"}):
+        raise InvalidMenuRequest()
+    version = data.get("acquisition_version", 1)
+    if type(version) is not int or version not in (1, 2):
         raise InvalidMenuRequest()
     url = data["url"]
     if not isinstance(url, str):
@@ -156,6 +159,10 @@ _BOUNDARY_CODES = {
 }
 
 
+MENU_INSUFFICIENT_DATA = NativeMenuError(
+    "MENU_INSUFFICIENT_DATA", 422, False, "This source does not contain enough readable menu data.")
+
+
 def acquisition_failure(error):
     """Native error for a `menu_analysis.MenuAcquisitionError`."""
     reason, detail = error.reason, error.detail
@@ -177,12 +184,16 @@ def acquisition_failure(error):
         return MENU_FETCH_FAILED
     if reason == "UNSUPPORTED_TYPE":
         return MENU_UNSUPPORTED_MEDIA
+    if reason == "INSUFFICIENT_DATA":
+        return MENU_INSUFFICIENT_DATA
     if reason == "UNREADABLE":
         return MENU_PARSE_FAILED
     return MENU_FETCH_REFUSED
 
 
 def analysis_failure(error):
+    if error.reason == "INSUFFICIENT_DATA":
+        return MENU_INSUFFICIENT_DATA
     """Native error for a `menu_analysis.MenuAnalysisError`."""
     if error.reason == "PROFILE_DATA_MISSING":
         return MENU_PROFILE_INCOMPLETE
@@ -415,7 +426,7 @@ def _candidate(secret, user_id, analysis_id, item, now):
     return {
         "candidate_id": candidate_id,
         "name": name[:MAX_NAME_CHARS],
-        "description": None,
+        "description": item.get("description"),
         "portion": portion,
         "nutrition": shown,
         "estimated": True,
@@ -423,6 +434,7 @@ def _candidate(secret, user_id, analysis_id, item, now):
         "fit": fit,
         "loggable": token is not None,
         "confirmation_token": token,
+        **({"price": item.get("price")} if "price" in item else {}),
     }
 
 
@@ -462,6 +474,8 @@ def project(scan, analysis, *, secret, user_id, now=None):
              if kind == "web_page" else None)
     return {"menu_analysis": {
         "contract_version": CONTRACT_VERSION,
+        **({"source_kind": scan["source_kind"], "quality": scan["quality"]}
+           if "quality" in scan else {}),
         "analysis_id": analysis_id,
         "issued_at": now,
         "expires_at": now + PROOF_TTL_SECONDS,

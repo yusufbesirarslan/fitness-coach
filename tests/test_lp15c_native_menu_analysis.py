@@ -1170,3 +1170,37 @@ def test_route_issues_proofs_without_extra_calls_or_stored_proof_state(
         assert value not in stored and value not in caplog.text
     for value in ("Izgara Tavuk", "Kunefe", "330", "menu_estimated", "confidence"):
         assert value not in caplog.text
+
+
+@pytest.mark.usefixtures("synthetic_ai_layer")
+def test_v2_returns_grounded_metadata_unknown_nutrition_and_no_write(
+        mobile, bearer, alice, wire, provider):
+    wire.route(MENU_URL, """<main><ul>
+      <li><strong>Izgara Tavuk</strong><small>Lemon</small><span>320 TL</span></li>
+      <li><strong>Gizemli Tabak</strong><span>240 TL</span></li></ul></main>""")
+    before = _nutrition_rows()
+    response = analyze(mobile, bearer(alice), {"url": MENU_URL, "acquisition_version": 2})
+    assert response.status_code == 200
+    body = response.json["menu_analysis"]
+    assert body["contract_version"] == 1
+    assert body["source_kind"] == "static_html"
+    assert body["quality"]["item_count"] == 2
+    items = {i["name"]: i for c in body["categories"] for i in c["candidates"]}
+    assert items["Izgara Tavuk"]["description"] == "Lemon"
+    assert items["Izgara Tavuk"]["price"] == "320 TL"
+    assert items["Izgara Tavuk"]["confirmation_token"]
+    unknown = items["Gizemli Tabak"]
+    assert unknown["nutrition"]["status"] == "unknown"
+    assert unknown["nutrition"]["energy_kcal"] is None
+    assert unknown["confirmation_token"] is None
+    assert not any(feature == "menu_extract" for feature, _ in provider.prompts)
+    assert _nutrition_rows() == before
+
+
+@pytest.mark.usefixtures("synthetic_ai_layer")
+def test_v2_low_quality_has_typed_outcome_without_ai(mobile, bearer, alice, wire, provider):
+    wire.route(MENU_URL, "<main>Restaurant hours and reservations only.</main>")
+    response = analyze(mobile, bearer(alice), {"url": MENU_URL, "acquisition_version": 2})
+    assert response.status_code == 422
+    assert _error(response)["code"] == "MENU_INSUFFICIENT_DATA"
+    assert provider.prompts == []
