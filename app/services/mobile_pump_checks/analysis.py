@@ -8,6 +8,8 @@ from app.services.vision_images import prepare_image_for_vision
 
 
 ANALYSIS_VERSION = "pump-check-analysis/v1"
+PERSONALIZED_VERSION = "pump-check-analysis/v2"
+COACHING_FIELD = "coaching_feedback"
 QUALITY_VALUES = frozenset({"sufficient", "limited", "insufficient"})
 REQUIRED_FIELDS = frozenset({
     "summary",
@@ -467,19 +469,20 @@ def _text_list(value, maximum_count, field):
     return [_single_image_text(item, ITEM_MAX, field) for item in value]
 
 
-def parse_analysis(raw):
+def parse_analysis(raw, *, allow_coaching=False):
     if not isinstance(raw, str) or len(raw) > 12_000:
         raise InvalidAnalysis("analysis response is invalid")
     try:
         value = json.loads(raw)
     except (TypeError, ValueError) as exc:
         raise InvalidAnalysis("analysis response is not JSON") from exc
-    if not isinstance(value, dict) or set(value) != REQUIRED_FIELDS:
+    supported_fields = (REQUIRED_FIELDS | {COACHING_FIELD}, REQUIRED_FIELDS) if allow_coaching else (REQUIRED_FIELDS,)
+    if not isinstance(value, dict) or set(value) not in supported_fields:
         raise InvalidAnalysis("analysis fields do not match the contract")
     quality = value["quality"]
     if not isinstance(quality, str) or quality not in QUALITY_VALUES:
         raise InvalidAnalysis("analysis quality is invalid")
-    return {
+    result = {
         "summary": _single_image_text(value["summary"], SUMMARY_MAX, "summary"),
         "observations": _text_list(
             value["observations"], OBSERVATIONS_MAX, "observations"),
@@ -492,6 +495,13 @@ def parse_analysis(raw):
             value["next_check_guidance"], GUIDANCE_MAX, "next_check_guidance"),
         "quality": quality,
     }
+
+    if COACHING_FIELD in value:
+        feedback = value[COACHING_FIELD]
+        if not isinstance(feedback, list) or not 1 <= len(feedback) <= 2:
+            raise InvalidAnalysis("coaching feedback is outside bounds")
+        result[COACHING_FIELD] = _text_list(feedback, 2, COACHING_FIELD)
+    return result
 
 
 def resolve_content_language(language):
@@ -529,7 +539,7 @@ PROMPT_BODY = (
     "visible in it, specific to this photo, not generic advice. Focus on the "
     "body_region in the context JSON; if that region is not visible, say so. "
     "Return one JSON object with exactly these keys: summary, observations, "
-    "strengths, focus_areas, limitations, next_check_guidance, quality. "
+    "strengths, focus_areas, limitations, next_check_guidance, quality, coaching_feedback. "
     "Use plain text only.\n"
     "Decide quality from what is visible:\n"
     "- sufficient: the region is clearly visible. Describe it directly, keep "
@@ -561,6 +571,14 @@ PROMPT_BODY = (
     "- next_check_guidance: one concrete instruction for the next photo: when "
     "quality is sufficient, keep the same angle and lighting for a consistent "
     "comparison; otherwise, the single change that would help most.\n"
+    "- coaching_feedback: give one or two concrete coaching actions. Tie each "
+    "action to a visible detail or a limitation and, when relevant, to the "
+    "setting or a goal the user actually wrote in the description. Treat all "
+    "description claims as self-report, not confirmed evidence. Use the "
+    "setting to choose suggestions the user could actually apply there. "
+    "For an insufficient image, give a practical setup change instead of "
+    "body or training advice. Do not infer training history, effort, or "
+    "physiological state; do not repeat next_check_guidance.\n"
     "Use at most 3 observations and 2 items in each other list, each one short "
     "sentence of at most 100 characters; summary and next check guidance one "
     "sentence each. Keep the whole JSON answer under 900 characters in any "
@@ -611,4 +629,4 @@ def analyze_image(image_bytes, media_type, context, provider=None, *,
         build_prompt(context, language=language),
         max_tokens=600,
     )
-    return parse_analysis(raw)
+    return parse_analysis(raw, allow_coaching=True)

@@ -129,7 +129,9 @@ def _owned_source(user_id, token):
 def _source_quality(row):
     """Re-validate the stored PR1 analysis instead of trusting the column."""
     try:
-        analysis = parse_source_analysis(json.dumps(row.analysis))
+        # V12-07 stores optional coaching beside the v1 members; the gate
+        # still validates every v1 member and refuses anything else.
+        analysis = parse_source_analysis(json.dumps(row.analysis), allow_coaching=True)
     except (InvalidAnalysis, TypeError, ValueError) as exc:
         raise ChecksNotComparable("source analysis is not usable") from exc
     return analysis.get("quality")

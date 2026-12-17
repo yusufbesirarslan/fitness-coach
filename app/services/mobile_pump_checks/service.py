@@ -16,6 +16,8 @@ from app.i18n import DEFAULT_LOCALE
 from app.models import PumpCheck
 from app.services.mobile_pump_checks.analysis import (
     ANALYSIS_VERSION,
+    COACHING_FIELD,
+    PERSONALIZED_VERSION,
     InvalidAnalysis,
     analyze_image,
 )
@@ -432,12 +434,19 @@ def _iso(value):
     return value.replace(tzinfo=timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def serialize_pump_check(row, user_id, secret):
+def serialize_pump_check(row, user_id, secret, *, personalized=False):
+    """The canonical Pump Check object.
+
+    Without ``personalized`` the members are exactly the ones build 101127
+    parses with exactKeys (pump_check and analysis). Stored V1.2 coaching is
+    published only to a client that opted in, as a separate versioned member.
+    """
     image_url = None
     if row.image_key and s3_helper.is_enabled():
         image_url = s3_helper.generate_presigned_url(
             row.image_key, expires_in=3600, expected_user_id=user_id)
-    return {
+    analysis = row.analysis
+    payload = {
         "id": row.public_id,
         "captured_at": _iso(row.captured_at),
         "created_at": _iso(row.created_at),
@@ -447,5 +456,16 @@ def serialize_pump_check(row, user_id, secret):
         "image_url": image_url,
         "analysis_status": row.analysis_status or "unavailable",
         "analysis_version": row.analysis_version,
-        "analysis": row.analysis,
+        "analysis": analysis,
     }
+    if isinstance(analysis, dict) and COACHING_FIELD in analysis:
+        payload["analysis"] = {
+            field: value for field, value in analysis.items() if field != COACHING_FIELD
+        }
+        if not personalized:
+            return payload
+        payload["personalized_analysis"] = {
+            "version": PERSONALIZED_VERSION,
+            COACHING_FIELD: analysis[COACHING_FIELD],
+        }
+    return payload
