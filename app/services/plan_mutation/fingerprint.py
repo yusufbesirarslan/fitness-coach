@@ -32,6 +32,7 @@ import json
 
 from .commands import (
     AddExerciseCommand,
+    BatchPlanCommand,
     MoveTrainingDayCommand,
     RemoveExerciseCommand,
     ReplaceExerciseCommand,
@@ -62,7 +63,12 @@ COMMAND_TYPES = {
     RemoveExerciseCommand: "remove_exercise",
     UpdateExercisePrescriptionCommand: "update_exercise_prescription",
     MoveTrainingDayCommand: "move_training_day",
+    BatchPlanCommand: "batch_plan_change",
 }
+BATCH_COMMAND_TYPE = "batch_plan_change"
+#: V12-05: a batch digest is its own domain over the ordered operation digests'
+#: payloads, so no batch can ever equal a single command's fingerprint.
+BATCH_FINGERPRINT_DOMAIN = "axisai/training-plan-mutation/batch/v1"
 
 #: The compensating operation is fingerprinted too, so that reusing a mutation's
 #: key for an undo is a deterministic conflict rather than an accidental replay.
@@ -163,14 +169,24 @@ def _editor_payload(revision):
     }
 
 
-def semantic_fingerprint(command, *, editor_revision=None) -> str:
-    """Keep existing digests stable and bind native intent to its read revision."""
+def _single_payload(command):
     payload = _semantic_payload(command)
     session = getattr(command, "session", None)
     if session not in (None, "strength"):
         # G4: a cardio-session command is a different intent; every pre-G4
         # (strength) command keeps its exact digest.
         payload["session"] = session
+    return payload
+
+
+def semantic_fingerprint(command, *, editor_revision=None) -> str:
+    """Keep existing digests stable and bind native intent to its read revision."""
+    if isinstance(command, BatchPlanCommand):
+        if editor_revision is not None:
+            raise TypeError("a batch is never a native editor command")
+        return _digest({"domain": BATCH_FINGERPRINT_DOMAIN, "kind": BATCH_COMMAND_TYPE,
+                        "operations": [_single_payload(op) for op in command.operations]})
+    payload = _single_payload(command)
     if editor_revision is not None:
         payload.update(_editor_payload(editor_revision), position=getattr(command, "position", None))
     return _digest(payload)

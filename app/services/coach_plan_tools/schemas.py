@@ -35,6 +35,7 @@ Descriptions are Turkish to match every other Coach tool, and each one names
 the single situation it is allowed in — advice, hypotheticals, full-program
 redesign and inferred adaptation are called out as NOT that situation (§63).
 """
+from app.services.plan_mutation.commands import MAX_BATCH_OPERATIONS
 from app.services.plan_mutation.validation import (
     MAX_EXERCISE_NAME_CHARS,
     MAX_REPS_CHARS,
@@ -54,6 +55,8 @@ MOVE_DAY_TOOL = "move_training_plan_day"
 UNDO_TOOL = "undo_last_training_plan_change"
 CONFIRM_TOOL = "confirm_pending_training_plan_change"
 CANCEL_PENDING_TOOL = "cancel_pending_training_plan_change"
+#: V12-05: several explicit changes as one all-or-nothing proposal.
+BATCH_CHANGES_TOOL = "propose_training_plan_changes"
 
 
 _ONLY_ON_EXPLICIT_REQUEST = (
@@ -277,6 +280,58 @@ PLAN_MUTATION_TOOL_DEFS = (
         },
     },
 )
+
+def _batch_items(tool_name, required, description):
+    """The single-change tool's own item schema, with every target explicit."""
+    single = next(d for d in PLAN_MUTATION_TOOL_DEFS if d["name"] == tool_name)
+    return {
+        "type": "array",
+        "maxItems": MAX_BATCH_OPERATIONS,
+        "description": description,
+        "items": dict(single["parameters"], required=list(required)),
+    }
+
+
+#: V12-05. Published, gated and authorized exactly like the single-change
+#: tools; it never applies directly (always one proposal + confirmation). One
+#: typed list per single-change tool, in the fixed application order of
+#: ``batch.BATCH_ORDER`` — no generic operation/patch property.
+BATCH_TOOL_DEF = {
+    "name": BATCH_CHANGES_TOOL,
+    "description": (
+        "Kullanıcı AYNI ANDA birden çok plan değişikliği istediğinde (ör. bir "
+        "hedefe göre programı dönüştürmek, birkaç egzersiz eklemek/çıkarmak, "
+        "günler arasında koordineli değişiklik) hepsini TEK bir teklif olarak "
+        "hazırlar: toplam 2-%d değişiklik. Önce get_current_training_plan ile "
+        "planı oku; her değişikliği tam ve açık yaz (gün, katalogdaki tam egzersiz "
+        "adı, eklemede set ve tekrar). Uygulama sırası sabittir: önce gün "
+        "taşımaları (sonraki maddeler taşınmış günlere göre yazılır), sonra "
+        "değiştirmeler, reçete güncellemeleri, eklemeler, çıkarmalar. Hepsi ya da "
+        "hiçbiri uygulanır ve kullanıcı ayrı bir mesajla onaylamadan plan "
+        "DEĞİŞMEZ. Tek değişiklik için tekil aracı kullan. YALNIZCA kullanıcı bu "
+        "turda açıkça değişiklik istediğinde çağır; tavsiye, varsayımsal soru "
+        "veya kendi önerin için çağırma." % MAX_BATCH_OPERATIONS),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "move_days": _batch_items(
+                MOVE_DAY_TOOL, ("day", "target_day"), "Gün içeriği takasları."),
+            "replace_exercises": _batch_items(
+                REPLACE_EXERCISE_TOOL, ("day", "exercise", "replacement"),
+                "Egzersiz değiştirmeleri."),
+            "update_prescriptions": _batch_items(
+                UPDATE_PRESCRIPTION_TOOL, ("day", "exercise"),
+                "Set/tekrar güncellemeleri (en az biri)."),
+            "add_exercises": _batch_items(
+                ADD_EXERCISE_TOOL, ("day", "exercise", "sets", "reps"),
+                "Eklenecek egzersizler."),
+            "remove_exercises": _batch_items(
+                REMOVE_EXERCISE_TOOL, ("day", "exercise"), "Çıkarılacak egzersizler."),
+        },
+        "additionalProperties": False,
+    },
+}
+PLAN_MUTATION_TOOL_DEFS = PLAN_MUTATION_TOOL_DEFS + (BATCH_TOOL_DEF,)
 
 PLAN_MUTATION_TOOL_NAMES = frozenset(
     definition["name"] for definition in PLAN_MUTATION_TOOL_DEFS)
