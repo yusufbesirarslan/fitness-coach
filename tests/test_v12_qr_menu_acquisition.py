@@ -152,3 +152,12 @@ def test_description_lists_only_attach_the_next_dish_detail(wire):
     assert [(i["name"], i["price"]) for i in scan["items"]] == [
         ("Onion Soup", "24.00"), ("Oysters", None),
     ]
+
+
+def test_business_hours_and_gift_cards_do_not_become_menu_items(wire):
+    wire.route(ROOT, """
+    <main><h2>Opening hours</h2><table>
+      <tr><td>Monday</td><td>11</td></tr><tr><td>Tuesday</td><td>12</td></tr>
+    </table><ul><li>Gift Card $25</li><li>Gift Voucher $50</li></ul></main>""")
+    with pytest.raises(MenuAcquisitionError, match="INSUFFICIENT_DATA"):
+        menu_acquisition_v2.acquire(ROOT)

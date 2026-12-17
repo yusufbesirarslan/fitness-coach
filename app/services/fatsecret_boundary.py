@@ -110,14 +110,15 @@ def independent_food_search(query):
     return _food_search_llm(query) or []
 
 
-def _key(name):
-    return CACHE_PREFIX + hashlib.sha256(name.encode()).hexdigest()
+def _key(name, *, complete_menu=False):
+    prefix = CACHE_PREFIX + "complete:v2:" if complete_menu else CACHE_PREFIX
+    return prefix + hashlib.sha256(name.encode()).hexdigest()
 
 
-def cached_estimates(names):
+def cached_estimates(names, *, complete_menu=False):
     hits = {}
     redis = foodcache._get_redis()
-    keys = [_key(name) for name in names]
+    keys = [_key(name, complete_menu=complete_menu) for name in names]
     try:
         values = redis.mget(keys) if redis is not None else []
     except Exception:
@@ -135,7 +136,7 @@ def cached_estimates(names):
     return hits, [name for name in names if name not in hits]
 
 
-def cache_estimates(values):
+def cache_estimates(values, *, complete_menu=False):
     # Only estimates produced from independent menu input this turn. Never
     # renew a generic macro_map/cache hit with a newly asserted source label.
     redis = foodcache._get_redis()
@@ -146,7 +147,7 @@ def cache_estimates(values):
         for name, macros in values.items():
             if macros.get("calories", 0) <= 0:
                 continue
-            key = _key(name)
+            key = _key(name, complete_menu=complete_menu)
             envelope = attest("menu-cache", key, {
                 "source": "independent_menu_estimate", "macros": dict(macros),
                 "expires_at": time.time() + CACHE_TTL})

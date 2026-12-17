@@ -23,6 +23,15 @@ PRICE = rf"(?:(?:{CURRENCY})\s*{PRICE_NUMBER}|{PRICE_NUMBER}\s*(?:{CURRENCY}))"
 PRICE_LINE = re.compile(rf"^(?P<name>.+?)\s+(?P<price>{PRICE})$", re.IGNORECASE)
 PRICE_VALUE = re.compile(rf"(?:{PRICE}|{PRICE_NUMBER})", re.IGNORECASE)
 MENU_LINK = re.compile(r"menu|menü|speisekarte|menù|carte|carta", re.IGNORECASE)
+FOOD_CONTEXT = re.compile(
+    r"\b(?:menu|menü|breakfast|brunch|lunch|dinner|appeti[sz]ers?|starters?|mains?|"
+    r"desserts?|drinks?|coffees?|pizzas?|salads?|sandwiches|soups?|kahvalt[ıi]|"
+    r"tatl[ıi]lar|içecekler|yemekler|carte|speisekarte)\b", re.IGNORECASE)
+NON_DISH = re.compile(r"^(?:gift (?:cards?|vouchers?)|opening hours|service charge)\b"
+                      r"|^(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)$",
+                      re.IGNORECASE)
+NON_MENU_SECTION = re.compile(r"\b(?:hours|reservations|private events|contact|gift cards)\b",
+                              re.IGNORECASE)
 IMAGE_PATH = re.compile(r"\.(?:png|jpe?g|webp|gif)$", re.IGNORECASE)
 DECIMAL_PRICE = re.compile(r"(?<!\w)\d{1,5}[.,]\d{2}(?!\w)")
 DOTTED_PRICE = re.compile(rf"^(?P<name>[^.].*?)\s*\.{2,}\s*(?P<price>{PRICE_NUMBER})$")
@@ -43,7 +52,7 @@ def _key(name):
 
 def _item(name, category=None, description=None, price=None):
     name = _field(name, 160)
-    if not name or not any(c.isalpha() for c in name):
+    if not name or NON_DISH.search(name) or not any(c.isalpha() for c in name):
         return None
     price = _field(price, 48)
     if price and not any(character.isdecimal() for character in price):
@@ -119,6 +128,7 @@ def _html_rows(soup):
         tag.decompose()
 
     category = None
+    menu_heading = False
     # Explicitly labelled menu cards in collapsed tabs are still menu data.
     # Keep them apart from the generic visible-text heuristic below.
     for tag in scope.select(".menu_item"):
@@ -143,15 +153,18 @@ def _html_rows(soup):
         if tag.parent:
             tag.decompose()
 
-    for tag in scope.find_all(("h2", "h3", "h4", "li", "tr", "p", "dt", "div")):
+    for tag in scope.find_all(("h1", "h2", "h3", "h4", "li", "tr", "p", "dt", "div")):
         if not tag.parent:
             continue
         lines = list(tag.stripped_strings)
         if not lines or len(lines) > 10:
             continue
         tag_classes = set(tag.get("class", ()))
-        if tag.name in ("h2", "h3") and len(lines) == 1:
-            category = lines[0]
+        if tag.name in ("h1", "h2", "h3") and len(lines) == 1:
+            if tag.name == "h1":
+                menu_heading = bool(FOOD_CONTEXT.search(lines[0]))
+            else:
+                category = lines[0]
             continue
         if tag.name in ("li", "div") and tag_classes.intersection(
                 {"menu-item", "menuItem", "dish-item", "has-prices"}):
@@ -170,6 +183,12 @@ def _html_rows(soup):
                             bounded_text(price, 48).replace("\n", " ") if price else None)
                 continue
         if tag.name == "div" and tag.find(("li", "p", "tr", "div", "dt", "h2", "h3", "h4")):
+            continue
+        if NON_MENU_SECTION.search(category or ""):
+            continue
+        if not (menu_heading or FOOD_CONTEXT.search(category or "") or any(
+                FOOD_CONTEXT.search(" ".join((parent.get("id", ""), *parent.get("class", ()))))
+                for parent in tag.parents if parent is not soup)):
             continue
         if len(lines) >= 3 and re.fullmatch(CURRENCY, lines[-2], re.IGNORECASE):
             joined = f"{lines[-2]}{lines[-1]}"

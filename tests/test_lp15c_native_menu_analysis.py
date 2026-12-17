@@ -120,6 +120,10 @@ class Provider:
             raise self.fail
         if feature == "menu_extract":
             return json.dumps({"categories": self.categories})
+        if messages[0]["content"].startswith('{"dish_'):
+            records = json.loads(messages[0]["content"])
+            return json.dumps({key: MACROS[item["name"]] for key, item in records.items()
+                               if item["name"] in MACROS})
         names = [n for n in MACROS if n in messages[0]["content"]]
         return json.dumps({n: MACROS[n] for n in names})
 
@@ -1175,7 +1179,7 @@ def test_route_issues_proofs_without_extra_calls_or_stored_proof_state(
 @pytest.mark.usefixtures("synthetic_ai_layer")
 def test_v2_returns_grounded_metadata_unknown_nutrition_and_no_write(
         mobile, bearer, alice, wire, provider):
-    wire.route(MENU_URL, """<main><ul>
+    wire.route(MENU_URL, """<main><h2>Lunch</h2><ul>
       <li><strong>Izgara Tavuk</strong><small>Lemon</small><span>320 TL</span></li>
       <li><strong>Gizemli Tabak</strong><span>240 TL</span></li></ul></main>""")
     before = _nutrition_rows()
@@ -1204,3 +1208,28 @@ def test_v2_low_quality_has_typed_outcome_without_ai(mobile, bearer, alice, wire
     assert response.status_code == 422
     assert _error(response)["code"] == "MENU_INSUFFICIENT_DATA"
     assert provider.prompts == []
+
+
+@pytest.mark.usefixtures("synthetic_ai_layer")
+def test_v2_partial_estimate_stays_unknown_with_no_proof(
+        mobile, bearer, alice, wire, provider, monkeypatch):
+    wire.route(MENU_URL, """<main><h2>Lunch</h2><ul>
+      <li><strong>Izgara Tavuk</strong><span>320 TL</span></li>
+      <li><strong>Gizemli Tabak</strong><span>240 TL</span></li></ul></main>""")
+    def partial(messages, system_prompt=None, feature=None, **kwargs):
+        assert feature == "nutrition"
+        assert "untrusted JSON data" in system_prompt
+        items = json.loads(messages[0]["content"])
+        assert items["dish_1"]["name"] == "Izgara Tavuk"
+        return json.dumps({"dish_1": {"calories": 160, "protein": 40},
+                           "dish_2": {"calories": 160, "protein": 20, "carbs": 20, "fat": 0}})
+    monkeypatch.setattr(ai_nutrition, "_heavy_chat", partial)
+    response = analyze(mobile, bearer(alice), {"url": MENU_URL, "acquisition_version": 2})
+    assert response.status_code == 200
+    body = response.json["menu_analysis"]
+    items = {i["name"]: i for c in body["categories"] for i in c["candidates"]}
+    assert items["Izgara Tavuk"]["nutrition"]["status"] == "unknown"
+    assert items["Izgara Tavuk"]["nutrition"]["carbohydrate_g"] is None
+    assert items["Izgara Tavuk"]["confirmation_token"] is None
+    assert items["Gizemli Tabak"]["nutrition"]["fat_g"] == 0
+    assert items["Gizemli Tabak"]["confirmation_token"]

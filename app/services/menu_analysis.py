@@ -517,7 +517,8 @@ def _analyze_menu_text(user_id, raw_text, fw_state=None, menu_source="web_scrape
     # porsiyonu denetiminde otorite ipucu. Çoğu öğede None (gramaj belirtilmemiş).
     stated_grams_map = {n: nutrition_pipeline.parse_stated_grams(n) for n in item_names}
 
-    cached_hits, uncached_names = fatsecret_boundary.cached_estimates(item_names)
+    complete_menu = {"complete_menu": True} if source_items is not None else {}
+    cached_hits, uncached_names = fatsecret_boundary.cached_estimates(item_names, **complete_menu)
     if cached_hits:
         current_app.logger.info(f"[MACRO ENGINE] Cache hit: {len(cached_hits)}/{len(item_names)} items from cache")
 
@@ -574,7 +575,7 @@ def _analyze_menu_text(user_id, raw_text, fw_state=None, menu_source="web_scrape
             # Kategori bağlamı LLM'e de geçer: 'Margarita'@Pizzalar kokteyl değil
             # tek kişilik pizza olarak tahmin edilsin (tür referanslı prompt).
             with app.app_context():
-                return _estimate_macros_llm(missing, category_map)
+                return _estimate_macros_llm(missing, category_map, **complete_menu)
 
         with ThreadPoolExecutor(max_workers=2) as ex:
             weights_fut = ex.submit(_weights_job)
@@ -585,7 +586,7 @@ def _analyze_menu_text(user_id, raw_text, fw_state=None, menu_source="web_scrape
         serving_weights, weight_fallbacks = _estimate_serving_weights_llm(
             list(per_100g_items.keys()), fallback_weights=fallback_g, return_fallbacks=True)
     elif missing:
-        llm_macros = _estimate_macros_llm(missing, category_map)
+        llm_macros = _estimate_macros_llm(missing, category_map, **complete_menu)
 
     for name, base_macros in per_100g_items.items():
         grams = serving_weights.get(name, fallback_g.get(name, 150.0))
@@ -620,7 +621,8 @@ def _analyze_menu_text(user_id, raw_text, fw_state=None, menu_source="web_scrape
     if reestimate:
         current_app.logger.info(f"[MACRO ENGINE] Re-estimating {len(reestimate)} stated-gram low/zero items")
         grams_hint = {n: stated_grams_map[n] for n in reestimate}
-        re_macros = _estimate_macros_llm(reestimate, category_map, grams_hint=grams_hint)
+        re_macros = _estimate_macros_llm(reestimate, category_map, grams_hint=grams_hint,
+                                        **complete_menu)
         for n, m in re_macros.items():
             # Yeni değer yalnızca gerçekten daha makulse (pozitif VE artık düşük-yoğunluk
             # değil) uygulanır; aksi halde özgün değer korunur (asla kötüleştirme).
@@ -630,7 +632,7 @@ def _analyze_menu_text(user_id, raw_text, fw_state=None, menu_source="web_scrape
                 source_map[n] = "llm_stated_grams"
 
     fatsecret_boundary.cache_estimates({n: m for n, m in macro_map.items()
-        if source_map.get(n) in ("llm", "llm_stated_grams")})
+        if source_map.get(n) in ("llm", "llm_stated_grams")}, **complete_menu)
 
     final_resolved = sum(1 for n in item_names if n in macro_map and macro_map[n].get("calories", 0) > 0)
     final_zero = len(item_names) - final_resolved
