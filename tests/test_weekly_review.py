@@ -23,10 +23,7 @@ def _row(weight=80, at=datetime(2026, 11, 24, 21), rating=None, answer=None, fat
     (_row(rating=9), _row(rating=2), None),
 ])
 def test_nutrition_comparison_does_not_coerce_scales(monkeypatch, prior, latest, expected):
-    monkeypatch.setattr(evidence.queries, "previous_full_checkin", lambda *_: prior)
-    monkeypatch.setattr(evidence.queries, "recent_full_checkins", lambda *_: [])
-
-    monkeypatch.setattr(evidence, "prior_weight_day_row", lambda *_: None)
+    monkeypatch.setattr(evidence.queries, "recent_full_checkins", lambda *_: [prior])
     snapshot = evidence.load(1, 10, latest)
     assert snapshot["changes"].get("nutrition_adherence") == expected
     assert snapshot["recorded"]["progressive_overload"] == "partial"
@@ -38,16 +35,7 @@ def test_non_weight_changes_use_same_day_but_weight_uses_earlier_istanbul_day(mo
     current = _row(weight=80)
     previous = _row(weight=82, at=current.created_at - timedelta(seconds=0), fatigue=2)
     earlier = _row(weight=81.1, at=current.created_at - timedelta(seconds=1))
-    monkeypatch.setattr(evidence.queries, "previous_full_checkin", lambda *_: previous)
-    monkeypatch.setattr(evidence.queries, "recent_full_checkins", lambda *_: [])
-
-
-    def earlier_weight(owner, day):
-        assert owner == 1
-        assert day.isoformat() == "2026-11-25"
-        return earlier
-
-    monkeypatch.setattr(evidence, "prior_weight_day_row", earlier_weight)
+    monkeypatch.setattr(evidence.queries, "recent_full_checkins", lambda *_: [previous, earlier])
     snapshot = evidence.load(1, 10, current)
     assert snapshot["changes"] == {"weight_kg": {"delta": -1.1},
                                    "fatigue": {"before": 2, "after": 3}}
@@ -131,3 +119,28 @@ def test_longitudinal_recommendation_is_keyed_to_recorded_evidence(language):
     assert recommendation["metrics"] == ["nutrition_adherence"]
     assert recommendation["text"] == result["next_week_actions"][0]
     assert result["longitudinal"]["previous_check_in_day"] is None
+
+
+def test_longitudinal_query_is_owner_scoped_and_excludes_old_sparse_and_future_rows(app, make_user):
+    from app.extensions import db
+    from app.models import WeeklyCheckIn
+
+    owner = make_user("trend-owner")
+    other = make_user("trend-other")
+    anchor = datetime(2026, 11, 24, 21)
+
+    def row(owner_id, at, intensity=3):
+        check_in = WeeklyCheckIn(user_id=owner_id, weight=80, created_at=at, yogunluk=intensity)
+        db.session.add(check_in)
+        db.session.flush()
+        return check_in
+
+    oldest = row(owner.id, anchor - timedelta(weeks=12))
+    row(owner.id, anchor - timedelta(weeks=12, seconds=1))
+    row(other.id, anchor - timedelta(days=1))
+    row(owner.id, anchor - timedelta(days=1), intensity=None)
+    tied_before = row(owner.id, anchor)
+    current = row(owner.id, anchor)
+    row(owner.id, anchor)
+    row(owner.id, anchor + timedelta(seconds=1))
+    assert evidence.queries.recent_full_checkins(owner.id, current.id, current) == [tied_before, oldest]

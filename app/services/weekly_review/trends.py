@@ -2,13 +2,14 @@
 
 import math
 
+from app.services.weekly_checkin.queries import WINDOW_WEEKS
 from app.services.weekly_checkin.models import recorded_nutrition_adherence
 from app.timeutil import app_date_of
 
 _ORDER = {"no": 0, "partial": 1, "partly": 1, "yes": 2}
 
 
-def _weight(row):
+def recorded_weight(row):
     value = row.weight
     return value if value is not None and math.isfinite(value) and value > 0 else None
 
@@ -28,7 +29,7 @@ def _series(scale, points):
 
 
 def build(current, prior, metrics):
-    readers = {**metrics, "weight_kg": _weight}
+    readers = {**metrics, "weight_kg": recorded_weight}
     samples = {}
     for row in (*reversed(prior), current):
         day = app_date_of(row.created_at).isoformat()
@@ -43,7 +44,7 @@ def build(current, prior, metrics):
                 {"day": day, "value": nutrition.value})
 
     return {
-        "window_weeks": 12,
+        "window_weeks": WINDOW_WEEKS,
         "previous_check_in_day": app_date_of(prior[0].created_at).isoformat() if prior else None,
         "trends": {
             metric: [_series(scale, points) for scale, points in series.items()]

@@ -60,15 +60,18 @@ def previous_full_checkin(user_id, checkin_id):
             .first())
 
 
-def recent_full_checkins(user_id, current):
+WINDOW_WEEKS = 12
+
+
+def recent_full_checkins(user_id, check_in_id, current):
     """Read at most 11 earlier full check-ins within the 12-week window."""
     timestamp = current.created_at
     earlier = (WeeklyCheckIn.created_at < timestamp) | (
-        (WeeklyCheckIn.created_at == timestamp) & (WeeklyCheckIn.id < current.id)
+        (WeeklyCheckIn.created_at == timestamp) & (WeeklyCheckIn.id < check_in_id)
     )
     return (WeeklyCheckIn.query.filter_by(user_id=user_id)
             .filter(FULL_CHECKIN, earlier,
-                    WeeklyCheckIn.created_at >= timestamp - timedelta(weeks=12))
+                    WeeklyCheckIn.created_at >= timestamp - timedelta(weeks=WINDOW_WEEKS))
             .order_by(WeeklyCheckIn.created_at.desc(), WeeklyCheckIn.id.desc())
             .limit(11).all())
 
