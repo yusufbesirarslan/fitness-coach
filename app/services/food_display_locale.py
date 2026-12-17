@@ -25,27 +25,35 @@ def current():
     return getattr(g, "food_display_locale", None) if has_request_context() else None
 
 
-def _approved_turkish_name(name):
+def _known_alias(name):
     vocabulary = food_search_vocabulary.current()
     key = food_search_vocabulary.normalize(name)
     if vocabulary is None or not key:
-        return None
+        return None, frozenset()
     entry = vocabulary.concept(vocabulary.primary.get(key))
     if entry is None or entry["match"] != "exact":
-        return None
-    english = (*entry["aliases"].get("en", ()), entry["label"]["en"],
-               entry["search_term"])
-    if key not in {food_search_vocabulary.normalize(word) for word in english}:
-        return None
-    return entry["label"]["tr"]
+        return None, frozenset()
+    spellings = {
+        "en": (*entry["aliases"]["en"], entry["label"]["en"], entry["search_term"]),
+        "tr": (*entry["aliases"]["tr"], entry["label"]["tr"]),
+    }
+    languages = frozenset(language for language, aliases in spellings.items()
+                          if any(key == food_search_vocabulary.normalize(word) for word in aliases))
+    return entry, languages
 
 
-def name_fields(original, locale):
+def name_fields(original, locale, *, origin_locale="en"):
     if not locale:
         return {}
     name = None
-    if original:
-        name = original if locale == "en" else _approved_turkish_name(original)
+    if original and locale == origin_locale:
+        name = original
+    elif original:
+        entry, aliases = _known_alias(original)
+        if locale == "tr" and "en" in aliases:
+            name = entry["label"]["tr"]
+        elif origin_locale is None and locale in aliases:
+            name = original
     return {"display_name": name, "display_name_locale": locale if name else None}
 
 
@@ -63,8 +71,9 @@ def meal_fields(row, shown, locale):
     name, separator, suffix = shown.yemekler.partition(f" ({portion}")
     # Legacy/expired records may already carry only the neutral label. Use the
     # existing retained projection and never read expired text from the model.
-    fields = name_fields(name if separator and name != provider_retention.PLACEHOLDER else None,
-                         locale)
+    fields = name_fields(
+        name if separator and name != provider_retention.PLACEHOLDER else None,
+        locale, origin_locale=component.get("name_locale"))
     fields["localized_description"] = (
         fields["display_name"] + separator + suffix if fields["display_name"] else None)
     return fields

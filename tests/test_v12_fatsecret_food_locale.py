@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.models import MealLog
+from app.models import MealLog, User
 from app.services import fatsecret, mobile_auth, provider_retention
 
 PREFIX = "/api/v1/nutrition"
@@ -139,3 +139,30 @@ def test_101127_omission_invalid_header_and_retained_history(raw_client, journey
     assert meal["localized_description"] is None
     assert meal["nutrition"]["energy_kcal"] is None
     assert journey == [("search", "chicken"), ("get", FOOD_ID)]
+
+
+def test_historical_turkish_and_unknown_names_cannot_be_labeled_english(raw_client, journey, app):
+    from app.extensions import db
+    from app.timeutil import day_key
+
+    with app.app_context():
+        user_id = User.query.one().id
+        for name in ("Tavuk", "Özel baharatlı tavuk tabağı"):
+            row = MealLog(user_id=user_id, source="search", tarih=day_key(), ogun="Öğle",
+                          yemekler=f"{name} (1x serving)", kalori=120,
+                          protein=20, karb=1, yag=4,
+                          provider_acquired_at=provider_retention.utcnow(),
+                          provider_items=[provider_retention.provider_component(FOOD_ID, SERVING_ID, 1)])
+            db.session.add(row)
+        db.session.commit()
+
+    turkish = raw_client.get(PREFIX + "/diary/today", headers=_headers("tr")).json["meals"]
+    english = raw_client.get(PREFIX + "/diary/today", headers=_headers("en")).json["meals"]
+    assert [(m["display_name"], m["display_name_locale"]) for m in turkish] == [
+        ("Tavuk", "tr"), (None, None),
+    ]
+    assert [(m["display_name"], m["display_name_locale"]) for m in english] == [
+        (None, None), (None, None),
+    ]
+    assert [m["revision"] for m in english] == [m["revision"] for m in turkish]
+    assert journey == []
