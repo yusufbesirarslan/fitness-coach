@@ -14,11 +14,18 @@ from subscription_support import adult_account
 from test_mobile_coach_api import bearer
 
 
+# One synthetic contract per LAUNCHED binding. The FD-4/FD-5 expanded bindings
+# share a purpose with a legacy one and are admitted only through the real
+# EXPANSIONS relation (tests/test_v12_expanded_consent*.py).
+LEGACY_BINDINGS = [f for f in consent.BINDINGS
+                   if f not in {e.feature for e in consent.EXPANSIONS.values()}]
+
+
 @pytest.fixture
 def contracts(monkeypatch):
-    policies = {f: consent.Disclosure(f, purpose, categories, (("openai", "synthetic"),), (),
+    policies = {f: consent.Disclosure(f, *consent.BINDINGS[f], (("openai", "synthetic"),), (),
         ("public_https_menu_source",) if f == "menu_extract" else ())
-        for f, (purpose, categories) in consent.BINDINGS.items()}
+        for f in LEGACY_BINDINGS}
     policies = publish_synthetic_texts(monkeypatch, policies)
     monkeypatch.setattr(consent, "POLICIES", policies)
     monkeypatch.setattr(disclosures, "LAUNCH_VERSIONS", {p.purpose: p.version for p in policies.values()})
@@ -44,7 +51,7 @@ def source_policy(monkeypatch):
     return policy
 
 
-@pytest.mark.parametrize("feature", list(consent.BINDINGS))
+@pytest.mark.parametrize("feature", LEGACY_BINDINGS)
 def test_selected_exact_contract_and_publication_required(contracts, monkeypatch, feature):
     ai_launch.require_selected(contracts, feature)
     policy = consent.POLICIES[feature]

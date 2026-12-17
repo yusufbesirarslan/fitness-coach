@@ -70,7 +70,10 @@ def test_native_status_is_additive_for_older_clients(client, make_user, bearer, 
     response = client.get("/api/v1/ai-consent", headers=bearer(user))
     assert response.status_code == 200
     body = response.json
-    assert set(body) == {"generation", "scopes", "available_disclosures", "disclosure_groups"}
+    # FD-4/FD-5 adds two more additive members (record 43 C-2, X-2).
+    assert set(body) == {"generation", "scopes", "available_disclosures", "disclosure_groups",
+                         "upgrade_disclosures", "granted_versions"}
+    assert body["upgrade_disclosures"] == [] and body["granted_versions"] == {}
     assert body["generation"] == 0 and body["scopes"] == {}
     for group in body["disclosure_groups"]:
         assert set(group) == {"id", "purposes"}

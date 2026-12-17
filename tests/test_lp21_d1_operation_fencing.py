@@ -29,6 +29,11 @@ def test_source_training_policy_is_immutable_and_five_bindings_are_exact():
         "nutrition_plan": ("nutrition.plan", ("nutrition_targets", "food_preferences", "personal_free_text")),
         # Release A: PD6 Weekly AI evaluation (founder PD6 v1 contract).
         "coach_weekly_review": ("coach.weekly_checkin_review", ("body_metrics", "recovery_ratings", "fitness_checkin")),
+        # FD-4/FD-5 per-version bindings (records 42 V-1, 43 C-4).
+        "vision_goal": ("pump_check.analysis", ("fitness_image", "fitness_context",
+                                                "personal_free_text", "fitness_preferences")),
+        "coach_weekly_review_workouts": ("coach.weekly_checkin_review", ("body_metrics",
+            "recovery_ratings", "fitness_checkin", "training_history")),
     }
 
 
