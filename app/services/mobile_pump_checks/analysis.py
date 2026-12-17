@@ -600,13 +600,15 @@ PROMPT_BODY = (
 
 
 def build_prompt(context, *, language=DEFAULT_LOCALE, include_goal=False):
+    from app.services.account_profile import GOALS
+
     safe_context = {
         "body_region": str(context.get("body_region", ""))[:20],
         "environment": str(context.get("environment", ""))[:50],
         "description": str(context.get("description", ""))[:200],
     }
     goal = context.get("goal")
-    if include_goal and goal in ("build_muscle", "lose_weight"):
+    if include_goal and goal in GOALS:
         safe_context["goal"] = goal
     goal_instruction = (
         "If a saved goal is present, use it only to tailor qualitative coaching. "
@@ -628,6 +630,7 @@ def build_prompt(context, *, language=DEFAULT_LOCALE, include_goal=False):
 def analyze_image(image_bytes, media_type, context, provider=None, *,
                   language=DEFAULT_LOCALE):
     from app.services import ai_consent
+    from app.services.account_profile import GOALS
     from . import profile_goal
 
     authority = ai_consent.current_operation()
@@ -647,6 +650,7 @@ def analyze_image(image_bytes, media_type, context, provider=None, *,
         build_prompt(context, language=language, include_goal=expanded),
         max_tokens=600,
     )
-    if expanded and isinstance(raw, str) and any(token in raw.lower() for token in ("build_muscle", "lose_weight")):
+    if expanded and isinstance(raw, str) and any(
+            token in raw.lower() for token in GOALS):
         raise InvalidAnalysis("Stored goal token in analysis")
     return parse_analysis(raw, allow_coaching=True)

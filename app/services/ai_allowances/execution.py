@@ -417,14 +417,13 @@ def prepare(owner, feature, command, *, key=None):
             _refuse("AI_FEATURE_NOT_IN_PLAN")
     authority = ai_consent.current_operation()
     if authority is None:
-        from app.services import ai, ai_launch
+        from app.services import ai
         consent_feature = CONSENT_FEATURE[feature]
-        select = getattr(ai_launch, "select_operation_feature", None)
-        if feature == "pump_check" and select is not None:
-            consent_feature = select(owner, consent_feature)
-            if consent_feature not in {"vision", "vision_goal"}:
-                raise ai_consent.ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
-        authority = ai_consent.begin_operation(owner, consent_feature, *ai.heavy_primary_route())
+        begin_selected = getattr(ai_consent, "begin_selected_operation", None)
+        if feature == "pump_check" and begin_selected is not None:
+            authority = begin_selected(owner, consent_feature, *ai.heavy_primary_route())
+        else:
+            authority = ai_consent.begin_operation(owner, consent_feature, *ai.heavy_primary_route())
     elif authority.owner != owner:
         raise ai_consent.ConsentDenied()
     ai_consent.authorize_operation(authority)

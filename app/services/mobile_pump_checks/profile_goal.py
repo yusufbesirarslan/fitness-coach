@@ -28,7 +28,12 @@ def require_scope(authority, owner):
 
 def load(owner):
     authority = ai_consent.current_operation()
-    if authority is None or authority.feature != FEATURE:
+    if authority is None:
+        return None
+    if authority.feature == "vision":
+        select = getattr(ai_launch, "select_operation_feature", None)
+        if select is not None and (authority.owner != owner or select(owner, "vision") != "vision"):
+            raise ai_consent.ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
         return None
     require_scope(authority, owner)
     try:
