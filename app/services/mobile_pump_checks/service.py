@@ -76,7 +76,7 @@ class CreateCommand:
     body_region: str
     environment: str
     description: str
-    captured_at: datetime
+    captured_at: datetime | None
 
 
 def parse_captured_at(value, now=None):
@@ -95,7 +95,7 @@ def parse_captured_at(value, now=None):
 
 
 def create_command(image_bytes, media_type, body_region, environment,
-                   description, captured_at):
+                   description, captured_at=None):
     body_region = (body_region or "").strip().lower()
     environment = (environment or "").strip().lower()
     description = (description or "").strip()
@@ -109,7 +109,7 @@ def create_command(image_bytes, media_type, body_region, environment,
         body_region=body_region,
         environment=environment,
         description=description,
-        captured_at=parse_captured_at(captured_at),
+        captured_at=(None if captured_at is None else parse_captured_at(captured_at)),
     )
 
 
@@ -120,8 +120,9 @@ def fingerprint(command):
         "body_region": command.body_region,
         "environment": command.environment,
         "description": command.description,
-        "captured_at": command.captured_at.isoformat(timespec="seconds") + "Z",
     }
+    if command.captured_at is not None:
+        semantic["captured_at"] = command.captured_at.isoformat(timespec="seconds") + "Z"
     encoded = json.dumps(
         semantic, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
@@ -141,7 +142,7 @@ def _claim_row(user_id, key, command):
         return existing, False
     row = PumpCheck(
         user_id=user_id,
-        captured_at=command.captured_at,
+        captured_at=command.captured_at or datetime.now(timezone.utc).replace(tzinfo=None),
         body_region=command.body_region,
         location_type=command.environment,
         description=command.description,
