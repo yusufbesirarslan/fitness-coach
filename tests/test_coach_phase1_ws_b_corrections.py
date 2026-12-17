@@ -90,7 +90,7 @@ def test_coach_output_ceiling_is_2048_and_other_budgets_are_unchanged():
     assert ai_input_budget.OUTPUT_BUDGETS["coach"] == 2048
     assert {k: v for k, v in ai_input_budget._OUTPUT_DEFAULTS.items()
             if k != "coach"} == {
-        "coach_weekly_review": 520, "training_plan": 7000,
+        "coach_weekly_review": 520, "coach_weekly_review_workouts": 520, "training_plan": 7000,
         "nutrition_plan": 2000, "nutrition": 4000, "menu_extract": 5000,
         "menu_ocr": 4000, "vision": 1200, "vision_goal": 600, "summary": 500, "health_probe": 1,
         "other": 2000}

@@ -34,10 +34,10 @@ _COLUMNS = (
 )
 
 
-def day_keys(anchor: date) -> tuple:
+def day_keys(anchor: date, *, lookback=HISTORY_DAYS) -> tuple:
     """Istanbul ISO day keys ``anchor - HISTORY_DAYS`` .. ``anchor``, inclusive."""
     return tuple((anchor - timedelta(days=offset)).isoformat()
-                 for offset in range(HISTORY_DAYS, -1, -1))
+                 for offset in range(lookback, -1, -1))
 
 
 def _tie_key():
@@ -67,12 +67,25 @@ def load_candidates(user_id: int, anchor: date, *, lookback=HISTORY_DAYS):
         raise TypeError("user_id must be the authenticated owner's integer id")
     if type(lookback) is not int or not 0 <= lookback <= HISTORY_DAYS:
         raise ValueError("lookback is outside the canonical history window")
+    return _load(user_id, day_keys(anchor, lookback=lookback))
+
+
+def load_weekly_candidates(user_id: int, anchor: date, as_of):
+    """Read up to 84 local dates, with no completions after check-in submission."""
+    if type(user_id) is not int:
+        raise TypeError("user_id must be the authenticated owner's integer id")
+    return _load(user_id, day_keys(anchor, lookback=83),
+                 WorkoutSession.completed_at <= as_of)
+
+
+def _load(user_id, days, *filters):
     rows = (
         db.session.query(*_COLUMNS)
         .filter(
             WorkoutSession.user_id == user_id,
             WorkoutSession.status == WORKOUT_SESSION_COMPLETED,
-            WorkoutSession.workout_date.in_(day_keys(anchor)[-(lookback + 1):]),
+            WorkoutSession.workout_date.in_(days),
+            *filters,
         )
         .order_by(nullslast(WorkoutSession.completed_at.desc()), _tie_key().desc())
         .limit(MAX_SCAN_ROWS)

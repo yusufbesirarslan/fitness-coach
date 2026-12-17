@@ -76,6 +76,7 @@ HAIKU55_IDS = frozenset(k for k, v in SPECS.items() if v.spend_class == "light")
 EFFORT = MappingProxyType({
     "coach": "low",
     "coach_weekly_review": "low",
+    "coach_weekly_review_workouts": "low",
     "training_plan": "medium",
     "nutrition_plan": "medium",
     "nutrition": "low",

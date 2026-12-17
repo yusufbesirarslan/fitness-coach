@@ -16,7 +16,7 @@ from app.services.mobile_weekly_checkin.contract import week_start
 from app.services.weekly_checkin import queries
 from app.timeutil import UTC, app_date_of, app_now, utc_day_bounds
 
-from . import allowance, contract, evidence, provider
+from . import allowance, contract, evidence, provider, workouts
 
 CLAIM_WINDOW = timedelta(minutes=5)
 BATCH_SIZE = 8
@@ -105,7 +105,7 @@ def _fresh_week(saved_at, now):
 
 
 def _begin_dispatch(owner, check_in_id, claimed_at, authority):
-    ai_consent.fence(authority, owner, feature=provider.FEATURE)
+    ai_consent.fence(authority, owner, feature=authority.feature)
     row = _locked_claim(owner, check_in_id, claimed_at, status="processing")
     now = _now()
     if row is None or not provider.enabled() or now >= claimed_at + CLAIM_WINDOW:
@@ -174,7 +174,7 @@ def mark_physical_attempt(owner):
 
 
 def _publish(owner, check_in_id, claimed_at, authority, result, digest):
-    ai_consent.fence(authority, owner, feature=provider.FEATURE)
+    ai_consent.fence(authority, owner, feature=authority.feature)
     row = _locked_claim(owner, check_in_id, claimed_at, status="dispatching")
     if row is None or _now() >= claimed_at + CLAIM_WINDOW:
         raise ai_consent.ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
@@ -205,13 +205,16 @@ def _finish_failure(owner, check_in_id, claimed_at, failure):
     db.session.commit()
 
 
-def _snapshot(owner, check_in_id):
+def _snapshot(owner, check_in_id, *, with_workouts=False):
     """Use one consistent PostgreSQL snapshot even if legacy weight is edited."""
     if db.engine.dialect.name == "postgresql":
         db.session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
     try:
         row = queries.full_checkin_by_id(owner, check_in_id)
-        return evidence.load(owner, check_in_id, row) if row is not None else None
+        snapshot = evidence.load(owner, check_in_id, row) if row is not None else None
+        if snapshot is not None and with_workouts:
+            snapshot["workouts"] = workouts.load(owner, row.created_at)
+        return snapshot
     finally:
         db.session.rollback()
 
@@ -235,7 +238,7 @@ def _evaluate(owner, check_in_id, context, claimed_at, *, scan_deadline=None):
             return "authorization"
         with health_consent.processing(owner, expected_generation=generation):
             authority = provider.authorize(owner, context)
-            snapshot = _snapshot(owner, check_in_id)
+            snapshot = _snapshot(owner, check_in_id, with_workouts=provider.expanded(authority))
             if snapshot is None:
                 return "evidence_unavailable"
             language = context["language"]
@@ -291,7 +294,9 @@ def drain():
             _finish_failure(owner, check_in_id, claimed_at, failure)
 
 
-def read(owner, check_in_id, version=1):
+def read(owner, check_in_id, version=1, *, longitudinal=False):
+    """``longitudinal`` is the V1.2 opt-in; without it the evaluation is
+    exactly the four members build 101127 accepts. Stored rows never change."""
     row = queries.full_checkin_by_id(owner, check_in_id)
     if row is None or row.review_status is None:
         return None
@@ -307,6 +312,8 @@ def read(owner, check_in_id, version=1):
     if status == "completed":
         if row.review_result["version"] == contract.VERSION:
             result = row.review_result["value"]
+            if not longitudinal:
+                result = contract.legacy_projection(result)
         else:
             status = "unavailable"
     payload = {"contract_version": version, "check_in_id": check_in_id,

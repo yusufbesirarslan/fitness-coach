@@ -2,11 +2,13 @@
 import math
 
 from app.services.mobile_weekly_checkin.contract import OVERLOAD_STORED_TO_WIRE
-from app.services.mobile_weekly_checkin.history import prior_weight_day_row, recorded_rating
+from app.services.mobile_weekly_checkin.history import recorded_rating
 from app.services.progress_history import historical_body
 from app.services.weekly_checkin import queries
 from app.services.weekly_checkin.models import NOT_APPLICABLE, recorded_nutrition_adherence
 from app.timeutil import app_date_of
+
+from . import trends
 
 _METRICS = {
     "training_intensity": lambda row: recorded_rating(row.yogunluk),
@@ -17,12 +19,14 @@ _METRICS = {
 
 
 def load(owner, check_in_id, current):
-    previous = queries.previous_full_checkin(owner, check_in_id)
     day = app_date_of(current.created_at)
     if day is None:
         return None
 
-    weight_row = prior_weight_day_row(owner, day)
+    prior = queries.recent_full_checkins(owner, check_in_id, current)
+    previous = prior[0] if prior else None
+    weight_row = next((row for row in prior if app_date_of(row.created_at) < day
+                       and trends.recorded_weight(row) is not None), None)
     weight, delta = historical_body(current, weight_row)
     metrics = {key: read(current) for key, read in _METRICS.items()}
     changes = {}
@@ -51,4 +55,5 @@ def load(owner, check_in_id, current):
         "analysis_day": day.isoformat(),
         "recorded": recorded,
         "changes": changes,
+        "longitudinal": trends.build(current, prior, _METRICS),
     }
