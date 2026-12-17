@@ -122,7 +122,7 @@ COACH_TURN_RESERVE = _env_turn_reserve("AI_SPEND_COACH_TURN_RESERVE", 3)
 # at most 20/hour and 60/day even if the legacy 200/day env override remains.
 # Two accounts therefore leave at least 60% of each shared window available.
 _MIN_GLOBAL_SHARES = 5
-_EXPENSIVE_FEATURES = frozenset({"training_plan", "nutrition_plan", "menu_extract", "vision"})
+_EXPENSIVE_FEATURES = frozenset({"training_plan", "nutrition_plan", "menu_extract", "vision", "vision_comparison"})
 
 
 class AISpendLimitExceeded(BlockingConcurrencyLimit):

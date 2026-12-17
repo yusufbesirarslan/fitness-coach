@@ -7,14 +7,33 @@ from app.extensions import db, limiter
 from app.mobile_auth_middleware import require_mobile_auth
 from app.observability import current_request_id
 from app.services.ai_gate import mobile_ai_concurrency_gate
-from app.services import meal_idempotency
+from app.services import ai_consent, ai_launch, ai_model_policy, health_consent, meal_idempotency
 from app.services.mobile_pump_check_comparisons import service
+from app.services.mobile_pump_check_comparisons.analysis import FEATURE, PURPOSE
 from app.services.mobile_pump_checks.analysis import resolve_content_language
+
+
+def comparison_registered():
+    binding = ai_consent.BINDINGS.get(FEATURE)
+    return (ai_launch.NATIVE_ENDPOINTS.get("mobile_api.create_pump_check_comparison") == FEATURE
+            and binding is not None and binding[0] == PURPOSE)
+
+
+def compare_confirmed(owner, key, command, *, language):
+    if not comparison_registered():
+        raise ai_consent.ConsentDenied("AI_CONSENT_DISCLOSURE_UNAVAILABLE")
+    with health_consent.processing(owner):
+        ai_launch.admit_endpoint(owner, FEATURE)
+        authority = ai_consent.begin_independent_operation(
+            owner, FEATURE, "bedrock", ai_model_policy.heavy_model())
+        with ai_consent.operation_scope(authority):
+            return service.create_or_replay(owner, key, command, language=language)
 
 
 def _response(row, status=200):
     response = jsonify({
-        "pump_check_comparison": service.serialize_comparison(row),
+        "pump_check_comparison": service.serialize_comparison(
+            row, include_dates=request.args.get("include_dates") == "1"),
     })
     response.status_code = status
     return response
@@ -34,7 +53,7 @@ def create_pump_check_comparison():
             400, False)
     try:
         command = service.create_command(request.get_json(silent=True))
-        row, created = service.create_or_replay(
+        row, created = compare_confirmed(
             g.mobile_user.id, key, command,
             language=resolve_content_language(g.mobile_user.language))
         return _response(row, 201 if created else 200)

@@ -84,6 +84,7 @@ EFFORT = MappingProxyType({
     "menu_ocr": "low",
     "vision": "medium",
     "vision_goal": "medium",
+    "vision_comparison": "medium",
     "summary": "low",
     "health_probe": "low",
     "other": "low",
