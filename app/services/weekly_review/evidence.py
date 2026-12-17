@@ -8,6 +8,8 @@ from app.services.weekly_checkin import queries
 from app.services.weekly_checkin.models import NOT_APPLICABLE, recorded_nutrition_adherence
 from app.timeutil import app_date_of
 
+from . import trends
+
 _METRICS = {
     "training_intensity": lambda row: recorded_rating(row.yogunluk),
     "fatigue": lambda row: recorded_rating(row.fatigue),
@@ -51,4 +53,5 @@ def load(owner, check_in_id, current):
         "analysis_day": day.isoformat(),
         "recorded": recorded,
         "changes": changes,
+        "longitudinal": trends.build(current, queries.recent_full_checkins(owner, current), _METRICS),
     }

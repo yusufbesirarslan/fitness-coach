@@ -10,7 +10,7 @@ INSTRUCTIONS = (
     "what matters most for the upcoming week. Changes is an array of zero to three distinct "
     "keys from evidence.changes. Include only meaningful changes. Next_week_actions is an "
     "array of one or two distinct keys from suggested_actions, in priority order. Prioritize "
-    "concrete, sustainable habits relevant to the current evidence. Use only supplied keys. "
+    "concrete, sustainable habits relevant to the current evidence and longitudinal trends. Use only supplied keys. "
     "No explanatory prose, additional keys, plans or diagnoses."
 )
 
@@ -138,9 +138,32 @@ def validate(raw, language, evidence):
     changes = _selection(value["changes"], evidence["changes"], 0, 3)
     actions = _selection(value["next_week_actions"], suggested_actions(evidence), 1, 2)
     translation = 1 if language == "tr" else 0
-    return {
+    result = {
         "language": language,
         "summary": ". ".join(_observed(language, evidence, metric) for metric in summary) + ".",
         "changes": [_change(language, evidence, metric) for metric in changes],
         "next_week_actions": [_ACTIONS[action][translation] for action in actions],
     }
+
+    if "longitudinal" in evidence:
+        action_metrics = {
+            "bedtime": ("sleep_quality",),
+            "recovery": ("fatigue", "training_intensity"),
+            "training_log": ("progressive_overload", "training_intensity"),
+            "nutrition_routine": ("nutrition_adherence",),
+            "weigh_in_routine": ("weight_kg",),
+        }
+        longitudinal = evidence["longitudinal"]
+        result["longitudinal"] = {
+            "version": 1,
+            **longitudinal,
+            "recommendations": [
+                {"action": action, "text": _ACTIONS[action][translation],
+                 "metrics": [metric for metric in action_metrics[action]
+                             if metric in longitudinal["trends"] and metric in evidence["recorded"]]}
+                for action in actions
+                if any(metric in longitudinal["trends"] and metric in evidence["recorded"]
+                       for metric in action_metrics[action])
+            ],
+        }
+    return result

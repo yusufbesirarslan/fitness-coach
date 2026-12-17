@@ -24,6 +24,8 @@ def _row(weight=80, at=datetime(2026, 11, 24, 21), rating=None, answer=None, fat
 ])
 def test_nutrition_comparison_does_not_coerce_scales(monkeypatch, prior, latest, expected):
     monkeypatch.setattr(evidence.queries, "previous_full_checkin", lambda *_: prior)
+    monkeypatch.setattr(evidence.queries, "recent_full_checkins", lambda *_: [])
+
     monkeypatch.setattr(evidence, "prior_weight_day_row", lambda *_: None)
     snapshot = evidence.load(1, 10, latest)
     assert snapshot["changes"].get("nutrition_adherence") == expected
@@ -37,6 +39,8 @@ def test_non_weight_changes_use_same_day_but_weight_uses_earlier_istanbul_day(mo
     previous = _row(weight=82, at=current.created_at - timedelta(seconds=0), fatigue=2)
     earlier = _row(weight=81.1, at=current.created_at - timedelta(seconds=1))
     monkeypatch.setattr(evidence.queries, "previous_full_checkin", lambda *_: previous)
+    monkeypatch.setattr(evidence.queries, "recent_full_checkins", lambda *_: [])
+
 
     def earlier_weight(owner, day):
         assert owner == 1
@@ -90,3 +94,23 @@ def test_first_checkin_cannot_render_a_change():
     assert not contract.validate(json.dumps(dict(_SELECTION, changes=[])), "en", first)["changes"]
     with pytest.raises(contract.InvalidReview):
         contract.validate(json.dumps(_SELECTION), "en", first)
+
+
+def test_longitudinal_trends_keep_all_six_metrics_and_separate_nutrition_scales():
+    current = _row(answer="yes", weight=80, fatigue=2)
+    prior = _row(rating=3, weight=81, fatigue=None,
+                 at=current.created_at - timedelta(days=7))
+    older = _row(rating=2, weight=82, fatigue=4,
+                 at=current.created_at - timedelta(days=14))
+    result = evidence.trends.build(current, [prior, older], evidence._METRICS)
+    trends = result["trends"]
+    assert set(trends) == {
+        "training_intensity", "fatigue", "sleep_quality", "progressive_overload",
+        "weight_kg", "nutrition_adherence",
+    }
+    assert trends["weight_kg"][0]["direction"] == "decreasing"
+    assert [point["value"] for point in trends["fatigue"][0]["points"]] == [4, 2]
+    assert [series["direction"] for series in trends["nutrition_adherence"]] == [
+        "increasing", "insufficient",
+    ]
+    assert result["previous_check_in_day"] == "2026-11-18"

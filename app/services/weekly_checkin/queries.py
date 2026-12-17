@@ -5,6 +5,8 @@ published from here. Every query is owner-scoped by an explicit ``user_id``.
 """
 from __future__ import annotations
 
+from datetime import timedelta
+
 from app.extensions import db
 from app.models import User, WeeklyCheckIn
 
@@ -56,6 +58,19 @@ def previous_full_checkin(user_id, checkin_id):
             .filter(FULL_CHECKIN, earlier_time | earlier_id_at_same_time)
             .order_by(WeeklyCheckIn.created_at.desc(), WeeklyCheckIn.id.desc())
             .first())
+
+
+def recent_full_checkins(user_id, current):
+    """Read at most 11 earlier full check-ins within the 12-week window."""
+    timestamp = current.created_at
+    earlier = (WeeklyCheckIn.created_at < timestamp) | (
+        (WeeklyCheckIn.created_at == timestamp) & (WeeklyCheckIn.id < current.id)
+    )
+    return (WeeklyCheckIn.query.filter_by(user_id=user_id)
+            .filter(FULL_CHECKIN, earlier,
+                    WeeklyCheckIn.created_at >= timestamp - timedelta(weeks=12))
+            .order_by(WeeklyCheckIn.created_at.desc(), WeeklyCheckIn.id.desc())
+            .limit(11).all())
 
 
 def same_app_day_checkin(user_id, day_start_utc, day_end_utc):
