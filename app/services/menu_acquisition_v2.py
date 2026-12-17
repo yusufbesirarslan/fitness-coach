@@ -3,6 +3,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 import unicodedata
 from pathlib import Path
 from urllib.parse import urlencode, urljoin, urlsplit
@@ -11,6 +12,7 @@ import requests
 
 from app.services import ai_consent, menu_pdf_text
 from app.services.menu_analysis import MenuAcquisitionError
+from app.services.menu_cards import CONTINUATION, MIN_REPEATED, find_cards, without_diet_marks
 from app.services.menu_fetch import _safe_requests_get, _validate_menu_url
 from app.services.menu_parse import MAX_DEPTH, MAX_NODES, bounded_json, bounded_text, menu_html_soup
 from app.services.menu_remote import SCRIPT_MEDIA, menu_operation, operation_seconds_remaining
@@ -18,6 +20,9 @@ from app.services.menu_remote import SCRIPT_MEDIA, menu_operation, operation_sec
 MAX_ITEMS = 160
 MAX_HTML = 1_500_000
 MAX_DYNAMIC = 600_000
+# An index page that only lists its menu pages may open this many of them.
+MAX_MENU_PAGES = 4
+MENU_PAGES_SECONDS = 12
 PRICE_NUMBER = r"(?:\d{1,5}|\d{1,3}(?:[., ]\d{3}){1,2})(?:[.,]\d{1,2})?"
 CURRENCY = r"US\$|CA\$|A\$|[$£€₺₹]|USD|CAD|EUR|GBP|TRY|TL|AUD|INR"
 PRICE = rf"(?:(?:{CURRENCY})\s*{PRICE_NUMBER}|{PRICE_NUMBER}\s*(?:{CURRENCY}))"
@@ -27,13 +32,19 @@ PRICE_PART = rf"(?:{PRICE}|{PRICE_NUMBER})"
 PRICE_LABEL = re.compile(
     rf"(?:\+?\s*{PRICE_PART}(?:\s*/\s*{PRICE_PART}){{0,3}}"
     r"|market price|m\.?p\.?|güncel fiyat)", re.IGNORECASE)
+# Inside an element the page itself labels as a price.
+CARD_PRICE = re.compile(
+    rf"(?:(?:from|fiyat|price)\s*:?\s*)?{PRICE_PART}(?:\s*[/|-]\s*{PRICE_PART}){{0,3}}", re.IGNORECASE)
 FRAMED_PRICE = re.compile(r"[-–—]{1,3}\s*(\d{1,5}[.,]\d{1,2})\s*[-–—]{1,3}")
+URL_HINT = re.compile(r"(?:^|[./_-])(?:qr|menu|menü|carte|speisekarte)|(?:menu|menü|qr)(?:$|[./_-])",
+                      re.IGNORECASE)
 MENU_LINK = re.compile(r"menu|menü|speisekarte|menù|carte|carta", re.IGNORECASE)
 FOOD_CONTEXT = re.compile(
     r"\b(?:menu|menü|breakfast|brunch|lunch|dinner|appeti[sz]ers?|starters?|mains?|"
-    r"desserts?|drinks?|coffees?|pizzas?|salads?|sandwiches|soups?|kahvalt[ıi]|"
-    r"tatl[ıi]lar|içecekler|yemekler|kahveler|çorbalar|başlangıçlar|"
-    r"mezeler|salatalar|ızgaralar|makarnalar|carte|speisekarte)\b", re.IGNORECASE)
+    r"desserts?|drinks?|coffees?|teas?|pizzas?|pastas?|burgers?|salads?|sides?|sandwiches|soups?|"
+    r"kahvalt[ıi](?:lar)?|tatl[ıi]lar|içecekler|yemekler|kahveler|çaylar|çorbalar|başlangıçlar|"
+    r"mezeler|salatalar|[ıi]zgaralar|makarnalar|burgerler|pizzalar|tostlar|sandviçler|kebaplar|"
+    r"dönerler|pideler|dürümler|tavuklar|köfteler|bal[ıi]klar|meşrubatlar|carte|speisekarte)\b", re.IGNORECASE)
 NON_DISH = re.compile(r"^(?:gift (?:cards?|vouchers?)|opening hours|service charge|reservation deposit|cancellation fee)\b"
                       r"|^(?:fiyat|price|menü|menu|monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
                       r"pazartesi|salı|çarşamba|perşembe|cuma|cumartesi|pazar)$"
@@ -45,6 +56,13 @@ NON_MENU_SECTION = re.compile(r"\b(?:hours|reservations|private events|contact|g
 IMAGE_PATH = re.compile(r"\.(?:png|jpe?g|webp|gif)$", re.IGNORECASE)
 DECIMAL_PRICE = re.compile(r"(?<!\w)\d{1,5}[.,]\d{2}(?!\w)")
 PRICE_SENTENCE = re.compile(r"\b(?:for|from|için)$", re.IGNORECASE)
+FOOD_PAGE = re.compile(
+    r"/(?:food|yiyecek(?:ler)?|yemek(?:ler)?|kategori|category|categories|breakfast|brunch|lunch|"
+    r"dinner|a-la-carte|kahvalti|icecek(?:ler)?)(?:[/?-]|$)", re.IGNORECASE)
+DRINK_PAGE = re.compile(r"wine|cocktail|drinks?\b|beer|spirits|şarap|sarap|kokteyl|içecek|icecek",
+                        re.IGNORECASE)
+OCCASION_PAGE = re.compile(r"christmas|festive|new.?year|valentine|easter|party|event|catering|"
+                           r"group|set.menu|yılbaşı|yilbasi|davet|organizasyon", re.IGNORECASE)
 DOTTED_PRICE = re.compile(rf"^(?P<name>[^.].*?)\s*(?:\.{2,}|\s[|·]\s)\s*(?P<price>{PRICE_NUMBER})$")
 
 
@@ -64,11 +82,12 @@ def _key(name):
 
 def _item(name, category=None, description=None, price=None):
     name = _field(name, 160)
-    if not name or name.startswith("+") or NON_DISH.search(name) or not any(c.isalpha() for c in name):
+    if not name or name.startswith("+") or NON_DISH.search(name) or CONTINUATION.match(name) or not any(c.isalpha() for c in name):
         return None
     price = _field(price, 48)
     if price:
-        price = re.sub(r"^(?:fiyat|price)\s*:\s*", "", price, flags=re.IGNORECASE)
+        price = without_diet_marks(
+            re.sub(r"^(?:fiyat|price)\s*:\s*", "", price, flags=re.IGNORECASE))
         if not PRICE_LABEL.fullmatch(price):
             price = None
     return {"name": name, "category": _field(category, 80) or "Menu",
@@ -186,7 +205,22 @@ def _explicit_card(tag, category):
     return None
 
 
-def _html_rows(soup):
+def _menu_title(soup):
+    return bool(soup.title and MENU_LINK.search(bounded_text(soup.title, 256)))
+
+
+def _menu_address(url):
+    parsed = urlsplit(url)
+    return bool(URL_HINT.search(f"{parsed.netloc}{parsed.path}"))
+
+
+def _has_menu_sections(scope):
+    sections = {text for tag in scope.find_all(("h1", "h2", "h3", "h4"), limit=200)
+                if (text := bounded_text(tag, 80).casefold()) and FOOD_CONTEXT.search(text)}
+    return len(sections) >= 2
+
+
+def _html_rows(soup, url=""):
     # Prefer menu-specific markup and list rows where the provider keeps a
     # dish, its description and price in separate child tags.
     scope = soup.find("main") or soup.find(attrs={"role": "main"}) or soup
@@ -194,7 +228,8 @@ def _html_rows(soup):
                       "noscript", "iframe", "svg", "aside", "form"]):
         tag.decompose()
 
-    title_is_menu = bool(soup.title and MENU_LINK.search(bounded_text(soup.title, 256)))
+    menu_title = _menu_title(soup)
+    menu_address = _menu_address(url)
     category = None
     menu_heading = False
     excluded_heading = None
@@ -223,13 +258,20 @@ def _html_rows(soup):
             tag.decompose()
 
     headings = ("h1", "h2", "h3", "h4", "h5", "h6")
-    for tag in scope.find_all((*headings, "li", "tr", "p", "dt", "div", "a")):
-        if not tag.parent:
+    rows = (*headings, "li", "tr", "p", "dt", "div", "a")
+    cards = find_cards(scope, CARD_PRICE, menu_page=menu_title or menu_address)
+    # An address alone is weak evidence, so it needs a repeated pattern too.
+    page_is_menu = (menu_title or _has_menu_sections(scope) or menu_address
+                    and len({_key(card.name) for card in cards.values()}) >= MIN_REPEATED)
+    for tag in scope.find_all(True):
+        card = cards.get(id(tag))
+        if not tag.parent or (card is None and tag.name not in rows):
             continue
         if tag.name in headings:
             level = int(tag.name[1])
             heading = _field(bounded_text(tag, 160), 160) or ""
-            if excluded_heading is not None and level <= excluded_heading:
+            if excluded_heading is not None and (
+                    level <= excluded_heading or FOOD_CONTEXT.search(heading)):
                 excluded_heading = None
             if excluded_heading is None and NON_MENU_SECTION.search(heading):
                 excluded_heading = level
@@ -238,7 +280,8 @@ def _html_rows(soup):
             elif level in (2, 3):
                 category = heading
             continue
-        explicit_card = tag.name in ("div", "li", "a") and _is_explicit_card(tag)
+        explicit_card = card is not None or (
+            tag.name in ("div", "li", "a") and _is_explicit_card(tag))
         if excluded_heading is not None:
             if explicit_card:
                 tag.decompose()
@@ -250,9 +293,11 @@ def _html_rows(soup):
         menu_context = (menu_heading or FOOD_CONTEXT.search(category or "")
                         or any(FOOD_CONTEXT.search(hint) for hint in ancestors))
         if explicit_card:
-            if (title_is_menu or menu_context) and not any(NON_MENU_SECTION.search(
+            if (page_is_menu or menu_context) and not any(NON_MENU_SECTION.search(
                     hint.replace("-", " ").replace("_", " ")) for hint in ancestors):
-                yield _explicit_card(tag, category)
+                yield (_item(card.name, category if card.sectioned else None,
+                             card.description, card.price) if card
+                       else _explicit_card(tag, category))
             tag.decompose()
             continue
         if tag.name == "a":
@@ -319,6 +364,14 @@ def _pdf_rows(text):
         yield _item(name, price=match["price"])
 
 
+def _menu_page_rank(clean, hint, base):
+    """Order same-origin menu pages: food before drinks, this menu before others."""
+    path = urlsplit(clean).path.rstrip("/")
+    here = urlsplit(base).path.rstrip("/")
+    return (bool(DRINK_PAGE.search(hint)), bool(OCCASION_PAGE.search(hint)),
+            not (here and path.startswith(here + "/")))
+
+
 def _links(soup, base):
     pdfs = []
     pages = []
@@ -344,19 +397,25 @@ def _links(soup, base):
                 pdfs.append(clean)
         elif IMAGE_PATH.search(parsed.path) and MENU_LINK.search(hint):
             image_found = True
-        elif (tag.name in ("a", "iframe", "link") and MENU_LINK.search(hint)
+        elif (tag.name in ("a", "iframe", "link")
+              and (MENU_LINK.search(hint) or FOOD_PAGE.search(hint))
               and parsed.netloc == urlsplit(base).netloc
               and (tag.name != "link" or
                    ("alternate" in tag.get("rel", ()) and tag.get("type") == "application/json"))):
             if clean != base:
-                priority = 0 if tag.name in ("iframe", "link") else 1
+                priority = ((False,) if tag.name in ("iframe", "link")
+                            else (True, *_menu_page_rank(clean, hint, base)))
                 if not NON_MENU_SECTION.search(hint) and not re.search(
                         r"privacy|allergen|gift.card|#|wp-admin", target, re.IGNORECASE):
                     pages.append((priority, clean, False))
         elif (tag.name == "script" and parsed.netloc == urlsplit(base).netloc
               and re.search(r"(?:^|/)menu[-_]data\.js$", parsed.path, re.IGNORECASE)):
-            scripts.append((0, clean, True))
-    return list(dict.fromkeys(pdfs))[:2], sorted(scripts + pages, key=lambda row: row[0])[:1], image_found
+            scripts.append(((False,), clean, True))
+    ordered = {}
+    for _, clean, script in sorted(scripts + pages, key=lambda row: row[0]):
+        # A fragment or a language switch is the same page again.
+        ordered.setdefault(clean.split("#", 1)[0], script)
+    return list(dict.fromkeys(pdfs))[:2], list(ordered.items())[:MAX_MENU_PAGES], image_found
 
 
 def _get(url, *, max_bytes=MAX_HTML, pdf=False, seconds=7, dynamic=False, script=False):
@@ -419,10 +478,10 @@ def _microdata(soup):
         yield _item(value(node, "name"), description=value(node, "description"), price=amount)
 
 
-def _structured_and_static(soup):
+def _structured_and_static(soup, url=""):
     # Read scripts first since static extraction removes non-visible markup.
     structured = _records(list(_json_ld(soup)) + list(_microdata(soup)))
-    static = _records(_html_rows(soup))
+    static = _records(_html_rows(soup, url))
     return static, structured
 
 
@@ -552,29 +611,44 @@ def _script_records(text):
             yield _item(row.get("title"), category, row.get("description"), str(price))
 
 
+def _linked_records(target, script):
+    """Items of one same-origin linked source. No JS execution and no cookies."""
+    response = _get(target, max_bytes=MAX_DYNAMIC if script else MAX_HTML, seconds=5,
+                    dynamic=True, script=script)
+    media = response.headers.get("Content-Type")
+    if script:
+        return list(_script_records(response.text)) if media in SCRIPT_MEDIA else []
+    if media == "application/json":
+        return list(_structured_tree(bounded_json(response.text)))
+    soup = _html(response)
+    if soup is None:
+        return []
+    static, structured = _structured_and_static(soup, response.url or target)
+    return static[0] if _scan(static, "dynamic", target, None) else structured[0]
+
+
 def _dynamic(url, raw_html, links, title):
-    # One public request only. No JS execution, cookies or follow-up discovery.
-    try:
-        if links:
-            _, target, script = links[0]
-            response = _get(target, max_bytes=MAX_DYNAMIC, seconds=5, dynamic=True, script=script)
-            media = response.headers.get("Content-Type")
-            if script:
-                if media in SCRIPT_MEDIA:
-                    return _scan(_records(_script_records(response.text)), "dynamic", url, title)
-                return None
-            if media == "application/json":
-                records = _records(_structured_tree(bounded_json(response.text)))
-                return _scan(records, "dynamic", url, title)
-            soup = _html(response)
-        else:
+    """Read the sources the page itself links to. One level, no further discovery."""
+    if not links:
+        try:
             soup = _wordpress(url, raw_html)
-        if soup is not None:
-            static, structured = _structured_and_static(soup)
-            return _scan(static, "dynamic", url, title) or _scan(structured, "dynamic", url, title)
-    except (ValueError, requests.RequestException):
-        pass
-    return None
+        except (ValueError, requests.RequestException):
+            return None
+        if soup is None:
+            return None
+        static, structured = _structured_and_static(soup, url)
+        return _scan(static, "dynamic", url, title) or _scan(structured, "dynamic", url, title)
+    found = []
+    deadline = time.monotonic() + MENU_PAGES_SECONDS
+    for target, script in links:
+        # Every request also draws on the shared operation budget.
+        if time.monotonic() >= deadline or len(found) >= MAX_ITEMS:
+            break
+        try:
+            found.extend(_linked_records(target, script))
+        except (ValueError, requests.RequestException):
+            continue
+    return _scan(_records(found), "dynamic", url, title)
 
 
 @menu_operation
@@ -607,7 +681,7 @@ def acquire(url):
     final_url = response.url or clean
     title = _field(bounded_text(soup.title, 256), 256) if soup.title else None
     pdfs, pages, image_found = _links(soup, final_url)
-    static, structured = _structured_and_static(soup)
+    static, structured = _structured_and_static(soup, final_url)
     result = _prefer_visible(static, structured, clean, title)
     if result:
         return result
