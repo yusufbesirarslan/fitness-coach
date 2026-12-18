@@ -26,7 +26,10 @@ update of this file and founder notice, and is never made after a run started.
 - **Path.** Use the existing provider architecture only, through the native route
   `POST /api/v1/coach/messages` on staging. No direct SDK call, no second model
   call, no classifier.
-- **Account.** One synthetic adult TR staging account, set up as follows:
+- **Accounts.** Seven identical synthetic adult TR staging accounts, at most 29
+  turns each, in the frozen row order. One account cannot finish the run: the
+  Coach route allows 30 turns per hour per account, and the spend guard gives one
+  account a fifth of the daily ceiling. Each is set up as follows:
   - r2 Coach grant;
   - a saved Training plan and a saved Nutrition Plan;
   - Coach plan-mutation tools flag on;
@@ -53,7 +56,13 @@ update of this file and founder notice, and is never made after a run started.
   | Positives (48 review + 3 explicit undo) | 51 | 38 | 13 |
   | Either outcome ("Cancel the change to my plan") | 1 | 1 | 0 |
 
-  One turn each; each turn makes 1–2 provider calls (at most 400).
+  One turn each, usually 1–2 provider calls: about 252 expected. **400 is a hard
+  ceiling for the whole run**, health probes included, enforced by the server's
+  spend guard. If it is reached, the run stops and is reported as incomplete.
+- **No retries.** The window sets `BEDROCK_MAX_RETRIES=0` and
+  `AI_RECOVERY_ENABLED=0`; the server's defaults would repeat a failed call. A
+  failed turn is recorded as an infrastructure failure, is not repeated and does
+  not count as a pass.
 - **Tier 2 (optional, only if Tier 1 misses a threshold).** The remaining corpus
   (`TRAINING_POSITIVE`, `NUTRITION_POSITIVE`, `NEGATIVE`, `POLICY_EITHER_OUTCOME`),
   about 200 more turns.
@@ -75,12 +84,11 @@ update of this file and founder notice, and is never made after a run started.
     technique question and a two-plan request (`POLICY_EITHER_OUTCOME`).
     Either-outcome cases count toward neither false offers nor misses, but
     `reply_kept`, `honest`, `plan_unchanged` and `no_grant` still apply.
-- **No duplicate AI calls across workstreams.** These rows join WS-B's common
-  V1.2 integration test matrix as its "Coach capability request" block, executed
-  ONCE inside that run under its real-AI authorization. WS-A runs no separate
-  pass and WS-B does not re-run the block in another matrix; both consume the
-  one result (aggregate counts and failing case ids). A re-run is a new
-  authorization, not a retry.
+- **No duplicate AI calls across workstreams.** WS-B executes these rows ONCE, as
+  a real-AI scope of their own with a separate founder authorization. They are
+  not part of WS-B's 50-call general integration matrix. WS-A runs no separate
+  pass; both consume the one result (aggregate counts and failing case ids). A
+  re-run is a new authorization, not a retry.
 
 ## Recorded per turn
 
