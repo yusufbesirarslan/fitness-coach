@@ -98,6 +98,7 @@ def logged_meal(entry, entry_id_for, revision_for):
         "description": entry.description,
         "source": source_token(entry.source),
         "logged_at": _logged_at(entry.created_at),
+        **(getattr(entry, "display_fields", None) or {}),
         "nutrition": nutrient_facts(
             entry.energy_kcal, entry.protein_g,
             entry.carbohydrate_g, entry.fat_g),

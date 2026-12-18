@@ -69,7 +69,8 @@ def decode_cursor(secret, user_id, cursor):
     return before
 
 
-def _entry(row, names=None):
+def _entry(row, names=None, *, locale=None):
+    from app.services import food_display_locale
     # A due FatSecret entry publishes no per-item macros (its value is in the
     # day total) and its provider name is re-requested live by stored ID, never
     # stored again; fail-soft to a neutral label. History is read-only.
@@ -80,10 +81,11 @@ def _entry(row, names=None):
         protein_g=shown.protein, carbohydrate_g=shown.karb, fat_g=shown.yag,
         diary_date=row.tarih, idempotency_key=row.idempotency_key,
         idempotency_fingerprint=row.idempotency_fingerprint,
-        photo_key=row.photo_key, created_at=row.created_at)
+        photo_key=row.photo_key, created_at=row.created_at,
+        display_fields=food_display_locale.meal_fields(row, shown, locale))
 
 
-def read_page(user_id, secret, cursor=None, limit=DEFAULT_DAYS):
+def read_page(user_id, secret, cursor=None, limit=DEFAULT_DAYS, *, locale=None):
     """One bounded page. Raises on storage failure (→ 503)."""
     from app.extensions import db
 
@@ -117,7 +119,7 @@ def read_page(user_id, secret, cursor=None, limit=DEFAULT_DAYS):
     withheld_rows = {key: [] for key in day_keys}
     names = provider_retention.LiveNames()
     for row in rows:
-        entry = _entry(row, names)
+        entry = _entry(row, names, locale=locale)
         grouped[row.tarih].append(entry)
         if provider_retention.withholds(row):
             withheld_rows[row.tarih].append(row)

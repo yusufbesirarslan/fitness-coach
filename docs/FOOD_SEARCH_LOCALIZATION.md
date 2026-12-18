@@ -29,11 +29,11 @@ Unambiguous searches are never asked to confirm. The automatic search and its
 
 | Where | What |
 |---|---|
-| `app/services/food_search_assets/vocabulary_v1.json` | The vocabulary artifact (canonical JSON, SHA-256 pinned) |
+| `app/services/food_search_assets/vocabulary_v{1,2}.json` | The vocabulary artifacts (canonical JSON, SHA-256 pinned; `ACTIVE` = v2, v1 retained for rollback) |
 | `app/services/food_search_vocabulary.py` | Normalisation, validation, lookup, suggestions, resolution, loader (pin + canonical form + validation), wire projection |
 | `app/blueprints/mobile_nutrition.py` | `POST /api/v1/nutrition/foods/search` with body `{"q"}` (F5; `GET ?q=` is refused): `q` is resolved by the server; `GET ?concept=<id>`; additive `resolution` member |
 | `scripts/food_search_vocabulary.py` | `check`, `digest`, `stats`, `canonicalize`, `emit-dart` |
-| `scripts/food_search_vocabulary_authoring/author_vocabulary_v1.py` | The human-edited source. It reproduces the pinned JSON byte for byte (tested) |
+| `scripts/food_search_vocabulary_authoring/author_vocabulary_v{1,2}.py` | The human-edited sources. Each reproduces its pinned JSON byte for byte (tested); v2 = v1 + `since: 2` entries |
 | `qualification/food_search_localization/` | Corpus (dev + holdout), runner, cross-runtime golden, wire fixtures |
 | mobile `docs/food-search-vocabulary/` | Byte-identical mirror, golden and wire fixtures |
 | mobile `lib/features/nutrition/data/food_search_vocabulary_data.g.dart` + `food_search_vocabulary_codec.dart`; `domain/food_search_vocabulary.dart` | Generated const and its decoder (data layer); the Dart resolver (domain, golden parity) |
@@ -167,7 +167,20 @@ the route or the FatSecret transport.
    point `ACTIVE` at it.
 5. Regenerate the golden and wire fixtures (`run_qualification.py OUT
    --golden … --wire …`). Re-score the dev corpus; the holdout is scored
-   once and reported separately.
+   once and reported separately. The runner also lists every pair of
+   foods one typo apart (`one_edit_neighbours`). A new pair fails the tests
+   until a reviewer adds it to
+   `qualification/food_search_localization/reviewed_neighbours.json`
+   (two real foods are kept, not removed).
+   From vocabulary v3 the final-plural fold accepts only a plural of the
+   alias's own language (English `s`; Turkish `lar`/`ler` by the vowel
+   harmony of the unfolded spelling), so mixed forms such as `cins` or
+   `sütlar` give suggestions instead of a silent pick. An entry's own
+   English label or search term also takes `s` (`pizzas`, `bagels`) unless
+   that plural is one edit from another food (`bries`/`fries`)
+   (`GUARDED_VARIANTS_SINCE`; earlier pins keep their behaviour).
+   Independent review: replay the reviewer's frozen holdout with
+   `replay_independent_holdout.py`; changed rows go back to the reviewer.
 6. Mobile: copy the JSON and golden into `docs/food-search-vocabulary/`,
    then run `emit-dart`. Mobile autocomplete updates with the next binary,
    but server resolution is already live without one.
