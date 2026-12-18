@@ -83,6 +83,15 @@ COMPOSITE_DENIED_WORDS = frozenset({
     "replacement", "slim", "weight", "light", "lite", "low", "zero", "keto",
     "sugarless", "clinical", "medical", "toddler", "kids",
 })
+# Words that change which food is meant (v5+ ``contained`` suggestions): the
+# A1-6 words, their Turkish counterparts and health-claim words. "glutensiz
+# ekmek" must not suggest plain bread. A closed list, used only to withhold a
+# suggestion; it never adds one and never reaches a provider request.
+SUGGESTION_QUALIFIERS = COMPOSITE_DENIED_WORDS | frozenset({
+    "glutensiz", "laktozsuz", "sekersiz", "yagsiz", "sutsuz", "kafeinsiz",
+    "alkolsuz", "diyet", "diyabetik", "bebek", "vegan", "decaf",
+    "kolesterol", "cholesterol", "tansiyon", "hastasi",
+})
 
 # From this vocabulary version on, a GENERATED plural (``plural_fold``) must
 # be a plural of the alias's own language: "-s" only on an English alias,
@@ -195,6 +204,24 @@ def variant_keys(key):
     """
     folded = plural_fold(key)
     return [folded] if folded and folded != key else []
+
+
+def _reverses_qualifier(key, alias_key):
+    """Whether a word of one key is the "without" form of the other's "with".
+
+    Turkish "-li/-lu" and "-siz/-suz" are two edits apart, so the typo
+    fallback would offer the opposite food ("şekerli kola" → diet cola,
+    "derisiz tavuk göğsü" → skin-on chicken breast).
+    """
+    left, right = key.split(" "), alias_key.split(" ")
+    if len(left) != len(right):
+        return False
+    for one, other in zip(left, right):
+        for with_, without in ((one, other), (other, one)):
+            if with_.endswith(("li", "lu")) and without.endswith(("siz", "suz")) \
+                    and with_[:-2] == without[:-3]:
+                return True
+    return False
 
 
 def osa_distance(left, right, cap):
@@ -512,6 +539,12 @@ class Vocabulary:
             for claim in variant_keys(key):
                 self.derived.setdefault(claim, cid)
         self.primary_items = sorted(self.primary.items())
+        # Multi-word names by their words in any order. Only ``contained``
+        # reads this, to withhold suggestions; it never resolves a query.
+        self.names_by_words = {}
+        for key, cid in self.primary_items:
+            if " " in key:
+                self.names_by_words.setdefault(tuple(sorted(key.split(" "))), []).append(cid)
         self.plural_suffixes = {}
         for entry in doc["entries"]:
             if entry["status"] != "active":
@@ -606,6 +639,8 @@ class Vocabulary:
             for alias_key, cid in self.primary_items:
                 if alias_key[0] != key[0]:
                     continue
+                if self.version >= COMPOSITES_SINCE and _reverses_qualifier(key, alias_key):
+                    continue
                 distance = osa_distance(key, alias_key, cap)
                 if distance <= cap:
                     scored.append((3 + distance, len(alias_key), self.order[cid],
@@ -618,23 +653,62 @@ class Vocabulary:
                 break
         return result
 
-
     def contained(self, key, limit):
         """Entries whose alias is a contiguous run of whole tokens of ``key``.
 
         Longer aliases first. Suggestions only: never searched without a tap.
+        Two guards withhold a match that is not the food the user named:
+
+        * a qualifier the match leaves out ("gluten free bread" → bread), see
+          ``_drops_qualifier``;
+        * a word of a longer food name, in any word order, when it names a
+          food of another group: "pizza margarita" is the words of "margarita
+          pizza", so it does not suggest the Margarita cocktail.
         """
         tokens = key.split(" ")
-        found = []
-        for size in range(len(tokens) - 1, 0, -1):
+        matches, names = [], []
+        for size in range(len(tokens), 0, -1):
             for start in range(len(tokens) - size + 1):
-                cid = self.primary.get(" ".join(tokens[start:start + size]))
-                if cid is not None and len(" ".join(tokens[start:start + size])) >= 3 \
-                        and cid not in found:
-                    found.append(cid)
-                    if len(found) == limit:
-                        return found
+                span = tokens[start:start + size]
+                if size > 1:
+                    names.extend((start, start + size, self.entries[cid]["group"])
+                                 for cid in self.names_by_words.get(tuple(sorted(span)), ()))
+                cid = self.primary.get(" ".join(span))
+                if cid is not None and size < len(tokens) and len(" ".join(span)) >= 3:
+                    matches.append((start, start + size, cid))
+        found = []
+        for start, end, cid in matches:
+            group = self.entries[cid]["group"]
+            covering = {name_group for name_start, name_end, name_group in names
+                        if name_start <= start and end <= name_end
+                        and name_end - name_start > end - start}
+            if cid in found or (covering and group not in covering) \
+                    or self._drops_qualifier(tokens, start, end, group, matches):
+                continue
+            found.append(cid)
+            if len(found) == limit:
+                break
         return found
+
+    @staticmethod
+    def _drops_qualifier(tokens, start, end, group, matches):
+        """Whether the match ``tokens[start:end]`` leaves out a qualifier.
+
+        A qualifier inside another, separate match belongs to that food:
+        "laktozsuz süt ve muz" still suggests the banana.
+        """
+        for index, token in enumerate(tokens):
+            if token not in SUGGESTION_QUALIFIERS or start <= index < end:
+                continue
+            following = tokens[index + 1] if index + 1 < len(tokens) else None
+            if token == "free" and following == "range":
+                continue        # free-range egg: how it was raised
+            if token == "baby" and group == "veg" and start == index + 1:
+                continue        # baby spinach: the size of the vegetable
+            if not any(low <= index < high and (high <= start or end <= low)
+                       for low, high, _ in matches):
+                return True
+        return False
 
     def brand_options(self, tokens, found, rest):
         """Composite ids for the brand tokens in ``tokens`` and the entry found.

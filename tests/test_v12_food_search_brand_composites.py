@@ -253,6 +253,64 @@ def test_contained_food_suggestions_need_a_tap(v5):
     assert "poultry.chicken_breast" in found.suggestions
 
 
+# --------------------------- suggestions keep the food the user named (F-C)
+@pytest.mark.parametrize("text", [
+    "glutensiz ekmek", "gluten free bread", "glutensiz makarna", "şekersiz çikolata",
+    "sugar free gum", "diyabetik bisküvi", "kolesterol düşürücü yağ",
+    "tansiyon için çay", "coca cola zero", "light süt", "vegan peynir",
+])
+def test_a_suggestion_never_drops_a_qualifier(v5, text):
+    assert vocab.resolve_with(v5, text) == vocab.Resolution("none", None, [], [])
+
+
+@pytest.mark.parametrize("text, expected", [
+    # the qualifier belongs to a food the vocabulary knows
+    ("laktozsuz süt ve muz", ["dairy.milk_lactose_free", "fruit.banana"]),
+    # neither word changes the food here
+    ("baby spinach", ["veg.spinach"]), ("free range egg", ["egg.egg"]),
+    # a typo in the qualifier still finds the qualified food first
+    ("laktosuz süt", ["dairy.milk_lactose_free", "dairy.milk"]),
+])
+def test_qualifier_guard_keeps_matching_suggestions(v5, text, expected):
+    assert vocab.resolve_with(v5, text).suggestions == expected
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("pizza margarita", ["prepared.pizza"]),
+    ("büyük boy pizza margarita", ["prepared.pizza"]),
+    ("margarita pizza büyük", ["prepared.margherita_pizza", "prepared.pizza"]),
+])
+def test_words_of_a_longer_name_do_not_suggest_another_food(v5, text, expected):
+    found = vocab.resolve_with(v5, text)
+    assert (found.kind, found.suggestions) == ("none", expected)
+    assert vocab.resolve_with(v5, "margarita").entry["id"] == "drink.cocktail_margarita"
+
+
+@pytest.mark.parametrize("text, opposite, expected", [
+    ("şekerli kola", "drink.diet_cola", ["drink.cola"]),
+    ("derisiz tavuk göğsü", "poultry.chicken_breast_skin_on",
+     ["poultry.chicken_breast", "poultry.chicken"]),
+])
+def test_typo_fallback_never_offers_the_opposite_qualifier(v5, text, opposite, expected):
+    assert vocab.resolve_with(v5, text).suggestions == expected
+    # v5 behaviour only: the active version's typo suggestions do not change
+    v4 = vocab.load_pin(vocab.V4)
+    assert opposite in v4.suggest(text, 3)
+
+
+def test_maya_and_mayo_stay_separate_foods(v5):
+    for text, cid in [("maya", "baking.yeast"), ("mayo", "condiment.mayonnaise")]:
+        assert vocab.resolve_with(v5, text) == vocab.Resolution(
+            "concept", v5.entries[cid], [], [])
+    for text, expected in [("mayaa", ["baking.yeast"]), ("mayoo", ["condiment.mayonnaise"])]:
+        assert vocab.resolve_with(v5, text).suggestions == expected
+    # one edit from both: both are shown, nothing is chosen for the user
+    for text in ("mayi", "maye", "mayy"):
+        found = vocab.resolve_with(v5, text)
+        assert found.kind == "none" and found.entry is None
+        assert set(found.suggestions) == {"baking.yeast", "condiment.mayonnaise"}
+
+
 # ------------------------------------------------- V-5/V-6/V-7 the route
 class _Response:
     status_code = 200
