@@ -17,13 +17,14 @@ The status gains `disclosure_groups`:
 "disclosure_groups": [
   {"id": "training", "purposes": ["training.plan"]},
   {"id": "nutrition", "purposes": ["nutrition.plan", "qr_menu.analysis"]},
-  {"id": "coach_weekly_checkin", "purposes": ["coach.conversation", "coach.weekly_checkin_review", "coach.training_plan_edit", "coach.nutrition_plan_access"]},
+  {"id": "coach_weekly_checkin", "purposes": ["coach.conversation", "coach.weekly_checkin_review"]},
   {"id": "visual_progress", "purposes": ["pump_check.analysis"]}
 ]
 ```
 
 - **Order:** the groups and the purposes inside each group come in display order.
 - **Content:** a group lists only purposes that are present in `available_disclosures` at that moment. A group with no available purpose is omitted.
+- **Context-only purposes (WS-C record 45 §7.1, R-1):** `coach.training_plan_edit` and `coach.nutrition_plan_access` are in no group, including the `other` fallback. They stay in `available_disclosures` unchanged; offer them only from the Coach permission card and Settings, never in onboarding.
 - **Granting stays per purpose.** For each purpose the user selects, send the existing `POST /api/v1/ai-consent` `{action: "affirmative_grant", purpose, version, locale, text_digest, contract_digest, expected_generation, request_id}`, one after another. Take `expected_generation` from the previous answer. A 409 means re-read the status, then continue.
 - **Withdrawal is unchanged:** `action: "revoke"` per purpose.
 - **Group selection is UI state only.** Show every purpose's own text. A group toggle may select all of its purposes, but each purpose stays independently deselectable.
