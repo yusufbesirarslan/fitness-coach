@@ -459,16 +459,16 @@ def test_without_a_request_partial_add_recovery_is_unchanged(app, make_user, fla
     assert clarification is not None
 
 
-def test_v12_04_unrouted_explicit_add_gets_the_permission_offer_not_recovery(
+def test_task05_unrouted_explicit_add_keeps_the_model_reply_and_no_recovery(
         app, make_user, flag_on, monkeypatch):
-    """V12-04: the model did not call the request tool for an explicit edit the
-    owner cannot make yet. The server records the same offer and answers with
-    the same copy; no clarification is stored for an edit that cannot follow."""
+    """PR #603 Task 05: the model did not call the request tool. No offer is
+    manufactured from the user's text and the model's reply stands; while the
+    Training write capability is still missing (offerable) no clarification is
+    stored for an edit that cannot follow."""
     reply, verdict, clarification = _partial_add_turn(app, make_user, monkeypatch, request=False)
-    assert verdict == coach_confirmation.REPLY_SERVER
-    assert str(reply) == coach_confirmation.t(
-        "coach.capability_request.training_no_change", locale="en")
+    assert (reply, verdict) == (INSTRUCTED_EN, coach_confirmation.REPLY_MODEL)
     assert clarification is None
+    assert request_tool.requested_this_turn(OWNER) is None
 
 
 def _requested_turn(coach_turn, monkeypatch, capability, language, text, message=None):
@@ -500,7 +500,7 @@ def test_a_rejected_training_claim_after_a_request_gets_permission_copy(
     "Your training plan change is waiting for you to confirm.",
 ])
 def test_without_a_request_rejections_keep_their_copy(app, flag_on, coach_turn, monkeypatch, training, text):
-    """An advice question is not an explicit request: no V12-04 fallback."""
+    """No request tool call: the rejection copy is the ordinary one."""
     reply, verdict = _requested_turn(coach_turn, monkeypatch, None, "en", text,
                                      message="Should I add a set to my bench press?")
     assert request_tool.requested_this_turn(OWNER) is None
@@ -510,23 +510,30 @@ def test_without_a_request_rejections_keep_their_copy(app, flag_on, coach_turn, 
         "coach.confirm.no_plan_change", "coach.confirm.no_plan_proposal")}
 
 
-@pytest.mark.parametrize("text", [
-    "Nothing was changed in your training plan. You can review the permission in the app.",
-    "Your training plan change is waiting for you to confirm.",
-    "I can't change your plan, but here is how to add a set yourself.",
+@pytest.mark.parametrize("text, verdict", [
+    ("Nothing was changed in your training plan. You can review the permission in the app.",
+     coach_confirmation.REPLY_REJECTED),
+    ("I can't change your plan, but here is how to add a set yourself.", coach_confirmation.REPLY_MODEL),
+    ("Your training plan change is waiting for you to confirm.", coach_confirmation.REPLY_REJECTED),
 ])
-def test_v12_04_unrouted_explicit_request_gets_the_offer_and_copy(
-        app, flag_on, coach_turn, monkeypatch, training, text):
-    """V12-04: an explicit request (CHANGE_TR) the model answered in prose."""
+def test_task05_unrouted_explicit_request_offers_nothing_and_is_grounded_normally(
+        app, flag_on, coach_turn, monkeypatch, training, text, verdict):
+    """PR #603 Task 05: an explicit request (CHANGE_TR) the model answered in
+    prose gets no server-made offer and no typed effect. The reply goes through
+    the ordinary guard: kept, or (a false pending claim) the generic copy."""
     FakeD1(monkeypatch, **{"coach.conversation": _record(R2)})
     monkeypatch.setattr(coach_confirmation, "_pending_in", lambda *_a: False)
     with coach_turn(message=CHANGE_TR):
-        reply, verdict = coach_confirmation.ground_provider_reply(OWNER, "en", text)
-        assert request_tool.requested_this_turn(OWNER) == TRAINING
-        assert request_tool.turn_effect(OWNER) == TRAINING_WIRE
-    assert verdict == coach_confirmation.REPLY_SERVER
-    assert str(reply) == coach_confirmation.t(
-        "coach.capability_request.training_no_change", locale="en")
+        assert TRAINING in request_tool.offerable(OWNER)  # an offer WAS possible
+        reply, got = coach_confirmation.ground_provider_reply(OWNER, "en", text)
+        assert request_tool.requested_this_turn(OWNER) is None
+        assert request_tool.turn_effect(OWNER) is None
+    assert got == verdict
+    if verdict == coach_confirmation.REPLY_MODEL:
+        assert str(reply) == text
+    else:  # the ordinary guard copy, never the capability-request copy
+        assert str(reply) in {coach_confirmation.t(key, locale="en") for key in (
+            "coach.confirm.no_plan_change", "coach.confirm.no_plan_proposal")}
 
 
 def test_a_nutrition_request_restates_only_nutrition_claims(

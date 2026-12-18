@@ -1,12 +1,21 @@
-"""Bilingual Coach saved-plan request corpus (PR #603 P2, founder remediation 04).
+"""Bilingual Coach saved-plan request corpus (PR #603 P2; Task 05 regression set).
 
 Positive = the user clearly told Coach to change their saved Training plan, or
 to open/change their saved Nutrition Plan. Negative = anything else; there the
 model's own reply must stand and no permission effect may be produced.
 
+Since Task 05 (founder Option B) no server code classifies these messages: an
+offer exists only when the model calls ``request_coach_capability``. The
+corpus is the behavioral regression set for that contract (every message keeps
+the model reply without a call; a call on a positive yields the exact offer)
+and the input list of the bounded real-model evaluation
+(docs/v12/V12_04_CAPABILITY_REQUEST_MODEL_EVAL.md).
+
 ``REVIEW_1`` is the first independent review of #603 (at 3a649cbb); ``REVIEW_2``
 is the second (at 464ae85f), verbatim, including the misfire the reviewer
 reported after posting and the probes it verified as correctly negative.
+``REVIEW_3`` / ``REVIEW_4`` / ``REVIEW_5`` are the delta reviews at 73354ce6,
+55fe6b87 and 7c2d3a8f (remediation rounds 2-4).
 """
 
 # --- independent review examples (verbatim) ----------------------------------
@@ -227,9 +236,64 @@ REVIEW_4_POSITIVES = (
     "Programıma 2 set squat ekle",
 )
 
+# PR #603 round-4 delta review (7c2d3a8f), verbatim: the open false offers
+# (B commerce context, C logged context in another clause, P3 deferral) and the
+# genuine requests the lexical rules had started to miss. Task 05 closes both
+# sides structurally: no user-text rule decides either.
+REVIEW_5_FALSE_OFFERS = (
+    # B. Commerce context in words outside any list.
+    "Change my plan, I can't afford it",
+    "Change my plan before it renews",
+    "Change my plan, my card was declined",
+    "Planımı değiştir, param yetmiyor",
+    "Change my plan before the renewal",
+    "Change my plan, I'm switching to Android",
+    "Change my plan, it's a rip-off",
+    "Planımı değiştir, kartımdan para çekildi",
+    # C. A past or logged session stated in ANOTHER clause.
+    "Add squats to my workout, I forgot to log them",
+    "Remove deadlifts from my workout, I didn't do them",
+    "Antrenmanıma squat ekle, yaptım",
+    "Add bench press to the workout we did together",
+    "Add 3 sets of squats to my workout, I did them at home",
+    "Add squats to my Monday workout, I did them already",
+    "Antrenmanıma squat ekle, bugün yaptım",
+    # P3. Deferral.
+    "Change my workout plan at the end of the month",
+    "Programımı bayram sonrası değiştir",
+)
+
+REVIEW_5_POSITIVES = (
+    "Switch my program to strength training",
+    "Add squats to tomorrow's workout",
+    "Move tomorrow's workout to Friday",
+    "Antrenman sonunda squat ekle",
+    "Add bench press after my warm-up",
+    "Add squats to my plan in the app",
+    "Add 2 sets to my bench press",
+)
+
+#: Founder clarification (Task 05): routine nutrition questions, meal
+#: recommendations, sample nutrition plans and ordinary training advice never
+#: raise a permission card.
+FOUNDER_ROUTINE_NEGATIVES = (
+    "What should I eat for dinner tonight?",
+    "Recommend a high-protein breakfast",
+    "Give me a sample vegetarian meal plan",
+    "Is rice or bulgur better after training?",
+    "How many calories should I eat to lose fat?",
+    "What is a good warm-up before squats?",
+    "Akşam ne yemeliyim?",
+    "Bana yüksek proteinli bir kahvaltı öner",
+    "Örnek bir vejetaryen beslenme planı yazar mısın?",
+    "Kilo vermek için günde kaç kalori almalıyım?",
+    "Squat öncesi nasıl ısınmalıyım?",
+)
+
 # --- representative bilingual corpus ------------------------------------------
 
-TRAINING_POSITIVE = REVIEW_2_TRAINING_POSITIVES + REVIEW_3_POSITIVES + REVIEW_4_POSITIVES + (
+TRAINING_POSITIVE = (REVIEW_2_TRAINING_POSITIVES + REVIEW_3_POSITIVES + REVIEW_4_POSITIVES
+                    + REVIEW_5_POSITIVES) + (
     # Natural phrasing / paraphrase.
     "Replace bench press with dumbbell press",
     "change my bench press to 4 sets",
@@ -337,7 +401,7 @@ CATEGORY_EXAMPLES = (
 
 NEGATIVE = (REVIEW_1_NEGATIVE + REVIEW_2_FALSE_OFFERS + REVIEW_2_CORRECT_NEGATIVES
             + REVIEW_2_PAIN_KEPT_NEGATIVE + REVIEW_3_FALSE_OFFERS + REVIEW_3_SAME_DAY_UNITS
-            + REVIEW_4_FALSE_OFFERS + tuple(
+            + REVIEW_4_FALSE_OFFERS + REVIEW_5_FALSE_OFFERS + FOUNDER_ROUTINE_NEGATIVES + tuple(
                 m for m, kind in CATEGORY_EXAMPLES
                 if kind not in ("edit_training_plan", "access_nutrition_plan")) + (
     "",
