@@ -617,10 +617,18 @@ class Vocabulary:
         return None
 
     def suggest(self, text, limit=5):
+        return [cid for cid, kept in self.ranked(text, limit) if kept]
+
+    def ranked(self, text, limit):
+        """The best ``limit`` entries for ``text`` as ``(cid, kept)`` pairs.
+
+        ``kept`` is False for a v5+ typo match that is only the opposite
+        qualifier. It still takes its place, so no other entry replaces it.
+        """
         key = normalize(text)
         if not key or len(key) < 2:
             return []
-        scored = []
+        scored, opposite = [], set()
         for alias_key, cid in self.primary_items:
             if alias_key == key:
                 rank = 0
@@ -639,25 +647,28 @@ class Vocabulary:
             for alias_key, cid in self.primary_items:
                 if alias_key[0] != key[0]:
                     continue
-                if self.version >= COMPOSITES_SINCE and _reverses_qualifier(key, alias_key):
-                    continue
                 distance = osa_distance(key, alias_key, cap)
                 if distance <= cap:
+                    if self.version >= COMPOSITES_SINCE \
+                            and _reverses_qualifier(key, alias_key):
+                        opposite.add(alias_key)
                     scored.append((3 + distance, len(alias_key), self.order[cid],
                                    alias_key, cid))
+        kept = {cid for *_, alias_key, cid in scored if alias_key not in opposite}
         result = []
         for *_, cid in sorted(scored):
             if cid not in result:
                 result.append(cid)
             if len(result) == limit:
                 break
-        return result
-
-    def contained(self, key, limit):
+        return [(cid, cid in kept) for cid in result]
+    def contained(self, key, limit, exclude=()):
         """Entries whose alias is a contiguous run of whole tokens of ``key``.
 
         Longer aliases first. Suggestions only: never searched without a tap.
-        Two guards withhold a match that is not the food the user named:
+        ``exclude`` (entries already listed) and the limit apply first, so a
+        withheld match is never replaced by another one. Two guards withhold a match that is not the food the user
+        named:
 
         * a qualifier the match leaves out ("gluten free bread" → bread), see
           ``_drops_qualifier``;
@@ -676,8 +687,12 @@ class Vocabulary:
                 cid = self.primary.get(" ".join(span))
                 if cid is not None and size < len(tokens) and len(" ".join(span)) >= 3:
                     matches.append((start, start + size, cid))
+        first = [cid for cid in dict.fromkeys(cid for *_, cid in matches)
+                 if cid not in exclude][:limit]
         found = []
         for start, end, cid in matches:
+            if cid not in first:
+                continue
             group = self.entries[cid]["group"]
             covering = {name_group for name_start, name_end, name_group in names
                         if name_start <= start and end <= name_end
@@ -686,8 +701,6 @@ class Vocabulary:
                     or self._drops_qualifier(tokens, start, end, group, matches):
                 continue
             found.append(cid)
-            if len(found) == limit:
-                break
         return found
 
     @staticmethod
@@ -703,7 +716,7 @@ class Vocabulary:
             following = tokens[index + 1] if index + 1 < len(tokens) else None
             if token == "free" and following == "range":
                 continue        # free-range egg: how it was raised
-            if token == "baby" and group == "veg" and start == index + 1:
+            if token in ("baby", "bebek") and group == "veg" and start == index + 1:
                 continue        # baby spinach: the size of the vegetable
             if not any(low <= index < high and (high <= start or end <= low)
                        for low, high, _ in matches):
@@ -772,11 +785,11 @@ def resolve_with(vocabulary, query):
         if vocabulary.version >= COMPOSITES_SINCE:
             options = vocabulary.brand_options(tokens, found, rest)
         return Resolution("brand", None, options, similar)
-    suggestions = vocabulary.suggest(query, 3)
-    if vocabulary.version >= COMPOSITES_SINCE and key and len(suggestions) < 3:
-        for cid in vocabulary.contained(key, 3):
-            if cid not in suggestions and len(suggestions) < 3:
-                suggestions.append(cid)
+    ranked = vocabulary.ranked(query, 3)
+    suggestions = [cid for cid, kept in ranked if kept]
+    if vocabulary.version >= COMPOSITES_SINCE and key and len(ranked) < 3:
+        suggestions += vocabulary.contained(key, 3 - len(ranked),
+                                            exclude=[cid for cid, _ in ranked])
     return Resolution("none", None, suggestions, [])
 
 

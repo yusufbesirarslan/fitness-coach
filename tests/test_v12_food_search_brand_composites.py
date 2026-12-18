@@ -267,7 +267,8 @@ def test_a_suggestion_never_drops_a_qualifier(v5, text):
     # the qualifier belongs to a food the vocabulary knows
     ("laktozsuz süt ve muz", ["dairy.milk_lactose_free", "fruit.banana"]),
     # neither word changes the food here
-    ("baby spinach", ["veg.spinach"]), ("free range egg", ["egg.egg"]),
+    ("baby spinach", ["veg.spinach"]), ("bebek ıspanak", ["veg.spinach"]),
+    ("bebek havuç", ["veg.carrot"]), ("free range egg", ["egg.egg"]),
     # a typo in the qualifier still finds the qualified food first
     ("laktosuz süt", ["dairy.milk_lactose_free", "dairy.milk"]),
 ])
@@ -284,6 +285,16 @@ def test_words_of_a_longer_name_do_not_suggest_another_food(v5, text, expected):
     found = vocab.resolve_with(v5, text)
     assert (found.kind, found.suggestions) == ("none", expected)
     assert vocab.resolve_with(v5, "margarita").entry["id"] == "drink.cocktail_margarita"
+
+
+@pytest.mark.parametrize("text, expected", [
+    # "pirzola" alone is lamb chop; the query names pork chop
+    ("yaprak sarma domuz pirzola", ["prepared.stuffed_grape_leaves", "meat.pork_chop"]),
+    # chicken is withheld beside the typo match; sorbet does not take its place
+    ("tavuk suyu sorbe", ["prepared.chicken_soup", "condiment.chicken_broth"]),
+])
+def test_a_withheld_suggestion_is_not_replaced_by_another_food(v5, text, expected):
+    assert vocab.resolve_with(v5, text).suggestions == expected
 
 
 @pytest.mark.parametrize("text, opposite, expected", [
