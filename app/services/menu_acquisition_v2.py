@@ -58,6 +58,8 @@ SECTION_WORD = re.compile(
 NON_DISH = re.compile(r"^(?:gift (?:cards?|vouchers?)|opening hours|service charge|reservation deposit|cancellation fee)\b"
                       r"|^(?:fiyat|price|save|title goes here|menü|menu|monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
                       r"pazartesi|salı|çarşamba|perşembe|cuma|cumartesi|pazar)$"
+                      r"|^(?:sepet(?:im|iniz)?|ara toplam|genel toplam|toplam|subtotal|total|kargo|basket|your (?:cart|basket))\b(?:\s*[\[(:].*)?$"
+                      r"|^\d+\s*(?:kg|g|gr|lt|l|ml)(?:['’]?[ıi])?$"
                       r"|^(?:kuver|servis ücreti|kargo ücreti|hediye kartı|rezervasyon)\b",
                       re.IGNORECASE)
 NON_MENU_SECTION = re.compile(r"\b(?:hours|reservations|private events|contact|gift cards|book a table|rezervasyon|"
@@ -78,6 +80,8 @@ OCCASION_PAGE = re.compile(r"christmas|festive|new.?year|valentine|easter|party|
                            r"group|set.menu|yılbaşı|yilbasi|davet|organizasyon", re.IGNORECASE)
 DOTTED_PRICE = re.compile(rf"^(?P<name>[^.].*?)\s*(?:\.{2,}|\s[|·]\s)\s*(?P<price>{PRICE_NUMBER})$")
 # `TL 45`, `₺ / 120,00`: price text split away from its dish is never a name.
+# `01. TACO RICO`: the list's own numbering. `7 Up` and `3'lü Pizza` keep theirs.
+LIST_NUMBER = re.compile(r"^0\d[.)]\s+(?=[^\W\d_])")
 PRICE_FRAGMENT = re.compile(rf"(?:{CURRENCY}|[\d.,/+\-–—:()\s])+", re.IGNORECASE)
 
 
@@ -98,6 +102,8 @@ def _key(name):
 
 def _item(name, category=None, description=None, price=None):
     name = _field(name, 160)
+    if name:
+        name = LIST_NUMBER.sub("", name)
     if name and price and name.endswith(":"):
         name = name[:-1].rstrip()  # "Tavuk Döner: 85 TL"
     if (not name or name.startswith("+") or NON_DISH.search(name) or not_a_dish(name, price)
@@ -441,11 +447,18 @@ def _menu_page_rank(clean, hint, base):
             not (here and path.startswith(here + "/")))
 
 
+def _is_food_section(tag):
+    """`<a href="/pages/sogukkahveler">Soğuk Kahveler</a>`: the tile names a food section."""
+    text = bounded_text(tag, 48).replace("\n", " ")
+    return bool(text and _is_tile(text) and FOOD_CONTEXT.search(text))
+
+
 def _links(soup, base):
     pdfs = []
     pages = []
     scripts = []
     image_found = False
+    declared_menu = _menu_title(soup) or _menu_address(base)
     for tag in soup.find_all(("a", "img", "embed", "object", "link", "iframe", "script"), limit=400):
         target = tag.get("href") or tag.get("src") or tag.get("data")
         if not target:
@@ -468,7 +481,8 @@ def _links(soup, base):
         elif IMAGE_PATH.search(parsed.path) and MENU_LINK.search(hint):
             image_found = True
         elif (tag.name in ("a", "iframe", "link")
-              and (MENU_LINK.search(hint) or FOOD_PAGE.search(hint))
+              and (MENU_LINK.search(hint) or FOOD_PAGE.search(hint)
+                   or tag.name == "a" and declared_menu and _is_food_section(tag))
               and parsed.netloc == urlsplit(base).netloc
               and (tag.name != "link" or
                    ("alternate" in tag.get("rel", ()) and tag.get("type") == "application/json"))):

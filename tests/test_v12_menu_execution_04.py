@@ -329,3 +329,37 @@ def test_names_beside_a_linked_document_keep_the_honest_document_reason(wire):
         "</main>", f'<a href="{DOC}">Menü</a></main>')
     assert _refusal(wire, html) == ("INSUFFICIENT_DATA", "PDF_SCOPE_UNAVAILABLE")
     assert wire.urls() == [ROOT]
+
+
+# -- Category tiles whose address says nothing ----------------------------------
+def test_a_menu_page_follows_its_food_section_tiles_only(wire):
+    page = "https://public.example/pages/sicakkahveler"
+    wire.route(page, "<title>Sıcak Kahveler</title><main><h2>Kahveler</h2><ul><li>Latte 120 TL</li>"
+                     "<li>Mocha 130 TL</li><li>Cortado 110 TL</li></ul></main>")
+    html = (f'<title>Kafe</title><main><a href="{page}"><img alt=""><span>Sıcak Kahveler</span></a>'
+            '<a href="/pages/magazalar">Mağazalar</a><a href="/pages/kampanya">Kampanyalar</a>'
+            '<a href="https://cdn.example/pages/x">Tatlılar</a></main>')
+    scan = _scan(wire, html)
+    assert [i["name"] for i in scan["items"]] == ["Latte", "Mocha", "Cortado"]
+    assert wire.urls() == [ROOT, page]
+
+
+def test_a_page_that_is_no_menu_does_not_follow_section_tiles(wire):
+    address = "https://public.example/blog"
+    assert _refusal(wire, '<title>Blog</title><main><a href="/pages/x">Tatlılar</a></main>',
+                    address) == ("INSUFFICIENT_DATA", "NO_GROUNDED_MENU_ITEMS")
+    assert wire.urls() == [address]
+
+
+@pytest.mark.parametrize("name", ["Sepetiniz [ 0 ]", "Toplam", "Ara Toplam", "Sepetim",
+                                  "1 kg", "1 kg'ı", "Kargo"])
+def test_cart_lines_and_unit_prices_are_never_dishes(name):
+    assert menu_acquisition_v2._item(name, price="0,00 ₺") is None
+
+
+@pytest.mark.parametrize("raw, name", [
+    ("01. TACO RICO", "TACO RICO"), ("7 Up", "7 Up"), ("3'lü Orta Pizza", "3'lü Orta Pizza"),
+    ("Toplama Salata", "Toplama Salata"), ("Total Yoğurt Kase", "Total Yoğurt Kase"),
+    ("Tavuk Sepeti", "Tavuk Sepeti"), ("1 kg Baklava", "1 kg Baklava")])
+def test_list_numbers_go_and_real_names_stay(raw, name):
+    assert menu_acquisition_v2._item(raw, price="90 TL")["name"] == name
