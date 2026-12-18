@@ -48,9 +48,9 @@ def _resolved(vocabulary, text):
     return found.entry["id"] if found.entry is not None else found.kind
 
 
-def test_v3_is_active_and_a_compatible_successor_of_v2():
-    assert vocab.ACTIVE == vocab.V3
-    assert vocab.RETAINED == (vocab.V3, vocab.V2, vocab.V1)
+def test_v3_is_retained_and_a_compatible_successor_of_v2():
+    # v4 (PD8 v3 re-review F-01..F-05) is active; v3 stays retained for rollback.
+    assert vocab.RETAINED[1:] == (vocab.V3, vocab.V2, vocab.V1)
     assert vocab.validate(_doc(vocab.V3), previous=_doc(vocab.V2)) == []
     assert _doc(vocab.V3)["vocabulary_version"] == 3
     assert set(V2) <= set(V3)

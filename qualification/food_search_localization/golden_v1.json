@@ -1,5 +1,5 @@
 {
- "vocabulary_sha256": "90db2f67e535dbb4f5f9b5853860bc7a9367bc1af262eae5107e8ecc2a3b54f2",
+ "vocabulary_sha256": "ad7df271f215ffdb35976949919ccac452dbf029a0f1ce1edf56de5a943da128",
  "cases": [
   {
    "input": "tavuk göğsü",
@@ -1046,6 +1046,7 @@
    "suggestions": [],
    "suggest5": [
     "fruit.peach",
+    "fruit.peach_juice_generic",
     "fruit.peach_juice"
    ]
   },
@@ -1421,7 +1422,7 @@
    "suggestions": [],
    "suggest5": [
     "nut.walnuts",
-    "sweet.baklava",
+    "sweet.baklava_walnut",
     "nut.pecans",
     "nut.brazil_nuts",
     "fruit.coconut"
@@ -1602,7 +1603,9 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "sweet.baklava"
+    "sweet.baklava",
+    "sweet.baklava_walnut",
+    "sweet.baklava_pistachio"
    ]
   },
   {
@@ -2074,6 +2077,7 @@
    "suggestions": [],
    "suggest5": [
     "fruit.peach",
+    "fruit.peach_juice_generic",
     "fruit.peach_juice"
    ]
   },
@@ -3601,7 +3605,7 @@
    "suggest5": [
     "choice.pistachio_peanut",
     "spread.peanut_butter",
-    "sweet.baklava",
+    "sweet.baklava_pistachio",
     "legume.peanuts",
     "nut.pine_nuts"
    ]
@@ -3658,9 +3662,9 @@
    "suggest5": [
     "choice.chocolate",
     "sweet.chocolate_bar",
+    "sweet.chocolate_sauce_generic",
     "dairy.chocolate_milk",
-    "sweet.chocolate_cake",
-    "sweet.chocolate_sauce"
+    "sweet.chocolate_cake"
    ]
   },
   {
@@ -3673,9 +3677,9 @@
    "suggest5": [
     "choice.fish",
     "fish.fish_sticks",
+    "fish.fried_fish",
     "prepared.tuna_salad",
-    "prepared.tuna_sandwich",
-    "fish.fish_fillet_fried"
+    "prepared.tuna_sandwich"
    ]
   },
   {
@@ -5721,7 +5725,9 @@
    "suggestions": [],
    "suggest5": [
     "legume.fava_beans",
-    "sweet.baklava"
+    "sweet.baklava",
+    "sweet.baklava_walnut",
+    "sweet.baklava_pistachio"
    ]
   },
   {
@@ -8361,12 +8367,10 @@
   {
    "input": "burgers",
    "key": "burgers",
-   "kind": "none",
-   "entry": null,
+   "kind": "concept",
+   "entry": "prepared.hamburger",
    "similar": [],
-   "suggestions": [
-    "prepared.hamburger"
-   ],
+   "suggestions": [],
    "suggest5": [
     "prepared.hamburger"
    ]
@@ -8374,13 +8378,10 @@
   {
    "input": "nuggets",
    "key": "nuggets",
-   "kind": "none",
-   "entry": null,
+   "kind": "concept",
+   "entry": "poultry.chicken_nuggets",
    "similar": [],
-   "suggestions": [
-    "poultry.chicken_nuggets",
-    "prepared.nuggets_fries"
-   ],
+   "suggestions": [],
    "suggest5": [
     "poultry.chicken_nuggets",
     "prepared.nuggets_fries"
@@ -8389,12 +8390,10 @@
   {
    "input": "steaks",
    "key": "steaks",
-   "kind": "none",
-   "entry": null,
+   "kind": "concept",
+   "entry": "meat.beef_steak",
    "similar": [],
-   "suggestions": [
-    "meat.beef_steak"
-   ],
+   "suggestions": [],
    "suggest5": [
     "meat.beef_steak"
    ]
@@ -8402,12 +8401,10 @@
   {
    "input": "tortillas",
    "key": "tortillas",
-   "kind": "none",
-   "entry": null,
+   "kind": "concept",
+   "entry": "bread.tortilla",
    "similar": [],
-   "suggestions": [
-    "bread.tortilla"
-   ],
+   "suggestions": [],
    "suggest5": [
     "bread.tortilla"
    ]
@@ -8415,12 +8412,10 @@
   {
    "input": "gainers",
    "key": "gainers",
-   "kind": "none",
-   "entry": null,
+   "kind": "concept",
+   "entry": "sports.mass_gainer",
    "similar": [],
-   "suggestions": [
-    "sports.mass_gainer"
-   ],
+   "suggestions": [],
    "suggest5": [
     "sports.mass_gainer"
    ]

@@ -49,10 +49,12 @@ V2 = Pin("vocabulary_v2.json",
          "0061d661ef94cf2900a316bc7d86fa0045b40c8cb35dd7b58c6cbc3d5bb08d13")
 V3 = Pin("vocabulary_v3.json",
          "90db2f67e535dbb4f5f9b5853860bc7a9367bc1af262eae5107e8ecc2a3b54f2")
-ACTIVE = V3
+V4 = Pin("vocabulary_v4.json",
+         "ad7df271f215ffdb35976949919ccac452dbf029a0f1ce1edf56de5a943da128")
+ACTIVE = V4
 # Valid versions kept in the image for a one-line rollback of ACTIVE. The
 # newest first; tests validate every retained file and its pin.
-RETAINED = (V3, V2, V1)
+RETAINED = (V4, V3, V2, V1)
 
 # From this vocabulary version on, a GENERATED plural (``plural_fold``) must
 # be a plural of the alias's own language: "-s" only on an English alias,
