@@ -153,7 +153,8 @@ _DECLINE = re.compile(
     r"|\bin (?:a|an|one|two|three|four|five|six|a few|few|several|\d+) (?:more )?"
     r"(?:days?|weeks?|months?|years?)\b"
     r"|\b(?<!for )(?<!for the )next (?:month|year)\b"
-    r"|\b(?:haftaya|seneye|gelecek (?:hafta|ay|yil)\w*|ay(?:a)? sonra|hafta sonra|yil sonra"
+    r"|\b(?:tomorrow|after (?:i|we|you)\b)"
+    r"|\b(?:yarin\w*|\w+ sonunda|haftaya|seneye|gelecek (?:hafta|ay|yil)\w*|ay(?:a)? sonra|hafta sonra|yil sonra"
     r"|sinav\w* sonra\w*|yarisma\w* sonra\w*)\b"
     r"|^(?:sonra|sonra bakariz|sonra yap\w*)$"
     r"|\b(?:vazgec\w*|bosver\w*|bos ver\w*|gerek yok|sonra bak\w*|daha sonra|simdilik"
@@ -208,7 +209,7 @@ _SAMPLE = re.compile(
     r"|hazirla\w*|olustur\w*)\b")
 _LOG = re.compile(
     r"\b(?:last|previous|past|completed|finished|logged|recorded|earlier|yesterday|recent"
-    r"|history|log|logs|logged|logging|entry|entries|diary|journal|tracker|records?)\b"
+    r"|history|log|logs|logged|logging|entry|entries|diary|journal|tracker|records?|ago)\b"
     r"|\b(?:gunlug\w*|gunluk\w*|kayit\w*|kayd\w*|gecmis\w*|son|dunku\w*|tamamla\w*"
     r"|bitirdig\w*|yaptig\w*)\b")
 _OTHER_DOMAIN = re.compile(
@@ -217,9 +218,18 @@ _OTHER_DOMAIN = re.compile(
     r"|calendar|travel|trip|data plan|vacation|dentist|doctor|work|business)\b"
     r"|\b(?:abonelik\w*|odeme\w*|uyelik\w*|hesab\w*|hesap\w*|profil\w*|sifre\w*|bildirim\w*"
     r"|hatirlat\w*|ayar\w*|toplanti\w*|randevu\w*|takvim\w*|seyahat\w*|tatil\w*|is plan\w*)\b")
+#: Price or subscription wording: the "plan" is a product, not a training plan (#603 round 3 B).
+_COMMERCE = re.compile(
+    r"\b(?:expensive|cheap\w*|price\w*|pricing|cost\w*|pay|paying|paid|payment|bill\w*|charge\w*"
+    r"|refund\w*|yearly|annual\w*|monthly|weekly plan price|tier|upgrade|downgrade|trial"
+    r"|discount\w*|family plan|pro plan|plus plan|free plan|apple|google|tv|screen|app|widget"
+    r"|mode|theme)\b"
+    r"|\b(?:pahali\w*|ucuz\w*|fiyat\w*|ucret\w*|odeme\w*|ode\w*|yillik\w*|aylik\w*"
+    r"|indirim\w*|abonelik\w*|paket\w*)\b")
 #: A same-day time: "from this morning", "with today's run" (#603 delta review C).
 _SAME_DAY = re.compile(r"\b(?:today|tonight|this (?:morning|afternoon|evening)|earlier today"
-                       r"|bu (?:sabah|aksam|ogle\w*)|bugun\w*)\b")
+                       r"|bu (?:sabah|aksam|ogle)\w*|bugun\w*"
+                       r"|(?:saat|dakika|gun) once\w*)\b")
 _FOOD = re.compile(
     r"\b(?:food|foods|meal|meals|breakfast|lunch|dinner|snack|snacks|calorie|calories|kcal"
     r"|macro|macros|protein|carbs?|fat intake|recipe|nutrition|diet|eating|oats|eggs?"
@@ -367,14 +377,23 @@ def _destinations(tokens):
     return found
 
 
-def _plan_unit_target(phrase):
+_PLAN_TIMES = frozenset("next this coming week weeks weekend".split())
+
+
+def _plan_unit_target(phrase, preposition="to"):
     """Where a saved plan itself can go: a weekday, a day/set/rep count, a day type,
     an exercise, a training plan shape (#603 delta review B: never "the family plan",
     "Apple Health", "dark mode", "yearly")."""
     content = phrase.content
     if not content or phrase.foreign:
         return False
-    if any(w in _WEEKDAYS or w in _UNIT_HEADS or w in _DAY_TYPES or w.isdigit() for w in content):
+    if preposition == "for" and all(w in _PLAN_TIMES for w in content):
+        return True                      # "for next week"
+    # A count needs its unit ("4 days", never "2 hours ago"); a lone "back"/"top"
+    # is a position, not a back day.
+    if any(w in _WEEKDAYS or w in _UNIT_HEADS for w in content):
+        return True
+    if any(w in _DAY_TYPES for w in content) and content not in (("back",), ("top",)):
         return True
     if phrase.head in _PLAN_HEADS and all(w in _TRAINING_MODIFIERS or w in _PLAN_HEADS
                                           for w in content):
@@ -409,6 +428,11 @@ def _en_request(clause):
     destinations = [d for _prep, d in targets]
     if phrase.foreign or any(d.foreign for d in destinations):
         return OTHER                     # somebody else's plan or routine
+    # A plan-noun destination must be the user's own saved plan ("the team plan",
+    # "mikes plan" are not; #603 round 3 A).
+    if any(d.head in _PLAN_HEADS and not _training_plan(d) and not _nutrition_plan(d)
+           for d in destinations):
+        return OTHER
     if verb in _EN_READ:
         return ACCESS_NUTRITION_PLAN if _nutrition_plan(phrase) else OTHER
     if _nutrition_plan(phrase) or any(_nutrition_plan(d) for d in destinations):
@@ -422,9 +446,9 @@ def _en_request(clause):
     if any(d.possessive and not _training_plan(d) for d in destinations):
         return OTHER
     if _training_plan(phrase):
-        # The plan itself moves only to a plan unit, never to a product or app target.
-        if any(prep in ("to", "into", "onto", "from", "with") and not _plan_unit_target(d)
-               for prep, d in targets):
+        # The plan itself moves only to a plan unit, never to a product or app
+        # target, whatever the preposition (#603 round 3 B).
+        if any(not _plan_unit_target(d, prep) for prep, d in targets):
             return OTHER
         return EDIT_TRAINING_PLAN
     if _training_unit(phrase) and (
@@ -479,7 +503,7 @@ def _tr_request(clause):
     read = _tr_directive(clause, _TR_READ_TOKEN, _TR_READ_ASK)
     if not (edit or read):
         return None
-    if _LOG.search(clause):
+    if _LOG.search(clause) or _SAME_DAY.search(clause):
         return LOGGED_ACTIVITY
     if _TR_NUTRITION.search(clause):
         return ACCESS_NUTRITION_PLAN
@@ -540,6 +564,20 @@ def _polite_frame(clause):
         _TR_EDIT_ASK.search(clause) or _TR_READ_ASK.search(clause))
 
 
+def _deferred_after(clause):
+    """"after Christmas", "after summer": a later time, unless "after" names a plan
+    position (an exercise, weekday or set: "move bench press after squats")."""
+    for match in re.finditer(r"\bafter (.+)$", clause):
+        phrase, _rest = _phrase(match.group(1).split())
+        if not phrase.content:
+            continue
+        if (any(w in _WEEKDAYS or w in _UNIT_HEADS for w in phrase.content)
+                or _named_exercise(" ".join(phrase.words))):
+            continue
+        return True
+    return False
+
+
 def classify_clause(clause, question=False):
     """The :data:`KINDS` category of one normalised clause."""
     if not clause or _NEUTRAL.match(clause):
@@ -549,6 +587,8 @@ def classify_clause(clause, question=False):
     if _DECLINE.search(clause):
         return DECLINED
     request = _en_request(clause) or _tr_request(clause)
+    if request in _CAPABILITY and _deferred_after(clause):
+        return DECLINED
     if _NEGATION.search(clause) and (request is not None or re.search(
             r"\b(?:plan|program|programme|routine|workout|training)\b"
             r"|\b(?:want|need|like) you to\b", clause) or _TR_OWN_PLAN.search(clause)):
@@ -577,11 +617,16 @@ def classify(message):
     """The message's :class:`Intent`; ``capability`` only for a clear request."""
     if not isinstance(message, str) or not message.strip():
         return Intent(OTHER)
-    kinds = [classify_clause(clause, question) for clause, question in _clauses(normalize(message))]
+    text = normalize(message)
+    clauses = _clauses(text)
+    kinds = [classify_clause(clause, question) for clause, question in clauses]
     blocking = [kind for kind in kinds if kind in _BLOCKING]
     requested = {kind for kind in kinds if kind in _CAPABILITY}
     if blocking:
         return Intent(blocking[0])
+    if requested and _COMMERCE.search(text):
+        return Intent(AMBIGUOUS)         # a product/price "plan" (#603 round 3 B)
+
     if len(requested) == 1:
         kind = requested.pop()
         return Intent(kind, _CAPABILITY[kind])

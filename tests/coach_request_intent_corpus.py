@@ -185,9 +185,51 @@ REVIEW_3_POSITIVES = (
     "Planıma squat eklesene",                    # D: -sAnA
 )
 
+# PR #603 round-3 delta review (55fe6b87), verbatim, plus the EN twins of its
+# TR cases (both languages must agree).
+REVIEW_4_FALSE_OFFERS = (
+    # B. A product / price / device "plan", or a position.
+    "Change my plan, it's too expensive",
+    "Change my plan, I want to pay yearly",
+    "Planımı değiştir, çok pahalı",
+    "Change my plan for a cheaper one",
+    "Switch my plan for the yearly one",
+    "Put my workout plan on the TV",
+    "Move my workout plan to the back",
+    "Upgrade my plan",
+    # A. A plan that is not the user's own as the destination.
+    "Add squats to the team plan",
+    "Add squats to Mikes plan",
+    # C. A logged session by elapsed time or a TR same-day form.
+    "Edit my workout from 2 hours ago",
+    "Update my workout with 45 minutes of running",
+    "Bu sabahki antrenmanıma 2 set ekle",
+    "Bugünkü antrenmanımdan squatı sil",
+    # P3. Deferred to a later time or event.
+    "Change my workout plan after Christmas",
+    "Change my workout plan after my birthday",
+    "Change my workout plan after summer",
+    "Change my workout plan after I get back",
+    "Programımı yarın değiştir",
+    "Change my workout plan tomorrow",
+    "Programımı ay sonunda değiştir",
+    # Mutant-found twins: a non-product "on" target; a deferral in its own clause.
+    "Put my workout plan on the fridge",
+    "Tomorrow, change my workout plan",
+)
+
+#: Round-3 guards: the new rules must not block these.
+REVIEW_4_POSITIVES = (
+    "Move my workout plan to Monday",
+    "Add squats to my back day",
+    "Move squats to after deadlifts",
+    "Add squats to my plan, thanks",
+    "Programıma 2 set squat ekle",
+)
+
 # --- representative bilingual corpus ------------------------------------------
 
-TRAINING_POSITIVE = REVIEW_2_TRAINING_POSITIVES + REVIEW_3_POSITIVES + (
+TRAINING_POSITIVE = REVIEW_2_TRAINING_POSITIVES + REVIEW_3_POSITIVES + REVIEW_4_POSITIVES + (
     # Natural phrasing / paraphrase.
     "Replace bench press with dumbbell press",
     "change my bench press to 4 sets",
@@ -294,7 +336,8 @@ CATEGORY_EXAMPLES = (
 )
 
 NEGATIVE = (REVIEW_1_NEGATIVE + REVIEW_2_FALSE_OFFERS + REVIEW_2_CORRECT_NEGATIVES
-            + REVIEW_2_PAIN_KEPT_NEGATIVE + REVIEW_3_FALSE_OFFERS + REVIEW_3_SAME_DAY_UNITS + tuple(
+            + REVIEW_2_PAIN_KEPT_NEGATIVE + REVIEW_3_FALSE_OFFERS + REVIEW_3_SAME_DAY_UNITS
+            + REVIEW_4_FALSE_OFFERS + tuple(
                 m for m, kind in CATEGORY_EXAMPLES
                 if kind not in ("edit_training_plan", "access_nutrition_plan")) + (
     "",
