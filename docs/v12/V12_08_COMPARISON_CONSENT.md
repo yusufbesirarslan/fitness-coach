@@ -32,3 +32,16 @@ Source: WS-C 41_ (V12_08 disposition, W8 table), as amended by 42_ (the FD-4 goa
 3. `LAUNCH_VERSIONS["pump_check.comparison"] = "v12-pump-check-comparison-v1"`.
 4. Map `mobile_api.create_pump_check_comparison` to `vision_comparison` in `ai_launch.NATIVE_ENDPOINTS`, and remove it from `_CLOSED_ENDPOINTS`.
 5. Merge WS-E #609 in the same release, along with WS-B W8-10.
+
+## WS-E W8-2 evidence and open FD-1 point (2026-12-18)
+- WS-E ran #620 `0ff1c1b2` + #609 `5fede3be` in a scratch tree, against the real route and admission. With only a `pump_check.analysis` grant, `POST /api/v1/pump-check-comparisons` was refused in three configurations:
+  - as shipped: 403 `AI_CONSENT_DISCLOSURE_UNAVAILABLE`;
+  - with the native mapping added: 403 `AI_CONSENT_DISCLOSURE_UNAVAILABLE`;
+  - with the mapping plus `LAUNCH_VERSIONS`: 403 `AI_CONSENT_REQUIRED`.
+
+  The provider was never called. 360 unit tests and 35 PG tests passed on that tree.
+- **Open, decided at FD-1:** #609 sends `fitness_image`, `fitness_context` and `personal_free_text`, but no goal. `fitness_preferences` is therefore disclosed but unused. The founder has two options:
+  - (a) build the comparison goal under G-1..G-5 (record 42, W8-5 amended); or
+  - (b) have WS-C and WS-A drop `fitness_preferences` from `v12-pump-check-comparison-v1`. That needs a new text, new hashes and new pins before launch, never an edit to a launched version.
+
+  This is not a blocker while the disclosure is closed.
