@@ -183,8 +183,10 @@ def role_satisfied(role: str, identities) -> bool:
     evidence = [(r, m) for r, m in identities
                 if r not in NEUTRAL_REGIONS and m not in _NON_EVIDENCE_MOVES]
     if role == ROLE_FULL:
+        # PR #603 re-review P3-2: calves are lower-body accessory work, not the
+        # lower half of a full-body day (chest + calf raise is not full body).
         regions = {r for r, _m in evidence}
-        return "full_body" in regions or bool(regions & _UPPER and regions & _LOWER)
+        return "full_body" in regions or bool(regions & _UPPER and "lower_body" in regions)
     requirements = _ROLE_EVIDENCE.get(role)
     if not requirements:
         return False
