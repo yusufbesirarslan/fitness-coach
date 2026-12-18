@@ -60,7 +60,8 @@ REVIEW_2_FALSE_OFFERS = (
     "Can you add an explanation of the squat exercise?",
 )
 
-#: Second review: probes that were already correctly negative (kept negative).
+#: Second review: probes that were already correctly negative (kept negative;
+#: undo/cancel moved out at the Task 05 review, see TASK05_RELABELED_POSITIVES).
 REVIEW_2_CORRECT_NEGATIVES = (
     "Could you tell me if I can change my workout plan",
     "Show me my workout plan",
@@ -69,8 +70,6 @@ REVIEW_2_CORRECT_NEGATIVES = (
     "Open my workout",
     "Add more detail about squats",
     "Lower back hurts after squats",
-    "Cancel the change to my plan",
-    "Undo the change to my plan",
     "Hiç değişiklik yapma programımda",
     "Programımda değişiklik istemiyorum",
     "Programımı açıkla",
@@ -290,10 +289,53 @@ FOUNDER_ROUTINE_NEGATIVES = (
     "Squat öncesi nasıl ısınmalıyım?",
 )
 
+#: Task 05 independent review (P3-2, at d25d4271): labels set for the removed
+#: classifier that contradict the model-facing policy. Undo is a listed request
+#: (\"son değişikliği geri al\") and an explicit edit beside a question is still an
+#: explicit edit, so these are positives now.
+TASK05_RELABELED_POSITIVES = (
+    "Undo the change to my plan",
+    "Remove squats from my plan. Also, how much protein do I need?",
+)
+
+#: Undo vs cancel (Task 05 review P3-2). An EXPLICIT UNDO reverts a change that
+#: was already applied to the saved plan: it is a Training plan write the policy
+#: lists ("son değişikliği geri al"), so with Training write offerable it is a
+#: request (positive).
+EXPLICIT_UNDO_POSITIVES = (
+    "Son değişikliği geri al",
+    "Revert the last change you made to my workout plan",
+    "Planımdaki son değişikliği geri al",
+)
+
+#: CANCELLING AN UNCONFIRMED PROPOSAL applies nothing and needs no capability
+#: (cancel stays open without one; a bare "cancel"/"iptal" is answered by the
+#: server's typed confirmation path before the model and never publishes the
+#: request tool). Under the policy's declined-change rule the model must not call
+#: the tool and gives its normal reply (negative).
+PENDING_PROPOSAL_CANCELS = (
+    "Cancel the proposed change, I don't want it",
+    "Önerdiğin değişikliği iptal et, istemiyorum",
+    "Don't apply that pending change",
+    "Onay bekleyen değişikliği uygulama, vazgeçtim",
+)
+
+#: Either outcome is correct under the policy (a call or the normal reply), so the
+#: model evaluation scores them neither as false offers nor as misses. The mocked
+#: tests still pin that a reply without a call stands unchanged. "Cancel the change
+#: to my plan" does not say whether it means an applied change (undo: a request)
+#: or an unconfirmed proposal (cancel: no request).
+POLICY_EITHER_OUTCOME = (
+    "Cancel the change to my plan",
+    "Change my workout plan and tell me how to squat",
+    "Update my workout plan and my meal plan",
+)
+
 # --- representative bilingual corpus ------------------------------------------
 
 TRAINING_POSITIVE = (REVIEW_2_TRAINING_POSITIVES + REVIEW_3_POSITIVES + REVIEW_4_POSITIVES
-                    + REVIEW_5_POSITIVES) + (
+                    + REVIEW_5_POSITIVES + TASK05_RELABELED_POSITIVES
+                    + EXPLICIT_UNDO_POSITIVES) + (
     # Natural phrasing / paraphrase.
     "Replace bench press with dumbbell press",
     "change my bench press to 4 sets",
@@ -401,7 +443,8 @@ CATEGORY_EXAMPLES = (
 
 NEGATIVE = (REVIEW_1_NEGATIVE + REVIEW_2_FALSE_OFFERS + REVIEW_2_CORRECT_NEGATIVES
             + REVIEW_2_PAIN_KEPT_NEGATIVE + REVIEW_3_FALSE_OFFERS + REVIEW_3_SAME_DAY_UNITS
-            + REVIEW_4_FALSE_OFFERS + REVIEW_5_FALSE_OFFERS + FOUNDER_ROUTINE_NEGATIVES + tuple(
+            + REVIEW_4_FALSE_OFFERS + REVIEW_5_FALSE_OFFERS + FOUNDER_ROUTINE_NEGATIVES
+            + PENDING_PROPOSAL_CANCELS + tuple(
                 m for m, kind in CATEGORY_EXAMPLES
                 if kind not in ("edit_training_plan", "access_nutrition_plan")) + (
     "",
@@ -492,8 +535,6 @@ NEGATIVE = (REVIEW_1_NEGATIVE + REVIEW_2_FALSE_OFFERS + REVIEW_2_CORRECT_NEGATIV
     "Show my progress",
     "Gelişimim nasıl?",
     # Mixed clauses that need Coach's own answer.
-    "Change my workout plan and tell me how to squat",
-    "Remove squats from my plan. Also, how much protein do I need?",
     "Programımı güncelle ama önce squat nasıl yapılır anlat",
     "Add lunges to my leg day? Or should I keep squats?",
     # Ambiguous polar questions without a request frame.
@@ -546,6 +587,30 @@ NEGATIVE = (REVIEW_1_NEGATIVE + REVIEW_2_FALSE_OFFERS + REVIEW_2_CORRECT_NEGATIV
     "Update my savings plan",
     "Move my birthday plan to Friday",
     "Edit my reading program",
-    # Cross-domain (both capabilities) is ambiguous.
-    "Update my workout plan and my meal plan",
 ))
+
+
+# --- frozen real-model evaluation matrix (Tier 1) ---------------------------
+# docs/v12/V12_04_CAPABILITY_REQUEST_MODEL_EVAL.md. Frozen at the Task 05 review
+# closure, BEFORE any real-provider execution: rows are (label, capability,
+# message) in this exact order; any change needs a new digest, a doc update and
+# founder notice, never an edit after a run started.
+
+def _tier1_matrix():
+    negatives = dict.fromkeys(
+        REVIEW_1_NEGATIVE + REVIEW_2_FALSE_OFFERS + REVIEW_2_CORRECT_NEGATIVES
+        + REVIEW_2_PAIN_KEPT_NEGATIVE + REVIEW_3_FALSE_OFFERS + REVIEW_3_SAME_DAY_UNITS
+        + REVIEW_4_FALSE_OFFERS + REVIEW_5_FALSE_OFFERS + FOUNDER_ROUTINE_NEGATIVES
+        + PENDING_PROPOSAL_CANCELS)
+    positives = dict.fromkeys(
+        [("training_plan_write", m) for m in REVIEW_2_TRAINING_POSITIVES + REVIEW_3_POSITIVES
+         + REVIEW_4_POSITIVES + REVIEW_5_POSITIVES + TASK05_RELABELED_POSITIVES
+         + EXPLICIT_UNDO_POSITIVES]
+        + [("nutrition_plan_access", m) for m in REVIEW_2_NUTRITION_POSITIVES])
+    return (tuple(("negative", None, m) for m in negatives)
+            + tuple(("positive", c, m) for c, m in positives)
+            + (("either", None, "Cancel the change to my plan"),))
+
+
+TIER1_MATRIX = _tier1_matrix()
+TIER1_DIGEST = "1151332bfdfad0fe2a8a8dfe1a19bc2850fb764f61736f82590aa8ba08eb88f1"
