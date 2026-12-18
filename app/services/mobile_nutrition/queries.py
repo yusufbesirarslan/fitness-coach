@@ -8,7 +8,7 @@ The rows leave here as frozen value objects rather than ORM instances so that
 the projection layer can stay pure — and so a lazy attribute access can never
 turn one read into N (docs/MOBILE_NUTRITION.md "Performance and concurrency").
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from app.models import MealLog, UserSession
@@ -24,6 +24,7 @@ class LedgerEntry:
     projection's job, not this layer's.
     """
 
+    display_fields: dict | None = field(default=None, kw_only=True)
     user_id: int
     entry_id: int
     meal_label: str
@@ -51,7 +52,7 @@ def fetch_ledger_entries(user_id, day_key):
     return fetch_published_ledger(user_id, day_key)[0]
 
 
-def fetch_published_ledger(user_id, day_key):
+def fetch_published_ledger(user_id, day_key, *, locale=None):
     """``(entries, withheld)`` for one day.
 
     Entries publish no per-item FatSecret values once those are due
@@ -63,12 +64,13 @@ def fetch_published_ledger(user_id, day_key):
             .filter_by(user_id=user_id, tarih=day_key)
             .order_by(MealLog.created_at.asc(), MealLog.id.asc())
             .all())
-    from app.services import provider_retention
+    from app.services import food_display_locale, provider_retention
     shown = {row.id: provider_retention.published(row) for row in rows}
     withheld = provider_retention.withheld_sum(
         (row for row in rows if provider_retention.withholds(row)))
     return tuple(
         LedgerEntry(
+            display_fields=food_display_locale.meal_fields(row, shown[row.id], locale),
             user_id=row.user_id,
             entry_id=row.id,
             meal_label=row.ogun,

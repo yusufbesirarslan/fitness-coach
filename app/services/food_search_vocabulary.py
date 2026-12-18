@@ -43,11 +43,34 @@ NORMALIZATION = "axisai-fold-1"
 ASSET_DIR = Path(__file__).with_name("food_search_assets")
 
 Pin = namedtuple("Pin", "file sha256")
-ACTIVE = Pin("vocabulary_v1.json",
-             "4046da210b045ad5e41341f13eaebdfc2686ebf82d183487ae6d5e0ec5b14dd3")
+V1 = Pin("vocabulary_v1.json",
+         "4046da210b045ad5e41341f13eaebdfc2686ebf82d183487ae6d5e0ec5b14dd3")
+V2 = Pin("vocabulary_v2.json",
+         "0061d661ef94cf2900a316bc7d86fa0045b40c8cb35dd7b58c6cbc3d5bb08d13")
+V3 = Pin("vocabulary_v3.json",
+         "90db2f67e535dbb4f5f9b5853860bc7a9367bc1af262eae5107e8ecc2a3b54f2")
+ACTIVE = V3
 # Valid versions kept in the image for a one-line rollback of ACTIVE. The
 # newest first; tests validate every retained file and its pin.
-RETAINED = (ACTIVE,)
+RETAINED = (V3, V2, V1)
+
+# From this vocabulary version on, a GENERATED plural (``plural_fold``) must
+# be a plural of the alias's own language: "-s" only on an English alias,
+# "-lar"/"-ler" only on a Turkish alias and only with the vowel harmony of its
+# unfolded spelling (süt → sütler, never "sütlar"). Mixed forms such as "cins"
+# (cin + s), "adanas", "susis" (Turkish aliases) or "ginler" (English "gin") no
+# longer resolve silently next to another food; they get suggestions and a
+# user tap. Earlier versions keep their recorded behaviour, so a rollback of
+# ACTIVE replays them exactly.
+#
+# One exception (PD8 v3 review F-01): an entry's OWN English name, its English
+# label or its search term, also takes the English "-s" when the same spelling
+# is stored only in the Turkish list ("pizza" → "pizzas", "latte" → "lattes",
+# "bagel" → "bagels"), unless that plural is one edit from an alias of another
+# entry ("bries" next to "fries" stays a suggestion).
+GUARDED_VARIANTS_SINCE = 3
+_BACK_VOWELS = frozenset("aıouâû")
+_FRONT_VOWELS = frozenset("eiöüî")
 
 ID_RE = re.compile(r"[a-z]+(?:\.[a-z0-9_]+){1,3}")
 MAX_ID_CHARS = 64
@@ -369,12 +392,22 @@ class Vocabulary:
         self.entries = {entry["id"]: entry for entry in doc["entries"]}
         self.order = {entry["id"]: index for index, entry in enumerate(doc["entries"])}
         self.primary = {}
+        label_owners = {}
         for entry in doc["entries"]:
             if entry["status"] != "active":
                 continue
             for lang in ("tr", "en"):
                 for alias in entry["aliases"][lang]:
                     self.primary[normalize(alias)] = entry["id"]
+                label_owners.setdefault(normalize(entry["label"][lang]), set()).add(entry["id"])
+        # Display labels are independent of search resolution. A label shared
+        # by several concepts or claimed as another entry's alias stays ambiguous.
+        self.display_labels = {}
+        for key, owners in label_owners.items():
+            if key and len(owners) == 1:
+                cid = next(iter(owners))
+                if self.primary.get(key, cid) == cid:
+                    self.display_labels[key] = cid
         # Exact aliases first; validate() refuses any variant that would
         # claim a key owned by a different entry, so order cannot matter.
         self.derived = dict(self.primary)
@@ -382,10 +415,40 @@ class Vocabulary:
             for claim in variant_keys(key):
                 self.derived.setdefault(claim, cid)
         self.primary_items = sorted(self.primary.items())
+        self.plural_suffixes = {}
+        for entry in doc["entries"]:
+            if entry["status"] != "active":
+                continue
+            for lang in ("tr", "en"):
+                for alias in entry["aliases"][lang]:
+                    allowed = self.plural_suffixes.setdefault(normalize(alias), set())
+                    if lang == "en":
+                        allowed.add("s")
+                    else:
+                        vowels = [ch for ch in alias.lower() if ch in _BACK_VOWELS
+                                  or ch in _FRONT_VOWELS]
+                        if vowels:
+                            allowed.add("lar" if vowels[-1] in _BACK_VOWELS else "ler")
+        for entry in doc["entries"]:
+            if entry["status"] != "active":
+                continue
+            for source in (entry["label"]["en"], entry.get("search_term") or ""):
+                key = normalize(source)
+                if not key or self.primary.get(key) != entry["id"] \
+                        or "s" in self.plural_suffixes[key] \
+                        or plural_fold(key + "s") != key:
+                    continue
+                if not self._near_another_entry(key + "s", entry["id"]):
+                    self.plural_suffixes[key].add("s")
         self.brand_tokens = frozenset(doc["brand_tokens"])
         self.search_terms = frozenset(
             entry["search_term"] for entry in doc["entries"]
             if entry["kind"] == "concept" and entry["status"] == "active")
+
+    def _near_another_entry(self, key, cid):
+        """Whether ``key`` is within one edit of an alias of another entry."""
+        return any(owner != cid and osa_distance(key, alias_key, 1) <= 1
+                   for alias_key, owner in self.primary_items)
 
     def lookup_key(self, key):
         if not key:
@@ -395,8 +458,23 @@ class Vocabulary:
             for claim in variant_keys(key):
                 cid = self.derived.get(claim)
                 if cid is not None:
+                    if self.version >= GUARDED_VARIANTS_SINCE \
+                            and not self._plural_allowed(key, claim):
+                        cid = None
                     break
         return self.entries.get(cid) if cid else None
+
+    def _plural_allowed(self, key, claim):
+        """Whether ``key`` → ``claim`` is a plural of the alias's language.
+
+        ``claim`` is either an alias (the query is its plural) or the singular
+        of an authored plural alias (the query is that singular; authored
+        aliases are natural by review, so that direction is always allowed).
+        """
+        if claim not in self.primary:
+            return True
+        suffix = key[len(claim):]
+        return suffix in self.plural_suffixes.get(claim, ())
 
     def concept(self, cid):
         entry = self.entries.get(cid) if isinstance(cid, str) else None
@@ -421,7 +499,12 @@ class Vocabulary:
             scored.append((rank, len(alias_key), self.order[cid], alias_key, cid))
         if not scored and len(key) >= 4:
             cap = 1 if len(key) < 8 else 2
+            # A typo suggestion keeps the first letter (PD8 v3 review F-04):
+            # "şanti" no longer suggests Mantı, nor "toast cheese" goat cheese.
+            # Every misspelling in the qualification corpora keeps it.
             for alias_key, cid in self.primary_items:
+                if alias_key[0] != key[0]:
+                    continue
                 distance = osa_distance(key, alias_key, cap)
                 if distance <= cap:
                     scored.append((3 + distance, len(alias_key), self.order[cid],

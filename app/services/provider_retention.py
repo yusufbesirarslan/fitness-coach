@@ -125,6 +125,11 @@ def text_component(label):
 
 def stamp(entry, components, acquired_at):
     """Mark a row as holding provider values acquired at ``acquired_at``."""
+    # Native provider writes fetch the original US/English name. The marker
+    # describes that input and is kept with the existing provider reference.
+    if getattr(entry, "source", None) in LEGACY_PROVIDER_SOURCES:
+        components = [dict(component, name_locale="en") if _is_provider(component) else component
+                      for component in components]
     entry.provider_items = list(components)
     entry.provider_acquired_at = acquired_at
     entry.provider_expired_at = None

@@ -118,6 +118,7 @@ def _state(row):
 
 
 def _canonical_meal(row, secret, user_id):
+    from app.services import food_display_locale
     shown = provider_retention.published(row)
     projected = SimpleNamespace(
         user_id=row.user_id,
@@ -136,11 +137,14 @@ def _canonical_meal(row, secret, user_id):
         photo_key=row.photo_key,
         portion=provider_retention.editable_portion(row),
     )
-    return logged_meal(
+    meal = logged_meal(
         projected,
         lambda entry_id: diary_entry_id(secret, user_id, entry_id),
         lambda entry: diary_entry_revision(secret, _state(row)),
     )
+
+    meal.update(food_display_locale.meal_fields(row, shown, food_display_locale.current()))
+    return meal
 
 
 def entry_identity(row, secret):

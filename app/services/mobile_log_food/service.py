@@ -126,7 +126,8 @@ def log_food(user_id, key, command):
     return winner, created
 
 
-def response_meal(entry, secret, user_id):
+def response_meal(entry, secret, user_id, *, locale=None):
+    from app.services import food_display_locale
     shown = provider_retention.published(entry)
     projected = SimpleNamespace(
         user_id=entry.user_id,
@@ -151,5 +152,6 @@ def response_meal(entry, secret, user_id):
         lambda item: diary_entry_revision(
             secret, revision_state_from_entry(item)),
     )
+    payload.update(food_display_locale.meal_fields(entry, shown, locale))
     payload["day"] = entry.tarih
     return payload

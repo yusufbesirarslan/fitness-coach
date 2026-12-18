@@ -185,7 +185,8 @@ def test_covered_provider_log_is_open_and_stamped_with_acquisition_time(
     row = MealLog.query.filter_by(user_id=user.id).one()
     assert row.source == "search" and row.kalori == 180.0
     assert row.provider_items == [{"provider": "fatsecret", "food_id": "1001",
-                                   "serving_id": "serving-1", "quantity": "1.5"}]
+                                   "serving_id": "serving-1", "quantity": "1.5",
+                                   "name_locale": "en"}]
     assert before <= row.provider_acquired_at <= datetime.utcnow()
     assert row.provider_expired_at is None
 
