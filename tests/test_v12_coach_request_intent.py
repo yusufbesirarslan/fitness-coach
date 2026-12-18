@@ -29,7 +29,8 @@ WIRE = {TRAINING: TRAINING_WIRE, NUTRITION: NUTRITION_WIRE}
 POSITIVE = ([(m, TRAINING) for m in corpus.TRAINING_POSITIVE]
             + [(m, NUTRITION) for m in corpus.NUTRITION_POSITIVE])
 REVIEW_EXAMPLES = (corpus.REVIEW_1_NEGATIVE + corpus.REVIEW_2_FALSE_OFFERS
-                   + corpus.REVIEW_2_CORRECT_NEGATIVES + corpus.REVIEW_2_PAIN_KEPT_NEGATIVE)
+                   + corpus.REVIEW_2_CORRECT_NEGATIVES + corpus.REVIEW_2_PAIN_KEPT_NEGATIVE
+                   + corpus.REVIEW_3_FALSE_OFFERS)
 
 
 def _language(message):
@@ -42,6 +43,7 @@ def test_corpus_size_and_review_coverage():
     assert len(POSITIVE) >= 70 and len(corpus.NEGATIVE) >= 200
     assert set(REVIEW_EXAMPLES) <= set(corpus.NEGATIVE)
     assert set(corpus.REVIEW_2_TRAINING_POSITIVES) <= set(corpus.TRAINING_POSITIVE)
+    assert set(corpus.REVIEW_3_POSITIVES) <= set(corpus.TRAINING_POSITIVE)
     assert set(corpus.REVIEW_2_NUTRITION_POSITIVES) <= set(corpus.NUTRITION_POSITIVE)
     assert not set(m for m, _ in POSITIVE) & set(corpus.NEGATIVE)
     languages = {_language(m) for m, _ in POSITIVE} | {_language(m) for m in corpus.NEGATIVE}
@@ -186,7 +188,7 @@ def test_route_review_examples_keep_the_reply_and_publish_no_request(
 
 @pytest.mark.usefixtures("synthetic_ai_layer")
 @pytest.mark.parametrize("message,capability", [
-    *[(m, TRAINING) for m in corpus.REVIEW_2_TRAINING_POSITIVES],
+    *[(m, TRAINING) for m in corpus.REVIEW_2_TRAINING_POSITIVES + corpus.REVIEW_3_POSITIVES],
     *[(m, NUTRITION) for m in corpus.REVIEW_2_NUTRITION_POSITIVES],
 ])
 def test_route_genuine_requests_publish_the_exact_offer_and_change_nothing(

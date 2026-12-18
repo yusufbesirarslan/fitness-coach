@@ -98,6 +98,13 @@ _CONTRACTIONS = (
 _CONTRACTIONS = tuple((re.compile(p), r) for p, r in _CONTRACTIONS)
 
 
+#: Marker normalize() puts after a non-user "<name>'s" owner.
+FOREIGN_OWNER = "xowner"
+_TIME_OWNERS = frozenset(
+    "monday tuesday wednesday thursday friday saturday sunday today tonight tomorrow yesterday"
+    " week weeks month months year day days morning afternoon evening night weekend".split())
+
+
 def _fold(text):
     stripped = unicodedata.normalize("NFKD", str(text or ""))
     return "".join(c for c in stripped if not unicodedata.combining(c)).casefold().replace("ı", "i")
@@ -108,7 +115,12 @@ def normalize(message):
     text = _APOSTROPHES.sub("'", _fold(message))
     for pattern, replacement in _CONTRACTIONS:
         text = pattern.sub(replacement, text)
-    # "monday's" -> "monday"; TR "squat'ı" -> "squat" (the case suffix carries no intent).
+    # "mike's routine" -> "mike xowner routine": somebody else's, never the user's
+    # (#603 delta review A). Weekday/time words keep no owner ("monday's" -> "monday").
+    text = re.sub(r"\b(\w+)'s\b",
+                  lambda m: m.group(1) if m.group(1) in _TIME_OWNERS else m.group(1) + " " + FOREIGN_OWNER,
+                  text)
+    # TR "squat'ı" -> "squat" (the case suffix carries no intent).
     text = re.sub(r"(\w)'\w{1,5}\b", r"\1", text)
     text = text.replace("'", " ")
     # "değişiklik yap-" is the analytic form of "değiştir-".
@@ -124,7 +136,7 @@ def _words(pattern):
 
 _PAIN = re.compile(
     r"\b(?:pain\w*|hurts?|hurting|hurted|sore|soreness|aches?|aching|achy|injur\w*|strain\w*"
-    r"|sprain\w*|tweak\w*|discomfort|cramp\w*|twinge\w*|numb\w*|swollen|swelling|tendinitis"
+    r"|sprain\w*|tweak\w*|discomfort|cramp\w*|twinge\w*|numb(?:ness|ed)?|swollen|swelling|tendinitis"
     r"|tendonitis|pulled (?:a )?muscle)\b"
     r"|\b(?:agri\w*|aci(?:yor|di|r|si|sini|m|mi)?\w*|sakat\w*|incin\w*|sizla\w*|burkul\w*"
     r"|kramp\w*|uyus\w*|zorlan\w*)\b")
@@ -134,6 +146,15 @@ _DECLINE = re.compile(
     r"|some other time|another time|eventually|someday|at some point|hold off|leave it"
     r"|leave (?:my|the) \w+ (?:alone|as it is|as is)|keep (?:my|the) \w+ (?:as it is|as is)"
     r"|undo|cancel|revert|or not|maybe not|just kidding|kidding|joking|jk|lol)\b"
+    # Deferred to a later time or event (#603 delta review P3).
+    r"|\bafter (?:my|the|our|this|that) (?:\w+ )?(?:exams?|tests?|finals|competition|contest"
+    r"|race|meet|tournament|match|game|season|holidays?|vacation|trip|wedding|surgery|break"
+    r"|semester|deadline|event|show|marathon)\b"
+    r"|\bin (?:a|an|one|two|three|four|five|six|a few|few|several|\d+) (?:more )?"
+    r"(?:days?|weeks?|months?|years?)\b"
+    r"|\b(?<!for )(?<!for the )next (?:month|year)\b"
+    r"|\b(?:haftaya|seneye|gelecek (?:hafta|ay|yil)\w*|ay(?:a)? sonra|hafta sonra|yil sonra"
+    r"|sinav\w* sonra\w*|yarisma\w* sonra\w*)\b"
     r"|^(?:sonra|sonra bakariz|sonra yap\w*)$"
     r"|\b(?:vazgec\w*|bosver\w*|bos ver\w*|gerek yok|sonra bak\w*|daha sonra|simdilik"
     r"|ileride|beklesin|kalsin|dursun|iptal\w*|geri al\w*|saka\w*|takil\w*)\b")
@@ -196,6 +217,9 @@ _OTHER_DOMAIN = re.compile(
     r"|calendar|travel|trip|data plan|vacation|dentist|doctor|work|business)\b"
     r"|\b(?:abonelik\w*|odeme\w*|uyelik\w*|hesab\w*|hesap\w*|profil\w*|sifre\w*|bildirim\w*"
     r"|hatirlat\w*|ayar\w*|toplanti\w*|randevu\w*|takvim\w*|seyahat\w*|tatil\w*|is plan\w*)\b")
+#: A same-day time: "from this morning", "with today's run" (#603 delta review C).
+_SAME_DAY = re.compile(r"\b(?:today|tonight|this (?:morning|afternoon|evening)|earlier today"
+                       r"|bu (?:sabah|aksam|ogle\w*)|bugun\w*)\b")
 _FOOD = re.compile(
     r"\b(?:food|foods|meal|meals|breakfast|lunch|dinner|snack|snacks|calorie|calories|kcal"
     r"|macro|macros|protein|carbs?|fat intake|recipe|nutrition|diet|eating|oats|eggs?"
@@ -226,6 +250,9 @@ _DETERMINERS = frozenset(
 _BOUNDARY = frozenset(
     "to from with for on in into onto at by of about after before so that instead please because"
     " since as or than until during if when while then but which and".split())
+#: Somebody else's: "her plan", "your program", "mike's routine" (#603 delta review A).
+_FOREIGN_OWNERS = frozenset(("his", "her", "hers", "their", "theirs", "your", "yours", "its",
+                             FOREIGN_OWNER))
 _WEEKDAYS = frozenset("monday tuesday wednesday thursday friday saturday sunday".split())
 _PLAN_HEADS = frozenset("plan plans program programs programme programmes routine routines split"
                         " schedule training workout workouts session sessions".split())
@@ -248,6 +275,7 @@ _EXECUTION_SCOPE = re.compile(r"\b(?:this|next|current) (?:set|rep|exercise)\b|\
 class _Phrase:
     words: tuple
     possessive: bool
+    foreign: bool = False
 
     @property
     def content(self):
@@ -273,7 +301,8 @@ def _phrase(tokens):
         words.append(token)
         index += 1
     possessive = any(w in ("my", "our", "mine") for w in words)
-    return _Phrase(tuple(w for w in words if w != "and"), possessive), tokens[index:]
+    foreign = any(w in _FOREIGN_OWNERS for w in words)
+    return _Phrase(tuple(w for w in words if w != "and"), possessive, foreign), tokens[index:]
 
 
 def _named_exercise(text):
@@ -328,14 +357,29 @@ def _training_unit(phrase):
 
 
 def _destinations(tokens):
-    """Noun phrases introduced by a to/from/in/on/into/onto/for/with preposition."""
+    """``(preposition, noun phrase)`` for each to/from/in/on/into/onto/for/with phrase."""
     found = []
     for index, token in enumerate(tokens):
         if token in ("to", "from", "in", "on", "into", "onto", "for", "with"):
             phrase, _rest = _phrase(tokens[index + 1:])
             if phrase.words:
-                found.append(phrase)
+                found.append((token, phrase))
     return found
+
+
+def _plan_unit_target(phrase):
+    """Where a saved plan itself can go: a weekday, a day/set/rep count, a day type,
+    an exercise, a training plan shape (#603 delta review B: never "the family plan",
+    "Apple Health", "dark mode", "yearly")."""
+    content = phrase.content
+    if not content or phrase.foreign:
+        return False
+    if any(w in _WEEKDAYS or w in _UNIT_HEADS or w in _DAY_TYPES or w.isdigit() for w in content):
+        return True
+    if phrase.head in _PLAN_HEADS and all(w in _TRAINING_MODIFIERS or w in _PLAN_HEADS
+                                          for w in content):
+        return True
+    return _named_exercise(" ".join(phrase.words))
 
 
 def _en_request(clause):
@@ -361,19 +405,27 @@ def _en_request(clause):
         return OTHER
     if _LOG.search(" ".join(phrase.words)):
         return LOGGED_ACTIVITY
-    destinations = _destinations(after)
+    targets = _destinations(after)
+    destinations = [d for _prep, d in targets]
+    if phrase.foreign or any(d.foreign for d in destinations):
+        return OTHER                     # somebody else's plan or routine
     if verb in _EN_READ:
         return ACCESS_NUTRITION_PLAN if _nutrition_plan(phrase) else OTHER
     if _nutrition_plan(phrase) or any(_nutrition_plan(d) for d in destinations):
         return ACCESS_NUTRITION_PLAN
     if _FOOD.search(clause) or _OTHER_DOMAIN.search(clause):
         return OTHER
-    if any(_LOG.search(" ".join(d.words)) for d in destinations):
+    if any(_LOG.search(" ".join(d.words)) for d in destinations) or any(
+            prep in ("from", "with") and _SAME_DAY.search(" ".join(d.words)) for prep, d in targets):
         return LOGGED_ACTIVITY
     # "Add squats to my shopping list": a possessive destination outside the plan.
     if any(d.possessive and not _training_plan(d) for d in destinations):
         return OTHER
     if _training_plan(phrase):
+        # The plan itself moves only to a plan unit, never to a product or app target.
+        if any(prep in ("to", "into", "onto", "from", "with") and not _plan_unit_target(d)
+               for prep, d in targets):
+            return OTHER
         return EDIT_TRAINING_PLAN
     if _training_unit(phrase) and (
             _named_exercise(" ".join(phrase.words))
@@ -397,7 +449,8 @@ def _tr_token(stems):
 
 def _tr_ask(stems):
     return re.compile(
-        r"\b(?:" + stems + r")\w*\s+m[iu]s[iu]n(?:[iu]z)?\b"
+        # -(y)AbIlIr misin, -Ir/-Ar misin; never -mIş/-dI/-AcAk (#603 delta review D).
+        r"\b(?:" + stems + r")(?:y?[ea]bil[iu]r|[iuea]?r)\s+m[iu]s[iu]n(?:[iu]z)?\b"
         r"|\b(?:" + stems + r")y?m[ea](?:n[iu]|n[iu]z[iu]|s[iu]n[iu])\s+"
         r"(?:istiyorum|isterim|istiyoruz|isteriz|rica)\w*")
 
