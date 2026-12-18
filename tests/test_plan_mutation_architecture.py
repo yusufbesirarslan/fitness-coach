@@ -112,6 +112,8 @@ def test_only_approved_consumers_import_the_domain():
         # B1 reads the canonical snapshot fingerprint; it never mutates a plan.
         Path("app/services/training_plan_replacement/generation.py"),
         Path("app/services/coach_plan_tools/executor.py"),
+        # V12-05: wraps parser-built single commands in one BatchPlanCommand.
+        Path("app/services/coach_plan_tools/batch.py"),
         Path("app/services/coach_plan_tools/parser.py"),
         Path("app/services/coach_plan_tools/prescriptions.py"),  # pure validation
         Path("app/services/coach_plan_tools/results.py"),

@@ -14,11 +14,17 @@ from app.services.menu_parse import bounded_soup, bounded_text
 
 
 def _safe_requests_get(url, *, timeout, headers=None, cookies=None,
-                       max_redirects=5, max_bytes=None):
+                       max_redirects=5, max_bytes=None, allow_pdf=False,
+                       max_seconds=None, same_origin_text=False, allow_menu_script=False):
     # Compatibility arguments cannot expand canonical limits or attach headers.
     if cookies:
         raise ValueError("MENU_COOKIES_FORBIDDEN")
-    return _remote_fetch(url, max_bytes=max_bytes, max_redirects=max_redirects)
+    options = {}
+    if allow_pdf or max_seconds is not None:
+        options.update(allow_pdf=allow_pdf, max_seconds=max_seconds)
+    if same_origin_text:
+        options.update(same_origin_text=True, allow_menu_script=allow_menu_script)
+    return _remote_fetch(url, max_bytes=max_bytes, max_redirects=max_redirects, **options)
 
 
 def loggable_url(url):

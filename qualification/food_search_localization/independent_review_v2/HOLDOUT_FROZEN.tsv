@@ -1,0 +1,67 @@
+category	query	expected_intent
+Turkish	mercimek çorbası	lentil soup
+Turkish	kuru fasulye	Turkish bean stew
+Turkish	çiğ köfte	Turkish çiğ köfte
+Turkish	menemen	menemen
+Turkish	ayran	ayran
+Turkish	iskender	İskender kebab
+Turkish	tavuk döner dürüm	chicken döner wrap
+Turkish	zeytinyağlı biber dolması	meatless stuffed peppers
+Turkish	patatesli börek	potato börek
+Turkish	vişne reçeli	sour cherry jam
+Turkish	et kavurma	kavurma
+Turkish	rakı	rakı spirit
+Turkish	türlü	mixed vegetable stew
+Turkish	turşu	pickled vegetables
+International	mac n cheese	macaroni and cheese
+International	makarna ve peynir sosu	macaroni and cheese
+International	pak choi	bok choy
+International	bok choy	bok choy
+International	chicken fajita	chicken fajita
+International	salmon sashimi	salmon sashimi
+International	california roll	California roll
+International	vegetable curry	vegetable curry
+International	cottage pie	beef cottage pie
+International	hash browns	hash browns
+International	rösti	rösti
+Ingredient	su teresi	watercress
+Ingredient	tere	garden cress
+Ingredient	halibut	halibut
+Ingredient	pisi balığı	plaice or flounder
+Ingredient	clam	clams
+Ingredient	kum midyesi	clams
+Ingredient	midye	mussels
+Ingredient	vanilya özü	vanilla extract
+Ingredient	vanilya	vanilla unspecified
+Ingredient	soya filizi	soybean sprouts
+Ingredient	spelt	spelt wheat
+Ingredient	cranberry	cranberry
+Ingredient	üzüm sirkesi	grape vinegar
+Brand	Coca-Cola Zero Sugar	preserve full brand query
+Brand	Ülker Çikolatalı Gofret	preserve full brand query
+Brand	Nutella	preserve full brand query
+Brand	Starbucks Frappuccino	preserve full brand query
+Brand	Jell-O	preserve full brand query
+Brand	Aperol Spritz	Aperol branded cocktail
+Brand	Jelibon	preserve brand query
+Spelling	mercimek corbasi	lentil soup
+Spelling	sutlac	rice pudding
+Spelling	çiyabata	ciabatta
+Spelling	greekk salad	Greek salad
+Spelling	watre	water
+Spelling	yoğrt	yogurt
+Spelling	makaron	macaron
+Spelling	halva	tahini halva or unspecified halva
+Ambiguous	köri	curry spice or unspecified dish
+Ambiguous	wok	unspecified wok dish
+Ambiguous	sushi roll	unspecified sushi roll
+Ambiguous	chicken sandwich	unspecified chicken sandwich
+Ambiguous	çocuk menüsü	unspecified kids meal
+Ambiguous	jelly	fruit preserve or gelatin dessert
+Ambiguous	tost	Turkish toasted sandwich or toast
+Ambiguous	şalgam	turnip or fermented beverage
+Ambiguous	tuz	salt
+Ambiguous	muz	banana
+Ambiguous	gin	gin
+Ambiguous	ham	pork ham
+Ambiguous	wafer	wafer unspecified

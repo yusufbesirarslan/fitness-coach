@@ -1,0 +1,1023 @@
+{
+  "date": "2026-12-17",
+  "baseline_sha": "ddfc246a0044a28964c04e4bb1dfb2a3d0a66fbe",
+  "candidate_source_sha": "75cbf34931e5496f7c19041bf3ea0a7cff5b37e9",
+  "scope": "public text only; PDF/OCR blocked for both legs; no live analysis or logging",
+  "observations": [
+    {
+      "cohort": "original",
+      "key": "gramercy",
+      "url": "https://www.gramercytavern.com/tavern-menu/",
+      "before": {
+        "source": "static_html",
+        "quality": {
+          "status": "usable",
+          "score": 0.826,
+          "item_count": 44,
+          "price_coverage": 0.659,
+          "name_coverage": 1.0,
+          "description_coverage": 0.864,
+          "duplicate_ratio": 0.312
+        }
+      },
+      "after": {
+        "source": "static_html",
+        "quality": {
+          "status": "usable",
+          "score": 0.815,
+          "item_count": 44,
+          "price_coverage": 0.614,
+          "name_coverage": 1.0,
+          "description_coverage": 0.864,
+          "duplicate_ratio": 0.312
+        }
+      }
+    },
+    {
+      "cohort": "original",
+      "key": "dishoom",
+      "url": "https://www.dishoom.com/menu/all-day-main/",
+      "before": {
+        "source": "structured",
+        "quality": {
+          "status": "usable",
+          "score": 1.0,
+          "item_count": 57,
+          "price_coverage": 1.0,
+          "name_coverage": 1.0,
+          "description_coverage": 1.0,
+          "duplicate_ratio": 0.0
+        }
+      },
+      "after": {
+        "source": "structured",
+        "quality": {
+          "status": "usable",
+          "score": 1.0,
+          "item_count": 57,
+          "price_coverage": 1.0,
+          "name_coverage": 1.0,
+          "description_coverage": 1.0,
+          "duplicate_ratio": 0.0
+        }
+      }
+    },
+    {
+      "cohort": "original",
+      "key": "breakfast-club",
+      "url": "https://www.thebreakfastclubcafes.com/menu/",
+      "before": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "NO_GROUNDED_MENU_ITEMS",
+        "status": null
+      },
+      "after": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "NO_GROUNDED_MENU_ITEMS",
+        "status": null
+      }
+    },
+    {
+      "cohort": "original",
+      "key": "pastis",
+      "url": "https://pastisnyc.com/",
+      "before": {
+        "source": "static_html",
+        "quality": {
+          "status": "usable",
+          "score": 0.795,
+          "item_count": 101,
+          "price_coverage": 1.0,
+          "name_coverage": 1.0,
+          "description_coverage": 0.574,
+          "duplicate_ratio": 0.551
+        }
+      },
+      "after": {
+        "source": "static_html",
+        "quality": {
+          "status": "usable",
+          "score": 0.791,
+          "item_count": 101,
+          "price_coverage": 0.98,
+          "name_coverage": 1.0,
+          "description_coverage": 0.574,
+          "duplicate_ratio": 0.551
+        }
+      }
+    },
+    {
+      "cohort": "original",
+      "key": "union-square",
+      "url": "https://www.unionsquarecafe.com/menu/restaurant-week-2026/",
+      "before": {
+        "source": "static_html",
+        "quality": {
+          "status": "usable",
+          "score": 0.766,
+          "item_count": 22,
+          "price_coverage": 0.136,
+          "name_coverage": 1.0,
+          "description_coverage": 0.955,
+          "duplicate_ratio": 0.043
+        }
+      },
+      "after": {
+        "source": "static_html",
+        "quality": {
+          "status": "usable",
+          "score": 0.732,
+          "item_count": 22,
+          "price_coverage": 0.0,
+          "name_coverage": 1.0,
+          "description_coverage": 0.955,
+          "duplicate_ratio": 0.043
+        }
+      }
+    },
+    {
+      "cohort": "original",
+      "key": "katz",
+      "url": "https://katzsdelicatessen.com/menu",
+      "before": {
+        "reason": "CONNECTION",
+        "detail": null,
+        "status": 405
+      },
+      "after": {
+        "reason": "CONNECTION",
+        "detail": null,
+        "status": 405
+      }
+    },
+    {
+      "cohort": "original",
+      "key": "le-pain",
+      "url": "https://www.lepainquotidien.com/us/en/menu",
+      "before": {
+        "reason": "FETCH_REJECTED",
+        "detail": "MENU_PARSE_LIMIT",
+        "status": null
+      },
+      "after": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "PDF_SCOPE_UNAVAILABLE",
+        "status": null
+      }
+    },
+    {
+      "cohort": "original",
+      "key": "cafe-central",
+      "url": "https://cafecentral.wien/wp-content/uploads/cafe-central-speisekarte.pdf",
+      "before": {
+        "reason": "FETCH_REJECTED",
+        "detail": "PDF_SCOPE_UNAVAILABLE",
+        "status": null
+      },
+      "after": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "PDF_SCOPE_UNAVAILABLE",
+        "status": null
+      }
+    },
+    {
+      "cohort": "original",
+      "key": "wolseley",
+      "url": "https://www.thewolseleypiccadilly.com/wp-content/uploads/2026/10/00728-wolseley-og-winter-2026-all-day-kcals.pdf",
+      "before": {
+        "reason": "FETCH_REJECTED",
+        "detail": "PDF_SCOPE_UNAVAILABLE",
+        "status": null
+      },
+      "after": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "PDF_SCOPE_UNAVAILABLE",
+        "status": null
+      }
+    },
+    {
+      "cohort": "original",
+      "key": "turquaz",
+      "url": "https://www.turquazturkishrestaurant.co.uk/wp-content/uploads/2026/03/Turquaz-Menu-6pp-Menu-MAR26-v4-PROOF.pdf",
+      "before": {
+        "reason": "FETCH_REJECTED",
+        "detail": "PDF_SCOPE_UNAVAILABLE",
+        "status": null
+      },
+      "after": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "PDF_SCOPE_UNAVAILABLE",
+        "status": null
+      }
+    },
+    {
+      "cohort": "original",
+      "key": "barrafina",
+      "url": "https://www.barrafina.com/locations/dean-street/",
+      "before": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "NO_GROUNDED_MENU_ITEMS",
+        "status": null
+      },
+      "after": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "NO_GROUNDED_MENU_ITEMS",
+        "status": null
+      }
+    },
+    {
+      "cohort": "original",
+      "key": "bigchefs",
+      "url": "https://bigchefs.com.tr/Menu/",
+      "before": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "NO_GROUNDED_MENU_ITEMS",
+        "status": null
+      },
+      "after": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "NO_GROUNDED_MENU_ITEMS",
+        "status": null
+      }
+    },
+    {
+      "cohort": "original",
+      "key": "midpoint",
+      "url": "https://www.midpoint.com.tr/assets/uploads/midpoint_menu_haziranTR.pdf",
+      "before": {
+        "reason": "FETCH_REJECTED",
+        "detail": "PDF_SCOPE_UNAVAILABLE",
+        "status": null
+      },
+      "after": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "PDF_SCOPE_UNAVAILABLE",
+        "status": null
+      }
+    },
+    {
+      "cohort": "original",
+      "key": "wagamama",
+      "url": "https://www.wagamama.com/our-menu",
+      "before": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "NO_GROUNDED_MENU_ITEMS",
+        "status": null
+      },
+      "after": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "NO_GROUNDED_MENU_ITEMS",
+        "status": null
+      }
+    },
+    {
+      "cohort": "original",
+      "key": "pret",
+      "url": "https://www.pret.co.uk/en-GB/our-menu",
+      "before": {
+        "reason": "FETCH_REJECTED",
+        "detail": "MENU_PARSE_LIMIT",
+        "status": null
+      },
+      "after": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "OCR_SCOPE_UNAVAILABLE",
+        "status": null
+      }
+    },
+    {
+      "cohort": "original",
+      "key": "shake-shack",
+      "url": "https://shakeshack.com/food-and-drink",
+      "before": {
+        "reason": "CONNECTION",
+        "detail": null,
+        "status": 404
+      },
+      "after": {
+        "reason": "CONNECTION",
+        "detail": null,
+        "status": 404
+      }
+    },
+    {
+      "cohort": "original",
+      "key": "balthazar",
+      "url": "https://balthazarny.com/menus/dinner-menu/",
+      "before": {
+        "source": "static_html",
+        "quality": {
+          "status": "usable",
+          "score": 0.763,
+          "item_count": 38,
+          "price_coverage": 1.0,
+          "name_coverage": 1.0,
+          "description_coverage": 0.053,
+          "duplicate_ratio": 0.0
+        }
+      },
+      "after": {
+        "source": "static_html",
+        "quality": {
+          "status": "usable",
+          "score": 0.763,
+          "item_count": 38,
+          "price_coverage": 1.0,
+          "name_coverage": 1.0,
+          "description_coverage": 0.053,
+          "duplicate_ratio": 0.0
+        }
+      }
+    },
+    {
+      "cohort": "original",
+      "key": "roberta",
+      "url": "https://www.robertaspizza.com/",
+      "before": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "NO_GROUNDED_MENU_ITEMS",
+        "status": null
+      },
+      "after": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "NO_GROUNDED_MENU_ITEMS",
+        "status": null
+      }
+    },
+    {
+      "cohort": "original",
+      "key": "mother-wolf",
+      "url": "https://motherwolfla.com/",
+      "before": {
+        "reason": "FETCH_REJECTED",
+        "detail": "MENU_PARSE_LIMIT",
+        "status": null
+      },
+      "after": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "PDF_SCOPE_UNAVAILABLE",
+        "status": null
+      }
+    },
+    {
+      "cohort": "original",
+      "key": "eataly",
+      "url": "https://www.eataly.com/us_en/stores/nyc-flatiron/restaurants",
+      "before": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "NO_GROUNDED_MENU_ITEMS",
+        "status": null
+      },
+      "after": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "NO_GROUNDED_MENU_ITEMS",
+        "status": null
+      }
+    },
+    {
+      "cohort": "diagnostic",
+      "key": "mecan-tr",
+      "url": "https://www.mecan1953.com/",
+      "before": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "NO_GROUNDED_MENU_ITEMS",
+        "status": null
+      },
+      "after": {
+        "source": "dynamic",
+        "quality": {
+          "status": "usable",
+          "score": 1.0,
+          "item_count": 53,
+          "price_coverage": 1.0,
+          "name_coverage": 1.0,
+          "description_coverage": 1.0,
+          "duplicate_ratio": 0.0
+        }
+      }
+    },
+    {
+      "cohort": "diagnostic",
+      "key": "mola-tr",
+      "url": "https://qr.molaistanbul.com/?r=cafe-de-mola",
+      "before": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "NO_GROUNDED_MENU_ITEMS",
+        "status": null
+      },
+      "after": {
+        "source": "static_html",
+        "quality": {
+          "status": "usable",
+          "score": 0.826,
+          "item_count": 141,
+          "price_coverage": 1.0,
+          "name_coverage": 1.0,
+          "description_coverage": 0.305,
+          "duplicate_ratio": 0.0
+        }
+      }
+    },
+    {
+      "cohort": "diagnostic",
+      "key": "samdan-tr",
+      "url": "https://www.cafesamdan.com.tr/",
+      "before": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "NO_GROUNDED_MENU_ITEMS",
+        "status": null
+      },
+      "after": {
+        "source": "static_html",
+        "quality": {
+          "status": "usable",
+          "score": 1.0,
+          "item_count": 30,
+          "price_coverage": 1.0,
+          "name_coverage": 1.0,
+          "description_coverage": 1.0,
+          "duplicate_ratio": 0.0
+        }
+      }
+    },
+    {
+      "cohort": "diagnostic",
+      "key": "ceku-tr",
+      "url": "https://cekucoffee.com/",
+      "before": {
+        "source": "static_html",
+        "quality": {
+          "status": "usable",
+          "score": 0.496,
+          "item_count": 103,
+          "price_coverage": 0.0,
+          "name_coverage": 1.0,
+          "description_coverage": 0.0,
+          "duplicate_ratio": 0.037
+        }
+      },
+      "after": {
+        "source": "static_html",
+        "quality": {
+          "status": "usable",
+          "score": 0.841,
+          "item_count": 103,
+          "price_coverage": 1.0,
+          "name_coverage": 1.0,
+          "description_coverage": 0.388,
+          "duplicate_ratio": 0.037
+        }
+      }
+    },
+    {
+      "cohort": "diagnostic",
+      "key": "wenu-tr",
+      "url": "https://kurucesme.wenu.cafe/kategori/42/",
+      "before": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "OCR_SCOPE_UNAVAILABLE",
+        "status": null
+      },
+      "after": {
+        "source": "static_html",
+        "quality": {
+          "status": "usable",
+          "score": 0.75,
+          "item_count": 12,
+          "price_coverage": 1.0,
+          "name_coverage": 1.0,
+          "description_coverage": 0.0,
+          "duplicate_ratio": 0.0
+        }
+      }
+    },
+    {
+      "cohort": "diagnostic",
+      "key": "vapur-tr",
+      "url": "https://files.sehirhatlari.istanbul/menu-tr.pdf",
+      "before": {
+        "reason": "FETCH_REJECTED",
+        "detail": "PDF_SCOPE_UNAVAILABLE",
+        "status": null
+      },
+      "after": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "PDF_SCOPE_UNAVAILABLE",
+        "status": null
+      }
+    },
+    {
+      "cohort": "diagnostic",
+      "key": "flat-iron-en",
+      "url": "https://flatironsteak.co.uk/menu/",
+      "before": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "NO_GROUNDED_MENU_ITEMS",
+        "status": null
+      },
+      "after": {
+        "source": "static_html",
+        "quality": {
+          "status": "usable",
+          "score": 0.825,
+          "item_count": 10,
+          "price_coverage": 1.0,
+          "name_coverage": 1.0,
+          "description_coverage": 0.3,
+          "duplicate_ratio": 0.0
+        }
+      }
+    },
+    {
+      "cohort": "diagnostic",
+      "key": "nandos-en",
+      "url": "https://www.nandos.co.uk/food/menu",
+      "before": {
+        "reason": "CONNECTION",
+        "detail": null,
+        "status": 403
+      },
+      "after": {
+        "reason": "CONNECTION",
+        "detail": null,
+        "status": 403
+      }
+    },
+    {
+      "cohort": "diagnostic",
+      "key": "hoppers-en",
+      "url": "https://www.hopperslondon.com/menus/",
+      "before": {
+        "reason": "FETCH_REJECTED",
+        "detail": "MENU_PARSE_LIMIT",
+        "status": null
+      },
+      "after": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "PDF_SCOPE_UNAVAILABLE",
+        "status": null
+      }
+    },
+    {
+      "cohort": "diagnostic",
+      "key": "blank-street-en",
+      "url": "https://www.blankstreet.com/menu",
+      "before": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "NO_GROUNDED_MENU_ITEMS",
+        "status": null
+      },
+      "after": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "NO_GROUNDED_MENU_ITEMS",
+        "status": null
+      }
+    },
+    {
+      "cohort": "regression",
+      "key": "baylan-tr",
+      "url": "https://www.getclevi.com/restoran/baylan-galataport-zn",
+      "before": {
+        "reason": "CONNECTION",
+        "detail": null,
+        "status": 429
+      },
+      "after": {
+        "reason": "CONNECTION",
+        "detail": null,
+        "status": 429
+      }
+    },
+    {
+      "cohort": "regression",
+      "key": "mado-tr",
+      "url": "https://www.yemeksepeti.com/restaurant/z1hk/mado-z1hk",
+      "before": {
+        "reason": "FETCH_REJECTED",
+        "detail": "MENU_BODY_LIMIT",
+        "status": null
+      },
+      "after": {
+        "reason": "FETCH_REJECTED",
+        "detail": "MENU_BODY_LIMIT",
+        "status": null
+      }
+    },
+    {
+      "cohort": "regression",
+      "key": "espressolab-tr",
+      "url": "https://www.yemeksepeti.com/restaurant/e689/espressolab-e689",
+      "before": {
+        "reason": "FETCH_REJECTED",
+        "detail": "MENU_BODY_LIMIT",
+        "status": null
+      },
+      "after": {
+        "reason": "FETCH_REJECTED",
+        "detail": "MENU_BODY_LIMIT",
+        "status": null
+      }
+    },
+    {
+      "cohort": "regression",
+      "key": "sapa-tr",
+      "url": "https://sapaistanbul.com/qrmenu.pdf",
+      "before": {
+        "reason": "FETCH_REJECTED",
+        "detail": "PDF_SCOPE_UNAVAILABLE",
+        "status": null
+      },
+      "after": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "PDF_SCOPE_UNAVAILABLE",
+        "status": null
+      }
+    },
+    {
+      "cohort": "regression",
+      "key": "hawksmoor-en",
+      "url": "https://thehawksmoor.com/locations/airstreet/food/menu/",
+      "before": {
+        "source": "structured",
+        "quality": {
+          "status": "usable",
+          "score": 0.804,
+          "item_count": 56,
+          "price_coverage": 0.714,
+          "name_coverage": 1.0,
+          "description_coverage": 0.5,
+          "duplicate_ratio": 0.0
+        }
+      },
+      "after": {
+        "source": "structured",
+        "quality": {
+          "status": "usable",
+          "score": 0.696,
+          "item_count": 56,
+          "price_coverage": 0.714,
+          "name_coverage": 1.0,
+          "description_coverage": 0.5,
+          "duplicate_ratio": 0.667
+        }
+      }
+    },
+    {
+      "cohort": "regression",
+      "key": "honest-en",
+      "url": "https://www.honestburgers.co.uk/menus/",
+      "before": {
+        "source": "structured",
+        "quality": {
+          "status": "usable",
+          "score": 0.694,
+          "item_count": 49,
+          "price_coverage": 0.0,
+          "name_coverage": 1.0,
+          "description_coverage": 0.776,
+          "duplicate_ratio": 0.0
+        }
+      },
+      "after": {
+        "source": "structured",
+        "quality": {
+          "status": "usable",
+          "score": 0.694,
+          "item_count": 49,
+          "price_coverage": 0.0,
+          "name_coverage": 1.0,
+          "description_coverage": 0.776,
+          "duplicate_ratio": 0.0
+        }
+      }
+    },
+    {
+      "cohort": "regression",
+      "key": "pophams-en",
+      "url": "https://www.pophamsbakery.com/menu",
+      "before": {
+        "reason": "CONNECTION",
+        "detail": null,
+        "status": 404
+      },
+      "after": {
+        "reason": "CONNECTION",
+        "detail": null,
+        "status": 404
+      }
+    },
+    {
+      "cohort": "regression",
+      "key": "ivy-en",
+      "url": "https://ivycollection.com/menus/",
+      "before": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "NO_GROUNDED_MENU_ITEMS",
+        "status": null
+      },
+      "after": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "NO_GROUNDED_MENU_ITEMS",
+        "status": null
+      }
+    },
+    {
+      "cohort": "availability",
+      "key": "mola-moena-tr",
+      "url": "https://qr.molaistanbul.com/?r=moena",
+      "before": {
+        "reason": "FETCH_REJECTED",
+        "detail": "MENU_PARSE_LIMIT",
+        "status": null
+      },
+      "after": {
+        "source": "static_html",
+        "quality": {
+          "status": "usable",
+          "score": 0.895,
+          "item_count": 160,
+          "price_coverage": 1.0,
+          "name_coverage": 1.0,
+          "description_coverage": 0.581,
+          "duplicate_ratio": 0.0
+        }
+      }
+    },
+    {
+      "cohort": "availability",
+      "key": "liman-tr",
+      "url": "https://www.limanistanbul.com/menu",
+      "before": {
+        "reason": "CONNECTION",
+        "detail": null,
+        "status": 404
+      },
+      "after": {
+        "reason": "TIMEOUT",
+        "detail": null,
+        "status": null
+      }
+    },
+    {
+      "cohort": "availability",
+      "key": "lookanta-tr",
+      "url": "https://lookanta.com.tr/wp-content/uploads/2024/04/taksim-menu-04-04-2024.pdf",
+      "before": {
+        "reason": "FETCH_REJECTED",
+        "detail": "PDF_SCOPE_UNAVAILABLE",
+        "status": null
+      },
+      "after": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "PDF_SCOPE_UNAVAILABLE",
+        "status": null
+      }
+    },
+    {
+      "cohort": "availability",
+      "key": "espresso-hne8-tr",
+      "url": "https://www.yemeksepeti.com/restaurant/hne8/espressolab-hne8",
+      "before": {
+        "reason": "CONNECTION",
+        "detail": null,
+        "status": 403
+      },
+      "after": {
+        "reason": "CONNECTION",
+        "detail": null,
+        "status": 403
+      }
+    },
+    {
+      "cohort": "availability",
+      "key": "granger-en",
+      "url": "https://grangerandco.com/menus",
+      "before": {
+        "reason": "CONNECTION",
+        "detail": null,
+        "status": 404
+      },
+      "after": {
+        "reason": "CONNECTION",
+        "detail": null,
+        "status": 404
+      }
+    },
+    {
+      "cohort": "availability",
+      "key": "breaddad-en",
+      "url": "https://www.breadahead.com/bakery-menu",
+      "before": {
+        "reason": "CONNECTION",
+        "detail": null,
+        "status": 404
+      },
+      "after": {
+        "reason": "CONNECTION",
+        "detail": null,
+        "status": 404
+      }
+    },
+    {
+      "cohort": "availability",
+      "key": "ottolenghi-en",
+      "url": "https://ottolenghi.co.uk/pages/ottolenghi-spitalfields-menus",
+      "before": {
+        "reason": "CONNECTION",
+        "detail": null,
+        "status": 404
+      },
+      "after": {
+        "reason": "CONNECTION",
+        "detail": null,
+        "status": 404
+      }
+    },
+    {
+      "cohort": "availability",
+      "key": "pizza-pilgrims-en",
+      "url": "https://www.pizzapilgrims.co.uk/menu/",
+      "before": {
+        "source": "static_html",
+        "quality": {
+          "status": "usable",
+          "score": 0.438,
+          "item_count": 3,
+          "price_coverage": 1.0,
+          "name_coverage": 1.0,
+          "description_coverage": 0.0,
+          "duplicate_ratio": 0.0
+        },
+        "known_false_items": 3
+      },
+      "after": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "PDF_SCOPE_UNAVAILABLE",
+        "status": null
+      }
+    },
+    {
+      "cohort": "holdout",
+      "key": "patisserie-tr",
+      "url": "https://patisserievandam.com/menu/urunler",
+      "before": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "NO_GROUNDED_MENU_ITEMS",
+        "status": null
+      },
+      "after": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "NO_GROUNDED_MENU_ITEMS",
+        "status": null
+      }
+    },
+    {
+      "cohort": "holdout",
+      "key": "etiler-tr",
+      "url": "https://etilerkahvesi.com/menuqr/",
+      "before": {
+        "source": "structured",
+        "quality": {
+          "status": "usable",
+          "score": 0.952,
+          "item_count": 160,
+          "price_coverage": 1.0,
+          "name_coverage": 1.0,
+          "description_coverage": 0.806,
+          "duplicate_ratio": 0.0
+        }
+      },
+      "after": {
+        "source": "structured",
+        "quality": {
+          "status": "usable",
+          "score": 0.952,
+          "item_count": 160,
+          "price_coverage": 1.0,
+          "name_coverage": 1.0,
+          "description_coverage": 0.806,
+          "duplicate_ratio": 0.0
+        }
+      }
+    },
+    {
+      "cohort": "holdout",
+      "key": "cviz-tr",
+      "url": "https://gop.cviz.com.tr/tr/populer-menuler",
+      "before": {
+        "reason": "FETCH_REJECTED",
+        "detail": "MENU_PARSE_LIMIT",
+        "status": null
+      },
+      "after": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "NO_GROUNDED_MENU_ITEMS",
+        "status": null
+      }
+    },
+    {
+      "cohort": "holdout",
+      "key": "vitamin-tr",
+      "url": "https://qrmenu.esenyurt.bel.tr/Menu/Show/8",
+      "before": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "NO_GROUNDED_MENU_ITEMS",
+        "status": null
+      },
+      "after": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "NO_GROUNDED_MENU_ITEMS",
+        "status": null
+      }
+    },
+    {
+      "cohort": "holdout",
+      "key": "terrys-en",
+      "url": "https://terryscafe.co.uk/menus/",
+      "before": {
+        "source": "static_html",
+        "quality": {
+          "status": "usable",
+          "score": 0.75,
+          "item_count": 24,
+          "price_coverage": 1.0,
+          "name_coverage": 1.0,
+          "description_coverage": 0.0,
+          "duplicate_ratio": 0.0
+        }
+      },
+      "after": {
+        "source": "static_html",
+        "quality": {
+          "status": "usable",
+          "score": 0.75,
+          "item_count": 24,
+          "price_coverage": 1.0,
+          "name_coverage": 1.0,
+          "description_coverage": 0.0,
+          "duplicate_ratio": 0.0
+        }
+      }
+    },
+    {
+      "cohort": "holdout",
+      "key": "vq-en",
+      "url": "https://vqrestaurants.com/bloomsbury/",
+      "before": {
+        "reason": "FETCH_REJECTED",
+        "detail": "MENU_PARSE_LIMIT",
+        "status": null
+      },
+      "after": {
+        "source": "static_html",
+        "quality": {
+          "status": "usable",
+          "score": 0.675,
+          "item_count": 27,
+          "price_coverage": 1.0,
+          "name_coverage": 1.0,
+          "description_coverage": 0.0,
+          "duplicate_ratio": 0.5
+        }
+      }
+    },
+    {
+      "cohort": "holdout",
+      "key": "milktree-en",
+      "url": "https://www.themilktreelondon.com/menus?menu=dinner-menu",
+      "before": {
+        "source": "static_html",
+        "quality": {
+          "status": "usable",
+          "score": 0.375,
+          "item_count": 2,
+          "price_coverage": 1.0,
+          "name_coverage": 1.0,
+          "description_coverage": 0.0,
+          "duplicate_ratio": 0.0
+        },
+        "known_false_items": 2
+      },
+      "after": {
+        "reason": "INSUFFICIENT_DATA",
+        "detail": "OCR_SCOPE_UNAVAILABLE",
+        "status": null
+      }
+    },
+    {
+      "cohort": "holdout",
+      "key": "vegbox-en",
+      "url": "https://www.opentable.co.uk/r/the-veg-box-cafe-greater-london",
+      "before": {
+        "reason": "CONNECTION",
+        "detail": null,
+        "status": 403
+      },
+      "after": {
+        "reason": "CONNECTION",
+        "detail": null,
+        "status": 403
+      }
+    }
+  ]
+}

@@ -129,6 +129,42 @@ POLICIES = MappingProxyType({
         texts=(("en", "23cb5e93b083a318d689471a4f5683e8afb2b3c8fa0f6cdf0b17a68dc19220eb"),
                ("tr", "dcf4e26e1adeb02c29e426f0d3f977b1966caf3f3b47445d8d98698b27c4c1de")),
     ),
+    # FD-4 / FD-5 (founder-approved; WS-C records 42/43/45). Expanded versions of
+    # two launched purposes. Registered only: never in LAUNCH_VERSIONS, offered
+    # and admitted solely through EXPANSIONS while EXPANDED_OFFERS opens them.
+    "v12-pump-check-analysis-v2": Disclosure(
+        version="v12-pump-check-analysis-v2",
+        purpose="pump_check.analysis",
+        categories=("fitness_image", "fitness_context", "personal_free_text",
+                    "fitness_preferences"),
+        recipients=(("bedrock", "eu.anthropic.claude-sonnet-5-5"),
+                    ("bedrock", "eu.anthropic.claude-haiku-5-5")),
+        texts=(("en", "854ab7a6eb543fcd39798bcd6e4e0677ed60e43375914a9e8d2102bc8c1243d1"),
+               ("tr", "eca73d99956c02f2c6474ba9282296b0a88fa0913b1346a157727cb3a9a05a2f")),
+    ),
+    "d1-pd6-weekly-checkin-review-v2": Disclosure(
+        version="d1-pd6-weekly-checkin-review-v2",
+        purpose="coach.weekly_checkin_review",
+        categories=("body_metrics", "recovery_ratings", "fitness_checkin", "training_history"),
+        recipients=(("bedrock", "eu.anthropic.claude-sonnet-5-5"),),
+        texts=(("en", "ab014d39e0e7487726fc4d3807de74cffd75aeaa940a5c5b42530ad22c0e5e81"),
+               ("tr", "1b2894126544a69b8c341c2c2d9ac70b1638b294130cfa2e6f1f76dda4d2893a")),
+    ),
+    # V12-08 W8-1 (WS-C 41_ as amended by 42_ FD-4, pins 47_): a SEPARATE
+    # purpose, so pump_check.analysis is not re-versioned and nobody is
+    # re-prompted. Registered only: never in LAUNCH_VERSIONS (so never offered,
+    # granted or admitted) and create_pump_check_comparison stays closed until
+    # the founder's FD-1 decision.
+    "v12-pump-check-comparison-v1": Disclosure(
+        version="v12-pump-check-comparison-v1",
+        purpose="pump_check.comparison",
+        categories=("fitness_image", "fitness_context", "personal_free_text",
+                    "fitness_preferences"),
+        recipients=(("bedrock", "eu.anthropic.claude-sonnet-5-5"),
+                    ("bedrock", "eu.anthropic.claude-haiku-5-5")),
+        texts=(("en", "f69c69eb4eba946c10fc330a21579d6933e11a8656787fee113571d3228dd9cc"),
+               ("tr", "d51c4771540bf7af79cc9cff22562622bd3d134e9a60bb2796b494aaf887bb7d")),
+    ),
 })
 # Purpose projections only: a binding is not a user grant.
 # New category tuples remain inert until exact source disclosures are approved.
@@ -144,12 +180,130 @@ BINDINGS = MappingProxyType({
     "nutrition_plan": ("nutrition.plan", ("nutrition_targets", "food_preferences", "personal_free_text")),
     "coach_weekly_review": ("coach.weekly_checkin_review",
                             ("body_metrics", "recovery_ratings", "fitness_checkin")),
+    # FD-4 / FD-5 expanded bindings: admitted ONLY for a stored expanded grant
+    # while its offer is open (EXPANSIONS). Exact category equality keeps a v1
+    # grant off these and a v2 grant off the v1 bindings (42_ V-1).
+    "vision_goal": ("pump_check.analysis", ("fitness_image", "fitness_context",
+                                            "personal_free_text", "fitness_preferences")),
+    "coach_weekly_review_workouts": ("coach.weekly_checkin_review",
+                                     ("body_metrics", "recovery_ratings", "fitness_checkin",
+                                      "training_history")),
+    # V12-08 W8-1/W8-2: comparison dispatch runs ONLY under its own purpose; an
+    # analysis grant never opens it. Inert while the purpose is unlaunched.
+    "vision_comparison": ("pump_check.comparison", ("fitness_image", "fitness_context",
+                                                    "personal_free_text", "fitness_preferences")),
+})
+
+
+@dataclass(frozen=True)
+class Expansion:
+    """A static S -> L relation (WS-C record 43 §9). Never derived at runtime."""
+    legacy: str          # the launched version (L) this expanded version (S) covers
+    feature: str         # the binding an S grant is admitted under while open
+    legacy_feature: str  # the binding of L
+
+
+# Expanded version -> its legacy version and features. A relation is honoured
+# only if ``covers`` also holds: same purpose, categories a superset, identical
+# recipients and external scopes. Nothing here offers, grants or admits alone.
+EXPANSIONS = MappingProxyType({
+    "v12-pump-check-analysis-v2": Expansion(
+        "d1-closure02-pump-check-candidate", "vision_goal", "vision"),
+    "d1-pd6-weekly-checkin-review-v2": Expansion(
+        "d1-pd6-weekly-checkin-review-v1", "coach_weekly_review_workouts", "coach_weekly_review"),
 })
 
 
 # A physical taxonomy label cannot turn legacy image/tool paths into a new
 # purpose. These native families require original logical-operation authority.
-NATIVE_OPERATION_FEATURES = frozenset({"coach", "vision", "menu_extract"})
+NATIVE_OPERATION_FEATURES = frozenset({"coach", "vision", "vision_goal", "menu_extract",
+                                       "coach_weekly_review_workouts", "vision_comparison"})
+
+
+def _expansion(version):
+    """``EXPANSIONS[version]`` for a text version, else ``None``.
+
+    #615 review P3-1: a stored grant version is data. A corrupt one (a list,
+    a dict, a number) is not an expanded version; it must never reach a
+    mapping lookup, where an unhashable value raises instead of failing closed.
+    """
+    return EXPANSIONS.get(version) if isinstance(version, str) else None
+
+
+def covers(version):
+    """Whether expanded ``version`` validly covers its declared legacy version."""
+    expansion = _expansion(version)
+    expanded = POLICIES.get(version) if expansion else None
+    legacy = POLICIES.get(expansion.legacy) if expansion else None
+    return bool(
+        expanded is not None and legacy is not None and expanded.version == version
+        and expanded.purpose == legacy.purpose
+        and set(legacy.categories) < set(expanded.categories)
+        and expanded.recipients == legacy.recipients
+        and expanded.external_scopes == legacy.external_scopes
+        and BINDINGS.get(expansion.feature) == (expanded.purpose, expanded.categories)
+        and BINDINGS.get(expansion.legacy_feature) == (legacy.purpose, legacy.categories))
+
+
+def expansion_open(version):
+    """Record 43 C-7: the per-purpose switch for one expanded version.
+
+    Open only while reviewed source lists it in EXPANDED_OFFERS, its legacy
+    version is the purpose's launched one, the relation is valid and both
+    exact texts are published. No environment or request value opens it.
+    """
+    from app.services.ai_consent_disclosures import (
+        EXPANDED_OFFERS, LAUNCH_VERSIONS, localized_texts)
+    expansion = _expansion(version)
+    return bool(expansion is not None and version in EXPANDED_OFFERS and covers(version)
+                and LAUNCH_VERSIONS.get(POLICIES[version].purpose) == expansion.legacy
+                and localized_texts(POLICIES[version]) is not None)
+
+
+def admitted_version(version):
+    """The contract a stored grant of ``version`` is admitted under right now.
+
+    Record 43 C-4 / X-5: an expanded grant is admitted under its own binding
+    while its offer is open and under the legacy binding (narrower than what
+    was accepted, never wider) while it is closed. Every other version is
+    admitted only under itself. ``None`` = no admissible contract.
+    """
+    if not isinstance(version, str):
+        return None
+    expansion = _expansion(version)
+    if expansion is None:
+        return version
+    if not covers(version):
+        return None
+    return version if expansion_open(version) else expansion.legacy
+
+
+def selected_feature(state, legacy_feature):
+    """The one binding the stored record admits for a legacy-named operation.
+
+    Reads the STORED record only (never the client version or the switch
+    alone): a valid L grant -> the legacy feature; a valid S grant -> its
+    expanded feature while open, else the legacy feature; anything else
+    (absent, revoked, invalid, unknown version) is refused.
+    """
+    if legacy_feature not in BINDINGS:
+        raise ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
+    purpose = BINDINGS[legacy_feature][0]
+    grants = state.get("grants") if isinstance(state, dict) else None
+    record = grants.get(purpose) if isinstance(grants, dict) else None
+    if not _record_valid(purpose, record):
+        raise ConsentDenied("AI_CONSENT_REQUIRED")
+    admitted = admitted_version(record["version"])
+    expansion = _expansion(record["version"])
+    if admitted is None:
+        raise ConsentDenied("AI_CONSENT_REQUIRED")
+    if expansion is not None:
+        if expansion.legacy_feature != legacy_feature:
+            raise ConsentDenied("AI_CONSENT_RECIPIENT_OR_SCOPE_UNAVAILABLE")
+        return expansion.feature if admitted == record["version"] else legacy_feature
+    if BINDINGS[legacy_feature] != (purpose, POLICIES[admitted].categories):
+        raise ConsentDenied("AI_CONSENT_RECIPIENT_OR_SCOPE_UNAVAILABLE")
+    return legacy_feature
 
 
 def contract_digest(policy):
@@ -197,14 +351,41 @@ def _state(conn, owner):
     return dict(row) if row else {"owner_id": owner, "generation": 0, "grants": {}}
 
 
+def _legacy_version(purpose, record, valid, listed):
+    """Record 43 X-2: the version the legacy ``scopes`` member reports.
+
+    A display alias only, S -> L, for a valid expanded grant whose legacy
+    version is the one ``available_disclosures`` lists for the purpose, so
+    101127 sees the feature as allowed. Authorization never reads this.
+    """
+    version = record.get("version") if isinstance(record, dict) else None
+    expansion = _expansion(version)
+    if (valid and expansion is not None and covers(version)
+            and listed.get(purpose) == expansion.legacy):
+        return expansion.legacy
+    return version
+
+
 def _public(state):
     grants = state["grants"] if isinstance(state["grants"], dict) else {}
-    from app.services.ai_consent_disclosures import available_disclosures
+    from app.services.ai_consent_disclosures import (
+        available_disclosures, disclosure_groups, upgrade_disclosures)
+    disclosures = available_disclosures()
+    listed = {entry["purpose"]: entry["version"] for entry in disclosures}
+    valid = {purpose: _record_valid(purpose, record) for purpose, record in grants.items()}
     return {"generation": state["generation"], "scopes": {
-        purpose: {"state": "granted" if _record_valid(purpose, record) else "unavailable",
-                  "version": record.get("version") if isinstance(record, dict) else None}
+        purpose: {"state": "granted" if valid[purpose] else "unavailable",
+                  "version": _legacy_version(purpose, record, valid[purpose], listed)}
         for purpose, record in grants.items()
-    }, "available_disclosures": available_disclosures()}
+    }, "available_disclosures": disclosures,
+        # V12-03: additive presentation grouping (older clients ignore it).
+        "disclosure_groups": disclosure_groups(disclosures),
+        # FD-4/FD-5 (records 43 C-2, X-2): additive, V1.2 only. The expanded
+        # offers while their switch is open, and the TRUE version of every
+        # valid grant (the legacy ``scopes`` may alias S -> L for 101127).
+        "upgrade_disclosures": upgrade_disclosures(),
+        "granted_versions": {purpose: record["version"]
+                             for purpose, record in grants.items() if valid[purpose]}}
 
 
 
@@ -298,7 +479,10 @@ def mutate(owner, data):
             policy = POLICIES.get(data["version"])
             from app.services.ai_consent_disclosures import LAUNCH_VERSIONS
             if (not policy or localized_texts(policy) is None
-                    or (LAUNCH_VERSIONS and LAUNCH_VERSIONS.get(data["purpose"]) != data["version"])
+                    # Record 43 C-3: an expanded version only while its offer is open.
+                    or (_expansion(data["version"]) is not None and not expansion_open(data["version"]))
+                    or (LAUNCH_VERSIONS and _expansion(data["version"]) is None
+                        and LAUNCH_VERSIONS.get(data["purpose"]) != data["version"])
                     or policy.purpose != data["purpose"]
                     or dict(policy.texts).get(data["locale"]) != data["text_digest"]
                     or data["contract_digest"] != contract_digest(policy)):
@@ -313,7 +497,12 @@ def mutate(owner, data):
             raise ConsentDenied("AI_CONSENT_INVALID_REQUEST", 400)
         now = datetime.utcnow()
         record = dict(grants.get(data["purpose"], {}))
-        if data["action"] == "affirmative_grant":
+        if data["action"] == "affirmative_grant" and _retains_expanded(data, record):
+            # Record 43 X-1: a legacy grant over a valid expanded grant that
+            # covers it keeps the expanded record. The event below still
+            # stores exactly what was sent (the text the user saw).
+            pass
+        elif data["action"] == "affirmative_grant":
             record = {k: data[k] for k in ("version", "locale", "text_digest", "contract_digest", "action")}
             record.update(state="granted", granted_at=now.isoformat(), revoked_at=None)
         else:
@@ -325,11 +514,26 @@ def mutate(owner, data):
             conn.execute(insert(states).values(owner_id=owner, **values))
         else:
             conn.execute(update(states).where(states.c.owner_id == owner).values(**values))
+        # A grant event records the request as sent (identical to the new record
+        # for every ordinary grant; the L text under X-1). A revoke event keeps
+        # recording the record it revoked.
+        audited = data if data["action"] == "affirmative_grant" else record
         conn.execute(insert(events).values(owner_id=owner, request_id=data["request_id"],
             request_digest=digest, generation=generation, purpose=data["purpose"],
-            version=record.get("version", ""), action=data["action"],
-            locale=record.get("locale", ""), text_digest=record.get("text_digest", ""), contract_digest=record.get("contract_digest", ""), occurred_at=now))
+            version=audited.get("version", ""), action=data["action"],
+            locale=audited.get("locale", ""), text_digest=audited.get("text_digest", ""), contract_digest=audited.get("contract_digest", ""), occurred_at=now))
         return _public(dict(state, **values))
+
+
+def _retains_expanded(data, record):
+    """Record 43 X-1/X-3: an L grant over a valid, unrevoked S grant covering L.
+
+    Never creates or restores S: a revoked or invalid S record does not
+    qualify, and the L grant then replaces it like any other grant.
+    """
+    expansion = _expansion(record.get("version")) if isinstance(record, dict) else None
+    return bool(expansion is not None and expansion.legacy == data["version"]
+                and covers(record["version"]) and _record_valid(data["purpose"], record))
 
 
 def generation(owner):
@@ -390,7 +594,12 @@ def _authorize(state, binding, recipient, model):
     from app.services.ai_consent_disclosures import localized_texts
     if localized_texts(policy) is None:
         raise ConsentDenied("AI_CONSENT_DISCLOSURE_UNAVAILABLE")
-    if policy.categories != categories or (recipient, model) not in policy.recipients:
+    # Record 43 C-4 / X-5: the binding is checked against the contract the
+    # STORED grant is admitted under now (its own, or L for a closed S).
+    admitted = POLICIES.get(admitted_version(record["version"]) or "")
+    if (admitted is None or admitted.categories != categories
+            or (recipient, model) not in policy.recipients
+            or (recipient, model) not in admitted.recipients):
         raise ConsentDenied("AI_CONSENT_RECIPIENT_OR_SCOPE_UNAVAILABLE")
 
 
@@ -506,6 +715,38 @@ def begin_independent_operation(owner, feature, recipient, model):
     return contextvars.copy_context().run(capture)
 
 
+def begin_selected_operation(owner, legacy_feature, recipient, model):
+    """``begin_operation`` for the binding the STORED grant selects (43 C-4).
+
+    Selection (``selected_feature``) and capture happen in ONE account-locked
+    transaction, so no grant change can fall between them. The returned
+    authority's ``feature`` is the only payload the caller may build: an
+    expanded feature (goal / workout data) exactly when the owner holds a
+    valid expanded grant AND its switch is open; the legacy feature otherwise.
+    Inside an already active operation of the same family, that operation is
+    kept (never switched or widened).
+    """
+    original = current_operation()
+    if original is not None:
+        family = {legacy_feature} | {e.feature for e in EXPANSIONS.values()
+                                     if e.legacy_feature == legacy_feature}
+        if original.feature not in family:
+            raise ConsentDenied("AI_CONSENT_RECIPIENT_OR_SCOPE_UNAVAILABLE")
+        return begin_operation(owner, original.feature, recipient, model)
+    if legacy_feature not in BINDINGS:
+        raise ConsentDenied("AI_CONSENT_PATH_UNAVAILABLE")
+    with _transaction(owner) as conn:
+        state = _state(conn, owner)
+        feature = selected_feature(state, legacy_feature)
+        binding = _binding_for(owner, feature, recipient)
+        _authorize(state, binding, recipient, model)
+        authority = OperationAuthority(owner, feature, state["generation"],
+                                       state["grants"][binding[0]]["version"])
+        from app.services import ai_launch
+        ai_launch.check_operation_within(conn, state, authority)
+        return authority
+
+
 @contextmanager
 def operation_scope(authority):
     """Every provider admission inside uses ``authority``'s generation."""
@@ -564,7 +805,9 @@ def _check_operation(state, authority, conn=None):
     record = grants.get(purpose) if isinstance(grants, dict) else None
     if not _record_valid(purpose, record) or record["version"] != authority.version:
         raise ConsentDenied("AI_CONSENT_REQUIRED")
-    if POLICIES[record["version"]].categories != categories:
+    admitted = POLICIES.get(admitted_version(record["version"]) or "")
+    if admitted is None or admitted.categories != categories:
+        # An S operation whose switch closed mid-way stops here (X-5).
         raise ConsentDenied("AI_CONSENT_RECIPIENT_OR_SCOPE_UNAVAILABLE")
     from app.services.ai_consent_disclosures import localized_texts
     if localized_texts(POLICIES[record["version"]]) is None:
@@ -940,8 +1183,21 @@ def authorize_active():
     return operation
 
 
+MENU_DOCUMENT_SCOPE = "public_https_menu_pdf"
+MENU_OCR_SCOPE = "public_https_menu_ocr"
+
+
+def menu_media_available(scope):
+    """Only a QR operation bound to a registered disclosure can offer media."""
+    authority = current_operation()
+    if authority is None or authority.feature != "menu_extract":
+        return False
+    policy = POLICIES.get(authority.version)
+    return policy is not None and scope in policy.external_scopes
+
+
 @contextmanager
-def menu_source_dispatch():
+def menu_source_dispatch(*, media_scope=None):
     """QR-only, public HTTPS/text acquisition under the original generation.
 
     The credential-free fetch worker retains DNS/peer/redirect/size/deadline
@@ -950,6 +1206,8 @@ def menu_source_dispatch():
     Legacy first-party acquisition is unchanged and cannot open an AI endpoint.
     """
     authority = current_operation()
+    if media_scope is not None and not menu_media_available(media_scope):
+        raise ConsentDenied("AI_CONSENT_RECIPIENT_OR_SCOPE_UNAVAILABLE")
     if authority is None:
         yield
         return

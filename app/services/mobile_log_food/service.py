@@ -73,10 +73,12 @@ def log_food(user_id, key, command):
     if isinstance(command, ProviderBackedLogFoodCommand):
         snapshot = resolve_provider_food(
             command.provider, command.food_id, command.serving_id,
-            command.quantity)
+            command.quantity, **({"portion": command.portion}
+                                 if command.portion != "serving" else {}))
         # The 24h deadline runs from the moment the provider answered.
         provenance = ([provider_retention.provider_component(
-            command.food_id, command.serving_id, command.quantity)],
+            command.food_id, command.serving_id, command.quantity,
+            portion=command.portion)],
             provider_retention.utcnow())
         description, nutrition = snapshot.description, snapshot.nutrition
         source = command.discovery_source
@@ -124,7 +126,8 @@ def log_food(user_id, key, command):
     return winner, created
 
 
-def response_meal(entry, secret, user_id):
+def response_meal(entry, secret, user_id, *, locale=None):
+    from app.services import food_display_locale
     shown = provider_retention.published(entry)
     projected = SimpleNamespace(
         user_id=entry.user_id,
@@ -141,6 +144,7 @@ def response_meal(entry, secret, user_id):
         idempotency_key=entry.idempotency_key,
         idempotency_fingerprint=entry.idempotency_fingerprint,
         photo_key=entry.photo_key,
+        portion=provider_retention.editable_portion(entry),
     )
     payload = logged_meal(
         projected,
@@ -148,5 +152,6 @@ def response_meal(entry, secret, user_id):
         lambda item: diary_entry_revision(
             secret, revision_state_from_entry(item)),
     )
+    payload.update(food_display_locale.meal_fields(entry, shown, locale))
     payload["day"] = entry.tarih
     return payload

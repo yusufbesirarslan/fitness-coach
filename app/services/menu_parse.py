@@ -76,7 +76,7 @@ def bounded_soup(text):
     return soup
 
 
-def bounded_json(text):
+def bounded_json(text, *, max_nodes=MAX_NODES):
     if not isinstance(text, str) or len(text.encode("utf-8")) > MAX_INPUT:
         raise ValueError("MENU_PARSE_LIMIT")
     depth = nodes = 0
@@ -99,7 +99,7 @@ def bounded_json(text):
             depth -= 1
         elif ch == ",":
             nodes += 1
-        if depth > MAX_DEPTH or nodes > MAX_NODES:
+        if depth > MAX_DEPTH or nodes > max_nodes:
             raise ValueError("MENU_PARSE_LIMIT")
     return json.loads(text)
 
@@ -147,3 +147,85 @@ class SectionAccumulator(list):
     def extend(self, sections):
         for section in sections:
             self.append(section)
+
+
+_MENU_BOILERPLATE = {"style", "svg", "nav", "footer", "noscript", "template", "form"}
+_MENU_ATTRIBUTES = {
+    "alt", "aria-hidden", "class", "content", "data", "data-urun-aciklamasi",
+    "data-urun-adi", "data-urun-fiyati", "hidden", "href", "id", "itemprop",
+    "itemscope", "itemtype", "rel", "role", "src", "title", "type",
+}
+
+
+def menu_html_soup(html):
+    """Retry an oversized DOM through a bounded semantic HTML projection."""
+    from html import escape
+
+    try:
+        return bounded_soup(html)
+    except ValueError:
+        if not isinstance(html, str) or len(html.encode("utf-8")) > MAX_INPUT:
+            raise
+
+    class Projection(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.output = []
+            self.size = 0
+            self.discard = None
+            self.nesting = 0
+            self.script_data = False
+
+        def write(self, text):
+            self.size += len(text)
+            if self.size > MAX_INPUT or len(self.output) >= MAX_NODES * 2:
+                raise ValueError("MENU_PARSE_LIMIT")
+            self.output.append(text)
+
+        def start(self, tag, attrs, end):
+            if self.discard:
+                if tag == self.discard and not end:
+                    self.nesting += 1
+                return
+            fields = dict(attrs)
+            schema = tag == "script" and fields.get("type") == "application/ld+json"
+            data_link = tag == "script" and fields.get("src")
+            if tag in _MENU_BOILERPLATE or (tag == "script" and not (schema or data_link)):
+                if not end:
+                    self.discard = tag
+                    self.nesting = 1
+                return
+            values = []
+            for key, value in fields.items():
+                if key in _MENU_ATTRIBUTES and (value is None or len(value) <= 4096):
+                    values.append(f' {key}="{escape(value or "", quote=True)}"')
+            self.write("<" + tag + "".join(values) + ("/>" if end else ">"))
+            self.script_data = schema
+
+        def handle_starttag(self, tag, attrs):
+            self.start(tag, attrs, False)
+
+        def handle_startendtag(self, tag, attrs):
+            self.start(tag, attrs, True)
+
+        def handle_endtag(self, tag):
+            if self.discard:
+                if tag == self.discard:
+                    self.nesting -= 1
+                    if self.nesting == 0:
+                        self.discard = None
+                return
+            self.write(f"</{tag}>")
+            self.script_data = False
+
+        def handle_data(self, data):
+            if not self.discard and data.strip():
+                self.write(data if self.script_data else escape(data.strip()))
+
+    parser = Projection()
+    try:
+        parser.feed(html)
+        parser.close()
+    except (AssertionError, ValueError):
+        raise ValueError("MENU_PARSE_LIMIT") from None
+    return bounded_soup("".join(parser.output))

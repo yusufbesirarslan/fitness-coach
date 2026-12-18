@@ -453,6 +453,8 @@ def test_mobile_nutrition_route_inventory(api_v1_rules):
         # LP15-C native menu analysis (docs/LP15_C_NATIVE_MENU_ANALYSIS.md).
         ("/api/v1/nutrition/menu/analyze", frozenset({"POST"})),
         ("/api/v1/nutrition/menu/log", frozenset({"POST"})),
+        # V1.2 Nutrition contract discovery (docs/v12/WS-D_CAPABILITIES_WIRE.md).
+        ("/api/v1/nutrition/capabilities", frozenset({"GET"})),
     }
 
 

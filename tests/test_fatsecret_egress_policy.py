@@ -114,8 +114,9 @@ def test_pinned_vocabulary_terms_are_never_withheld():
     from app.services import food_search_vocabulary as vocabulary
     import json
     from pathlib import Path
-    document = json.loads(Path(vocabulary.__file__).with_name("food_search_assets")
-                          .joinpath("vocabulary_v1.json").read_text(encoding="utf-8"))
+    assets = Path(vocabulary.__file__).with_name("food_search_assets")
+    document = [json.loads(assets.joinpath(pin.file).read_text(encoding="utf-8"))
+                for pin in vocabulary.RETAINED]
     terms = []
 
     def walk(node):

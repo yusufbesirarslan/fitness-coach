@@ -43,7 +43,7 @@ __all__ = [
 ]
 
 
-def build_diary_day(user_id, secret, day=None):
+def build_diary_day(user_id, secret, day=None, *, locale=None):
     """Build the canonical mobile diary day for one authenticated user.
 
     `day` exists for tests that need a fixed date; production passes nothing and
@@ -51,7 +51,8 @@ def build_diary_day(user_id, secret, day=None):
     own and no client input reaches it.
     """
     resolved_day = day or app_today()
-    entries, withheld = fetch_published_ledger(user_id, resolved_day.isoformat())
+    entries, withheld = fetch_published_ledger(
+        user_id, resolved_day.isoformat(), **({"locale": locale} if locale else {}))
     target = fetch_target_energy_kcal(user_id)
     from app.services import provider_retention
     retained = provider_retention.add_totals(

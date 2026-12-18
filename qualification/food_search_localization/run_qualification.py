@@ -29,6 +29,22 @@ NORMALIZATION_EDGES = [
     "a" * 100, "a" * 101, "", "  ", "x-y_z.w,v/u(t)&s+r;q:p'o’n‘m`l\"k!j?i",
 ]
 
+# v3 plural guard: a generated plural must be in the alias's own language
+# and, in Turkish, follow vowel harmony (pairs of a kept and a refused form;
+# "açai bowls" and "acai bowls" resolve again since F-01, an own English name).
+PLURAL_GUARD = [
+    "0% greek yogurts", "0% greek yogurtlar", "acı biberler", "acı biberlar",
+    "açmalar", "açmas", "açai bowllar", "açai bowls", "acai bowls",
+    "bananas", "elmalar", "sütler", "sütlar", "bries", "adanas",
+]
+
+# F-01 (PD8 v3 review): plurals of an entry's own English name that v3 as
+# first shipped refused, plus the F-04 typo-suggestion cases. Must stay in
+# the golden file so the mobile mirror replays them.
+OWN_NAME_PLURALS = json.loads((HERE / "own_name_plurals_v3.json").read_text(encoding="utf-8"))
+SUGGESTION_GUARD = ["şanti", "toast cheese", "ouzo", "burgers", "nuggets", "steaks",
+                    "tortillas", "gainers", "smoothies", "rakis", "cins", "susis"]
+
 
 def load_corpus(name):
     spec = importlib.util.spec_from_file_location(name, HERE / f"{name}.py")
@@ -188,10 +204,51 @@ def stress(vocabulary, seed=20261204):
     return {"seed": seed, "totals": totals, "wrong_auto": wrong}
 
 
+_EDIT_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
+
+
+def one_edit_neighbours(vocabulary):
+    """Every pair of different entries whose alias keys are one edit apart.
+
+    Exhaustive (delete, insert-by-doubling, transpose, substitute over the
+    normalised alphabet) and looked up exactly as the resolver does, so it is
+    the complete set of single typos that land on another real food. The
+    seeded ``stress`` samples this set; this lists it. Pairs are two real
+    words (tuz/muz, süt/dut): they are reviewed, not removed.
+    """
+    pairs = {}
+    for cid, entry in vocabulary.entries.items():
+        if entry["status"] != "active":
+            continue
+        for lang in ("tr", "en"):
+            for alias in entry["aliases"][lang]:
+                key = vocab.normalize(alias)
+                if not key:
+                    continue
+                edits = set()
+                for i in range(len(key)):
+                    edits.add(key[:i] + key[i + 1:])
+                    edits.add(key[:i] + key[i] + key[i:])
+                    if i + 1 < len(key):
+                        edits.add(key[:i] + key[i + 1] + key[i] + key[i + 2:])
+                    for ch in _EDIT_ALPHABET:
+                        edits.add(key[:i] + ch + key[i + 1:])
+                for text in sorted(edits - {key}):
+                    hit = vocabulary.lookup_key(text)
+                    if hit is not None and hit["id"] != cid:
+                        pairs.setdefault(tuple(sorted((cid, hit["id"]))), [key, text])
+    return [{"pair": list(pair), "example": pairs[pair]} for pair in sorted(pairs)]
+
+
+def reviewed_neighbours():
+    path = HERE / "reviewed_neighbours.json"
+    return {tuple(item["pair"]) for item in json.loads(path.read_text(encoding="utf-8"))}
+
+
 def golden(vocabulary, corpora):
     inputs = list(dict.fromkeys(
         [q for corpus in corpora for items in corpus.values() for q, _ in items]
-        + NORMALIZATION_EDGES))
+        + NORMALIZATION_EDGES + PLURAL_GUARD + OWN_NAME_PLURALS + SUGGESTION_GUARD))
     cases = []
     for text in inputs:
         result = vocab.resolve_with(vocabulary, text)
@@ -259,6 +316,8 @@ def main(argv=None):
         (out / f"{name}.md").write_text(markdown(name, summary), encoding="utf-8")
     report["perturbation_stress"] = stress(vocabulary)
     print("stress", report["perturbation_stress"]["totals"])
+    report["one_edit_neighbours"] = one_edit_neighbours(vocabulary)
+    print("one_edit_neighbours", len(report["one_edit_neighbours"]))
     (out / "results.json").write_text(json.dumps(report, ensure_ascii=False, indent=1) + "\n",
                                       encoding="utf-8")
     if args.golden:

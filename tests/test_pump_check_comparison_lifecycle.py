@@ -364,7 +364,7 @@ def test_limited_source_cap_reaches_the_provider(
     service.create_or_replay(owner.id, KEY, _command())
 
     assert seen["cap"] == "limited"
-    assert seen["context"] == {"body_region": "upper_body"}
+    assert seen["context"]["body_region"] == "upper_body"
 
 
 def test_provider_receives_only_normalized_images_not_stored_narratives(
@@ -384,7 +384,9 @@ def test_provider_receives_only_normalized_images_not_stored_narratives(
 
     assert seen["baseline"] == (b"private-image-bytes", "image/jpeg")
     assert seen["current"] == (b"private-image-bytes", "image/jpeg")
-    assert set(seen["context"]) == {"body_region"}
+    assert set(seen["context"]) == {"body_region", "baseline", "current"}
+    for photo in ("baseline", "current"):
+        assert set(seen["context"][photo]) == {"setting", "description", "capture_date"}
 
 
 def test_comparison_reads_originals_without_upload_or_replacement(

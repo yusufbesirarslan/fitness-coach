@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from app.services.training_generation import split_preference
 from app.services.training_generation.models import TrainingPreferences
 from app.services.training_generation.preference_contract import (
     CARDIO_DAYS,
@@ -134,7 +135,31 @@ def evaluate_capability(
     if not sessions and preferences.gun_sayisi + cardio_days > 7:
         return CapabilityResult(
             STATUS_CONFLICTING, "WEEK_ALLOCATION_EXCEEDS_SEVEN_DAYS")
+    # V12-10: a fixed split must be expressible with the requested day count.
+    if not split_preference.supports(
+            getattr(preferences, "bolunme", split_preference.DEFAULT_SPLIT),
+            preferences.gun_sayisi):
+        return CapabilityResult(STATUS_UNSUPPORTED, "SPLIT_DAY_COUNT_UNSUPPORTED")
+    # V12-10: every role of a fixed split must be satisfiable from the
+    # request's own closed choice set (e.g. no arms work with home equipment).
+    if split_equipment_unsupported(preferences):
+        return CapabilityResult(STATUS_UNSUPPORTED, "SPLIT_EQUIPMENT_UNSUPPORTED")
     return CapabilityResult(STATUS_SUPPORTED, "SUPPORTED")
+
+
+def split_equipment_unsupported(preferences: TrainingPreferences) -> bool:
+    """Whether a fixed split has a role no compatible exercise can satisfy."""
+    if getattr(preferences, "bolunme", split_preference.DEFAULT_SPLIT) == split_preference.AUTO:
+        return False
+    from app.services.exercise_catalog import ExerciseContext
+    from app.services.training_generation.exercise_choices import compatible_exercise_choices
+    from app.services.training_generation.split_generation import infeasible_roles
+    choices = compatible_exercise_choices(ExerciseContext(
+        equipment_context=preferences.ekipman,
+        cardio_type=preferences.kardiyo_tipi,
+        style=preferences.antrenman_tarzi,
+    ))
+    return bool(infeasible_roles(choices, preferences))
 
 
 def require_supported(
@@ -146,3 +171,53 @@ def require_supported(
     if result.status == STATUS_CONFLICTING:
         raise PreferenceContractError.conflicting(result.reason)
     return preferences
+
+
+def public_split_constraints() -> list[dict]:
+    """V12-10 opt-in constraints for the advertised fixed splits (ordered).
+
+    Day counts outside ``SPLIT_DAY_COUNTS`` and equipment/style combinations
+    whose closed choice set cannot satisfy a role, both from the same
+    predicates ``evaluate_capability`` applies.
+    """
+    from app.services.exercise_catalog import ExerciseContext
+    from app.services.training_generation.exercise_choices import compatible_exercise_choices
+    from app.services.training_generation.split_generation import infeasible_roles
+    fixed = sorted(split_preference.PUBLISHED_SPLITS - {split_preference.AUTO})
+    day_rules = []
+    for split in fixed:
+        unsupported = sorted(set(DAY_COUNTS) - split_preference.SPLIT_DAY_COUNTS[split])
+        if unsupported:
+            day_rules.append({"bolunme": [split], "gun_sayisi": unsupported})
+    styles = sorted(STYLE_RULE_KEYS)
+    equipment_rules = []
+    for split in fixed:
+        for equipment in sorted(EQUIPMENT_VALUES):
+            failing = []
+            for style in styles:
+                for days in sorted(split_preference.SPLIT_DAY_COUNTS[split]):
+                    preferences = TrainingPreferences(
+                        gun_sayisi=days, ekipman=equipment, antrenman_tarzi=style,
+                        bolunme=split)
+                    choices = compatible_exercise_choices(ExerciseContext(
+                        equipment_context=equipment, style=style))
+                    if infeasible_roles(choices, preferences):
+                        failing.append((style, days))
+            if not failing:
+                continue
+            rule = {"bolunme": [split], "ekipman": [equipment]}
+            failing_styles = sorted({style for style, _days in failing})
+            failing_days = sorted({days for _style, days in failing})
+            if failing_styles != styles:
+                rule["antrenman_tarzi"] = failing_styles
+            if failing_days != sorted(split_preference.SPLIT_DAY_COUNTS[split]):
+                rule["gun_sayisi"] = failing_days
+            equipment_rules.append(rule)
+    constraints = []
+    if day_rules:
+        constraints.append({"status": STATUS_UNSUPPORTED,
+                            "reason": "SPLIT_DAY_COUNT_UNSUPPORTED", "when_any": day_rules})
+    if equipment_rules:
+        constraints.append({"status": STATUS_UNSUPPORTED,
+                            "reason": "SPLIT_EQUIPMENT_UNSUPPORTED", "when_any": equipment_rules})
+    return constraints

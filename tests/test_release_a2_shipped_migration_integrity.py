@@ -36,6 +36,8 @@ SERVING_REVISION = "286a74dd2820b89c1202966f094f74eba7533eb2"
 SERVING_TREE = "664ed4b80d51f25110bc99e0bfb948a9c8053def"
 SUPPORT_STORE = "61e59cfd56b0"
 FD4 = "b4e32c7d9a61"
+V12_10 = "8cd4850fe042"  # V12-10 split preference (expand, after FD4)
+HEAD = V12_10
 COLUMN = "health_consent_version"
 
 SHIPPED_AT_SERVING = {
@@ -187,7 +189,7 @@ def _serving_tree(tmp_path):
 def test_the_deploy_overlap_gate_admits_this_candidate(tmp_path):
     delta, problems = tx.classify_migration_delta(_serving_tree(tmp_path), VERSIONS, mec)
     assert problems == []
-    assert delta == {FD4: "expand"}
+    assert delta == {FD4: "expand", V12_10: "expand"}
 
 
 def test_the_deploy_overlap_gate_still_refuses_the_release_a_edit(tmp_path):
@@ -284,7 +286,7 @@ def _head_and_column(engine):
 def test_fresh_boot_reaches_the_fd4_head_with_the_model_column(boot_app):
     from app.extensions import db
     heads, column = _head_and_column(db.engine)
-    assert heads == [FD4]
+    assert heads == [HEAD]
     assert column["nullable"] is True
     assert isinstance(column["type"], sa.VARCHAR) and column["type"].length == 40
 
@@ -300,7 +302,7 @@ def test_existing_database_boot_never_drops_the_column(boot_app, monkeypatch):
     db_init.prepare_release(boot_app)
     db_init.prepare_release(boot_app)   # idempotent
     heads, column = _head_and_column(db.engine)
-    assert heads == [FD4] and column["nullable"] is True
+    assert heads == [HEAD] and column["nullable"] is True
 
 
 def test_inspection_failure_on_an_existing_database_fails_closed(boot_app, monkeypatch):
@@ -349,7 +351,7 @@ def test_inspection_failure_on_an_existing_database_fails_closed(boot_app, monke
     assert events == ["initial inspect raises"]
     assert {c["name"] for c in sa.inspect(db.engine).get_columns("support_message")} == before
     with db.engine.connect() as conn:
-        assert conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalars().all() == [FD4]
+        assert conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalars().all() == [HEAD]
 
 
 def test_interrupted_fresh_boot_recovers_through_the_owning_revision(monkeypatch):
@@ -365,7 +367,7 @@ def test_interrupted_fresh_boot_recovers_through_the_owning_revision(monkeypatch
             monkeypatch.delenv("FITX_SKIP_DB_INIT")
             db_init.prepare_release(flask_app)
             heads, column = _head_and_column(db.engine)
-            assert heads == [FD4] and column["nullable"] is True
+            assert heads == [HEAD] and column["nullable"] is True
         finally:
             db.session.remove()
             db.drop_all()

@@ -631,3 +631,37 @@ def test_pd6_withdrawal_fences_running_publication_and_preserves_history(
         assert hold.physical_attempt and hold.state == allowance.RESTORED
     assert sdk.call_count == 2
     fallback.assert_not_called()
+
+
+def test_101127_evaluation_read_is_exact_and_longitudinal_is_opt_in(
+        pg_app, authorized, monkeypatch):
+    """Regression (101127 _hasKeys): a completed V12-09 review with prior
+    check-ins must still read as exactly the four legacy evaluation members."""
+    from app.services.mobile_weekly_checkin import submission
+
+    assert _post(pg_app, "legacy-wire-first").status_code == 201
+    _drain(pg_app)
+    later = lambda: datetime(2026, 12, 2, 10)  # next Istanbul week, own slot
+    monkeypatch.setattr(submission, "server_checked_in_at", later)
+    monkeypatch.setattr(operations, "_now", later)
+    second = _post(pg_app, "legacy-wire-second")
+    _drain(pg_app)
+    check_in_id = second.json["check_in_id"]
+    with pg_app.app_context():
+        stored = db.session.get(WeeklyCheckIn, check_in_id).review_result["value"]
+    assert stored["longitudinal"]["previous_check_in_day"] is not None
+
+    legacy = _get(pg_app, check_in_id, version="2").json
+    assert legacy["status"] == "completed"
+    assert set(legacy) == {"contract_version", "check_in_id", "status", "evaluation", "allowance"}
+    assert set(legacy["evaluation"]) == {"language", "summary", "changes", "next_week_actions"}
+
+    path = f"{PATH}/{check_in_id}/evaluation?contract_version=2"
+    with pg_app.test_client() as client:
+        auth = {"Authorization": f"Bearer {USERS[0]}"}
+        opted = client.get(path + "&include_longitudinal=1", headers=auth).get_json()
+        assert opted["evaluation"] == stored
+        for query in ("0", "true", "", "1&include_longitudinal=1"):
+            refused = client.get(f"{path}&include_longitudinal={query}", headers=auth)
+            assert refused.status_code == 400
+            assert refused.get_json()["error"]["code"] == "CHECKIN_INVALID_REQUEST"

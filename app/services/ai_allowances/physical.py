@@ -184,8 +184,11 @@ def reserve(owner, reference, feature, provider, payload, *, operation_id=None, 
                       if r[:2] == [family, payload.get('model')]), None)
         if rates is None or tuple(rates) != PRICES.get((family, payload.get('model'))):
             _unavailable()
-        if budget['feature'] == 'pump_check' and images != 1:
-            _unavailable()  # comparisons have no qualified single-image budget
+        # D-2: one comparison call carries both photos and so spends the unit's
+        # whole two-image ceiling at once. The frozen limits are unchanged.
+        if (budget['feature'] == 'pump_check'
+                and images != (2 if feature == 'vision_comparison' else 1)):
+            _unavailable()
         if feature == 'menu_ocr':
             _unavailable()  # dormant PDF/image OCR is not enabled by a budget
         # Keep the original dollar ceiling. The write surcharge may reach it

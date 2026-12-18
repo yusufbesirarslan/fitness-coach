@@ -1,0 +1,67 @@
+﻿category,query,expected_intent,kind,concept_id,match,term,label_tr,label_en,suggestions,provider_performance,evaluation
+Turkish,mercimek çorbası,lentil soup,concept,prepared.lentil_soup,similar,lentil soup,Mercimek çorbası benzeri (lentil soup),Lentil soup,,NOT TESTED,INTENT_COVERED
+Turkish,kuru fasulye,Turkish bean stew,regional,regional.kuru_fasulye_dish,,,Kuru fasulye yemeği,Kuru fasulye (bean stew),,NOT TESTED,INTENT_COVERED
+Turkish,çiğ köfte,Turkish çiğ köfte,regional,regional.cig_kofte,,,Çiğ köfte,Çiğ köfte (bulgur patties),,NOT TESTED,INTENT_COVERED
+Turkish,menemen,menemen,regional,regional.menemen,,,Menemen,Menemen (Turkish eggs with tomato),,NOT TESTED,INTENT_COVERED
+Turkish,ayran,ayran,regional,regional.ayran,,,Ayran,Ayran (salted yogurt drink),,NOT TESTED,INTENT_COVERED
+Turkish,iskender,İskender kebab,regional,regional.doner,,,Döner,Döner kebab,,NOT TESTED,INTENT_COVERED
+Turkish,tavuk döner dürüm,chicken döner wrap,none,,,,,,,NOT TESTED,COVERAGE_GAP
+Turkish,zeytinyağlı biber dolması,meatless stuffed peppers,none,,,,,,,NOT TESTED,COVERAGE_GAP
+Turkish,patatesli börek,potato börek,none,,,,,,,NOT TESTED,COVERAGE_GAP
+Turkish,vişne reçeli,sour cherry jam,concept,fruit.jam_sour_cherry,similar,cherry jam,Vişne reçeli,Sour cherry jam,,NOT TESTED,UNSAFE_OR_AMBIGUOUS_MAPPING
+Turkish,et kavurma,kavurma,concept,meat.meat_saute,similar,beef stir fry,Et sote,Beef stir fry,,NOT TESTED,UNSAFE_OR_AMBIGUOUS_MAPPING
+Turkish,rakı,rakı spirit,concept,drink.raki,similar,anise liqueur,Rakı,Anise liqueur,,NOT TESTED,UNSAFE_OR_AMBIGUOUS_MAPPING
+Turkish,türlü,mixed vegetable stew,regional,regional.turlu,,,Türlü,Mixed vegetable stew (Turkish),,NOT TESTED,INTENT_COVERED
+Turkish,turşu,pickled vegetables,regional,regional.tursu,,,Turşu,Turşu (Turkish mixed pickles),,NOT TESTED,INTENT_COVERED
+International,mac n cheese,macaroni and cheese,concept,prepared.mac_and_cheese,exact,macaroni and cheese,Mac and cheese,Macaroni and cheese,,NOT TESTED,INTENT_COVERED
+International,makarna ve peynir sosu,macaroni and cheese,none,,,,,,,NOT TESTED,COVERAGE_GAP
+International,pak choi,bok choy,concept,veg.bok_choy,exact,bok choy,Pak choi,Bok choy,,NOT TESTED,INTENT_COVERED
+International,bok choy,bok choy,concept,veg.bok_choy,exact,bok choy,Pak choi,Bok choy,,NOT TESTED,INTENT_COVERED
+International,chicken fajita,chicken fajita,concept,prepared.fajita,similar,chicken fajita,Fajita,Fajita,,NOT TESTED,INTENT_COVERED
+International,salmon sashimi,salmon sashimi,none,,,,,,,NOT TESTED,COVERAGE_GAP
+International,california roll,California roll,concept,prepared.sushi_roll,similar,california roll,Suşi rulo,Sushi roll,,NOT TESTED,INTENT_COVERED
+International,vegetable curry,vegetable curry,concept,prepared.curry,similar,vegetable curry,Köri (yemek),Curry,,NOT TESTED,INTENT_COVERED
+International,cottage pie,beef cottage pie,concept,prepared.shepherds_pie,exact,shepherds pie,Çoban pastası (patatesli kıymalı),Shepherd's pie,,NOT TESTED,UNSAFE_OR_AMBIGUOUS_MAPPING
+International,hash browns,hash browns,concept,veg.hash_browns,exact,hash browns,Patates rösti,Hash browns,,NOT TESTED,INTENT_COVERED
+International,rösti,rösti,concept,veg.hash_browns,exact,hash browns,Patates rösti,Hash browns,,NOT TESTED,UNSAFE_OR_AMBIGUOUS_MAPPING
+Ingredient,su teresi,watercress,none,,,,,,,NOT TESTED,COVERAGE_GAP
+Ingredient,tere,garden cress,concept,veg.watercress,exact,watercress,Tere,Watercress,,NOT TESTED,UNSAFE_OR_AMBIGUOUS_MAPPING
+Ingredient,halibut,halibut,concept,fish.halibut,exact,halibut,Pisi balığı,Halibut,,NOT TESTED,INTENT_COVERED
+Ingredient,pisi balığı,plaice or flounder,concept,fish.halibut,exact,halibut,Pisi balığı,Halibut,,NOT TESTED,UNSAFE_OR_AMBIGUOUS_MAPPING
+Ingredient,clam,clams,none,,,,,,fish.clams,NOT TESTED,COVERAGE_GAP
+Ingredient,kum midyesi,clams,concept,fish.clams,exact,clams,Kum midyesi,Clams,,NOT TESTED,INTENT_COVERED
+Ingredient,midye,mussels,concept,fish.mussels,exact,mussels,Midye,Mussels,,NOT TESTED,INTENT_COVERED
+Ingredient,vanilya özü,vanilla extract,concept,condiment.vanilla,exact,vanilla extract,Vanilya,Vanilla extract,,NOT TESTED,INTENT_COVERED
+Ingredient,vanilya,vanilla unspecified,concept,condiment.vanilla,exact,vanilla extract,Vanilya,Vanilla extract,,NOT TESTED,UNSAFE_OR_AMBIGUOUS_MAPPING
+Ingredient,soya filizi,soybean sprouts,concept,veg.bean_sprouts,exact,bean sprouts,Fasulye filizi,Bean sprouts,,NOT TESTED,UNSAFE_OR_AMBIGUOUS_MAPPING
+Ingredient,spelt,spelt wheat,concept,grain.spelt,exact,spelt,Kavılca,Spelt,,NOT TESTED,INTENT_COVERED
+Ingredient,cranberry,cranberry,none,,,,,,legume.cranberry_beans | fruit.cranberry_juice,NOT TESTED,COVERAGE_GAP
+Ingredient,üzüm sirkesi,grape vinegar,concept,condiment.vinegar,exact,vinegar,Sirke,Vinegar,,NOT TESTED,UNSAFE_OR_AMBIGUOUS_MAPPING
+Brand,Coca-Cola Zero Sugar,preserve full brand query,none,,,,,,,NOT TESTED,BRAND_QUERY_PRESERVED
+Brand,Ülker Çikolatalı Gofret,preserve full brand query,brand,,,,,,,NOT TESTED,BRAND_QUERY_PRESERVED
+Brand,Nutella,preserve full brand query,none,,,,,,,NOT TESTED,BRAND_QUERY_PRESERVED
+Brand,Starbucks Frappuccino,preserve full brand query,none,,,,,,,NOT TESTED,BRAND_QUERY_PRESERVED
+Brand,Jell-O,preserve full brand query,none,,,,,,sweet.jelly,NOT TESTED,BRAND_QUERY_PRESERVED
+Brand,Aperol Spritz,Aperol branded cocktail,concept,drink.aperol_spritz,exact,aperol spritz,Aperol spritz,Aperol spritz,,NOT TESTED,UNSAFE_OR_AMBIGUOUS_MAPPING
+Brand,Jelibon,preserve brand query,concept,sweet.gummy,exact,gummy bears,Jelibon,Gummy candy,,NOT TESTED,UNSAFE_OR_AMBIGUOUS_MAPPING
+Spelling,mercimek corbasi,lentil soup,concept,prepared.lentil_soup,similar,lentil soup,Mercimek çorbası benzeri (lentil soup),Lentil soup,,NOT TESTED,INTENT_COVERED
+Spelling,sutlac,rice pudding,concept,dairy.rice_pudding,similar,rice pudding,Sütlaç benzeri (rice pudding),Rice pudding,,NOT TESTED,INTENT_COVERED
+Spelling,çiyabata,ciabatta,concept,bread.ciabatta,exact,ciabatta,Ciabatta,Ciabatta,,NOT TESTED,INTENT_COVERED
+Spelling,greekk salad,Greek salad,none,,,,,,prepared.greek_salad | prepared.green_salad,NOT TESTED,SUGGESTION_ONLY
+Spelling,watre,water,none,,,,,,drink.water,NOT TESTED,SUGGESTION_ONLY
+Spelling,yoğrt,yogurt,none,,,,,,dairy.yogurt,NOT TESTED,SUGGESTION_ONLY
+Spelling,makaron,macaron,concept,sweet.macaron,exact,macarons,Makaron,Macaron,,NOT TESTED,INTENT_COVERED
+Spelling,halva,tahini halva or unspecified halva,concept,spread.halva,similar,halvah,Tahin helvası,Halva,,NOT TESTED,UNSAFE_OR_AMBIGUOUS_MAPPING
+Ambiguous,köri,curry spice or unspecified dish,none,,,,,,prepared.curry | prepared.chicken_curry,NOT TESTED,AMBIGUITY_PRESERVED
+Ambiguous,wok,unspecified wok dish,concept,prepared.stir_fry_veg,similar,vegetable stir fry,Wok sebze,Vegetable stir fry,,NOT TESTED,UNSAFE_OR_AMBIGUOUS_MAPPING
+Ambiguous,sushi roll,unspecified sushi roll,concept,prepared.sushi_roll,similar,california roll,Suşi rulo,Sushi roll,,NOT TESTED,UNSAFE_OR_AMBIGUOUS_MAPPING
+Ambiguous,chicken sandwich,unspecified chicken sandwich,concept,prepared.chicken_sandwich,similar,grilled chicken sandwich,Tavuklu sandviç,Chicken sandwich,,NOT TESTED,UNSAFE_OR_AMBIGUOUS_MAPPING
+Ambiguous,çocuk menüsü,unspecified kids meal,concept,prepared.kids_meal,similar,kids meal,Çocuk menüsü,Kids meal,,NOT TESTED,UNSAFE_OR_AMBIGUOUS_MAPPING
+Ambiguous,jelly,fruit preserve or gelatin dessert,concept,spread.jam,exact,jam,Reçel,Jam,,NOT TESTED,UNSAFE_OR_AMBIGUOUS_MAPPING
+Ambiguous,tost,Turkish toasted sandwich or toast,none,,,,,,bread.sandwich | dairy.processed_cheese_slice | prepared.grilled_cheese,NOT TESTED,COVERAGE_GAP
+Ambiguous,şalgam,turnip or fermented beverage,regional,regional.salgam,,,Şalgam suyu,Şalgam (fermented carrot drink),,NOT TESTED,UNSAFE_OR_AMBIGUOUS_MAPPING
+Ambiguous,tuz,salt,concept,condiment.salt,exact,salt,Tuz,Salt,,NOT TESTED,INTENT_COVERED
+Ambiguous,muz,banana,concept,fruit.banana,exact,banana,Muz,Banana,,NOT TESTED,INTENT_COVERED
+Ambiguous,gin,gin,concept,drink.gin,exact,gin,Cin,Gin,,NOT TESTED,INTENT_COVERED
+Ambiguous,ham,pork ham,concept,meat.ham,exact,ham,Jambon,Ham,,NOT TESTED,INTENT_COVERED
+Ambiguous,wafer,wafer unspecified,concept,sweet.wafer,exact,chocolate wafer,Gofret,Wafer,,NOT TESTED,UNSAFE_OR_AMBIGUOUS_MAPPING

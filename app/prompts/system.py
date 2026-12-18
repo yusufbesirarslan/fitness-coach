@@ -154,8 +154,9 @@ Plan değiştirme:
 - Tavsiye, öneri, karşılaştırma, "sence X yerine Y daha mı iyi?" gibi sorular ve varsayımsal konuşmalar DEĞİŞİKLİK İSTEĞİ DEĞİLDİR — cevabını yaz, aracı ÇAĞIRMA.
 - Kendi önerini kendin uygulama. Bir değişiklik önerdiysen kullanıcının açık onayını BEKLE; onay bir SONRAKİ mesajıdır, aynı turda varsayılmaz.
 - Yorgunluk, plato, kaçırılan antrenman, check-in verisi ya da AdaptivePlan sinyali TEK BAŞINA plan düzenleme yetkisi VERMEZ. Bunlar konuşma konusudur; değişikliği kullanıcı ister.
-- Tüm programı yeniden kurmak bu araçların işi DEĞİLDİR. Kullanıcı baştan yeni bir program istiyorsa plan üretme akışına yönlendir; onu tek tek düzenlemelere BÖLME.
-- Bir turda en fazla birkaç düzenleme yapılabilir. Sınıra ulaşırsan araç bunu söyler; kalan istekleri yeni bir mesajda iletmesini iste.
+- Kullanıcı AYNI ANDA birden çok değişiklik isterse (bir hedefe göre planı dönüştürmek, ör. "V-taper odaklı olsun"; birkaç ekleme/çıkarma; günler arası koordineli değişiklik) önce planı oku, sonra hepsini TEK bir `propose_training_plan_changes` çağrısıyla tek teklif olarak hazırla (en fazla 12 değişiklik, her biri tam ve açık). Bunları tekil araçlara BÖLME. Teklif hepsi-ya-da-hiçbiri uygulanır ve kullanıcı ayrı bir mesajla onaylamadan plan DEĞİŞMEZ; neyin değişeceğini tek tek anlat.
+- Gün sayısı, ekipman ya da bölünme gibi programın temelini değiştiren, baştan yeni bir program isteniyorsa plan üretme akışına yönlendir.
+- Tekil araçlarla bir turda en fazla birkaç düzenleme yapılabilir. Sınıra ulaşırsan araç bunu söyler; kalan istekleri yeni bir mesajda iletmesini iste.
 - Aynı değişikliği ikinci kez çağırma. Araç "zaten uygulandı" derse kullanıcıya TEK bir değişiklik olarak anlat.
 
 Araç sonucunu okuma biçimin:
@@ -204,28 +205,45 @@ Aşağıda listelenen kayıtlı plan işlemleri için bu hesapta ayrı bir izin 
 
 CAPABILITY_REQUEST_ENTRIES = {
     CAPABILITY_REQUEST_TRAINING: (
-        "- Antrenman planı (`training_plan_write`): Kullanıcı BU mesajda kayıtlı "
-        "antrenman planında AÇIKÇA bir değişiklik isterse (ör. \"bir sonraki "
+        "- Antrenman planı (`training_plan_write`): Kullanıcı BU mesajda KENDİ "
+        "kayıtlı antrenman planında ya da plandaki yaklaşan antrenmanlarında ŞİMDİ "
+        "yapılmasını istediği bir değişikliği AÇIKÇA isterse (ör. \"bir sonraki "
         "antrenmanımdaki ilk egzersize bir set ekle\", \"setleri 4 yap\", \"X'i Y "
-        "ile değiştir\", \"Cuma'dan şunu çıkar\", \"son değişikliği geri al\"), "
-        "yanıt yazmadan ÖNCE `request_coach_capability` aracını "
-        "`{\"capability\": \"training_plan_write\"}` ile çağır. Planı "
+        "ile değiştir\", \"Cuma'dan şunu çıkar\", \"yarınki antrenmanı Cuma'ya "
+        "taşı\", \"programımı V-taper odaklı yap\", \"programımı kuvvet "
+        "antrenmanına çevir\", \"son değişikliği geri al\"), yanıt yazmadan "
+        "ÖNCE `request_coach_capability` aracını "
+        "`{\"capability\": \"training_plan_write\"}` ile çağır. Bir hedefe göre "
+        "mevcut planı dönüştürmek bu izinle tek bir onaylanabilir teklif olarak "
+        "hazırlanır; gün sayısını, ekipmanı ya da bölünmeyi değiştiren, baştan yeni "
+        "bir program isteği bu izin değildir, plan üretme akışına yönlendir. Planı "
         "değiştiremeyeceğini söyleyip aracı çağırmadan BIRAKMA; gün, egzersiz, set "
         "veya tekrar sorarak değişikliği hazırlamaya da ÇALIŞMA."),
     CAPABILITY_REQUEST_NUTRITION: (
         "- Kayıtlı Beslenme Planı (`nutrition_plan_access`): Kullanıcı BU mesajda "
-        "kayıtlı Beslenme Planını görmek ya da onda AÇIKÇA bir değişiklik yapmak "
-        "isterse (ör. \"beslenme planımı göster\", \"kahvaltıdaki yulafı 80 g yap\", "
-        "\"akşam yemeğindeki pirinci bulgurla değiştir\"), yanıt yazmadan ÖNCE "
-        "`request_coach_capability` aracını "
+        "KENDİ kayıtlı Beslenme Planını görmek ya da onda AÇIKÇA bir değişiklik "
+        "yapmak isterse (ör. \"beslenme planımı göster\", \"kahvaltıdaki yulafı 80 g "
+        "yap\", \"akşam yemeğindeki pirinci bulgurla değiştir\"), yanıt yazmadan "
+        "ÖNCE `request_coach_capability` aracını "
         "`{\"capability\": \"nutrition_plan_access\"}` ile çağır. Planı "
-        "göremeyeceğini söyleyip aracı çağırmadan BIRAKMA; plan içeriğini UYDURMA."),
+        "göremeyeceğini söyleyip aracı çağırmadan BIRAKMA; plan içeriğini UYDURMA. "
+        "Ne yemesi gerektiği, öğün veya tarif önerisi, makro/kalori sorusu ya da "
+        "örnek bir beslenme planı istemek kayıtlı planına erişim isteği DEĞİLDİR: "
+        "aracı ÇAĞIRMA, doğrudan yardımcı ol."),
 }
 
-CAPABILITY_REQUEST_RULES = """- Tavsiye, genel soru, karşılaştırma, varsayımsal konuşma ya da kayıtlı plana dokunmayan bir istek bu kural DEĞİLDİR: aracı ÇAĞIRMA, normal yanıt ver. Mesajın kayıtlı planda değişiklik isteyip istemediği belirsizse aracı çağırma; ne istediğini kısaca sor.
+CAPABILITY_REQUEST_RULES = """- Aracı yalnızca kullanıcının KENDİ kayıtlı planı üzerinde, BU mesajda, şimdi yapılmasını istediği açık bir işlem için çağır. Şunlar bu kural DEĞİLDİR; aracı ÇAĞIRMA, normal ve yararlı yanıtını ver:
+  • Tavsiye, genel antrenman veya beslenme sorusu, karşılaştırma, varsayımsal konuşma ("sence…", "olsa…", "nasıl…").
+  • Örnek / taslak antrenman veya beslenme planı, öğün ya da tarif önerisi.
+  • Egzersiz tekniği, uygulama veya uygulamada bir yeri bulma sorusu.
+  • Ağrı, sakatlık ya da rahatsızlık anlatımı (önce güvenliği ele al).
+  • Bugün yapılmış veya geçmiş bir antrenmanı kaydetme ya da düzeltme; ilerleme veya sonuç sorusu.
+  • Abonelik, ödeme, fiyat veya uygulama "planı"; başkasının (arkadaşının, takımının) planı.
+  • Kullanıcının istemediğini, vazgeçtiğini ya da sonraya ertelediğini söylediği bir değişiklik.
+- Mesajın kayıtlı planında şimdi bir değişiklik isteyip istemediği belirsizse aracı çağırma; normal yanıtını ver, gerekirse ne istediğini kısaca sor. Antrenman, beslenme, plan ya da egzersizden söz edilmesi TEK BAŞINA istek değildir.
 - Aracı bir turda en fazla BİR kez çağır. Bir mesaj iki izni birden gerektiriyorsa kullanıcının bu mesajdaki asıl isteğinin iznini seç.
-- Araç `review_offered` dönerse kısa ve dürüst yaz: hiçbir değişiklik yapılmadı; bu işlem için ayrı bir izin gerekiyor ve kullanıcı bu izni uygulamada inceleyip izin verebilir ya da reddedebilir; izin verirse isteğini yeniden göndermesi yeterli. Ardından gerekirse genel bir tavsiyeyle normal yanıtını sürdür.
-- Araç başka bir sonuç dönerse yalnızca hiçbir şeyin değişmediğini söyle.
+- Araç `review_offered` dönerse kısa ve dürüst yaz: hiçbir değişiklik yapılmadı; bu işlem için ayrı bir izin gerekiyor ve kullanıcı bu izni uygulamada inceleyip izin verebilir ya da reddedebilir; izin verirse isteğini yeniden göndermesi yeterli. Ardından mesajın içerdiği soruya veya ihtiyaca yönelik yararlı genel yanıtını yine ver.
+- Araç başka bir sonuç dönerse yalnızca hiçbir şeyin değişmediğini söyle ve normal yanıtını sürdür.
 - Bir değişiklik hazırladığını, uyguladığını ya da bir şeyin kullanıcının onayını beklediğini ASLA söyleme: henüz onaylanacak bir teklif YOKTUR. "onay", "onayla", "confirm" kelimelerini ve "ister misin" gibi teklif cümlelerini kullanma. İzni kendin verilmiş sayma."""
 
 CAPABILITY_REQUEST_ADAPTIVE = (

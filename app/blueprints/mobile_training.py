@@ -190,7 +190,9 @@ def training_preferences():
     from app.services.training_generation.youth_safety import is_minor
     try:
         include_sessions = mobile_training.sessions_requested(request.args)
-    except mobile_training.InvalidSessionsExpansion:
+        # V12-10 per-request opt-in; absent keeps the 101127 contract.
+        include_split = mobile_training.split_requested(request.args)
+    except (mobile_training.InvalidSessionsExpansion, mobile_training.InvalidSplitExpansion):
         return mobile_error(
             "TRAINING_READ_INVALID_REQUEST",
             "Invalid Training read request.",
@@ -199,7 +201,7 @@ def training_preferences():
         )
     return jsonify(mobile_training.preference_contract(
         minor=is_minor(getattr(g.mobile_user, "age", None)),
-        sessions=include_sessions))
+        sessions=include_sessions, split=include_split))
 
 
 @bp.get("/training/plans/current")
@@ -210,7 +212,10 @@ def current_training_plan():
         include_origin = origin_requested(request.args)
         # G4 per-request cardio-session opt-in; absent keeps the legacy shape.
         include_sessions = mobile_training.sessions_requested(request.args)
-    except (InvalidOriginExpansion, mobile_training.InvalidSessionsExpansion):
+        # V12-10 per-request opt-in to ``plan.split``; absent = legacy shape.
+        include_split = mobile_training.split_requested(request.args)
+    except (InvalidOriginExpansion, mobile_training.InvalidSessionsExpansion,
+            mobile_training.InvalidSplitExpansion):
         return mobile_error(
             "TRAINING_READ_INVALID_REQUEST",
             "Invalid Training read request.",
@@ -224,6 +229,7 @@ def current_training_plan():
             sessions_enabled=_sessions_enabled(),
             include_origin=include_origin,
             include_sessions=include_sessions,
+            include_split=include_split,
         )
     except mobile_training.PlanUnprojectable:
         return mobile_error(

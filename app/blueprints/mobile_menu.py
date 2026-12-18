@@ -85,7 +85,9 @@ def _unexpected(error, phase):
 @require_mobile_auth
 def nutrition_menu_analyze():
     try:
-        url = mobile_menu.parse_request(request.get_json(silent=True))
+        body = request.get_json(silent=True)
+        url = mobile_menu.parse_request(body)
+        use_v2 = body.get("acquisition_version") == 2
     except mobile_menu.MenuHttpsRequired:
         return _fail(mobile_menu.MENU_HTTPS_REQUIRED, "request_rejected")
     except mobile_menu.InvalidMenuUrl:
@@ -109,16 +111,20 @@ def nutrition_menu_analyze():
         except menu_analysis.MenuAnalysisError as error:
             return _fail(mobile_menu.analysis_failure(error), "analysis_rejected")
         with meter.logical_action(owner.id, "qr_menu", {"url": url}) as action:
-            return _analyze_validated_menu(owner, url)
-    return _analyze_validated_menu(owner, url)
+            return _analyze_validated_menu(owner, url, use_v2=use_v2)
+    return _analyze_validated_menu(owner, url, use_v2=use_v2)
 
 
-def _analyze_validated_menu(owner, url):
+def _analyze_validated_menu(owner, url, *, use_v2=False):
 
     # Phase 1 — network acquisition, under the scrape permit only.
     try:
         with blocking_scrape_slot():
-            scan = menu_analysis.acquire_menu(url, https_only=True)
+            if use_v2:
+                from app.services import menu_acquisition_v2
+                scan = menu_acquisition_v2.acquire(url)
+            else:
+                scan = menu_analysis.acquire_menu(url, https_only=True)
     except BlockingConcurrencyLimit:
         return _fail(mobile_menu.MENU_ANALYSIS_BUSY, "scrape_busy")
     except menu_analysis.MenuAcquisitionError as error:

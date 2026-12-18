@@ -444,20 +444,35 @@ def tool_result(name, raw, *, user_id=None):
                 out['error'] = source['error']
             change = source.get('change')
             if isinstance(change, dict):
-                out['change'] = numeric_fields(change, ('sets', 'reps', 'match_sets', 'match_reps'))
-                for key in ('day', 'target_day'):
-                    if token(change.get(key), ('Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar')):
-                        out['change'][key] = change[key]
-                for key in ('reps', 'match_reps'):
-                    value = change.get(key)
-                    if isinstance(value, str):
-                        parts = value.split('-')
-                        if 1 <= len(parts) <= 2 and all(
-                                part.isascii() and part.isdigit() and len(part) <= 3
-                                and 1 <= int(part) <= 500 for part in parts):
-                            out['change'][key] = value
-                for key in ('exercise', 'replacement'):
-                    canonical = exercise_name(change.get(key))
-                    if canonical:
-                        out['change'][key] = canonical
+                out['change'] = _plan_change(change)
+                operations = change.get('operations')
+                if isinstance(operations, list):
+                    # V12-05 batch: each item rebuilt the same closed way, with
+                    # its operation token from the closed single-command set.
+                    from app.services.coach_plan_tools.results import BATCH_ITEM_OPERATIONS as kinds
+                    items = []
+                    for item in operations[:12]:
+                        if isinstance(item, dict) and token(item.get('operation'), kinds):
+                            items.append({'operation': item['operation'], **_plan_change(item)})
+                    out['change']['operations'] = items
     return json.dumps(out, ensure_ascii=False, allow_nan=False)
+
+
+def _plan_change(change):
+    out = numeric_fields(change, ('sets', 'reps', 'match_sets', 'match_reps'))
+    for key in ('day', 'target_day'):
+        if token(change.get(key), ('Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar')):
+            out[key] = change[key]
+    for key in ('reps', 'match_reps'):
+        value = change.get(key)
+        if isinstance(value, str):
+            parts = value.split('-')
+            if 1 <= len(parts) <= 2 and all(
+                    part.isascii() and part.isdigit() and len(part) <= 3
+                    and 1 <= int(part) <= 500 for part in parts):
+                out[key] = value
+    for key in ('exercise', 'replacement'):
+        canonical = exercise_name(change.get(key))
+        if canonical:
+            out[key] = canonical
+    return out

@@ -1,0 +1,8 @@
+{
+  "request": {"method": "GET", "path": "/api/v1/nutrition/capabilities"},
+  "older_backend": {"status": 404},
+  "none_available": {"status": 200, "body": {"contract_version": 1, "capabilities": []}},
+  "menu_only": {"status": 200, "body": {"contract_version": 1, "capabilities": ["menu_acquisition_v2"]}},
+  "portions_only": {"status": 200, "body": {"contract_version": 1, "capabilities": ["food_portion_edit", "food_portion_gram"]}},
+  "all_available": {"status": 200, "body": {"contract_version": 1, "capabilities": ["food_portion_edit", "food_portion_gram", "menu_acquisition_v2"]}}
+}

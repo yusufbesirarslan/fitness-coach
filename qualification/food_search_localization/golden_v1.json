@@ -1,5 +1,5 @@
 {
- "vocabulary_sha256": "4046da210b045ad5e41341f13eaebdfc2686ebf82d183487ae6d5e0ec5b14dd3",
+ "vocabulary_sha256": "90db2f67e535dbb4f5f9b5853860bc7a9367bc1af262eae5107e8ecc2a3b54f2",
  "cases": [
   {
    "input": "tavuk göğsü",
@@ -10,10 +10,10 @@
    "suggestions": [],
    "suggest5": [
     "poultry.chicken_breast",
+    "regional.tavuk_gogsu_tatlisi",
     "poultry.chicken_breast_raw",
     "poultry.chicken_breast_cooked",
-    "poultry.chicken_breast_grilled",
-    "poultry.chicken_breast_skin_on"
+    "poultry.chicken_breast_grilled"
    ]
   },
   {
@@ -25,7 +25,9 @@
    "suggestions": [],
    "suggest5": [
     "poultry.chicken_leg",
-    "poultry.chicken_thigh_boneless"
+    "poultry.chicken_thigh_grilled",
+    "poultry.chicken_thigh_boneless",
+    "prepared.butter_chicken"
    ]
   },
   {
@@ -36,7 +38,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "poultry.chicken_wing"
+    "poultry.chicken_wing",
+    "poultry.chicken_wing_fried"
    ]
   },
   {
@@ -47,7 +50,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "poultry.turkey_breast"
+    "poultry.turkey_breast",
+    "poultry.turkey_breast_roasted"
    ]
   },
   {
@@ -136,7 +140,9 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "meat.beef_steak"
+    "meat.beef_steak",
+    "meat.beef_steak_grilled",
+    "meat.tbone"
    ]
   },
   {
@@ -148,6 +154,9 @@
    "suggestions": [],
    "suggest5": [
     "meat.frankfurter",
+    "meat.hot_dog",
+    "bread.hot_dog_bun",
+    "poultry.chicken_sausage",
     "meat.beef_sausage"
    ]
   },
@@ -173,6 +182,8 @@
    "suggest5": [
     "fish.salmon",
     "fish.salmon_smoked",
+    "fish.salmon_grilled",
+    "prepared.sashimi",
     "fish.salmon_raw"
    ]
   },
@@ -198,7 +209,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "fish.sea_bass"
+    "fish.sea_bass",
+    "fish.sea_bass_grilled"
    ]
   },
   {
@@ -209,7 +221,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "fish.sea_bream"
+    "fish.sea_bream",
+    "fish.sea_bream_grilled"
    ]
   },
   {
@@ -221,7 +234,8 @@
    "suggestions": [],
    "suggest5": [
     "fish.anchovy",
-    "regional.hamsi_dish"
+    "regional.hamsi_dish",
+    "fish.anchovy_fried"
    ]
   },
   {
@@ -232,7 +246,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "fish.mackerel"
+    "fish.mackerel",
+    "fish.smoked_mackerel"
    ]
   },
   {
@@ -254,7 +269,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "fish.shrimp"
+    "fish.shrimp",
+    "fish.shrimp_cooked"
    ]
   },
   {
@@ -265,7 +281,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "fish.squid"
+    "fish.squid",
+    "fish.calamari_fried"
    ]
   },
   {
@@ -277,7 +294,8 @@
    "suggestions": [],
    "suggest5": [
     "fish.mussels",
-    "regional.midye_dolma"
+    "regional.midye_dolma",
+    "fish.clams"
    ]
   },
   {
@@ -291,8 +309,8 @@
     "egg.egg",
     "egg.white",
     "egg.yolk",
-    "grain.egg_noodles",
-    "egg.raw"
+    "bread.french_toast",
+    "grain.egg_noodles"
    ]
   },
   {
@@ -326,7 +344,9 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "egg.omelette"
+    "egg.omelette",
+    "egg.egg_white_omelette",
+    "egg.omelette_cheese"
    ]
   },
   {
@@ -387,9 +407,9 @@
    "suggest5": [
     "dairy.yogurt",
     "dairy.yogurt_drink",
+    "prepared.yogurt_parfait",
     "dairy.yogurt_whole",
-    "dairy.yogurt_low_fat",
-    "dairy.strained_yogurt"
+    "dairy.yogurt_low_fat"
    ]
   },
   {
@@ -433,7 +453,9 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "dairy.cream_cheese"
+    "dairy.cream_cheese",
+    "prepared.bagel_cream_cheese",
+    "dairy.cream_cheese_light"
    ]
   },
   {
@@ -488,7 +510,9 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "dairy.ice_cream"
+    "dairy.ice_cream",
+    "sweet.gelato",
+    "dairy.chocolate_ice_cream"
    ]
   },
   {
@@ -538,10 +562,10 @@
    "suggestions": [],
    "suggest5": [
     "grain.rice",
+    "grain.rice_flour",
     "bread.rice_cake",
-    "grain.rice_pilaf",
-    "cereal.puffed_rice",
-    "grain.rice_white_dry"
+    "drink.rice_milk",
+    "grain.rice_pilaf"
    ]
   },
   {
@@ -554,7 +578,9 @@
    "suggest5": [
     "grain.rice_pilaf",
     "grain.bulgur",
-    "grain.bulgur_pilaf"
+    "grain.fried_rice",
+    "grain.bulgur_pilaf",
+    "grain.rice_with_vegetables"
    ]
   },
   {
@@ -604,10 +630,10 @@
    "suggestions": [],
    "suggest5": [
     "grain.pasta",
+    "prepared.pasta_salad",
     "grain.pasta_dry",
     "grain.pasta_cooked",
-    "grain.pasta_whole_wheat_dry",
-    "grain.pasta_whole_wheat_cooked"
+    "grain.pasta_whole_wheat_dry"
    ]
   },
   {
@@ -741,7 +767,8 @@
    "suggestions": [],
    "suggest5": [
     "bread.rusk",
-    "bread.breadcrumbs"
+    "bread.breadcrumbs",
+    "bread.breadsticks"
    ]
   },
   {
@@ -752,7 +779,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "bread.rice_cake"
+    "bread.rice_cake",
+    "sports.rice_cake_choc"
    ]
   },
   {
@@ -775,7 +803,8 @@
    "suggestions": [],
    "suggest5": [
     "cereal.granola",
-    "sports.granola_bar"
+    "sports.granola_bar",
+    "sweet.granola_bar_choc"
    ]
   },
   {
@@ -825,10 +854,10 @@
    "suggestions": [],
    "suggest5": [
     "legume.chickpeas",
+    "grain.chickpea_flour",
+    "legume.chickpea_salad",
     "legume.chickpeas_dry",
-    "legume.chickpeas_cooked",
-    "legume.chickpeas_canned",
-    "legume.roasted_chickpeas"
+    "legume.chickpeas_cooked"
    ]
   },
   {
@@ -839,7 +868,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "legume.cranberry_beans"
+    "legume.cranberry_beans",
+    "fish.red_mullet"
    ]
   },
   {
@@ -851,7 +881,8 @@
    "suggestions": [],
    "suggest5": [
     "legume.green_peas",
-    "sports.plant_protein"
+    "sports.plant_protein",
+    "legume.green_peas_canned"
    ]
   },
   {
@@ -886,7 +917,10 @@
    "suggestions": [],
    "suggest5": [
     "fruit.apple",
-    "fruit.apple_juice"
+    "fruit.apple_juice",
+    "fruit.apple_sauce",
+    "sweet.apple_pie",
+    "drink.cider"
    ]
   },
   {
@@ -897,7 +931,9 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "fruit.banana"
+    "fruit.banana",
+    "dairy.banana_milk",
+    "fruit.banana_chips"
    ]
   },
   {
@@ -909,7 +945,10 @@
    "suggestions": [],
    "suggest5": [
     "fruit.orange",
-    "fruit.orange_juice"
+    "fruit.orange_juice",
+    "drink.orange_soda",
+    "fruit.marmalade",
+    "fruit.blood_orange"
    ]
   },
   {
@@ -932,6 +971,7 @@
    "suggestions": [],
    "suggest5": [
     "fruit.strawberries",
+    "dairy.strawberry_milk",
     "spread.jam",
     "dairy.fruit_yogurt"
    ]
@@ -967,8 +1007,10 @@
    "suggestions": [],
    "suggest5": [
     "fruit.grapes",
+    "fruit.grape_juice",
     "fruit.raisins",
-    "regional.pekmez"
+    "regional.pekmez",
+    "fruit.gooseberries"
    ]
   },
   {
@@ -990,7 +1032,9 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "fruit.sour_cherries"
+    "fruit.sour_cherries",
+    "fruit.sour_cherry_juice",
+    "fruit.jam_sour_cherry"
    ]
   },
   {
@@ -1001,7 +1045,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "fruit.peach"
+    "fruit.peach",
+    "fruit.peach_juice"
    ]
   },
   {
@@ -1015,6 +1060,7 @@
     "fruit.apricot",
     "fruit.dried_apricots",
     "spread.jam",
+    "fruit.apricot_juice",
     "egg.soft_boiled"
    ]
   },
@@ -1038,7 +1084,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "fruit.pomegranate"
+    "fruit.pomegranate",
+    "fruit.pomegranate_juice"
    ]
   },
   {
@@ -1049,7 +1096,9 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "fruit.avocado"
+    "fruit.avocado",
+    "oil.avocado_oil",
+    "prepared.avocado_toast"
    ]
   },
   {
@@ -1106,9 +1155,10 @@
    "suggestions": [],
    "suggest5": [
     "veg.tomato",
+    "fruit.tomato_juice",
+    "veg.tomato_sauce",
     "veg.tomato_paste",
-    "prepared.tomato_soup",
-    "grain.bulgur_pilaf"
+    "prepared.tomato_soup"
    ]
   },
   {
@@ -1142,7 +1192,10 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "veg.carrot"
+    "veg.carrot",
+    "sweet.carrot_cake",
+    "veg.carrot_salad",
+    "veg.carrot_boiled"
    ]
   },
   {
@@ -1154,8 +1207,10 @@
    "suggestions": [],
    "suggest5": [
     "veg.onion",
+    "veg.onion_rings",
     "regional.menemen",
-    "veg.spring_onion"
+    "veg.spring_onion",
+    "prepared.french_onion_soup"
    ]
   },
   {
@@ -1167,7 +1222,8 @@
    "suggestions": [],
    "suggest5": [
     "veg.spinach",
-    "regional.borek"
+    "regional.borek",
+    "veg.spinach_cooked"
    ]
   },
   {
@@ -1200,7 +1256,9 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "veg.broccoli"
+    "veg.broccoli",
+    "veg.broccoli_boiled",
+    "prepared.broccoli_soup"
    ]
   },
   {
@@ -1222,7 +1280,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "veg.eggplant"
+    "veg.eggplant",
+    "veg.fried_eggplant"
    ]
   },
   {
@@ -1233,7 +1292,9 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "veg.mushrooms"
+    "veg.mushrooms",
+    "prepared.mushroom_risotto",
+    "veg.mushroom_soup"
    ]
   },
   {
@@ -1247,8 +1308,8 @@
     "veg.potato",
     "veg.mashed_potatoes",
     "sweet.potato_chips",
-    "veg.french_fries",
-    "regional.gozleme"
+    "veg.potato_wedges",
+    "veg.french_fries"
    ]
   },
   {
@@ -1259,7 +1320,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "veg.sweet_potato"
+    "veg.sweet_potato",
+    "veg.sweet_potato_fries"
    ]
   },
   {
@@ -1270,7 +1332,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "veg.french_fries"
+    "veg.french_fries",
+    "veg.sweet_potato_fries"
    ]
   },
   {
@@ -1282,7 +1345,8 @@
    "suggestions": [],
    "suggest5": [
     "veg.green_beans",
-    "regional.zeytinyagli"
+    "regional.zeytinyagli",
+    "veg.green_beans_cooked"
    ]
   },
   {
@@ -1318,8 +1382,8 @@
     "veg.sweet_corn",
     "grain.cornmeal",
     "oil.corn_oil",
-    "bread.corn_cake",
-    "cereal.corn_flakes"
+    "sweet.tortilla_chips",
+    "bread.corn_bread"
    ]
   },
   {
@@ -1342,8 +1406,10 @@
    "suggestions": [],
    "suggest5": [
     "nut.almonds",
+    "grain.almond_flour",
     "spread.almond_butter",
-    "drink.almond_milk"
+    "drink.almond_milk",
+    "nut.roasted_almonds"
    ]
   },
   {
@@ -1371,6 +1437,7 @@
    "suggest5": [
     "nut.hazelnuts",
     "spread.hazelnut_butter",
+    "oil.hazelnut_oil",
     "spread.chocolate_hazelnut"
    ]
   },
@@ -1471,8 +1538,8 @@
    "suggestions": [],
    "suggest5": [
     "spread.tahini",
-    "regional.tahin_pekmez",
-    "spread.halva"
+    "spread.halva",
+    "regional.tahin_pekmez"
    ]
   },
   {
@@ -1486,8 +1553,8 @@
     "spread.honey",
     "grain.rice_white",
     "choice.fish",
-    "veg.pumpkin",
-    "fish.fish_sticks"
+    "condiment.balsamic",
+    "veg.pumpkin"
    ]
   },
   {
@@ -1498,7 +1565,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "spread.jam"
+    "spread.jam",
+    "fruit.jam_sour_cherry"
    ]
   },
   {
@@ -1520,7 +1588,10 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "sweet.cookies"
+    "sweet.cookies",
+    "sweet.oatmeal_cookie",
+    "sports.protein_cookie",
+    "sweet.chocolate_chip_cookie"
    ]
   },
   {
@@ -1564,7 +1635,9 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "sweet.potato_chips"
+    "sweet.potato_chips",
+    "fruit.banana_chips",
+    "sweet.tortilla_chips"
    ]
   },
   {
@@ -1575,7 +1648,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "sports.whey_protein"
+    "sports.whey_protein",
+    "sports.isolate"
    ]
   },
   {
@@ -1597,7 +1671,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "sports.protein_bar"
+    "sports.protein_bar",
+    "sports.vegan_protein_bar"
    ]
   },
   {
@@ -1631,9 +1706,10 @@
    "suggestions": [],
    "suggest5": [
     "drink.black_tea",
+    "drink.chai_latte",
     "regional.biskuvi",
     "drink.green_tea",
-    "drink.herbal_tea"
+    "drink.iced_tea"
    ]
   },
   {
@@ -1645,9 +1721,10 @@
    "suggestions": [],
    "suggest5": [
     "drink.coffee",
+    "drink.frappuccino",
     "grain.rice_brown",
     "drink.latte",
-    "regional.turkish_coffee"
+    "drink.iced_coffee"
    ]
   },
   {
@@ -1670,6 +1747,7 @@
    "suggestions": [],
    "suggest5": [
     "drink.cola",
+    "sports.collagen",
     "drink.diet_cola"
    ]
   },
@@ -1726,7 +1804,10 @@
    "suggestions": [],
    "suggest5": [
     "prepared.pizza",
-    "prepared.margherita_pizza"
+    "prepared.margherita_pizza",
+    "prepared.vegetable_pizza",
+    "prepared.chicken_pizza",
+    "prepared.pepperoni_pizza"
    ]
   },
   {
@@ -1739,7 +1820,8 @@
    "suggest5": [
     "prepared.hamburger",
     "bread.hamburger_bun",
-    "meat.beef_burger_patty"
+    "meat.beef_burger_patty",
+    "regional.islak_hamburger"
    ]
   },
   {
@@ -1751,10 +1833,10 @@
    "suggestions": [],
    "suggest5": [
     "poultry.chicken_breast",
+    "regional.tavuk_gogsu_tatlisi",
     "poultry.chicken_breast_raw",
     "poultry.chicken_breast_cooked",
-    "poultry.chicken_breast_grilled",
-    "poultry.chicken_breast_skin_on"
+    "poultry.chicken_breast_grilled"
    ]
   },
   {
@@ -1801,9 +1883,9 @@
    "suggest5": [
     "dairy.yogurt",
     "dairy.yogurt_drink",
+    "prepared.yogurt_parfait",
     "dairy.yogurt_whole",
-    "dairy.yogurt_low_fat",
-    "dairy.strained_yogurt"
+    "dairy.yogurt_low_fat"
    ]
   },
   {
@@ -1863,10 +1945,10 @@
    "suggestions": [],
    "suggest5": [
     "grain.rice",
+    "grain.rice_flour",
     "bread.rice_cake",
-    "grain.rice_pilaf",
-    "cereal.puffed_rice",
-    "grain.rice_white_dry"
+    "drink.rice_milk",
+    "grain.rice_pilaf"
    ]
   },
   {
@@ -1939,7 +2021,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "fish.sea_bream"
+    "fish.sea_bream",
+    "fish.sea_bream_grilled"
    ]
   },
   {
@@ -1962,6 +2045,7 @@
    "suggestions": [],
    "suggest5": [
     "fruit.strawberries",
+    "dairy.strawberry_milk",
     "spread.jam",
     "dairy.fruit_yogurt"
    ]
@@ -1975,8 +2059,10 @@
    "suggestions": [],
    "suggest5": [
     "fruit.grapes",
+    "fruit.grape_juice",
     "fruit.raisins",
-    "regional.pekmez"
+    "regional.pekmez",
+    "fruit.gooseberries"
    ]
   },
   {
@@ -1987,7 +2073,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "fruit.peach"
+    "fruit.peach",
+    "fruit.peach_juice"
    ]
   },
   {
@@ -2001,6 +2088,7 @@
     "fruit.apricot",
     "fruit.dried_apricots",
     "spread.jam",
+    "fruit.apricot_juice",
     "egg.soft_boiled"
    ]
   },
@@ -2012,7 +2100,9 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "fruit.sour_cherries"
+    "fruit.sour_cherries",
+    "fruit.sour_cherry_juice",
+    "fruit.jam_sour_cherry"
    ]
   },
   {
@@ -2023,7 +2113,10 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "veg.carrot"
+    "veg.carrot",
+    "sweet.carrot_cake",
+    "veg.carrot_salad",
+    "veg.carrot_boiled"
    ]
   },
   {
@@ -2035,8 +2128,10 @@
    "suggestions": [],
    "suggest5": [
     "veg.onion",
+    "veg.onion_rings",
     "regional.menemen",
-    "veg.spring_onion"
+    "veg.spring_onion",
+    "prepared.french_onion_soup"
    ]
   },
   {
@@ -2048,7 +2143,8 @@
    "suggestions": [],
    "suggest5": [
     "veg.spinach",
-    "regional.borek"
+    "regional.borek",
+    "veg.spinach_cooked"
    ]
   },
   {
@@ -2059,7 +2155,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "veg.eggplant"
+    "veg.eggplant",
+    "veg.fried_eggplant"
    ]
   },
   {
@@ -2082,7 +2179,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "veg.french_fries"
+    "veg.french_fries",
+    "veg.sweet_potato_fries"
    ]
   },
   {
@@ -2095,6 +2193,7 @@
    "suggest5": [
     "nut.hazelnuts",
     "spread.hazelnut_butter",
+    "oil.hazelnut_oil",
     "spread.chocolate_hazelnut"
    ]
   },
@@ -2151,7 +2250,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "spread.jam"
+    "spread.jam",
+    "fruit.jam_sour_cherry"
    ]
   },
   {
@@ -2196,9 +2296,10 @@
    "suggestions": [],
    "suggest5": [
     "drink.black_tea",
+    "drink.chai_latte",
     "regional.biskuvi",
     "drink.green_tea",
-    "drink.herbal_tea"
+    "drink.iced_tea"
    ]
   },
   {
@@ -2220,7 +2321,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "poultry.turkey_breast"
+    "poultry.turkey_breast",
+    "poultry.turkey_breast_roasted"
    ]
   },
   {
@@ -2232,7 +2334,10 @@
    "suggestions": [],
    "suggest5": [
     "poultry.chicken_grilled",
-    "poultry.chicken_breast_grilled"
+    "poultry.chicken_thigh_grilled",
+    "meat.chicken_skewer",
+    "poultry.chicken_breast_grilled",
+    "prepared.chicken_salad"
    ]
   },
   {
@@ -2322,10 +2427,10 @@
    "suggestions": [],
    "suggest5": [
     "poultry.chicken_breast",
+    "regional.tavuk_gogsu_tatlisi",
     "poultry.chicken_breast_raw",
     "poultry.chicken_breast_cooked",
-    "poultry.chicken_breast_grilled",
-    "poultry.chicken_breast_skin_on"
+    "poultry.chicken_breast_grilled"
    ]
   },
   {
@@ -2337,10 +2442,10 @@
    "suggestions": [],
    "suggest5": [
     "poultry.chicken_breast",
+    "regional.tavuk_gogsu_tatlisi",
     "poultry.chicken_breast_raw",
     "poultry.chicken_breast_cooked",
-    "poultry.chicken_breast_grilled",
-    "poultry.chicken_breast_skin_on"
+    "poultry.chicken_breast_grilled"
    ]
   },
   {
@@ -2387,7 +2492,8 @@
    "suggestions": [],
    "suggest5": [
     "veg.spinach",
-    "regional.borek"
+    "regional.borek",
+    "veg.spinach_cooked"
    ]
   },
   {
@@ -2399,6 +2505,7 @@
    "suggestions": [],
    "suggest5": [
     "egg.egg",
+    "egg.poached",
     "egg.boiled"
    ]
   },
@@ -2443,8 +2550,7 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "fruit.banana",
-    "fruit.pineapple"
+    "fruit.banana"
    ]
   },
   {
@@ -2455,9 +2561,11 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
+    "prepared.scrambled_eggs_toast",
+    "prepared.eggs_benedict",
     "egg.quail",
     "egg.boiled",
-    "egg.scrambled"
+    "egg.poached"
    ]
   },
   {
@@ -2468,7 +2576,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "nut.almonds"
+    "nut.almonds",
+    "nut.roasted_almonds"
    ]
   },
   {
@@ -2494,7 +2603,7 @@
     "poultry.chicken_breast_skin_on",
     "poultry.chicken_breast_raw",
     "poultry.chicken_breast_cooked",
-    "poultry.chicken_breast_boiled"
+    "poultry.chicken_breast_fried"
    ]
   },
   {
@@ -2517,10 +2626,10 @@
    "suggestions": [],
    "suggest5": [
     "poultry.chicken_breast",
+    "regional.tavuk_gogsu_tatlisi",
     "poultry.chicken_breast_raw",
     "poultry.chicken_breast_cooked",
-    "poultry.chicken_breast_grilled",
-    "poultry.chicken_breast_skin_on"
+    "poultry.chicken_breast_grilled"
    ]
   },
   {
@@ -3152,7 +3261,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "regional.pastirma"
+    "regional.pastirma",
+    "meat.bacon"
    ]
   },
   {
@@ -3163,7 +3273,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "regional.doner"
+    "regional.doner",
+    "regional.tavuk_doner_durum"
    ]
   },
   {
@@ -3174,7 +3285,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "regional.doner"
+    "regional.doner",
+    "regional.tavuk_doner_durum"
    ]
   },
   {
@@ -3335,7 +3447,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "regional.biskuvi"
+    "regional.biskuvi",
+    "sweet.digestive"
    ]
   },
   {
@@ -3430,8 +3543,8 @@
     "choice.oil",
     "dairy.milk_whole",
     "dairy.milk_skim",
-    "meat.ground_beef_regular",
-    "meat.ground_beef_lean"
+    "oil.cooking_spray",
+    "meat.ground_beef_regular"
    ]
   },
   {
@@ -3443,10 +3556,10 @@
    "suggestions": [],
    "suggest5": [
     "choice.beans",
+    "veg.bean_sprouts",
+    "legume.baked_beans",
     "legume.black_beans",
-    "veg.green_beans",
-    "regional.kuru_fasulye_dish",
-    "legume.white_beans"
+    "veg.green_beans"
    ]
   },
   {
@@ -3460,8 +3573,8 @@
     "choice.pepper",
     "regional.dolma",
     "regional.biber_salcasi",
-    "veg.chili_pepper",
-    "veg.green_pepper"
+    "veg.fried_peppers",
+    "veg.chili_pepper"
    ]
   },
   {
@@ -3544,10 +3657,10 @@
    "suggestions": [],
    "suggest5": [
     "choice.chocolate",
+    "sweet.chocolate_bar",
     "dairy.chocolate_milk",
-    "spread.chocolate_hazelnut",
-    "sweet.dark_chocolate",
-    "sweet.milk_chocolate"
+    "sweet.chocolate_cake",
+    "sweet.chocolate_sauce"
    ]
   },
   {
@@ -3560,7 +3673,9 @@
    "suggest5": [
     "choice.fish",
     "fish.fish_sticks",
-    "prepared.tuna_salad"
+    "prepared.tuna_salad",
+    "prepared.tuna_sandwich",
+    "fish.fish_fillet_fried"
    ]
   },
   {
@@ -3574,8 +3689,8 @@
     "choice.cheese",
     "prepared.grilled_cheese",
     "regional.borek",
-    "prepared.cheeseburger",
-    "regional.pogaca"
+    "egg.omelette_cheese",
+    "prepared.cheeseburger"
    ]
   },
   {
@@ -3599,9 +3714,9 @@
    "suggest5": [
     "choice.soup",
     "prepared.chicken_soup",
+    "veg.vegetable_soup",
     "prepared.tomato_soup",
-    "regional.tarhana",
-    "prepared.lentil_soup"
+    "regional.tarhana"
    ]
   },
   {
@@ -3616,7 +3731,7 @@
     "meat.shish_kebab",
     "regional.doner",
     "regional.dolma",
-    "regional.kuru_fasulye_dish"
+    "prepared.chili"
    ]
   },
   {
@@ -3627,7 +3742,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "choice.dried_fruit"
+    "choice.dried_fruit",
+    "nut.trail_mix"
    ]
   },
   {
@@ -3708,7 +3824,7 @@
     "poultry.chicken_breast_skin_on",
     "poultry.chicken_breast_raw",
     "poultry.chicken_breast_cooked",
-    "poultry.chicken_breast_boiled"
+    "poultry.chicken_breast_fried"
    ]
   },
   {
@@ -3765,7 +3881,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "dairy.strained_yogurt"
+    "dairy.strained_yogurt",
+    "dairy.greek_yogurt_nonfat"
    ]
   },
   {
@@ -3837,7 +3954,9 @@
    "suggestions": [],
    "suggest5": [
     "fish.salmon",
+    "prepared.sashimi",
     "fish.salmon_raw",
+    "fish.salmon_baked",
     "fish.salmon_smoked"
    ]
   },
@@ -3862,7 +3981,9 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "fruit.banana"
+    "fruit.banana",
+    "dairy.banana_milk",
+    "fruit.banana_chips"
    ]
   },
   {
@@ -3874,7 +3995,10 @@
    "suggestions": [],
    "suggest5": [
     "fruit.apple",
-    "fruit.apple_juice"
+    "sweet.apple_pie",
+    "fruit.apple_sauce",
+    "fruit.apple_juice",
+    "condiment.apple_cider_vinegar"
    ]
   },
   {
@@ -3885,7 +4009,9 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "fruit.avocado"
+    "fruit.avocado",
+    "oil.avocado_oil",
+    "prepared.avocado_toast"
    ]
   },
   {
@@ -3896,7 +4022,9 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "veg.broccoli"
+    "veg.broccoli",
+    "veg.broccoli_boiled",
+    "prepared.broccoli_soup"
    ]
   },
   {
@@ -3907,7 +4035,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "veg.sweet_potato"
+    "veg.sweet_potato",
+    "veg.sweet_potato_fries"
    ]
   },
   {
@@ -4017,6 +4146,7 @@
    "suggestions": [],
    "suggest5": [
     "poultry.turkey_breast",
+    "poultry.turkey_breast_roasted",
     "poultry.turkey_smoked_slices"
    ]
   },
@@ -4050,7 +4180,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "spread.honey"
+    "spread.honey",
+    "condiment.honey_mustard"
    ]
   },
   {
@@ -4075,6 +4206,7 @@
    "suggestions": [],
    "suggest5": [
     "grain.oatmeal_cooked",
+    "sweet.oatmeal_cookie",
     "grain.instant_oats"
    ]
   },
@@ -4085,16 +4217,16 @@
    "entry": null,
    "similar": [],
    "suggestions": [
+    "sweet.cheesecake",
     "prepared.margherita_pizza",
-    "prepared.cheeseburger",
-    "prepared.grilled_cheese"
+    "prepared.cheeseburger"
    ],
    "suggest5": [
+    "sweet.cheesecake",
     "prepared.margherita_pizza",
     "prepared.cheeseburger",
-    "prepared.grilled_cheese",
-    "dairy.feta",
-    "dairy.cream_cheese"
+    "egg.omelette_cheese",
+    "prepared.grilled_cheese"
    ]
   },
   {
@@ -4130,8 +4262,12 @@
    "kind": "none",
    "entry": null,
    "similar": [],
-   "suggestions": [],
-   "suggest5": []
+   "suggestions": [
+    "prepared.chicken_caesar"
+   ],
+   "suggest5": [
+    "prepared.chicken_caesar"
+   ]
   },
   {
    "input": "tavuk g",
@@ -4141,15 +4277,15 @@
    "similar": [],
    "suggestions": [
     "poultry.chicken_breast",
-    "poultry.chicken_breast_raw",
-    "poultry.chicken_breast_cooked"
+    "regional.tavuk_gogsu_tatlisi",
+    "poultry.chicken_breast_raw"
    ],
    "suggest5": [
     "poultry.chicken_breast",
+    "regional.tavuk_gogsu_tatlisi",
     "poultry.chicken_breast_raw",
     "poultry.chicken_breast_cooked",
-    "poultry.chicken_breast_grilled",
-    "poultry.chicken_breast_skin_on"
+    "poultry.chicken_breast_grilled"
    ]
   },
   {
@@ -4160,15 +4296,15 @@
    "similar": [],
    "suggestions": [
     "poultry.chicken_breast",
-    "poultry.chicken_breast_raw",
-    "poultry.chicken_breast_cooked"
+    "regional.tavuk_gogsu_tatlisi",
+    "poultry.chicken_breast_raw"
    ],
    "suggest5": [
     "poultry.chicken_breast",
+    "regional.tavuk_gogsu_tatlisi",
     "poultry.chicken_breast_raw",
     "poultry.chicken_breast_cooked",
-    "poultry.chicken_breast_grilled",
-    "poultry.chicken_breast_skin_on"
+    "poultry.chicken_breast_grilled"
    ]
   },
   {
@@ -4236,14 +4372,14 @@
    "suggestions": [
     "dairy.yogurt",
     "dairy.yogurt_drink",
-    "dairy.yogurt_whole"
+    "prepared.yogurt_parfait"
    ],
    "suggest5": [
     "dairy.yogurt",
     "dairy.yogurt_drink",
-    "dairy.yogurt_whole",
-    "dairy.yogurt_low_fat",
-    "dairy.strained_yogurt"
+    "prepared.yogurt_parfait",
+    "dairy.evaporated_milk",
+    "dairy.yogurt_whole"
    ]
   },
   {
@@ -4305,10 +4441,14 @@
    "entry": null,
    "similar": [],
    "suggestions": [
-    "veg.broccoli"
+    "veg.broccoli",
+    "veg.broccoli_boiled",
+    "prepared.broccoli_soup"
    ],
    "suggest5": [
-    "veg.broccoli"
+    "veg.broccoli",
+    "veg.broccoli_boiled",
+    "prepared.broccoli_soup"
    ]
   },
   {
@@ -4331,10 +4471,14 @@
    "entry": null,
    "similar": [],
    "suggestions": [
-    "fruit.avocado"
+    "fruit.avocado",
+    "oil.avocado_oil",
+    "prepared.avocado_toast"
    ],
    "suggest5": [
-    "fruit.avocado"
+    "fruit.avocado",
+    "oil.avocado_oil",
+    "prepared.avocado_toast"
    ]
   },
   {
@@ -4344,16 +4488,16 @@
    "entry": null,
    "similar": [],
    "suggestions": [
+    "condiment.chicken_broth",
     "poultry.chicken_breast",
-    "poultry.chicken_breast_skin_on",
-    "poultry.chicken_breast_raw"
+    "poultry.chicken_breast_skin_on"
    ],
    "suggest5": [
+    "condiment.chicken_broth",
     "poultry.chicken_breast",
     "poultry.chicken_breast_skin_on",
     "poultry.chicken_breast_raw",
-    "poultry.chicken_breast_cooked",
-    "poultry.chicken_breast_boiled"
+    "poultry.chicken_breast_cooked"
    ]
   },
   {
@@ -4376,10 +4520,12 @@
    "entry": null,
    "similar": [],
    "suggestions": [
-    "dairy.strained_yogurt"
+    "dairy.strained_yogurt",
+    "dairy.greek_yogurt_nonfat"
    ],
    "suggest5": [
-    "dairy.strained_yogurt"
+    "dairy.strained_yogurt",
+    "dairy.greek_yogurt_nonfat"
    ]
   },
   {
@@ -4398,7 +4544,7 @@
     "fish.tuna_canned_water",
     "prepared.tuna_salad",
     "fish.tuna_canned",
-    "fish.tuna_canned_oil"
+    "prepared.tuna_sandwich"
    ]
   },
   {
@@ -4408,10 +4554,12 @@
    "entry": null,
    "similar": [],
    "suggestions": [
-    "bread.rice_cake"
+    "bread.rice_cake",
+    "sports.rice_cake_choc"
    ],
    "suggest5": [
-    "bread.rice_cake"
+    "bread.rice_cake",
+    "sports.rice_cake_choc"
    ]
   },
   {
@@ -4572,7 +4720,9 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "veg.broccoli"
+    "veg.broccoli",
+    "veg.broccoli_boiled",
+    "prepared.broccoli_soup"
    ]
   },
   {
@@ -4700,7 +4850,8 @@
    "suggestions": [],
    "suggest5": [
     "dairy.butter",
-    "grain.rice_pilaf"
+    "grain.rice_pilaf",
+    "prepared.butter_chicken"
    ]
   },
   {
@@ -4831,12 +4982,8 @@
    "kind": "none",
    "entry": null,
    "similar": [],
-   "suggestions": [
-    "veg.sweet_corn"
-   ],
-   "suggest5": [
-    "veg.sweet_corn"
-   ]
+   "suggestions": [],
+   "suggest5": []
   },
   {
    "input": "mücver",
@@ -5088,16 +5235,16 @@
    "entry": null,
    "similar": [],
    "suggestions": [
+    "poultry.goose",
     "meat.beef",
-    "meat.lamb",
-    "poultry.chicken"
+    "meat.lamb"
    ],
    "suggest5": [
+    "poultry.goose",
     "meat.beef",
     "meat.lamb",
     "poultry.chicken",
-    "poultry.chicken_breast",
-    "poultry.turkey"
+    "poultry.chicken_breast"
    ]
   },
   {
@@ -5434,6 +5581,8 @@
    "suggestions": [],
    "suggest5": [
     "dairy.cream",
+    "veg.mushroom_soup",
+    "prepared.broccoli_soup",
     "dairy.sour_cream",
     "spread.chocolate_hazelnut"
    ]
@@ -5536,7 +5685,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "bread.croissant"
+    "bread.croissant",
+    "sweet.chocolate_croissant"
    ]
   },
   {
@@ -5547,7 +5697,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "bread.crackers"
+    "bread.crackers",
+    "sweet.rice_crackers"
    ]
   },
   {
@@ -5614,7 +5765,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "fruit.grapefruit"
+    "fruit.grapefruit",
+    "fruit.grapefruit_juice"
    ]
   },
   {
@@ -5671,7 +5823,8 @@
    "suggestions": [],
    "suggest5": [
     "fruit.mulberries",
-    "regional.pekmez"
+    "regional.pekmez",
+    "fruit.dried_mulberries"
    ]
   },
   {
@@ -5709,7 +5862,7 @@
     "regional.tursu",
     "veg.red_cabbage",
     "veg.kale",
-    "veg.brussels_sprouts"
+    "veg.cabbage_cooked"
    ]
   },
   {
@@ -5731,7 +5884,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "veg.garlic"
+    "veg.garlic",
+    "condiment.garlic_sauce"
    ]
   },
   {
@@ -5833,6 +5987,7 @@
    "suggestions": [],
    "suggest5": [
     "nut.sesame_seeds",
+    "oil.sesame_oil",
     "spread.tahini",
     "bread.sesame_bagel",
     "regional.simit"
@@ -5857,7 +6012,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "condiment.mayonnaise"
+    "condiment.mayonnaise",
+    "veg.coleslaw"
    ]
   },
   {
@@ -5879,7 +6035,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "condiment.mustard"
+    "condiment.mustard",
+    "condiment.honey_mustard"
    ]
   },
   {
@@ -5904,8 +6061,8 @@
     "sweet.cocoa_powder",
     "dairy.chocolate_milk",
     "spread.chocolate_hazelnut",
-    "regional.biskuvi",
-    "sweet.dark_chocolate"
+    "cereal.chocolate_cereal",
+    "sweet.chocolate_pudding"
    ]
   },
   {
@@ -5960,7 +6117,9 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "drink.beer"
+    "drink.beer",
+    "drink.light_beer",
+    "drink.alcohol_free_beer"
    ]
   },
   {
@@ -6094,7 +6253,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "veg.garlic"
+    "veg.garlic",
+    "condiment.garlic_sauce"
    ]
   },
   {
@@ -6172,7 +6332,10 @@
    "suggestions": [],
    "suggest5": [
     "poultry.chicken_grilled",
-    "poultry.chicken_breast_grilled"
+    "poultry.chicken_thigh_grilled",
+    "meat.chicken_skewer",
+    "poultry.chicken_breast_grilled",
+    "prepared.chicken_salad"
    ]
   },
   {
@@ -6446,10 +6609,11 @@
    "input": "şalgam",
    "key": "salgam",
    "kind": "regional",
-   "entry": "regional.salgam",
+   "entry": "regional.salgam_ambiguous",
    "similar": [],
    "suggestions": [],
    "suggest5": [
+    "regional.salgam_ambiguous",
     "regional.salgam"
    ]
   },
@@ -6638,7 +6802,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "veg.potato_baked"
+    "veg.potato_baked",
+    "prepared.baked_potato_filled"
    ]
   },
   {
@@ -6715,7 +6880,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "poultry.chicken_nuggets"
+    "poultry.chicken_nuggets",
+    "prepared.nuggets_fries"
    ]
   },
   {
@@ -7000,10 +7166,10 @@
    "suggestions": [],
    "suggest5": [
     "poultry.chicken_breast",
+    "regional.tavuk_gogsu_tatlisi",
     "poultry.chicken_breast_raw",
     "poultry.chicken_breast_cooked",
-    "poultry.chicken_breast_grilled",
-    "poultry.chicken_breast_skin_on"
+    "poultry.chicken_breast_grilled"
    ]
   },
   {
@@ -7071,8 +7237,8 @@
     "choice.oil",
     "dairy.milk_whole",
     "dairy.milk_skim",
-    "meat.ground_beef_regular",
-    "meat.ground_beef_lean"
+    "oil.cooking_spray",
+    "meat.ground_beef_regular"
    ]
   },
   {
@@ -7181,6 +7347,1133 @@
    "similar": [],
    "suggestions": [],
    "suggest5": []
+  },
+  {
+   "input": "0% greek yogurts",
+   "key": "0% greek yogurts",
+   "kind": "concept",
+   "entry": "dairy.greek_yogurt_nonfat",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.greek_yogurt_nonfat"
+   ]
+  },
+  {
+   "input": "0% greek yogurtlar",
+   "key": "0% greek yogurtlar",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "acı biberler",
+   "key": "aci biberler",
+   "kind": "concept",
+   "entry": "veg.chili_pepper",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "acı biberlar",
+   "key": "aci biberlar",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "açmalar",
+   "key": "acmalar",
+   "kind": "regional",
+   "entry": "regional.pogaca",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "açmas",
+   "key": "acmas",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "regional.pogaca"
+   ],
+   "suggest5": [
+    "regional.pogaca"
+   ]
+  },
+  {
+   "input": "açai bowllar",
+   "key": "acai bowllar",
+   "kind": "concept",
+   "entry": "prepared.acai_bowl",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "açai bowls",
+   "key": "acai bowls",
+   "kind": "concept",
+   "entry": "prepared.acai_bowl",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "prepared.acai_bowl"
+   ]
+  },
+  {
+   "input": "acai bowls",
+   "key": "acai bowls",
+   "kind": "concept",
+   "entry": "prepared.acai_bowl",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "prepared.acai_bowl"
+   ]
+  },
+  {
+   "input": "sütler",
+   "key": "sutler",
+   "kind": "concept",
+   "entry": "dairy.milk",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.banana_milk"
+   ]
+  },
+  {
+   "input": "sütlar",
+   "key": "sutlar",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "dairy.rice_pudding"
+   ],
+   "suggest5": [
+    "dairy.rice_pudding"
+   ]
+  },
+  {
+   "input": "bries",
+   "key": "bries",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "dairy.brie"
+   ],
+   "suggest5": [
+    "dairy.brie"
+   ]
+  },
+  {
+   "input": "adanas",
+   "key": "adanas",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "regional.kebap",
+    "fruit.pineapple"
+   ],
+   "suggest5": [
+    "regional.kebap",
+    "fruit.pineapple"
+   ]
+  },
+  {
+   "input": "asures",
+   "key": "asures",
+   "kind": "regional",
+   "entry": "regional.asure",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.asure"
+   ]
+  },
+  {
+   "input": "bacons",
+   "key": "bacons",
+   "kind": "concept",
+   "entry": "meat.bacon",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "meat.bacon"
+   ]
+  },
+  {
+   "input": "bagels",
+   "key": "bagels",
+   "kind": "concept",
+   "entry": "bread.bagel",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "bread.bagel"
+   ]
+  },
+  {
+   "input": "baklavas",
+   "key": "baklavas",
+   "kind": "concept",
+   "entry": "sweet.baklava",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sweet.baklava"
+   ]
+  },
+  {
+   "input": "bcaas",
+   "key": "bcaas",
+   "kind": "concept",
+   "entry": "sports.bcaa",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sports.bcaa"
+   ]
+  },
+  {
+   "input": "biscottis",
+   "key": "biscottis",
+   "kind": "concept",
+   "entry": "sweet.biscotti",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sweet.biscotti"
+   ]
+  },
+  {
+   "input": "brioches",
+   "key": "brioches",
+   "kind": "concept",
+   "entry": "bread.brioche",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "bread.brioche"
+   ]
+  },
+  {
+   "input": "bulgurs",
+   "key": "bulgurs",
+   "kind": "concept",
+   "entry": "grain.bulgur",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.bulgur"
+   ]
+  },
+  {
+   "input": "burritos",
+   "key": "burritos",
+   "kind": "concept",
+   "entry": "prepared.burrito",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "prepared.burrito"
+   ]
+  },
+  {
+   "input": "cappuccinos",
+   "key": "cappuccinos",
+   "kind": "concept",
+   "entry": "drink.cappuccino",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "drink.cappuccino"
+   ]
+  },
+  {
+   "input": "chai lattes",
+   "key": "chai lattes",
+   "kind": "concept",
+   "entry": "drink.chai_latte",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "drink.chai_latte"
+   ]
+  },
+  {
+   "input": "cheeseburgers",
+   "key": "cheeseburgers",
+   "kind": "concept",
+   "entry": "prepared.cheeseburger",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "prepared.cheeseburger"
+   ]
+  },
+  {
+   "input": "cheesecakes",
+   "key": "cheesecakes",
+   "kind": "concept",
+   "entry": "sweet.cheesecake",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sweet.cheesecake"
+   ]
+  },
+  {
+   "input": "chili con carnes",
+   "key": "chili con carnes",
+   "kind": "concept",
+   "entry": "prepared.chili",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "prepared.chili"
+   ]
+  },
+  {
+   "input": "ciabattas",
+   "key": "ciabattas",
+   "kind": "concept",
+   "entry": "bread.ciabatta",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "bread.ciabatta"
+   ]
+  },
+  {
+   "input": "coleslaws",
+   "key": "coleslaws",
+   "kind": "concept",
+   "entry": "veg.coleslaw",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "veg.coleslaw"
+   ]
+  },
+  {
+   "input": "creatines",
+   "key": "creatines",
+   "kind": "concept",
+   "entry": "sports.creatine",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sports.creatine"
+   ]
+  },
+  {
+   "input": "croissants",
+   "key": "croissants",
+   "kind": "concept",
+   "entry": "bread.croissant",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "bread.croissant"
+   ]
+  },
+  {
+   "input": "danish pastrys",
+   "key": "danish pastrys",
+   "kind": "concept",
+   "entry": "sweet.danish",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sweet.danish"
+   ]
+  },
+  {
+   "input": "espressos",
+   "key": "espressos",
+   "kind": "concept",
+   "entry": "drink.espresso",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "drink.espresso"
+   ]
+  },
+  {
+   "input": "falafels",
+   "key": "falafels",
+   "kind": "concept",
+   "entry": "legume.falafel",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "legume.falafel"
+   ]
+  },
+  {
+   "input": "flat whites",
+   "key": "flat whites",
+   "kind": "concept",
+   "entry": "drink.flat_white",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "drink.flat_white"
+   ]
+  },
+  {
+   "input": "focaccias",
+   "key": "focaccias",
+   "kind": "concept",
+   "entry": "bread.focaccia",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "bread.focaccia"
+   ]
+  },
+  {
+   "input": "frozen yogurts",
+   "key": "frozen yogurts",
+   "kind": "concept",
+   "entry": "dairy.frozen_yogurt",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.frozen_yogurt"
+   ]
+  },
+  {
+   "input": "gelatos",
+   "key": "gelatos",
+   "kind": "concept",
+   "entry": "sweet.gelato",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sweet.gelato"
+   ]
+  },
+  {
+   "input": "ghees",
+   "key": "ghees",
+   "kind": "concept",
+   "entry": "dairy.ghee",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.ghee"
+   ]
+  },
+  {
+   "input": "gnocchis",
+   "key": "gnocchis",
+   "kind": "concept",
+   "entry": "grain.gnocchi",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "grain.gnocchi"
+   ]
+  },
+  {
+   "input": "goudas",
+   "key": "goudas",
+   "kind": "concept",
+   "entry": "dairy.gouda",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.gouda"
+   ]
+  },
+  {
+   "input": "gozlemes",
+   "key": "gozlemes",
+   "kind": "regional",
+   "entry": "regional.gozleme",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.gozleme"
+   ]
+  },
+  {
+   "input": "granola bars",
+   "key": "granola bars",
+   "kind": "concept",
+   "entry": "sports.granola_bar",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sports.granola_bar"
+   ]
+  },
+  {
+   "input": "granolas",
+   "key": "granolas",
+   "kind": "concept",
+   "entry": "cereal.granola",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "cereal.granola"
+   ]
+  },
+  {
+   "input": "guacamoles",
+   "key": "guacamoles",
+   "kind": "concept",
+   "entry": "condiment.guacamole",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "condiment.guacamole"
+   ]
+  },
+  {
+   "input": "guavas",
+   "key": "guavas",
+   "kind": "concept",
+   "entry": "fruit.guava",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.guava"
+   ]
+  },
+  {
+   "input": "hamburgers",
+   "key": "hamburgers",
+   "kind": "concept",
+   "entry": "prepared.hamburger",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "prepared.hamburger"
+   ]
+  },
+  {
+   "input": "karniyariks",
+   "key": "karniyariks",
+   "kind": "regional",
+   "entry": "regional.karniyarik",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.karniyarik"
+   ]
+  },
+  {
+   "input": "katmers",
+   "key": "katmers",
+   "kind": "regional",
+   "entry": "regional.katmer",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.katmer"
+   ]
+  },
+  {
+   "input": "kefirs",
+   "key": "kefirs",
+   "kind": "concept",
+   "entry": "dairy.kefir",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.kefir"
+   ]
+  },
+  {
+   "input": "kokorecs",
+   "key": "kokorecs",
+   "kind": "regional",
+   "entry": "regional.kokorec",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.kokorec"
+   ]
+  },
+  {
+   "input": "kunefes",
+   "key": "kunefes",
+   "kind": "regional",
+   "entry": "regional.kunefe",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.kunefe"
+   ]
+  },
+  {
+   "input": "lahmacuns",
+   "key": "lahmacuns",
+   "kind": "regional",
+   "entry": "regional.lahmacun",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.lahmacun"
+   ]
+  },
+  {
+   "input": "lattes",
+   "key": "lattes",
+   "kind": "concept",
+   "entry": "drink.latte",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "drink.latte"
+   ]
+  },
+  {
+   "input": "macchiatos",
+   "key": "macchiatos",
+   "kind": "concept",
+   "entry": "drink.macchiato",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "drink.macchiato"
+   ]
+  },
+  {
+   "input": "mangos",
+   "key": "mangos",
+   "kind": "concept",
+   "entry": "fruit.mango",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.mango"
+   ]
+  },
+  {
+   "input": "mascarpones",
+   "key": "mascarpones",
+   "kind": "concept",
+   "entry": "dairy.mascarpone",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.mascarpone"
+   ]
+  },
+  {
+   "input": "mass gainers",
+   "key": "mass gainers",
+   "kind": "concept",
+   "entry": "sports.mass_gainer",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sports.mass_gainer"
+   ]
+  },
+  {
+   "input": "matcha lattes",
+   "key": "matcha lattes",
+   "kind": "concept",
+   "entry": "drink.matcha_latte",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "drink.matcha_latte"
+   ]
+  },
+  {
+   "input": "mayonnaises",
+   "key": "mayonnaises",
+   "kind": "concept",
+   "entry": "condiment.mayonnaise",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "condiment.mayonnaise"
+   ]
+  },
+  {
+   "input": "milkshakes",
+   "key": "milkshakes",
+   "kind": "concept",
+   "entry": "dairy.milkshake",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.milkshake"
+   ]
+  },
+  {
+   "input": "mochas",
+   "key": "mochas",
+   "kind": "concept",
+   "entry": "drink.mocha",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "drink.mocha"
+   ]
+  },
+  {
+   "input": "mojitos",
+   "key": "mojitos",
+   "kind": "concept",
+   "entry": "drink.cocktail_mojito",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "drink.cocktail_mojito"
+   ]
+  },
+  {
+   "input": "naans",
+   "key": "naans",
+   "kind": "concept",
+   "entry": "bread.naan",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "bread.naan"
+   ]
+  },
+  {
+   "input": "paninis",
+   "key": "paninis",
+   "kind": "concept",
+   "entry": "prepared.panini",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "prepared.panini"
+   ]
+  },
+  {
+   "input": "panna cottas",
+   "key": "panna cottas",
+   "kind": "concept",
+   "entry": "sweet.panna_cotta",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sweet.panna_cotta"
+   ]
+  },
+  {
+   "input": "papayas",
+   "key": "papayas",
+   "kind": "concept",
+   "entry": "fruit.papaya",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.papaya"
+   ]
+  },
+  {
+   "input": "paprikas",
+   "key": "paprikas",
+   "kind": "concept",
+   "entry": "condiment.paprika",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "condiment.paprika"
+   ]
+  },
+  {
+   "input": "passion fruits",
+   "key": "passion fruits",
+   "kind": "concept",
+   "entry": "fruit.passion_fruit",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fruit.passion_fruit"
+   ]
+  },
+  {
+   "input": "pastramis",
+   "key": "pastramis",
+   "kind": "concept",
+   "entry": "meat.pastrami",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "meat.pastrami"
+   ]
+  },
+  {
+   "input": "pepperoni pizzas",
+   "key": "pepperoni pizzas",
+   "kind": "concept",
+   "entry": "prepared.pepperoni_pizza",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "prepared.pepperoni_pizza"
+   ]
+  },
+  {
+   "input": "pepperonis",
+   "key": "pepperonis",
+   "kind": "concept",
+   "entry": "meat.pepperoni",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "meat.pepperoni"
+   ]
+  },
+  {
+   "input": "pestos",
+   "key": "pestos",
+   "kind": "concept",
+   "entry": "condiment.pesto",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "condiment.pesto"
+   ]
+  },
+  {
+   "input": "pizzas",
+   "key": "pizzas",
+   "kind": "concept",
+   "entry": "prepared.pizza",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "prepared.pizza"
+   ]
+  },
+  {
+   "input": "poke bowls",
+   "key": "poke bowls",
+   "kind": "concept",
+   "entry": "prepared.poke_bowl",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "prepared.poke_bowl"
+   ]
+  },
+  {
+   "input": "pre workouts",
+   "key": "pre workouts",
+   "kind": "concept",
+   "entry": "sports.pre_workout",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sports.pre_workout"
+   ]
+  },
+  {
+   "input": "protein shakes",
+   "key": "protein shakes",
+   "kind": "concept",
+   "entry": "sports.protein_shake",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sports.protein_shake"
+   ]
+  },
+  {
+   "input": "quesadillas",
+   "key": "quesadillas",
+   "kind": "concept",
+   "entry": "prepared.quesadilla",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "prepared.quesadilla"
+   ]
+  },
+  {
+   "input": "risottos",
+   "key": "risottos",
+   "kind": "concept",
+   "entry": "prepared.risotto",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "prepared.risotto"
+   ]
+  },
+  {
+   "input": "salsas",
+   "key": "salsas",
+   "kind": "concept",
+   "entry": "condiment.salsa",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "condiment.salsa"
+   ]
+  },
+  {
+   "input": "srirachas",
+   "key": "srirachas",
+   "kind": "concept",
+   "entry": "condiment.sriracha",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "condiment.sriracha"
+   ]
+  },
+  {
+   "input": "sushis",
+   "key": "sushis",
+   "kind": "concept",
+   "entry": "prepared.sushi",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "prepared.sushi"
+   ]
+  },
+  {
+   "input": "tarhanas",
+   "key": "tarhanas",
+   "kind": "regional",
+   "entry": "regional.tarhana",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "regional.tarhana"
+   ]
+  },
+  {
+   "input": "tempehs",
+   "key": "tempehs",
+   "kind": "concept",
+   "entry": "legume.tempeh",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "legume.tempeh"
+   ]
+  },
+  {
+   "input": "tilapias",
+   "key": "tilapias",
+   "kind": "concept",
+   "entry": "fish.tilapia",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "fish.tilapia"
+   ]
+  },
+  {
+   "input": "tiramisus",
+   "key": "tiramisus",
+   "kind": "concept",
+   "entry": "sweet.tiramisu",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sweet.tiramisu"
+   ]
+  },
+  {
+   "input": "tofus",
+   "key": "tofus",
+   "kind": "concept",
+   "entry": "legume.tofu",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "legume.tofu"
+   ]
+  },
+  {
+   "input": "tzatzikis",
+   "key": "tzatzikis",
+   "kind": "concept",
+   "entry": "prepared.tzatziki",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "prepared.tzatziki"
+   ]
+  },
+  {
+   "input": "vegan protein bars",
+   "key": "vegan protein bars",
+   "kind": "concept",
+   "entry": "sports.vegan_protein_bar",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "sports.vegan_protein_bar"
+   ]
+  },
+  {
+   "input": "şanti",
+   "key": "santi",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "toast cheese",
+   "key": "toast cheese",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "ouzo",
+   "key": "ouzo",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "grain.vermicelli"
+   ],
+   "suggest5": [
+    "grain.vermicelli"
+   ]
+  },
+  {
+   "input": "burgers",
+   "key": "burgers",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "prepared.hamburger"
+   ],
+   "suggest5": [
+    "prepared.hamburger"
+   ]
+  },
+  {
+   "input": "nuggets",
+   "key": "nuggets",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "poultry.chicken_nuggets",
+    "prepared.nuggets_fries"
+   ],
+   "suggest5": [
+    "poultry.chicken_nuggets",
+    "prepared.nuggets_fries"
+   ]
+  },
+  {
+   "input": "steaks",
+   "key": "steaks",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "meat.beef_steak"
+   ],
+   "suggest5": [
+    "meat.beef_steak"
+   ]
+  },
+  {
+   "input": "tortillas",
+   "key": "tortillas",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "bread.tortilla"
+   ],
+   "suggest5": [
+    "bread.tortilla"
+   ]
+  },
+  {
+   "input": "gainers",
+   "key": "gainers",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "sports.mass_gainer"
+   ],
+   "suggest5": [
+    "sports.mass_gainer"
+   ]
+  },
+  {
+   "input": "smoothies",
+   "key": "smoothies",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "rakis",
+   "key": "rakis",
+   "kind": "concept",
+   "entry": "drink.raki_spirit",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "drink.raki_spirit"
+   ]
+  },
+  {
+   "input": "cins",
+   "key": "cins",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "drink.gin",
+    "sweet.potato_chips"
+   ],
+   "suggest5": [
+    "drink.gin",
+    "sweet.potato_chips"
+   ]
+  },
+  {
+   "input": "susis",
+   "key": "susis",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "prepared.sushi",
+    "meat.frankfurter"
+   ],
+   "suggest5": [
+    "prepared.sushi",
+    "meat.frankfurter"
+   ]
   }
  ]
 }

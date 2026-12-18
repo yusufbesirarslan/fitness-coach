@@ -28,6 +28,7 @@ from tests.test_r6_dual_revision_pg import (  # noqa: E402,F401 - pg_url is a fi
 
 SUPPORT_STORE = "61e59cfd56b0"
 FD4 = "b4e32c7d9a61"
+HEAD = "8cd4850fe042"  # V12-10 split preference follows FD-4
 COLUMN = "health_consent_version"
 MESSAGE_COLUMNS = ("id", "user_id", "reference", "key_digest", "payload_digest", "category",
                    "locale", "message", "diagnostics", "status", "created_at",
@@ -131,24 +132,24 @@ def test_production_support_store_upgrades_to_fd4_keeping_every_row(pg_url, monk
     _refuse_fresh_drop(monkeypatch)
     result = _release_prepare(monkeypatch)
     assert result.exit_code == 0, result.output
-    assert _versions(pg_url) == [FD4]
+    assert _versions(pg_url) == [HEAD]
     assert _column(pg_url) == ("character varying", 40, "YES")
     assert _rows(pg_url) == before
     assert _consents(pg_url) == [None]
 
     again = _release_prepare(monkeypatch)   # idempotent
     assert again.exit_code == 0, again.output
-    assert _versions(pg_url) == [FD4]
+    assert _versions(pg_url) == [HEAD]
     assert _rows(pg_url) == before
 
 
 def test_fresh_postgres_boot_reaches_fd4_and_a_later_boot_keeps_consents(pg_url, monkeypatch):
     _dispose(_boot_active(monkeypatch))
-    assert _versions(pg_url) == [FD4]
+    assert _versions(pg_url) == [HEAD]
     assert _column(pg_url) == ("character varying", 40, "YES")
 
     _seed_message(pg_url, consent="support-health-v1", with_column=True)
     _refuse_fresh_drop(monkeypatch)
     _dispose(_boot_active(monkeypatch))     # existing-database path
-    assert _versions(pg_url) == [FD4]
+    assert _versions(pg_url) == [HEAD]
     assert _consents(pg_url) == ["support-health-v1"]

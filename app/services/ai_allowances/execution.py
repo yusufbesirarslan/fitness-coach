@@ -50,6 +50,10 @@ COACH_NESTED_NUTRITION_EDIT = "nutrition_plan"
 
 def physical_allowed(family, feature, owner):
     """Whether a logical ``family`` action may fund this physical ``feature``."""
+    if family == "pump_check" and feature in {"vision_goal", "vision_comparison"}:
+        authority = ai_consent.current_operation()
+        return (isinstance(authority, ai_consent.OperationAuthority)
+                and authority.owner == owner and authority.feature == feature)
     if feature in PHYSICAL_FEATURES.get(family, ()):
         return True
     if family != "coach" or feature != COACH_NESTED_NUTRITION_EDIT:
@@ -414,7 +418,12 @@ def prepare(owner, feature, command, *, key=None):
     authority = ai_consent.current_operation()
     if authority is None:
         from app.services import ai
-        authority = ai_consent.begin_operation(owner, CONSENT_FEATURE[feature], *ai.heavy_primary_route())
+        consent_feature = CONSENT_FEATURE[feature]
+        begin_selected = getattr(ai_consent, "begin_selected_operation", None)
+        if feature == "pump_check" and begin_selected is not None:
+            authority = begin_selected(owner, consent_feature, *ai.heavy_primary_route())
+        else:
+            authority = ai_consent.begin_operation(owner, consent_feature, *ai.heavy_primary_route())
     elif authority.owner != owner:
         raise ai_consent.ConsentDenied()
     ai_consent.authorize_operation(authority)
@@ -518,7 +527,7 @@ def exempt_operation(name):
 
 def check_provider(owner, feature):
     """Run OUTSIDE D1's separate-connection user lock. No provider authority."""
-    if feature == "coach_weekly_review":
+    if feature in {"coach_weekly_review", "coach_weekly_review_workouts"}:
         from app.services.weekly_review.operations import check_physical_binding
         if not enabled():
             _refuse("AI_ALLOWANCE_TEMPORARILY_UNAVAILABLE")
@@ -570,7 +579,7 @@ def _exempt_feature(feature):
 
 def before_attempt(owner, feature, *, provider, payload):
     """Inside D1: row-only committed evidence, never an account lock."""
-    if feature == "coach_weekly_review":
+    if feature in {"coach_weekly_review", "coach_weekly_review_workouts"}:
         from app.services.weekly_review.operations import mark_physical_attempt
         if not enabled():
             _refuse("AI_ALLOWANCE_TEMPORARILY_UNAVAILABLE")

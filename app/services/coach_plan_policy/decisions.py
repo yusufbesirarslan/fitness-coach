@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from app.services.plan_mutation import (
     AddExerciseCommand,
+    BatchPlanCommand,
     MoveTrainingDayCommand,
     RemoveExerciseCommand,
     ReplaceExerciseCommand,
@@ -26,6 +27,8 @@ REASON_RESTORE_PLAN = "RESTORE_PLAN"
 REASON_ACTIVE_SESSION_IMPACT = "ACTIVE_SESSION_IMPACT"
 REASON_UNKNOWN_COMMAND = "UNKNOWN_COMMAND"
 REASON_IMPACT_UNDETERMINABLE = "IMPACT_UNDETERMINABLE"
+#: V12-05: several changes proposed as one; always confirmed, never direct.
+REASON_MULTI_OPERATION = "MULTI_OPERATION"
 
 _PRESCRIPTION_COMMANDS = (
     ReplaceExerciseCommand,
@@ -68,7 +71,15 @@ def decide_plan_mutation_impact(command, facts: ImpactFacts) -> ImpactDecision:
         return ImpactDecision(REFUSE_UNSUPPORTED, (REASON_IMPACT_UNDETERMINABLE,))
 
     reasons = []
-    if isinstance(command, RemoveExerciseCommand):
+    if isinstance(command, BatchPlanCommand):
+        reasons.append(REASON_MULTI_OPERATION)
+        for operation in command.operations:
+            inner = decide_plan_mutation_impact(
+                operation, ImpactFacts(touches_active_session=False))
+            if inner.verdict == REFUSE_UNSUPPORTED:
+                return inner
+            reasons.extend(r for r in inner.reason_codes if r not in reasons)
+    elif isinstance(command, RemoveExerciseCommand):
         reasons.append(REASON_REMOVE_EXERCISE)
     elif isinstance(command, MoveTrainingDayCommand):
         reasons.append(REASON_MOVE_TRAINING_DAY)
