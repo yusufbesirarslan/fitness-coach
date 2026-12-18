@@ -118,9 +118,76 @@ REVIEW_2_PAIN_KEPT_NEGATIVE = (
     "Replace squats, they hurt my knees, they don't feel good",
 )
 
+# PR #603 delta re-review (73354ce6), verbatim: new false offers. Every one must
+# keep the model reply.
+REVIEW_3_FALSE_OFFERS = (
+    # A. Somebody else's plan.
+    "Add squats to her plan",
+    "Add deadlifts to Mike's routine",
+    "Add bench press to his program",
+    "Add squats to their workout plan",
+    "Add bench press to your plan",
+    "Remove squats from Anna's program",
+    # B. A subscription / app / UI target, not a plan edit.
+    "Change my plan to the yearly one",
+    "Switch my plan to the family plan",
+    "Add my workout plan to Apple Health",
+    "Switch my workout plan to dark mode",
+    "Change my plan to monthly",
+    "Change my plan to yearly",
+    "Switch my plan to the pro plan",
+    "Change my training plan to the annual plan",
+    "Add Monday's workout to Apple Health",
+    "Add my workout plan to Google Fit",
+    "Remove my plan from the home screen",
+    "Move my workout plan to the top",
+    # C. A logged session from today.
+    "Edit my workout from this morning",
+    "Update my training with today's run",
+    "Change my workout from this morning to 45 minutes",
+    "Edit my workout from tonight",
+    "Edit my workout session from this afternoon",
+    # D. TR question about a past action.
+    "Programımı değiştirmiş misin?",
+    "Planıma squat eklemiş misin?",
+    "Programımdan deadlift çıkarmış mısın?",
+    # P3. Deferred to a later time or event.
+    "Change my workout plan after my exam",
+    "Change my workout plan after the competition",
+    "Change my workout plan in two weeks",
+    "Change my workout plan in a month",
+    "Programımı haftaya değiştir",
+    "Programımı gelecek ay değiştir",
+    # Note (pain lexicon): "numbers" is not "numb"; this is logging, never an offer.
+    "Update my workout with today's numbers",
+)
+
+#: C for a unit object (rule B covers a plan object): a same-day session is logged.
+REVIEW_3_SAME_DAY_UNITS = (
+    "Add 2 sets to my workout from this morning",
+    "Add 10 reps to my training from tonight",
+)
+
+#: One positive per delta class, so the fixes do not over-block.
+REVIEW_3_POSITIVES = (
+    "Add squats to Monday's workout",            # A: a weekday owner is the user's plan
+    "Add bench press to my Friday routine",
+    "Change my workout plan to 4 days",          # B: a plan unit target
+    "Move my Monday workout to Wednesday",
+    "Update my plan with more cardio",
+    "Change my workout from Monday to Tuesday",  # C: weekdays, not a same-day time
+    "Move bench press after squats",             # P3: "after" an exercise is an order
+    "Change my workout plan for next week",
+    "Programımı değiştirir misin?",              # D: -Ir misin
+    "Planıma squat ekleyebilir misin?",          # D: -(y)AbIlIr misin
+    "Programımdan deadlift çıkarır mısın?",
+    "Programımı güncelleyebilir misiniz?",
+    "Planıma squat eklesene",                    # D: -sAnA
+)
+
 # --- representative bilingual corpus ------------------------------------------
 
-TRAINING_POSITIVE = REVIEW_2_TRAINING_POSITIVES + (
+TRAINING_POSITIVE = REVIEW_2_TRAINING_POSITIVES + REVIEW_3_POSITIVES + (
     # Natural phrasing / paraphrase.
     "Replace bench press with dumbbell press",
     "change my bench press to 4 sets",
@@ -186,6 +253,8 @@ NUTRITION_POSITIVE = REVIEW_2_NUTRITION_POSITIVES + (
 
 #: (message, expected category) — one representative per distinguished category.
 CATEGORY_EXAMPLES = (
+    ("Add 2 sets to my workout from this morning", "logged_activity"),
+    ("My workout numbers look good", "other"),       # "numbers" is not "numb"
     # General fitness and nutrition questions.
     ("How many sets should I do for chest?", "general_question"),
     ("What should I eat after training?", "general_question"),
@@ -225,7 +294,7 @@ CATEGORY_EXAMPLES = (
 )
 
 NEGATIVE = (REVIEW_1_NEGATIVE + REVIEW_2_FALSE_OFFERS + REVIEW_2_CORRECT_NEGATIVES
-            + REVIEW_2_PAIN_KEPT_NEGATIVE + tuple(
+            + REVIEW_2_PAIN_KEPT_NEGATIVE + REVIEW_3_FALSE_OFFERS + REVIEW_3_SAME_DAY_UNITS + tuple(
                 m for m, kind in CATEGORY_EXAMPLES
                 if kind not in ("edit_training_plan", "access_nutrition_plan")) + (
     "",
