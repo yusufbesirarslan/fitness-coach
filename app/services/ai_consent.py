@@ -201,10 +201,20 @@ NATIVE_OPERATION_FEATURES = frozenset({"coach", "vision", "vision_goal", "menu_e
                                        "coach_weekly_review_workouts"})
 
 
+def _expansion(version):
+    """``EXPANSIONS[version]`` for a text version, else ``None``.
+
+    #615 review P3-1: a stored grant version is data. A corrupt one (a list,
+    a dict, a number) is not an expanded version; it must never reach a
+    mapping lookup, where an unhashable value raises instead of failing closed.
+    """
+    return EXPANSIONS.get(version) if isinstance(version, str) else None
+
+
 def covers(version):
     """Whether expanded ``version`` validly covers its declared legacy version."""
-    expansion = EXPANSIONS.get(version)
-    expanded = POLICIES.get(version)
+    expansion = _expansion(version)
+    expanded = POLICIES.get(version) if expansion else None
     legacy = POLICIES.get(expansion.legacy) if expansion else None
     return bool(
         expanded is not None and legacy is not None and expanded.version == version
@@ -225,7 +235,7 @@ def expansion_open(version):
     """
     from app.services.ai_consent_disclosures import (
         EXPANDED_OFFERS, LAUNCH_VERSIONS, localized_texts)
-    expansion = EXPANSIONS.get(version)
+    expansion = _expansion(version)
     return bool(expansion is not None and version in EXPANDED_OFFERS and covers(version)
                 and LAUNCH_VERSIONS.get(POLICIES[version].purpose) == expansion.legacy
                 and localized_texts(POLICIES[version]) is not None)
@@ -239,7 +249,9 @@ def admitted_version(version):
     was accepted, never wider) while it is closed. Every other version is
     admitted only under itself. ``None`` = no admissible contract.
     """
-    expansion = EXPANSIONS.get(version)
+    if not isinstance(version, str):
+        return None
+    expansion = _expansion(version)
     if expansion is None:
         return version
     if not covers(version):
@@ -263,7 +275,7 @@ def selected_feature(state, legacy_feature):
     if not _record_valid(purpose, record):
         raise ConsentDenied("AI_CONSENT_REQUIRED")
     admitted = admitted_version(record["version"])
-    expansion = EXPANSIONS.get(record["version"])
+    expansion = _expansion(record["version"])
     if admitted is None:
         raise ConsentDenied("AI_CONSENT_REQUIRED")
     if expansion is not None:
@@ -328,7 +340,7 @@ def _legacy_version(purpose, record, valid, listed):
     101127 sees the feature as allowed. Authorization never reads this.
     """
     version = record.get("version") if isinstance(record, dict) else None
-    expansion = EXPANSIONS.get(version)
+    expansion = _expansion(version)
     if (valid and expansion is not None and covers(version)
             and listed.get(purpose) == expansion.legacy):
         return expansion.legacy
@@ -449,8 +461,8 @@ def mutate(owner, data):
             from app.services.ai_consent_disclosures import LAUNCH_VERSIONS
             if (not policy or localized_texts(policy) is None
                     # Record 43 C-3: an expanded version only while its offer is open.
-                    or (data["version"] in EXPANSIONS and not expansion_open(data["version"]))
-                    or (LAUNCH_VERSIONS and data["version"] not in EXPANSIONS
+                    or (_expansion(data["version"]) is not None and not expansion_open(data["version"]))
+                    or (LAUNCH_VERSIONS and _expansion(data["version"]) is None
                         and LAUNCH_VERSIONS.get(data["purpose"]) != data["version"])
                     or policy.purpose != data["purpose"]
                     or dict(policy.texts).get(data["locale"]) != data["text_digest"]
@@ -500,7 +512,7 @@ def _retains_expanded(data, record):
     Never creates or restores S: a revoked or invalid S record does not
     qualify, and the L grant then replaces it like any other grant.
     """
-    expansion = EXPANSIONS.get(record.get("version"))
+    expansion = _expansion(record.get("version")) if isinstance(record, dict) else None
     return bool(expansion is not None and expansion.legacy == data["version"]
                 and covers(record["version"]) and _record_valid(data["purpose"], record))
 

@@ -281,3 +281,39 @@ def test_selection_refuses_without_a_valid_grant(candidate, case):  # noqa: F811
                 select_()
             assert refused.value.code == "AI_CONSENT_REQUIRED"
     assert sdk == []
+
+
+# ── #615 review P3-1: a corrupt stored version, end to end ──────────────────
+
+def _corrupt(app, owner, purpose, record):
+    from sqlalchemy import text
+    import json
+    with app.app_context():
+        db.session.execute(text("UPDATE ai_consent_state SET grants = CAST(:g AS JSON) "
+                                "WHERE owner_id = :o"),
+                           {"g": json.dumps({purpose: record}), "o": owner})
+        db.session.commit()
+
+
+@pytest.mark.parametrize("switch_open", [False, True], ids=["closed", "open"])
+@pytest.mark.parametrize("version", [[], {"v": 1}, 7], ids=["list", "dict", "int"])
+def test_corrupt_stored_version_fails_closed_and_the_owner_can_regrant(  # noqa: F811
+        candidate, monkeypatch, case, switch_open, version):
+    app, client, sdk = candidate
+    purpose, legacy, expanded, legacy_feature, _feature = case
+    headers = _adult(client)
+    _switch(monkeypatch, *((expanded,) if switch_open else ()))
+    _send(client, headers, _legacy_entry(client, headers, purpose), "affirmative_grant", "p31-l")
+    owner = _owner(app)
+    _corrupt(app, owner, purpose, {"version": version})
+    status = _status(client, headers)                               # was 503 at 081de271
+    assert status["scopes"][purpose] == {"state": "unavailable", "version": version}
+    assert purpose not in status["granted_versions"]
+    assert _preflight(app, owner, legacy_feature) == "AI_CONSENT_REQUIRED"
+    # The owner's own repair path: an explicit affirmative grant restores it.
+    _send(client, headers, _legacy_entry(client, headers, purpose), "affirmative_grant", "p31-re")
+    status = _status(client, headers)
+    assert status["scopes"][purpose]["state"] == "granted"
+    assert status["granted_versions"] == {purpose: legacy}
+    assert _preflight(app, owner, legacy_feature) is True
+    assert sdk == []

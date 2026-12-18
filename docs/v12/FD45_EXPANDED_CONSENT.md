@@ -7,7 +7,15 @@ This is source only:
 - `LAUNCH_VERSIONS` is unchanged.
 - `EXPANDED_OFFERS` is empty, so every expanded offer, grant and binding is closed in production.
 
-Opening a purpose requires a reviewed source change that adds its version to `EXPANDED_OFFERS`. That change needs WS-C to confirm that Privacy §5 is published (43 P-6, 42 V-5) and a founder GO.
+Opening a purpose requires a reviewed source change that adds its version to `EXPANDED_OFFERS`. That change may be made only when **all** of these hold for that purpose (#615 review P3-2):
+
+| Prerequisite | Pump Check (FD-4) `v12-pump-check-analysis-v2` | Weekly Check-in (FD-5) `d1-pd6-weekly-checkin-review-v2` |
+|---|---|---|
+| WS-E implementation merged into the same release | **#611** (Pump Check goal context: `CONSENT_FEATURE`/capture through `selected_feature`, goal payload) | **#612** (weekly review workouts: `weekly_review.provider` through `selected_feature`, workout payload) |
+| Published Privacy notice | WS-C confirms Privacy §5 is published (43 P-6, 42 V-5) | same |
+| Activation approval | founder GO naming this version | founder GO naming this version |
+
+Each WS-E PR is a feature-specific prerequisite: #611 gates only FD-4 and #612 only FD-5, and neither switch may open on a release that lacks its own PR. Without it, the legacy call site still admits only under the legacy binding, so a v2 holder is refused on that path: fail closed, but a functional outage for every user who accepted v2. The two switches open independently of each other.
 
 ## Registered versions
 
@@ -87,12 +95,12 @@ Not wired on this branch, deliberately, because that is WS-E scope:
 - the existing call sites (`ai_allowances.execution.CONSENT_FEATURE["pump_check"] = "vision"`, `weekly_review.provider.FEATURE = "coach_weekly_review"`);
 - the goal and workout payload builders.
 
-Until WS-E switches them, every grant is served the v1 payload, which is always within consent.
+While a purpose's switch is closed (`EXPANDED_OFFERS` without its version), every grant of that purpose is served the v1 payload, which is always within consent. Once WS-E's call sites (#611, #612) are merged, payload selection follows the stored grant as in the table above; the switch still decides whether an S grant is admitted as S or as L.
 
 Out of scope here: `v12-pump-check-comparison-v1` (`pump_check.comparison`, record 42 W8-1). It needs its own purpose registration and endpoint opening.
 
 ## Tests
 
-- `tests/test_v12_expanded_consent.py` (31): registration and pins; C-1 (both with real `LAUNCH_VERSIONS` and with `LAUNCH_VERSIONS` empty); C-2 shape; C-7 per purpose; X-2; the C-4/X-5/V-1 matrix; operation stop on close.
-- `tests/test_v12_expanded_consent_pg.py` (17, PG): real route, policies and cohort gate. T-1..T-9 and C-3/C-5/C-6/C-7, for both purposes.
+- `tests/test_v12_expanded_consent.py`: registration and pins; corrupt stored versions never reach a mapping lookup (`_expansion`, #615 review P3-1); C-1 (both with real `LAUNCH_VERSIONS` and with `LAUNCH_VERSIONS` empty); C-2 shape; C-7 per purpose; X-2; the C-4/X-5/V-1 matrix; operation stop on close.
+- `tests/test_v12_expanded_consent_pg.py` (PG): real route, policies and cohort gate. T-1..T-9 and C-3/C-5/C-6/C-7, for both purposes; a corrupt (non-text) stored version answers GET/POST normally, fails admission closed and is repaired by an explicit grant (#615 review P3-1).
 - Updated registry pins in `test_ai_consent`, `test_d1_phase2_structure`, `test_lp21_d1_operation_fencing`, `test_final_binding_coach_capability_candidates`, `consent_projection_support` and `test_v12_consent_disclosure_groups` (status key set). `test_d1_launch_integration`'s synthetic fixture now covers launched bindings only.

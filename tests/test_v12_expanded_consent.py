@@ -282,3 +282,36 @@ def test_expanded_operation_family_requires_operation_authority():
     assert consent.OperationAuthority.from_context(
         7, {"owner": 7, "feature": "coach_weekly_review_workouts", "generation": 2,
             "version": WEEK_S}).feature == "coach_weekly_review_workouts"
+
+
+# ── #615 review P3-1: a corrupt stored version fails closed, never raises ────
+
+CORRUPT_VERSIONS = ([], ["v12-pump-check-analysis-v2"], {}, {"v": 1}, 7, 1.5, True, None, b"x")
+
+
+@pytest.mark.parametrize("version", CORRUPT_VERSIONS, ids=repr)
+def test_corrupt_version_is_never_an_expanded_version(open_switch, version):
+    open_switch(PUMP_S, WEEK_S)
+    assert consent._expansion(version) is None
+    assert consent.covers(version) is False
+    assert consent.expansion_open(version) is False
+    assert consent.admitted_version(version) is None
+
+
+@pytest.mark.parametrize("version", CORRUPT_VERSIONS, ids=repr)
+@pytest.mark.parametrize("legacy,expanded,legacy_feature,feature", CASES)
+def test_corrupt_stored_record_is_unavailable_everywhere(open_switch, version, legacy, expanded,
+                                                         legacy_feature, feature):
+    open_switch(expanded)
+    purpose = consent.POLICIES[legacy].purpose
+    for record in ({"version": version}, {**_record(legacy), "version": version}):
+        state = {"generation": 4, "grants": {purpose: record}}
+        public = consent._public(state)                           # GET status: no exception
+        assert public["scopes"][purpose] == {"state": "unavailable", "version": version}
+        assert purpose not in public["granted_versions"]
+        with pytest.raises(consent.ConsentDenied) as error:      # admission: fail closed
+            consent.selected_feature(state, legacy_feature)
+        assert error.value.code == "AI_CONSENT_REQUIRED"
+        grant = {"purpose": purpose, "version": legacy}
+        assert consent._retains_expanded(grant, record) is False  # a re-grant replaces it
+    assert consent._retains_expanded({"purpose": purpose, "version": legacy}, "not-a-dict") is False
