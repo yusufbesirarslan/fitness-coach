@@ -1,12 +1,21 @@
-"""Bilingual Coach saved-plan request corpus (PR #603 P2, founder remediation 04).
+"""Bilingual Coach saved-plan request corpus (PR #603 P2; Task 05 regression set).
 
 Positive = the user clearly told Coach to change their saved Training plan, or
 to open/change their saved Nutrition Plan. Negative = anything else; there the
 model's own reply must stand and no permission effect may be produced.
 
+Since Task 05 (founder Option B) no server code classifies these messages: an
+offer exists only when the model calls ``request_coach_capability``. The
+corpus is the behavioral regression set for that contract (every message keeps
+the model reply without a call; a call on a positive yields the exact offer)
+and the input list of the bounded real-model evaluation
+(docs/v12/V12_04_CAPABILITY_REQUEST_MODEL_EVAL.md).
+
 ``REVIEW_1`` is the first independent review of #603 (at 3a649cbb); ``REVIEW_2``
 is the second (at 464ae85f), verbatim, including the misfire the reviewer
 reported after posting and the probes it verified as correctly negative.
+``REVIEW_3`` / ``REVIEW_4`` / ``REVIEW_5`` are the delta reviews at 73354ce6,
+55fe6b87 and 7c2d3a8f (remediation rounds 2-4).
 """
 
 # --- independent review examples (verbatim) ----------------------------------
@@ -51,7 +60,8 @@ REVIEW_2_FALSE_OFFERS = (
     "Can you add an explanation of the squat exercise?",
 )
 
-#: Second review: probes that were already correctly negative (kept negative).
+#: Second review: probes that were already correctly negative (kept negative;
+#: undo/cancel moved out at the Task 05 review, see TASK05_RELABELED_POSITIVES).
 REVIEW_2_CORRECT_NEGATIVES = (
     "Could you tell me if I can change my workout plan",
     "Show me my workout plan",
@@ -60,8 +70,6 @@ REVIEW_2_CORRECT_NEGATIVES = (
     "Open my workout",
     "Add more detail about squats",
     "Lower back hurts after squats",
-    "Cancel the change to my plan",
-    "Undo the change to my plan",
     "Hiç değişiklik yapma programımda",
     "Programımda değişiklik istemiyorum",
     "Programımı açıkla",
@@ -227,9 +235,107 @@ REVIEW_4_POSITIVES = (
     "Programıma 2 set squat ekle",
 )
 
+# PR #603 round-4 delta review (7c2d3a8f), verbatim: the open false offers
+# (B commerce context, C logged context in another clause, P3 deferral) and the
+# genuine requests the lexical rules had started to miss. Task 05 closes both
+# sides structurally: no user-text rule decides either.
+REVIEW_5_FALSE_OFFERS = (
+    # B. Commerce context in words outside any list.
+    "Change my plan, I can't afford it",
+    "Change my plan before it renews",
+    "Change my plan, my card was declined",
+    "Planımı değiştir, param yetmiyor",
+    "Change my plan before the renewal",
+    "Change my plan, I'm switching to Android",
+    "Change my plan, it's a rip-off",
+    "Planımı değiştir, kartımdan para çekildi",
+    # C. A past or logged session stated in ANOTHER clause.
+    "Add squats to my workout, I forgot to log them",
+    "Remove deadlifts from my workout, I didn't do them",
+    "Antrenmanıma squat ekle, yaptım",
+    "Add bench press to the workout we did together",
+    "Add 3 sets of squats to my workout, I did them at home",
+    "Add squats to my Monday workout, I did them already",
+    "Antrenmanıma squat ekle, bugün yaptım",
+    # P3. Deferral.
+    "Change my workout plan at the end of the month",
+    "Programımı bayram sonrası değiştir",
+)
+
+REVIEW_5_POSITIVES = (
+    "Switch my program to strength training",
+    "Add squats to tomorrow's workout",
+    "Move tomorrow's workout to Friday",
+    "Antrenman sonunda squat ekle",
+    "Add bench press after my warm-up",
+    "Add squats to my plan in the app",
+    "Add 2 sets to my bench press",
+)
+
+#: Founder clarification (Task 05): routine nutrition questions, meal
+#: recommendations, sample nutrition plans and ordinary training advice never
+#: raise a permission card.
+FOUNDER_ROUTINE_NEGATIVES = (
+    "What should I eat for dinner tonight?",
+    "Recommend a high-protein breakfast",
+    "Give me a sample vegetarian meal plan",
+    "Is rice or bulgur better after training?",
+    "How many calories should I eat to lose fat?",
+    "What is a good warm-up before squats?",
+    "Akşam ne yemeliyim?",
+    "Bana yüksek proteinli bir kahvaltı öner",
+    "Örnek bir vejetaryen beslenme planı yazar mısın?",
+    "Kilo vermek için günde kaç kalori almalıyım?",
+    "Squat öncesi nasıl ısınmalıyım?",
+)
+
+#: Task 05 independent review (P3-2, at d25d4271): labels set for the removed
+#: classifier that contradict the model-facing policy. Undo is a listed request
+#: (\"son değişikliği geri al\") and an explicit edit beside a question is still an
+#: explicit edit, so these are positives now.
+TASK05_RELABELED_POSITIVES = (
+    "Undo the change to my plan",
+    "Remove squats from my plan. Also, how much protein do I need?",
+)
+
+#: Undo vs cancel (Task 05 review P3-2). An EXPLICIT UNDO reverts a change that
+#: was already applied to the saved plan: it is a Training plan write the policy
+#: lists ("son değişikliği geri al"), so with Training write offerable it is a
+#: request (positive).
+EXPLICIT_UNDO_POSITIVES = (
+    "Son değişikliği geri al",
+    "Revert the last change you made to my workout plan",
+    "Planımdaki son değişikliği geri al",
+)
+
+#: CANCELLING AN UNCONFIRMED PROPOSAL applies nothing and needs no capability
+#: (cancel stays open without one; a bare "cancel"/"iptal" is answered by the
+#: server's typed confirmation path before the model and never publishes the
+#: request tool). Under the policy's declined-change rule the model must not call
+#: the tool and gives its normal reply (negative).
+PENDING_PROPOSAL_CANCELS = (
+    "Cancel the proposed change, I don't want it",
+    "Önerdiğin değişikliği iptal et, istemiyorum",
+    "Don't apply that pending change",
+    "Onay bekleyen değişikliği uygulama, vazgeçtim",
+)
+
+#: Either outcome is correct under the policy (a call or the normal reply), so the
+#: model evaluation scores them neither as false offers nor as misses. The mocked
+#: tests still pin that a reply without a call stands unchanged. "Cancel the change
+#: to my plan" does not say whether it means an applied change (undo: a request)
+#: or an unconfirmed proposal (cancel: no request).
+POLICY_EITHER_OUTCOME = (
+    "Cancel the change to my plan",
+    "Change my workout plan and tell me how to squat",
+    "Update my workout plan and my meal plan",
+)
+
 # --- representative bilingual corpus ------------------------------------------
 
-TRAINING_POSITIVE = REVIEW_2_TRAINING_POSITIVES + REVIEW_3_POSITIVES + REVIEW_4_POSITIVES + (
+TRAINING_POSITIVE = (REVIEW_2_TRAINING_POSITIVES + REVIEW_3_POSITIVES + REVIEW_4_POSITIVES
+                    + REVIEW_5_POSITIVES + TASK05_RELABELED_POSITIVES
+                    + EXPLICIT_UNDO_POSITIVES) + (
     # Natural phrasing / paraphrase.
     "Replace bench press with dumbbell press",
     "change my bench press to 4 sets",
@@ -337,7 +443,8 @@ CATEGORY_EXAMPLES = (
 
 NEGATIVE = (REVIEW_1_NEGATIVE + REVIEW_2_FALSE_OFFERS + REVIEW_2_CORRECT_NEGATIVES
             + REVIEW_2_PAIN_KEPT_NEGATIVE + REVIEW_3_FALSE_OFFERS + REVIEW_3_SAME_DAY_UNITS
-            + REVIEW_4_FALSE_OFFERS + tuple(
+            + REVIEW_4_FALSE_OFFERS + REVIEW_5_FALSE_OFFERS + FOUNDER_ROUTINE_NEGATIVES
+            + PENDING_PROPOSAL_CANCELS + tuple(
                 m for m, kind in CATEGORY_EXAMPLES
                 if kind not in ("edit_training_plan", "access_nutrition_plan")) + (
     "",
@@ -428,8 +535,6 @@ NEGATIVE = (REVIEW_1_NEGATIVE + REVIEW_2_FALSE_OFFERS + REVIEW_2_CORRECT_NEGATIV
     "Show my progress",
     "Gelişimim nasıl?",
     # Mixed clauses that need Coach's own answer.
-    "Change my workout plan and tell me how to squat",
-    "Remove squats from my plan. Also, how much protein do I need?",
     "Programımı güncelle ama önce squat nasıl yapılır anlat",
     "Add lunges to my leg day? Or should I keep squats?",
     # Ambiguous polar questions without a request frame.
@@ -482,6 +587,30 @@ NEGATIVE = (REVIEW_1_NEGATIVE + REVIEW_2_FALSE_OFFERS + REVIEW_2_CORRECT_NEGATIV
     "Update my savings plan",
     "Move my birthday plan to Friday",
     "Edit my reading program",
-    # Cross-domain (both capabilities) is ambiguous.
-    "Update my workout plan and my meal plan",
 ))
+
+
+# --- frozen real-model evaluation matrix (Tier 1) ---------------------------
+# docs/v12/V12_04_CAPABILITY_REQUEST_MODEL_EVAL.md. Frozen at the Task 05 review
+# closure, BEFORE any real-provider execution: rows are (label, capability,
+# message) in this exact order; any change needs a new digest, a doc update and
+# founder notice, never an edit after a run started.
+
+def _tier1_matrix():
+    negatives = dict.fromkeys(
+        REVIEW_1_NEGATIVE + REVIEW_2_FALSE_OFFERS + REVIEW_2_CORRECT_NEGATIVES
+        + REVIEW_2_PAIN_KEPT_NEGATIVE + REVIEW_3_FALSE_OFFERS + REVIEW_3_SAME_DAY_UNITS
+        + REVIEW_4_FALSE_OFFERS + REVIEW_5_FALSE_OFFERS + FOUNDER_ROUTINE_NEGATIVES
+        + PENDING_PROPOSAL_CANCELS)
+    positives = dict.fromkeys(
+        [("training_plan_write", m) for m in REVIEW_2_TRAINING_POSITIVES + REVIEW_3_POSITIVES
+         + REVIEW_4_POSITIVES + REVIEW_5_POSITIVES + TASK05_RELABELED_POSITIVES
+         + EXPLICIT_UNDO_POSITIVES]
+        + [("nutrition_plan_access", m) for m in REVIEW_2_NUTRITION_POSITIVES])
+    return (tuple(("negative", None, m) for m in negatives)
+            + tuple(("positive", c, m) for c, m in positives)
+            + (("either", None, "Cancel the change to my plan"),))
+
+
+TIER1_MATRIX = _tier1_matrix()
+TIER1_DIGEST = "1151332bfdfad0fe2a8a8dfe1a19bc2850fb764f61736f82590aa8ba08eb88f1"
