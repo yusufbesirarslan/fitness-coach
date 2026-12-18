@@ -61,23 +61,27 @@ _CAUSAL_CLAIM_RE = re.compile(
 # Two photos cannot show progress toward a saved goal: under "lose weight" that
 # is a weight-change claim in other words. Advice ("to reach your goal, ...")
 # stays legal. The Turkish pattern runs on the folded copy.
+# "target"/"hedef" is also the camera's target area ("closer to the target
+# area", "hedef bölgeyi yakın tut"): followed by a framing noun it is advice;
+# anything else (target weight, hedef kilo, the bare target) is the goal.
+_EN_FRAMING_NOUN = (r"(?!\s+(?:areas?|muscles?|regions?|angles?|zones?|spots?|sides?|"
+                    r"parts?|groups?|lines?|points?)\b)")
 _GOAL_PROGRESS_RE = re.compile(
     r"\b(?:(?:closer|nearer)\s+to|on\s+track\s+(?:for|to|with|toward|towards)|"
     r"(?:further|farther|away)\s+from|progress(?:ed|ing)?\s+(?:to|toward|towards|on)|"
     r"(?:moved|moving|advanced|advancing)\s+(?:toward|towards)|within\s+reach\s+of|"
     r"approach(?:ed|ing)|"
     r"(?:have|has|'ve|you)\s+(?:nearly\s+|almost\s+)?(?:reached|achieved|met|hit))\s+"
-    r"(?:(?:\w+\s+){0,3}goals?\b|(?:\w+\s+){0,2}your\s+(?:\w+\s+)?targets?\b(?!\s+\w))|"
-    r"\b(?:goals?|your\s+targets?)\s+(?:\w+\s+){0,3}(?:within|in)\s+reach\b",
+    r"(?:\w+\s+){0,3}(?:goals?\b|targets?\b" + _EN_FRAMING_NOUN + r")|"
+    r"\b(?:goals?\b|targets?\b" + _EN_FRAMING_NOUN + r")\s+(?:\w+\s+){0,3}"
+    r"(?:within|in)\s+reach\b",
     re.IGNORECASE,
 )
-# "hedef" alone is also the camera's target area ("hedef bölgeyi yakın tut"),
-# so the closeness forms need the second-person goal ("hedefine yakınsın").
 _TR_GOAL_PROGRESS_RE = re.compile(
     r"\b(?:hedef|amac)\w*\s+(?:\w+\s+){0,2}"
     r"(?:yaklas(?:ti|mis|iyor)|ulas(?:ti|mis)|ilerle(?:di|mis)|ilerliyor|"
     r"uzaklas(?:ti|mis|iyor))\w*|"
-    r"\bhedef(?:e|ine|inize|ten|inden|inizden)\s+(?:\w+\s+){0,2}"
+    r"\bhedef\w*\s+(?!(?:bolge|alan|kas|nokta|aci|taraf)\w*\b)(?:\w+\s+){0,2}"
     r"(?:(?:daha\s+)?(?:yakin|uzak)(?:sin(?:iz)?)?\b|az\s+kal\w*)")
 # With a saved goal in the prompt, no stored text may name it (WS-C 42, G-5):
 # the token in any spelling, or its EN/TR phrasing. Checked on parsed text, so
@@ -85,8 +89,9 @@ _TR_GOAL_PROGRESS_RE = re.compile(
 _GOAL_NAME_RE = re.compile(
     r"\b(?:build(?:s|ing)?\s*(?:\w+\s+)?muscles?|"
     r"muscles?\s*(?:building|builder|gain(?:s|ing)?)|"
-    r"gain(?:s|ing)?\s*(?:\w+\s+)?muscles?|los(?:e|es|ing)\s*(?:\w+\s+)?weight|"
-    r"weight\s*loss|bulk(?:ing)?\b|"
+    r"gain(?:s|ing)?\s*(?:\w+\s+)?muscles?|"
+    r"los(?:e|es|ing)\s*(?:(?!(?:the|a|an|your)\b)\w+\s+)?weight|"
+    r"weight\s*loss|bulking\b|"
     r"kas\s*(?:kazan|gelistir|insa)\w*|kas\s*yap(?:ma|ar|ti|mis|iyor)\w*|"
     r"kilo\w*\s*(?:ver|kayb|kaybet|dusur)\w*|zayifla\w*)")
 

@@ -122,7 +122,12 @@ def test_prompt_marker_and_provider_feature_follow_the_authority(authority, monk
     "Yağ kaybetmişsin.", "Kilo vermişsin.", "Your goal is within reach.",
     "You are nearer to your goal.", "You are within reach of your goal.", "You moved closer to your target.",
     "Hedefinize daha yakınsınız.", "Hedefe yakınsın.", "Hedeften uzaksın.",
-    "You are approaching your goal.", "Hedefine az kaldı.", "Amacına yaklaştın."])
+    "You are approaching your goal.", "Hedefine az kaldı.", "Amacına yaklaştın.",
+    # A target that is not a framing noun is the goal (89109463 re-review P2-1).
+    "You are closer to your target weight.", "You are on track for your target body.",
+    "You're further from your target shape.", "You moved closer to the target.",
+    "The target is within reach.", "Hedef kilona yakınsın.", "Hedef kiloya daha yakınsın.",
+    "Hedeflediğin forma yakınsın.", "Hedefin kilona yakın."])
 def test_goal_progress_and_body_change_claims_are_refused(claim):
     with pytest.raises(analysis.InvalidComparisonAnalysis):
         analysis.parse_analysis(json.dumps(_valid(summary=claim)), "comparable")
@@ -141,7 +146,9 @@ def test_goal_progress_and_body_change_claims_are_refused(claim):
     "Make sure you hit the target angle again.",
     "Hedef bölgeyi kameraya yakın tut.",
     "Kamerayı hedef bölgeye daha yakın konumlandır.",
-    "Hedef bölge ışığa uzak kalmış."])
+    "Hedef bölge ışığa uzak kalmış.",
+    "Move closer to your target area for the next check.",
+    "Hedef alanı kameraya uzak kalmış, bir dahaki sefere yaklaş."])
 def test_goal_framed_advice_stays_legal(advice):
     _, result = analysis.parse_analysis(
         json.dumps(_valid(next_check_guidance=advice)), "comparable")
@@ -217,6 +224,8 @@ def test_stored_text_never_names_the_saved_goal(authority, monkeypatch, named, f
 def test_observation_words_near_goal_names_stay_legal_with_a_goal(authority, monkeypatch):
     """G-5 refuses naming the goal, not ordinary observation ("kas yapısı")."""
     document = _valid(summary="Omuz kas yapısı benzer görünüyor.",
+                      limitations=["The bulk of the shadow falls on the left shoulder."],
+                      focus_areas=["Lose the weight belt next time for a clearer waistline view."],
                       next_check_guidance="Hold the phone closer to your target muscle.")
     monkeypatch.setattr(ai, "_bedrock_compare_images", Mock(return_value=json.dumps(document)))
     with ai_consent.operation_scope(authority):
