@@ -33,7 +33,8 @@ def compare_confirmed(owner, key, command, *, language):
 def _response(row, status=200):
     response = jsonify({
         "pump_check_comparison": service.serialize_comparison(
-            row, include_dates=request.args.get("include_dates") == "1"),
+            row, include_dates=request.args.get("include_dates") == "1",
+            personalized=request.args.get("include_personalized") == "1"),
     })
     response.status_code = status
     return response

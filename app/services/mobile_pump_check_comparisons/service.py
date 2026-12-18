@@ -8,7 +8,7 @@ from sqlalchemy import null as sa_null
 from sqlalchemy.exc import IntegrityError
 
 import s3_helper
-from app.services import ai_consent
+from app.services import ai_consent, health_consent
 from app.extensions import db
 from app.services.ai_allowances import execution as meter
 from app.i18n import DEFAULT_LOCALE
@@ -19,10 +19,12 @@ from app.models import (
 )
 from app.services.mobile_pump_check_comparisons.analysis import (
     ANALYSIS_VERSION,
+    CONTEXT_USED_FIELD,
     FEATURE,
     InvalidComparisonAnalysis,
     analyze_images,
 )
+from app.services.mobile_pump_check_comparisons import profile_goal
 from app.services.mobile_pump_check_comparisons.identity import (
     fingerprint,
     is_valid_comparison_id,
@@ -376,9 +378,13 @@ def _run_or_reuse_analysis(user_id, row_id, created, media, *,
         current_image = _load_image(media.current_key, user_id)
         if not _owns_attempt(row_id, user_id, attempt):
             return _fresh(row_id), False
+        # Read at dispatch, under the comparison authority only; never kept on
+        # the row, in the command fingerprint or in a log line.
+        goal = profile_goal.load(user_id)
+        context = media.context if goal is None else {**media.context, "goal": goal}
         comparability, analysis = analyze_images(
             baseline_image, current_image,
-            media.context,
+            context,
             media.source_quality_cap, language=language)
         if not _finalize_success(
                 row_id, user_id, attempt, comparability, analysis):
@@ -389,7 +395,7 @@ def _run_or_reuse_analysis(user_id, row_id, created, media, *,
             attempt=attempt,
             duration_ms=_elapsed_ms(started))
         return _fresh(row_id), created
-    except ai_consent.ConsentDenied:
+    except (ai_consent.ConsentDenied, health_consent.HealthConsentDenied):
         db.session.rollback()
         _finalize_failure(row_id, user_id, attempt, "authorization")
         raise
@@ -576,18 +582,25 @@ def _iso(value):
     return value.replace(tzinfo=timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def serialize_comparison(row, *, include_dates=False):
+def serialize_comparison(row, *, include_dates=False, personalized=False):
+    analysis, context_used = row.analysis, None
+    if isinstance(analysis, dict):
+        context_used = analysis.get(CONTEXT_USED_FIELD)
+        analysis = {field: value for field, value in analysis.items()
+                    if field != CONTEXT_USED_FIELD}
     result = {
         "id": row.public_id,
         "baseline_pump_check_id": row.baseline_pump_check.public_id,
         "current_pump_check_id": row.current_pump_check.public_id,
         "status": row.status,
         "comparability": row.comparability,
-        "analysis": row.analysis,
+        "analysis": analysis,
         "analysis_version": row.analysis_version,
         "created_at": _iso(row.created_at),
     }
     if include_dates:
         result["baseline_captured_at"] = _iso(row.baseline_pump_check.captured_at)
         result["current_captured_at"] = _iso(row.current_pump_check.captured_at)
+    if personalized and context_used:
+        result[CONTEXT_USED_FIELD] = list(context_used)
     return result
