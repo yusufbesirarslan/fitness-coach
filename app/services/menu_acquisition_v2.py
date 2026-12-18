@@ -24,6 +24,8 @@ MAX_DYNAMIC = 600_000
 # An index page that only lists its menu pages may open this many of them.
 MAX_MENU_PAGES = 4
 MENU_PAGES_SECONDS = 12
+LINKED_PAGE_SECONDS = 5
+LINKED_PAGE_MIN_SECONDS = 0.5
 PRICE_NUMBER = r"(?:\d{1,5}|\d{1,3}(?:[., ]\d{3}){1,2})(?:[.,]\d{1,2})?"
 CURRENCY = r"US\$|CA\$|A\$|[$£€₺₹]|USD|CAD|EUR|GBP|TRY|TL|AUD|INR"
 PRICE = rf"(?:(?:{CURRENCY})\s*{PRICE_NUMBER}|{PRICE_NUMBER}\s*(?:{CURRENCY}))"
@@ -740,9 +742,9 @@ def _script_records(text):
             yield _item(row.get("title"), category, row.get("description"), str(price))
 
 
-def _linked_records(target, script):
+def _linked_records(target, script, seconds=LINKED_PAGE_SECONDS):
     """Items of one same-origin linked source. No JS execution and no cookies."""
-    response = _get(target, max_bytes=MAX_DYNAMIC if script else MAX_HTML, seconds=5,
+    response = _get(target, max_bytes=MAX_DYNAMIC if script else MAX_HTML, seconds=seconds,
                     dynamic=True, script=script)
     media = response.headers.get("Content-Type")
     if script:
@@ -772,11 +774,13 @@ def _dynamic(url, raw_html, links, title):
     found = []
     deadline = time.monotonic() + MENU_PAGES_SECONDS
     for target, script in links:
-        # Every request also draws on the shared operation budget.
-        if time.monotonic() >= deadline or len(found) >= MAX_ITEMS:
+        # Every request also draws on the shared operation budget. A page gets
+        # what is left of the phase, never more, so the phase ends on time.
+        left = min(LINKED_PAGE_SECONDS, deadline - time.monotonic())
+        if left < LINKED_PAGE_MIN_SECONDS or len(found) >= MAX_ITEMS:
             break
         try:
-            found.extend(_linked_records(target, script))
+            found.extend(_linked_records(target, script, left))
         except (ValueError, requests.RequestException):
             continue
     return _scan(_records(found), "dynamic", url, title)

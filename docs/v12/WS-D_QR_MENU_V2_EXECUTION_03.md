@@ -51,6 +51,7 @@ VQ breakfast (original founder case): 27 rows before, 122 now; breakfast section
 - Suppliers, add-ons, slogans, sizes, continuations and placeholders are refused.
 - Document signatures are refused under any text content type. The delta review found that a PDF header starting at offsets 1020–1023 escaped the 1024-byte cut. That is fixed: the sniff now reads `SIGNATURE_WINDOW + 4` bytes, with tests for offsets 1019–1023 and for the chunked wire.
 - Streamed page-state pushes are decoded only when they are a JSON string literal. No structure is decoded there.
+- WS-B non-author review of `a00bd9dc..8a27f8a7`: APPROVE_WITH_P3. Its P3-1 is fixed. `MENU_PAGES_SECONDS` used to be checked only before a linked page started, so with 5 s per page the phase could run to about 17 s, past the documented 12 s. Each page now gets `min(5 s, what is left of the phase)`, and none starts with less than 0.5 s left (`test_linked_pages_get_only_what_is_left_of_the_phase`). Its P3-2 is a recorded residual, not changed: a text page with the literal `%PDF-` in its first 1028 bytes is refused. This fails closed and is rare.
 - Residual (P3, not changed): on a page whose address or title says menu and that shows no visible items, records whose only food fact is `nutrition*` or `ingredients` count as dishes. A recipe site can therefore contribute rows. Any change to this rule needs a re-benchmark.
 
 ## Remaining gaps

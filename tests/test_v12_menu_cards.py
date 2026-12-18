@@ -293,3 +293,22 @@ def test_calories_in_one_copy_of_a_name_do_not_make_a_second_dish(wire):
     assert [n for n, _ in _items(wire, "<main><h1>Menu</h1><ul><li>Latte (64 kcal) £3.50</li>"
                                        "<li>Latte £3.50</li><li>Mocha £4</li></ul></main>")] == [
         "Latte (64 kcal)", "Mocha"]
+
+
+def test_linked_pages_get_only_what_is_left_of_the_phase(monkeypatch):
+    # Each page is slow: it uses its whole allowance. The phase must still end
+    # at MENU_PAGES_SECONDS, so the last page gets the remainder, not 5 s.
+    now = [1000.0]
+    given = []
+
+    def slow_page(target, script, seconds=menu_acquisition_v2.LINKED_PAGE_SECONDS):
+        given.append(seconds)
+        now[0] += seconds
+        raise menu_remote.requests.Timeout()
+
+    monkeypatch.setattr(menu_acquisition_v2.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(menu_acquisition_v2, "_linked_records", slow_page)
+    links = [(f"https://menu.example/p{i}", False) for i in range(4)]
+    menu_acquisition_v2._dynamic("https://menu.example/", "", links, None)
+    assert given == [5, 5, 2]
+    assert now[0] - 1000.0 == menu_acquisition_v2.MENU_PAGES_SECONDS
