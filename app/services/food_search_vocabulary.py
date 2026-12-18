@@ -636,11 +636,13 @@ class Vocabulary:
                         return found
         return found
 
-    def brand_options(self, tokens, found):
+    def brand_options(self, tokens, found, rest):
         """Composite ids for the brand tokens in ``tokens`` and the entry found.
 
-        ``found`` None (nothing or an unknown food beside the brand): every
-        composite of the brand(s), at most ``MAX_BRAND_OPTIONS``. A found
+        The brand alone (``rest`` empty): every composite of the brand(s), at
+        most ``MAX_BRAND_OPTIONS``. An unrecognised word beside the brand: no
+        option, because the brand's range would offer foods the user did not
+        name ("sütaş ayranı" never lists yogurt). A found
         concept or choice: only composites whose base is that concept, one of
         its refinements or one of the choice's options. A regional entry
         offers none: its ``similar`` concepts are other foods ("ayran" is not
@@ -653,8 +655,10 @@ class Vocabulary:
                     for cid in self.composites_by_brand.get(brand, ()):
                         if cid not in pool:
                             pool.append(cid)
-        if found is None:
+        if not rest:
             return pool[:MAX_BRAND_OPTIONS]
+        if found is None:
+            return []
         if found["kind"] == "regional":
             return []
         bases = {found["id"]}
@@ -692,7 +696,7 @@ def resolve_with(vocabulary, query):
         similar = [found["id"]] if found and found["kind"] == "concept" else []
         options = []
         if vocabulary.version >= COMPOSITES_SINCE:
-            options = vocabulary.brand_options(tokens, found)
+            options = vocabulary.brand_options(tokens, found, rest)
         return Resolution("brand", None, options, similar)
     suggestions = vocabulary.suggest(query, 3)
     if vocabulary.version >= COMPOSITES_SINCE and key and len(suggestions) < 3:

@@ -209,7 +209,9 @@ def _options(v5, text):
     # a brand beside a food it is not paired with: no option, never another food
     ("pınar latte", []), ("starbucks süt", []), ("kfc tavuk", []),
     # a regional food: its "similar" concepts are other foods
-    ("sütaş ayran", []), ("aytaç sucuk", []),
+    # Regional identity: never yogurt for ayran nor a generic cheese for kaşar
+    ("sütaş ayran", []), ("aytaç sucuk", []), ("pınar kaşar", []),
+    ("pınar beyaz peynir", []), ("sütaş ayranı", []), ("yörsan kaşar peyniri", []),
 ])
 def test_brand_query_offers_only_composites_of_the_typed_food(v5, text, expected):
     assert _options(v5, text) == expected
@@ -450,3 +452,60 @@ def test_no_runtime_brand_and_term_concatenation():
             if not (path.name == "food_search_vocabulary.py" and name == "_validate_composites"):
                 offenders.append(f"{path.relative_to(ROOT)}:{node.lineno}")
     assert offenders == []
+
+
+# -------------------- v5 terms cannot leave while the boundary is closed
+COMPOSITE_TERMS = sorted({e["search_term"] for e in COMPOSITES})
+
+
+@pytest.fixture
+def inactive_v5(monkeypatch):
+    """The real loader: ACTIVE (v4) is loaded, v5 is not."""
+    monkeypatch.setattr(vocab, "_loaded", None)
+    yield
+    monkeypatch.setattr(vocab, "_loaded", None)
+
+
+def test_v5_terms_are_not_approved_while_v5_is_inactive(app, inactive_v5):
+    with app.app_context():
+        assert vocab.current().version == vocab.ACTIVE == vocab.V4 or \
+            vocab.current().version == 4
+        assert not any(vocab.approved_search_term(term) for term in COMPOSITE_TERMS)
+        assert vocab.concept("branded.pinar.dairy_milk") is None
+
+
+def test_transport_backstop_refuses_v5_terms_while_v5_is_inactive(
+        app, food_search_reopened, inactive_v5, monkeypatch):
+    session = FakeSession()
+    monkeypatch.setattr(fatsecret, "_get_fs_session", lambda: session)
+    with app.test_request_context():
+        assert fatsecret._food_search_raw("pinar milk") is None
+        for term in COMPOSITE_TERMS:
+            with pytest.raises(fatsecret.ProviderRequestWithheld):
+                fatsecret._fs_get("https://platform.fatsecret.com/rest/server.api",
+                                  params={"method": "foods.search",
+                                          "search_expression": term})
+    assert session.gets == [] and session.posts == []
+
+
+def test_composite_tap_is_refused_while_v5_is_inactive(
+        raw_client, headers, food_search_reopened, inactive_v5, monkeypatch):
+    session = FakeSession()
+    monkeypatch.setattr(fatsecret, "_get_fs_session", lambda: session)
+    response = _tap(raw_client, headers, "branded.pinar.dairy_milk")
+    assert response.status_code == 400
+    assert response.get_json()["error"]["code"] == "INVALID_FOOD_CONCEPT"
+    assert session.gets == [] and session.posts == []
+
+
+def test_closed_food_search_gate_refuses_composites_even_with_v5_loaded(
+        raw_client, headers, active_v5, monkeypatch):
+    from app.services import launch_food_search
+    session = FakeSession()
+    monkeypatch.setattr(fatsecret, "_get_fs_session", lambda: session)
+    tapped = _tap(raw_client, headers, "branded.pinar.dairy_milk")
+    typed = _typed(raw_client, headers, "pınar süt")
+    for response in (tapped, typed):
+        assert response.status_code == 404
+        assert response.get_json()["error"]["code"] == launch_food_search.ERROR_CODE
+    assert session.gets == [] and session.posts == []
