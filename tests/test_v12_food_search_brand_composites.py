@@ -70,7 +70,7 @@ def test_v4_entries_are_unchanged_in_v5():
 
 # ------------------------------------------------- V-2/V-3 build-time rules
 def test_every_composite_is_brand_plus_its_base_term():
-    assert len(COMPOSITES) == 179
+    assert len(COMPOSITES) == 173
     for entry in COMPOSITES:
         base = BY_ID[entry["base"]]
         assert entry["search_term"] == entry["brand"] + " " + base["search_term"]

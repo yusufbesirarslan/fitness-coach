@@ -199,6 +199,9 @@ POSSESSIVE_STEMS = ["hellmann", "kellogg", "mcdonald"]
 
 # brand token → reviewed base concept ids (each composite term is exactly
 # "<token> <base search_term>", produced by build(); nothing here is a term).
+# A pair names a real product line of that brand; a pair that would misstate
+# the brand (e.g. a pork base for a halal brand) or that cannot be confirmed
+# as a product line is left out (WS-C F-1 review, 2026-12-18).
 PAIRS = {
     # Turkish brands (English terms; US-dataset yield unknown, A1-10)
     "pinar": ["dairy.milk", "dairy.milk_whole", "dairy.yogurt", "dairy.kefir",
@@ -213,22 +216,22 @@ PAIRS = {
               "spread.chocolate_hazelnut"],
     "ulker": ["sweet.milk_chocolate", "sweet.dark_chocolate", "sweet.chocolate_wafer",
               "sweet.cookies", "bread.crackers", "sweet.chocolate_bar"],
-    "solen": ["sweet.milk_chocolate", "sweet.gummy", "sweet.chocolate_bar"],
+    "solen": ["sweet.milk_chocolate", "sweet.chocolate_bar"],
     "tamek": ["veg.tomato_paste", "fruit.orange_juice", "spread.jam", "veg.pickles",
               "condiment.ketchup"],
     "tukas": ["veg.tomato_paste", "veg.pickles", "condiment.ketchup",
               "condiment.mayonnaise"],
-    "dimes": ["fruit.orange_juice", "fruit.apple_juice", "drink.iced_tea"],
+    "dimes": ["fruit.orange_juice", "fruit.apple_juice"],
     "cappy": ["fruit.orange_juice", "fruit.apple_juice"],
-    "dardanel": ["fish.tuna_canned", "fish.tuna_canned_water"],
-    "superfresh": ["veg.french_fries", "poultry.chicken_nuggets", "veg.hash_browns"],
+    "dardanel": ["fish.tuna_canned"],
+    "superfresh": ["veg.french_fries"],
     "banvit": ["poultry.chicken_breast", "poultry.chicken_nuggets",
                "poultry.chicken_sausage", "poultry.turkey_breast"],
     "beypilic": ["poultry.chicken_breast", "poultry.chicken_nuggets"],
     "erpilic": ["poultry.chicken_breast"],
     "keskinoglu": ["egg.egg", "poultry.chicken_breast"],
-    "namet": ["meat.salami", "meat.frankfurter", "meat.ham",
-              "poultry.turkey_smoked_slices"],
+    # No pork base for a halal brand: meat.ham is pork ham ("Domuz jambonu").
+    "namet": ["meat.salami", "meat.frankfurter", "poultry.turkey_smoked_slices"],
     "polonez": ["meat.salami", "meat.frankfurter", "meat.ham"],
     "komili": ["oil.olive_oil", "oil.sunflower_oil"],
     "orkide": ["oil.sunflower_oil", "oil.olive_oil"],

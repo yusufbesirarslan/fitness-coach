@@ -61,7 +61,7 @@ V3 = Pin("vocabulary_v3.json",
 V4 = Pin("vocabulary_v4.json",
          "ad7df271f215ffdb35976949919ccac452dbf029a0f1ce1edf56de5a943da128")
 V5 = Pin("vocabulary_v5.json",
-         "740d34e6bb1d3967ce9d2909065b9d2c5f731535fc1b17fd6fa767fc82288a72")
+         "81dda54721c70dd10ae3184cbfdd1be179b7b05ed0d021990813ccf61001eccc")
 ACTIVE = V4
 # Valid versions kept in the image for a one-line rollback of ACTIVE. The
 # newest first; tests validate every retained file and its pin.

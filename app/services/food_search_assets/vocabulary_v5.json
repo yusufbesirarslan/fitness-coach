@@ -22255,27 +22255,6 @@
    }
   },
   {
-   "id": "branded.solen.sweet_gummy",
-   "kind": "concept",
-   "status": "active",
-   "since": 5,
-   "group": "branded",
-   "label": {
-    "tr": "Şölen Yumuşak jel şeker",
-    "en": "Şölen Gummy candy"
-   },
-   "search_term": "solen gummy candy",
-   "match": "exact",
-   "qualifiers": {},
-   "refine": [],
-   "brand": "solen",
-   "base": "sweet.gummy",
-   "aliases": {
-    "tr": [],
-    "en": []
-   }
-  },
-  {
    "id": "branded.solen.sweet_chocolate_bar",
    "kind": "concept",
    "status": "active",
@@ -22530,27 +22509,6 @@
    }
   },
   {
-   "id": "branded.dimes.drink_iced_tea",
-   "kind": "concept",
-   "status": "active",
-   "since": 5,
-   "group": "branded",
-   "label": {
-    "tr": "Dimes Buzlu çay",
-    "en": "Dimes Iced tea"
-   },
-   "search_term": "dimes iced tea",
-   "match": "exact",
-   "qualifiers": {},
-   "refine": [],
-   "brand": "dimes",
-   "base": "drink.iced_tea",
-   "aliases": {
-    "tr": [],
-    "en": []
-   }
-  },
-  {
    "id": "branded.cappy.fruit_orange_juice",
    "kind": "concept",
    "status": "active",
@@ -22617,30 +22575,6 @@
    }
   },
   {
-   "id": "branded.dardanel.fish_tuna_canned_water",
-   "kind": "concept",
-   "status": "active",
-   "since": 5,
-   "group": "branded",
-   "label": {
-    "tr": "Dardanel Ton balığı (suda konserve)",
-    "en": "Dardanel Tuna canned in water"
-   },
-   "search_term": "dardanel tuna canned in water",
-   "match": "exact",
-   "qualifiers": {
-    "state": "canned",
-    "fat": "in_water"
-   },
-   "refine": [],
-   "brand": "dardanel",
-   "base": "fish.tuna_canned_water",
-   "aliases": {
-    "tr": [],
-    "en": []
-   }
-  },
-  {
    "id": "branded.superfresh.veg_french_fries",
    "kind": "concept",
    "status": "active",
@@ -22658,48 +22592,6 @@
    "refine": [],
    "brand": "superfresh",
    "base": "veg.french_fries",
-   "aliases": {
-    "tr": [],
-    "en": []
-   }
-  },
-  {
-   "id": "branded.superfresh.poultry_chicken_nuggets",
-   "kind": "concept",
-   "status": "active",
-   "since": 5,
-   "group": "branded",
-   "label": {
-    "tr": "SuperFresh Tavuk nugget",
-    "en": "SuperFresh Chicken nuggets"
-   },
-   "search_term": "superfresh chicken nuggets",
-   "match": "exact",
-   "qualifiers": {},
-   "refine": [],
-   "brand": "superfresh",
-   "base": "poultry.chicken_nuggets",
-   "aliases": {
-    "tr": [],
-    "en": []
-   }
-  },
-  {
-   "id": "branded.superfresh.veg_hash_browns",
-   "kind": "concept",
-   "status": "active",
-   "since": 5,
-   "group": "branded",
-   "label": {
-    "tr": "SuperFresh Hash browns (rendelenmiş kızarmış patates)",
-    "en": "SuperFresh Hash browns"
-   },
-   "search_term": "superfresh hash browns",
-   "match": "exact",
-   "qualifiers": {},
-   "refine": [],
-   "brand": "superfresh",
-   "base": "veg.hash_browns",
    "aliases": {
     "tr": [],
     "en": []
@@ -22939,27 +22831,6 @@
    "refine": [],
    "brand": "namet",
    "base": "meat.frankfurter",
-   "aliases": {
-    "tr": [],
-    "en": []
-   }
-  },
-  {
-   "id": "branded.namet.meat_ham",
-   "kind": "concept",
-   "status": "active",
-   "since": 5,
-   "group": "branded",
-   "label": {
-    "tr": "Namet Domuz jambonu",
-    "en": "Namet Ham"
-   },
-   "search_term": "namet ham",
-   "match": "exact",
-   "qualifiers": {},
-   "refine": [],
-   "brand": "namet",
-   "base": "meat.ham",
    "aliases": {
     "tr": [],
     "en": []
