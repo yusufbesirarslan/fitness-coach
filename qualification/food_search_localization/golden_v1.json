@@ -1,5 +1,5 @@
 {
- "vocabulary_sha256": "d3f031de90885218fb960305a6c266a6edd7db45d3132159db5aba79c2a69eac",
+ "vocabulary_sha256": "0061d661ef94cf2900a316bc7d86fa0045b40c8cb35dd7b58c6cbc3d5bb08d13",
  "cases": [
   {
    "input": "tavuk göğsü",
@@ -74,7 +74,6 @@
    "suggestions": [],
    "suggest5": [
     "meat.ground_beef",
-    "meat.ground_veal",
     "meat.ground_beef_lean"
    ]
   },
@@ -283,8 +282,7 @@
    "suggestions": [],
    "suggest5": [
     "fish.squid",
-    "fish.calamari_fried",
-    "fish.surimi"
+    "fish.calamari_fried"
    ]
   },
   {
@@ -1239,8 +1237,7 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "veg.lettuce",
-    "veg.romaine"
+    "veg.lettuce"
    ]
   },
   {
@@ -2587,7 +2584,6 @@
    "suggestions": [],
    "suggest5": [
     "nut.almonds",
-    "grain.almond_flour",
     "nut.roasted_almonds"
    ]
   },
@@ -4236,8 +4232,8 @@
     "sweet.cheesecake",
     "prepared.margherita_pizza",
     "prepared.cheeseburger",
-    "dairy.processed_cheese_slice",
-    "egg.omelette_cheese"
+    "egg.omelette_cheese",
+    "prepared.grilled_cheese"
    ]
   },
   {
@@ -5806,8 +5802,7 @@
    "suggestions": [],
    "suggest5": [
     "fruit.kiwi",
-    "veg.lettuce",
-    "veg.romaine"
+    "veg.lettuce"
    ]
   },
   {
@@ -5878,9 +5873,9 @@
    "suggest5": [
     "veg.cabbage",
     "regional.tursu",
-    "veg.coleslaw",
     "veg.red_cabbage",
-    "veg.kale"
+    "veg.kale",
+    "veg.cabbage_cooked"
    ]
   },
   {
@@ -6030,7 +6025,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "condiment.mayonnaise"
+    "condiment.mayonnaise",
+    "veg.coleslaw"
    ]
   },
   {

@@ -21,20 +21,38 @@ The same-ID and same-serving end-to-end regression uses a synthetic US provider 
 
 ## Vocabulary v2 (Execution 03)
 
-`vocabulary_v2.json` (SHA-256 `d3f031de90885218fb960305a6c266a6edd7db45d3132159db5aba79c2a69eac`) is now `ACTIVE`. `RETAINED = (V2, V1)` keeps a one-line rollback to v1. Source: `scripts/food_search_vocabulary_authoring/author_vocabulary_v2.py`. It is v1 byte-for-byte plus 361 entries with `since: 2`, written by AxisAI by food group: 308 exact concepts, 43 similar concepts and 10 regional entries. The new entries carry 1,074 aliases. The file contains no provider records, IDs, result names, nutrition or machine translation. `check --previous vocabulary_v1.json` passes: no ID was removed, kind and qualifiers are unchanged, no similar entry became exact, and no protected regional token appears in an exact alias. The authoring build drops any alias that v1 already owns, so those phrases resolve exactly as before. It also drops any new entry that only duplicated an existing concept. Every such drop is printed, not silent.
+`vocabulary_v2.json` (SHA-256 `0061d661ef94cf2900a316bc7d86fa0045b40c8cb35dd7b58c6cbc3d5bb08d13`) is now `ACTIVE`. `RETAINED = (V2, V1)` keeps a one-line rollback to v1. Source: `scripts/food_search_vocabulary_authoring/author_vocabulary_v2.py`. It is v1 byte-for-byte plus 360 entries with `since: 2`, written by AxisAI by food group: 306 exact concepts, 44 similar concepts and 10 regional entries. The new entries carry 1,039 aliases. The file contains no provider records, IDs, result names, nutrition or machine translation. `check --previous vocabulary_v1.json` passes: no ID was removed, kind and qualifiers are unchanged, no similar entry became exact, and no protected regional token appears in an exact alias. The authoring build drops any alias that v1 already owns, so those phrases resolve exactly as before. It also drops any new entry that only duplicated an existing concept. Every such drop is printed, not silent.
 
 | Measure | v1 | v2 |
 |---|---:|---:|
-| Active entries (exact / similar / regional / choice) | 456 (354 / 36 / 51 / 15) | 817 (662 / 79 / 61 / 15) |
-| Exact concepts whose English label gives the TR display name | 354 / 354 | 656 / 662 |
-| Exact concepts whose search expression gives the TR display name | 345 / 354 | 649 / 662 |
+| Active entries (exact / similar / regional / choice) | 456 (354 / 36 / 51 / 15) | 816 (660 / 80 / 61 / 15) |
+| Exact concepts whose English label gives the TR display name | 354 / 354 | 654 / 660 |
+| Exact concepts whose search expression gives the TR display name | 345 / 354 | 647 / 660 |
 | Logging scenarios, TR phrase resolves (193 pairs, 9 scenarios) | 81 | 184 |
 | Logging scenarios, EN phrase resolves | 80 | 185 |
 | Logging scenarios, TR and EN reach the same concept ID (parity) | 76 / 193 | 178 / 193 |
 | v1 dev corpus representative / holdout representative | 1.0 / 1.0 | 1.0 / 1.0 |
-| Unsafe false equivalences, typo stress wrong auto-resolutions | 0, 0 | 0, 0 |
+| Unsafe false equivalences in the corpus and holdout | 0 | 0 |
+| Seeded typo stress: wrong auto-resolutions | 0 / 3,184 | 1 / 3,183 |
+| Exhaustive one-edit neighbour pairs (two foods one typo apart), all reviewed | 24 | 41 |
 
 The six exact labels that do not resolve to themselves use non-ASCII English spellings (Gruyère, Éclair, Crème caramel, Frappé, Rosé, Açaí), which the fold cannot normalise. Each also carries an ASCII alias that resolves. The scenario set (`qualification/food_search_localization/scenarios_v2.py`, commit `c9ca5811`) was committed before v2 and has not been edited since. It is not an independent holdout, because the same author wrote both the scenarios and the vocabulary. The scenario parity therefore measures intended coverage, not unbiased generalisation. The v1 corpus and holdout, which this author did not write, stay at 1.0 with every `unmatched` and `sensitive_malicious` case unchanged. Phrases that those corpora pin as unmatched (for example `kısır`, `tavuk sote`, `sebzeli omlet`, `pad thai`, `caesar salad`) were deliberately not authored.
+
+**Typo neighbours.** Fuzzy matching only ever suggests. A typo therefore auto-resolves to another food only when the typo is exactly that food's name. The seeded stress run finds one such case in v2: `Türşü`, a substitution typo of `Türlü`, is the folded spelling of `Turşu`. v1 reported 0 only because its sample missed such pairs. The exhaustive count (`one_edit_neighbours` in `run_qualification.py`: every delete, double, transpose and substitution of every alias, looked up exactly as the resolver does) is 24 pairs in v1, for example `süt`/`dut`/`su`, `kebap`/`keçap` and `levrek`/`gevrek`. It is 41 in v2. The 17 new pairs are all two real foods: `tuz`/`muz`, `roka`/`moka`, `turşu`/`türlü`, `etler`/`ekler`, `mantı`/`şanti`, `hindistan cevizi suyu`/`sütü`, `water`/`wafer`, `ham`/`jam`/`yam`, `hamsi`/`hams`, `gum`/`rum`, `greek`/`green salad`, `orzo`/`ouzo`, `fries`/`bries`, `jelly`/`jello`, `cips`/`cins` and `ginger`/`ginler`. Removing valid foods so that one seeded sample comes back clean would be tuning to the sample, so the pairs are kept and listed in `qualification/food_search_localization/reviewed_neighbours.json`. Tests require the exhaustive set to equal that reviewed list, and require every sampled wrong auto-resolution to be in it, so a new pair fails until it is reviewed. The bilingual reviewer should confirm these pairs.
+
+**Delta-review corrections (before merge).** A fresh-context self-review of `cc18ac3d`, which is not the independent non-author review, found exact equivalences that named a different food, plus aliases that were too broad. Corrections:
+- Clams are now `Kum midyesi`, and `deniz tarağı` (scallop) was removed.
+- `meat.ground_veal` and `veg.romaine` were not authored.
+- Three TR labels changed: bok choy to `Pak choi`, coleslaw to `Mayonezli lahana salatası`, and mac and cheese to `Mac and cheese`.
+- Removed the broad aliases `kalamar çubuğu`, `tavuk suyu çorbası`, `kemik suyu`/`bone broth`, `nişasta`, `chicken sandwich` (on chicken burger), `sparkling wine`, `spritz`, `hazır noodle`/`instant noodles`, `frapuçino`/`frappuccino`, `cheese slice`, `ground almonds`, `diced tomatoes`, `marinara sauce`, `chili sauce`, `buffalo wings`, `kalkan pisi` and `kızılcık (taze)`.
+- With the alias gone from chicken burger, `prepared.chicken_sandwich` (`Tavuklu sandviç`, a `similar` entry) is no longer dropped as a duplicate. Net: 21 entries changed, 2 removed, 1 added.
+
+A new test, `test_no_new_exact_label_names_a_different_entry`, fails when a new exact label without its parenthetical is another entry's name. Three deliberate refinements are allowed:
+- `Fasulye (domates soslu, konserve)` against the `fasulye` choice
+- `Şalgam (sebze)` against the turnip juice
+- `Karışık çerez (kuru meyveli)` against mixed nuts
+
+The corrections changed none of the scenario counts.
 
 Remaining scenario gaps (15 pairs): `çilek reçeli` / strawberry jam, `barbunya` / pinto beans, `gravyer` / gruyere cheese, `filtre kahve` / filter coffee, `ihlamur çayı` / linden tea, and `tavuk but` / chicken thigh and `pirinç pilavı` / cooked rice (both sides resolve, but to different v1 concepts). Also `lor`, `şalgam` (protected regional names), `kuru yemiş`, `çizburger`, `çin böreği`, `köri` (TR form unresolved), and `patates salatası` / `sezar salata` (`potato salad` and `caesar salad` are pinned unmatched in the v1 corpus). They stay visible gaps: closing them would need either a v1 alias change, which compatibility forbids, or tuning against the scenario file.
 

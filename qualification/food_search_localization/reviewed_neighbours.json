@@ -1,0 +1,494 @@
+[
+ {
+  "pair": [
+   "choice.meat",
+   "sweet.eclair"
+  ],
+  "example": [
+   "etler",
+   "ekler"
+  ],
+  "since": 2,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "choice.oil",
+   "veg.sweet_potato"
+  ],
+  "example": [
+   "yam",
+   "yag"
+  ],
+  "since": 1,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "condiment.ketchup",
+   "regional.kebap"
+  ],
+  "example": [
+   "kecap",
+   "kebap"
+  ],
+  "since": 1,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "condiment.salt",
+   "fruit.banana"
+  ],
+  "example": [
+   "muz",
+   "tuz"
+  ],
+  "since": 2,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "dairy.brie",
+   "veg.french_fries"
+  ],
+  "example": [
+   "fries",
+   "bries"
+  ],
+  "since": 2,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "dairy.butter",
+   "sweet.dark_chocolate"
+  ],
+  "example": [
+   "butter",
+   "bitter"
+  ],
+  "since": 1,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "dairy.goat_milk",
+   "drink.oat_milk"
+  ],
+  "example": [
+   "goat milk",
+   "oat milk"
+  ],
+  "since": 1,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "dairy.milk",
+   "dairy.rice_pudding"
+  ],
+  "example": [
+   "sutlac",
+   "sutlar"
+  ],
+  "since": 1,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "dairy.milk",
+   "drink.water"
+  ],
+  "example": [
+   "sut",
+   "su"
+  ],
+  "since": 1,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "dairy.milk",
+   "fruit.mulberries"
+  ],
+  "example": [
+   "sut",
+   "dut"
+  ],
+  "since": 1,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "dairy.whipped_cream",
+   "regional.manti"
+  ],
+  "example": [
+   "manti",
+   "santi"
+  ],
+  "since": 2,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "drink.beer",
+   "meat.beef"
+  ],
+  "example": [
+   "beef",
+   "beer"
+  ],
+  "since": 1,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "drink.beer",
+   "veg.beet"
+  ],
+  "example": [
+   "beet",
+   "beer"
+  ],
+  "since": 1,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "drink.black_tea",
+   "legume.green_peas"
+  ],
+  "example": [
+   "peas",
+   "teas"
+  ],
+  "since": 1,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "drink.coconut_milk",
+   "fruit.coconut_water"
+  ],
+  "example": [
+   "hindistan cevizi suyu",
+   "hindistan cevizi sutu"
+  ],
+  "since": 2,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "drink.gin",
+   "sweet.potato_chips"
+  ],
+  "example": [
+   "cips",
+   "cins"
+  ],
+  "since": 2,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "drink.gin",
+   "veg.ginger"
+  ],
+  "example": [
+   "ginger",
+   "ginler"
+  ],
+  "since": 2,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "drink.green_tea",
+   "legume.green_peas"
+  ],
+  "example": [
+   "green peas",
+   "green teas"
+  ],
+  "since": 1,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "drink.mocha",
+   "veg.arugula"
+  ],
+  "example": [
+   "roka",
+   "moka"
+  ],
+  "since": 2,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "drink.raki",
+   "grain.vermicelli"
+  ],
+  "example": [
+   "orzo",
+   "ouzo"
+  ],
+  "since": 2,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "drink.rum",
+   "sweet.chewing_gum"
+  ],
+  "example": [
+   "gum",
+   "rum"
+  ],
+  "since": 2,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "drink.water",
+   "sweet.wafer"
+  ],
+  "example": [
+   "water",
+   "wafer"
+  ],
+  "since": 2,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "fish.anchovy",
+   "meat.ham"
+  ],
+  "example": [
+   "hamsi",
+   "hams"
+  ],
+  "since": 2,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "fish.salmon_smoked",
+   "regional.lor"
+  ],
+  "example": [
+   "lox",
+   "lor"
+  ],
+  "since": 1,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "fish.sea_bass",
+   "regional.simit"
+  ],
+  "example": [
+   "levrek",
+   "gevrek"
+  ],
+  "since": 1,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "fruit.cranberries_dried",
+   "fruit.raisins"
+  ],
+  "example": [
+   "craisins",
+   "raisins"
+  ],
+  "since": 1,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "fruit.pear",
+   "legume.green_peas"
+  ],
+  "example": [
+   "peas",
+   "pear"
+  ],
+  "since": 1,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "fruit.pineapple",
+   "regional.kebap"
+  ],
+  "example": [
+   "ananas",
+   "adanas"
+  ],
+  "since": 1,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "meat.beef",
+   "regional.kebap"
+  ],
+  "example": [
+   "adana",
+   "dana"
+  ],
+  "since": 1,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "meat.beef",
+   "veg.beet"
+  ],
+  "example": [
+   "beef",
+   "beet"
+  ],
+  "since": 1,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "meat.frankfurter",
+   "prepared.sushi"
+  ],
+  "example": [
+   "sosis",
+   "susis"
+  ],
+  "since": 1,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "meat.ham",
+   "spread.jam"
+  ],
+  "example": [
+   "jam",
+   "ham"
+  ],
+  "since": 2,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "meat.ham",
+   "veg.sweet_potato"
+  ],
+  "example": [
+   "yam",
+   "ham"
+  ],
+  "since": 2,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "meat.salami",
+   "regional.salgam"
+  ],
+  "example": [
+   "salgam",
+   "salam"
+  ],
+  "since": 1,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "nut.pine_nuts",
+   "nut.pistachios"
+  ],
+  "example": [
+   "sam fistigi",
+   "cam fistigi"
+  ],
+  "since": 1,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "oil.olive_oil",
+   "regional.zeytinyagli"
+  ],
+  "example": [
+   "zeytinyagli",
+   "zeytinyagi"
+  ],
+  "since": 1,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "prepared.greek_salad",
+   "prepared.green_salad"
+  ],
+  "example": [
+   "green salad",
+   "greek salad"
+  ],
+  "since": 2,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "regional.helva",
+   "spread.halva"
+  ],
+  "example": [
+   "halva",
+   "helva"
+  ],
+  "since": 1,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "regional.turlu",
+   "regional.tursu"
+  ],
+  "example": [
+   "tursu",
+   "turlu"
+  ],
+  "since": 2,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "spread.jam",
+   "sweet.jelly"
+  ],
+  "example": [
+   "jelly",
+   "jello"
+  ],
+  "since": 2,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ },
+ {
+  "pair": [
+   "spread.jam",
+   "veg.sweet_potato"
+  ],
+  "example": [
+   "yam",
+   "jam"
+  ],
+  "since": 1,
+  "review": "two real foods one edit apart; each exact name resolves to its own food"
+ }
+]

@@ -46,7 +46,7 @@ Pin = namedtuple("Pin", "file sha256")
 V1 = Pin("vocabulary_v1.json",
          "4046da210b045ad5e41341f13eaebdfc2686ebf82d183487ae6d5e0ec5b14dd3")
 V2 = Pin("vocabulary_v2.json",
-         "d3f031de90885218fb960305a6c266a6edd7db45d3132159db5aba79c2a69eac")
+         "0061d661ef94cf2900a316bc7d86fa0045b40c8cb35dd7b58c6cbc3d5bb08d13")
 ACTIVE = V2
 # Valid versions kept in the image for a one-line rollback of ACTIVE. The
 # newest first; tests validate every retained file and its pin.

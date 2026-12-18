@@ -74,3 +74,35 @@ def test_similar_and_regional_entries_never_rename_a_provider_food(app):
                 continue
             for alias in entry["aliases"]["en"]:
                 assert food_display_locale.name_fields(alias, "tr")["display_name"] is None
+
+
+# A new exact label whose head (the label without its parenthetical) is
+# another entry's name would claim that entry's food. Each allowed case is a
+# deliberate refinement whose qualifier names the difference.
+QUALIFIED_REFINEMENTS = {
+    ("legume.baked_beans", "tr"),   # Fasulye (domates soslu, konserve) vs choice.beans
+    ("veg.turnip", "tr"),           # Şalgam (sebze) vs regional.salgam, the drink
+    ("nut.trail_mix", "tr"),        # Karışık çerez (kuru meyveli) vs nut.mixed_nuts
+}
+
+
+def test_no_new_exact_label_names_a_different_entry():
+    import re
+    doc = _doc(vocab.V2)
+    owner = {}
+    for entry in doc["entries"]:
+        for lang in ("tr", "en"):
+            for text in [entry["label"][lang], *entry["aliases"][lang]]:
+                key = vocab.normalize(text)
+                if key:
+                    owner.setdefault(key, set()).add(entry["id"])
+    clashes = set()
+    for entry in doc["entries"]:
+        if entry["since"] != 2 or entry.get("match") != "exact":
+            continue
+        for lang in ("tr", "en"):
+            head = re.sub(r"\s*\(.*?\)\s*", " ", entry["label"][lang]).strip()
+            key = vocab.normalize(head)
+            if key and owner.get(key, set()) - {entry["id"]}:
+                clashes.add((entry["id"], lang))
+    assert clashes == QUALIFIED_REFINEMENTS

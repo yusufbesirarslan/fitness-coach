@@ -452,9 +452,21 @@ def test_synthetic_corpus_meets_the_launch_target(vocabulary, corpus):
 
 
 def test_generated_typos_never_resolve_to_a_different_food(vocabulary):
-    report = _qualification().stress(vocabulary)
+    # Fuzzy matching only ever suggests, so a typo auto-resolves elsewhere
+    # only when it IS another food's exact name (tuz/muz). Those pairs are
+    # listed exhaustively and reviewed; a sampled hit must be one of them.
+    qualification = _qualification()
+    report = qualification.stress(vocabulary)
     assert report["totals"]["n"] > 1000
-    assert report["wrong_auto"] == []
+    reviewed = qualification.reviewed_neighbours()
+    assert [w for w in report["wrong_auto"]
+            if tuple(sorted((w["intended"], w["got"]))) not in reviewed] == []
+
+
+def test_every_one_edit_neighbour_pair_is_reviewed(vocabulary):
+    qualification = _qualification()
+    found = {tuple(item["pair"]) for item in qualification.one_edit_neighbours(vocabulary)}
+    assert found == qualification.reviewed_neighbours()
 
 
 def test_golden_parity_file_is_current(vocabulary):

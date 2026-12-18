@@ -83,7 +83,7 @@ c("poultry.chicken_tenders", "Tavuk fileto (pane)", "Chicken tenders", "chicken 
   ["pane tavuk fileto", "çıtır tavuk fileto"], ["chicken strips", "chicken fingers"],
   q={"preparation": "breaded"})
 c("poultry.chicken_wing_fried", "Kızarmış tavuk kanat", "Fried chicken wings",
-  "fried chicken wings", ["çıtır kanat", "kızarmış kanat"], ["buffalo wings"], q=FRIED)
+  "fried chicken wings", ["çıtır kanat", "kızarmış kanat"], [], q=FRIED)
 c("poultry.rotisserie_chicken", "Çevirme tavuk", "Rotisserie chicken", "rotisserie chicken",
   ["piliç çevirme", "tavuk çevirme"], [], q=ROASTED)
 c("poultry.chicken_heart", "Tavuk yüreği", "Chicken hearts", "chicken hearts",
@@ -105,8 +105,6 @@ c("meat.beef_ribs", "Dana kaburga", "Beef ribs", "beef ribs", [], ["short ribs"]
 c("meat.lamb_leg", "Kuzu but", "Leg of lamb", "leg of lamb", ["kuzu butu"], ["lamb leg"])
 c("meat.lamb_shoulder", "Kuzu kol", "Lamb shoulder", "lamb shoulder", ["kuzu kol eti"], [])
 c("meat.lamb_ribs", "Kuzu kaburga", "Lamb ribs", "lamb ribs", ["kuzu kaburgası"], [])
-c("meat.ground_veal", "Dana kıyma (yağsız)", "Lean ground veal", "ground veal",
-  [], ["ground veal"], q={"fat": "lean"})
 c("meat.beef_tongue", "Dana dil", "Beef tongue", "beef tongue", [], ["ox tongue"])
 c("meat.ham", "Jambon", "Ham", "ham", ["dilim jambon"], ["sliced ham"])
 c("meat.bacon", "Domuz pastırması", "Bacon", "bacon", ["bacon"], ["bacon strips"])
@@ -139,12 +137,12 @@ c("fish.shrimp_cooked", "Pişmiş karides", "Cooked shrimp", "cooked shrimp",
   ["haşlanmış karides"], ["boiled shrimp", "cooked prawns"], q=COOKED)
 c("fish.crab", "Yengeç", "Crab", "crab", ["yengeç eti"], ["crab meat"])
 c("fish.lobster", "Istakoz", "Lobster", "lobster", ["ıstakoz eti"], [])
-c("fish.clams", "Midye (deniz tarağı)", "Clams", "clams", ["deniz tarağı"], [])
+c("fish.clams", "Kum midyesi", "Clams", "clams", [], [])
 c("fish.surimi", "Yengeç çubuğu", "Imitation crab", "imitation crab",
-  ["surimi", "kalamar çubuğu"], ["crab sticks", "surimi"])
+  ["surimi"], ["crab sticks", "surimi"])
 c("fish.hake", "Berlam", "Hake", "hake", ["berlam balığı"], [])
 c("fish.red_mullet", "Barbunya balığı", "Red mullet", "red mullet", ["barbun"], [])
-c("fish.halibut", "Pisi balığı", "Halibut", "halibut", ["kalkan pisi"], [])
+c("fish.halibut", "Pisi balığı", "Halibut", "halibut", [], [])
 c("fish.fish_fillet_fried", "Kızarmış balık fileto", "Fried fish fillet", "fried fish",
   ["balık kızartması"], ["fried fish"], q=FRIED)
 c("fish.smoked_mackerel", "Füme uskumru", "Smoked mackerel", "smoked mackerel",
@@ -177,7 +175,7 @@ c("dairy.gouda", "Gouda peyniri", "Gouda", "gouda cheese", ["gouda"], ["gouda ch
 c("dairy.swiss_cheese", "İsviçre peyniri", "Swiss cheese", "swiss cheese", ["emmental"], ["emmental"])
 c("dairy.mascarpone", "Mascarpone", "Mascarpone", "mascarpone", ["maskarpone"], [])
 c("dairy.processed_cheese_slice", "Dilim peynir (eritme)", "Processed cheese slice",
-  "american cheese", ["toast peyniri", "tost peyniri dilim"], ["american cheese", "cheese slice"])
+  "american cheese", ["toast peyniri", "tost peyniri dilim"], ["american cheese"])
 c("dairy.cream_cheese_light", "Light krem peynir", "Light cream cheese", "light cream cheese",
   ["az yağlı krem peynir"], ["reduced fat cream cheese"], q={"fat": "reduced"})
 c("dairy.greek_yogurt", "Yunan yoğurdu", "Greek yogurt", "greek yogurt",
@@ -206,8 +204,8 @@ c("dairy.chocolate_ice_cream", "Çikolatalı dondurma", "Chocolate ice cream",
 c("grain.rice_noodles", "Pirinç eriştesi", "Rice noodles", "rice noodles",
   ["pirinç noodle"], ["rice vermicelli"])
 c("grain.noodles", "Noodle", "Noodles", "noodles", ["noodle makarna"], ["noodle"])
-c("grain.ramen", "Ramen", "Ramen noodles", "ramen noodles", ["hazır noodle"],
-  ["ramen", "instant noodles"])
+c("grain.ramen", "Ramen", "Ramen noodles", "ramen noodles", [],
+  ["ramen"])
 c("grain.spaghetti_cooked", "Haşlanmış spagetti", "Cooked spaghetti", "cooked spaghetti",
   ["spagetti"], ["spaghetti"], q=COOKED)
 c("grain.penne_cooked", "Haşlanmış penne", "Cooked penne", "cooked penne", ["penne"], ["penne"], q=COOKED)
@@ -220,8 +218,8 @@ c("grain.rice_with_vegetables", "Sebzeli pirinç", "Rice with vegetables", "rice
 c("grain.millet", "Darı", "Millet", "millet", [], [])
 c("grain.amaranth", "Amarant", "Amaranth", "amaranth", [], [])
 c("grain.spelt", "Kavılca", "Spelt", "spelt", ["kızılca buğday"], [])
-c("grain.corn_starch", "Mısır nişastası", "Cornstarch", "cornstarch", ["nişasta"], ["corn starch"])
-c("grain.almond_flour", "Badem unu", "Almond flour", "almond flour", [], ["ground almonds"])
+c("grain.corn_starch", "Mısır nişastası", "Cornstarch", "cornstarch", [], ["corn starch"])
+c("grain.almond_flour", "Badem unu", "Almond flour", "almond flour", [], [])
 c("grain.coconut_flour", "Hindistan cevizi unu", "Coconut flour", "coconut flour", [], [])
 c("grain.rice_flour", "Pirinç unu", "Rice flour", "rice flour", [], [])
 c("grain.chickpea_flour", "Nohut unu", "Chickpea flour", "chickpea flour", [], ["gram flour"])
@@ -279,7 +277,7 @@ c("fruit.clementine", "Klementin", "Clementine", "clementine", [], [])
 c("fruit.blood_orange", "Kan portakalı", "Blood orange", "blood orange", [], [])
 c("fruit.gooseberries", "Bektaşi üzümü", "Gooseberries", "gooseberries", [], ["gooseberry"])
 c("fruit.cranberries", "Turna yemişi", "Cranberries", "cranberries",
-  ["kızılcık (taze)"], ["fresh cranberries"])
+  [], ["fresh cranberries"])
 c("fruit.dried_cranberries_alias", "Kuru turna yemişi", "Sweetened dried cranberries",
   "sweetened dried cranberries", [], ["craisins"], q={"sugar": "sweetened"}, match="similar")
 c("fruit.dried_mulberries", "Kuru dut", "Dried mulberries", "dried mulberries", [], [], q=DRIED)
@@ -330,20 +328,19 @@ c("veg.cherry_tomatoes", "Çeri domates", "Cherry tomatoes", "cherry tomatoes", 
 c("veg.sun_dried_tomatoes", "Kurutulmuş domates", "Sun-dried tomatoes", "sun dried tomatoes",
   ["güneşte kurutulmuş domates", "kuru domates"], ["sundried tomatoes"], q=DRIED)
 c("veg.canned_tomatoes", "Konserve domates", "Canned tomatoes", "canned tomatoes",
-  ["domates konservesi"], ["diced tomatoes"], q=CANNED)
-c("veg.tomato_sauce", "Domates sosu", "Tomato sauce", "tomato sauce", [], ["marinara sauce"])
+  ["domates konservesi"], [], q=CANNED)
+c("veg.tomato_sauce", "Domates sosu", "Tomato sauce", "tomato sauce", [], [])
 c("veg.turnip", "Şalgam (sebze)", "Turnip", "turnip", ["şalgam turpu"], ["turnips"])
 c("veg.ginger", "Zencefil", "Ginger", "ginger root", ["taze zencefil"], ["ginger root"])
 c("veg.watercress", "Tere", "Watercress", "watercress", [], [])
 c("veg.iceberg", "Göbek marul", "Iceberg lettuce", "iceberg lettuce", ["aysberg"], [])
-c("veg.romaine", "Kıvırcık marul", "Romaine lettuce", "romaine lettuce", ["kıvırcık"], ["romaine"])
-c("veg.coleslaw", "Lahana salatası", "Coleslaw", "coleslaw", [], ["cole slaw"])
+c("veg.coleslaw", "Mayonezli lahana salatası", "Coleslaw", "coleslaw", ["coleslaw"], ["cole slaw"])
 c("veg.carrot_salad", "Havuç salatası", "Carrot salad", "carrot salad", [], [], match="similar")
 c("veg.corn_on_cob", "Haşlanmış mısır", "Corn on the cob", "corn on the cob",
   ["koçan mısır", "mısır koçanı"], [], q=BOILED)
 c("veg.baby_corn", "Bebek mısır", "Baby corn", "baby corn", [], [])
 c("veg.bean_sprouts", "Fasulye filizi", "Bean sprouts", "bean sprouts", ["soya filizi"], [])
-c("veg.bok_choy", "Çin lahanası", "Bok choy", "bok choy", [], ["pak choi"])
+c("veg.bok_choy", "Pak choi", "Bok choy", "bok choy", ["bok choy"], ["pak choi"])
 c("veg.fennel", "Rezene", "Fennel", "fennel", [], [])
 c("veg.jerusalem_artichoke", "Yer elması", "Jerusalem artichoke", "jerusalem artichoke", [], [])
 c("veg.chard", "Pazı", "Swiss chard", "swiss chard", [], ["chard"])
@@ -377,7 +374,7 @@ c("oil.hazelnut_oil", "Fındık yağı", "Hazelnut oil", "hazelnut oil", [], [])
 c("oil.cooking_spray", "Pişirme spreyi", "Cooking spray", "cooking spray", ["yağ spreyi"], [])
 
 # ----------------------------------------------------------------- condiment
-c("condiment.hot_sauce", "Acı sos", "Hot sauce", "hot sauce", ["acı biber sosu"], ["chili sauce"])
+c("condiment.hot_sauce", "Acı sos", "Hot sauce", "hot sauce", ["acı biber sosu"], [])
 c("condiment.bbq_sauce", "Barbekü sos", "Barbecue sauce", "barbecue sauce",
   ["barbekü sosu", "barbeku sos"], ["bbq sauce"])
 c("condiment.ranch", "Ranch sos", "Ranch dressing", "ranch dressing", ["ranch"], ["ranch sauce"])
@@ -409,9 +406,9 @@ c("condiment.turmeric", "Zerdeçal", "Turmeric", "turmeric", ["toz zerdeçal"], 
 c("condiment.vanilla", "Vanilya", "Vanilla extract", "vanilla extract", ["vanilya özü"], [])
 c("condiment.gravy", "Et suyu sos", "Gravy", "gravy", [], ["brown gravy"], match="similar")
 c("condiment.chicken_broth", "Tavuk suyu", "Chicken broth", "chicken broth",
-  ["tavuk suyu çorbası"], ["chicken stock"])
-c("condiment.beef_broth", "Et suyu", "Beef broth", "beef broth", ["dana et suyu", "kemik suyu"],
-  ["beef stock", "bone broth"])
+  [], ["chicken stock"])
+c("condiment.beef_broth", "Et suyu", "Beef broth", "beef broth", ["dana et suyu"],
+  ["beef stock"])
 
 # ------------------------------------------------------------------- sweet
 c("sweet.white_chocolate", "Beyaz çikolata", "White chocolate", "white chocolate", [], [])
@@ -499,7 +496,7 @@ c("drink.cold_brew", "Soğuk demleme kahve", "Cold brew coffee", "cold brew coff
 c("drink.mocha", "Mocha", "Mocha", "mocha", ["moka"], ["caffe mocha"])
 c("drink.flat_white", "Flat white", "Flat white", "flat white", [], [])
 c("drink.macchiato", "Macchiato", "Macchiato", "macchiato", ["makyato"], [])
-c("drink.frappuccino", "Frappe", "Frappé", "frappe", ["frapuçino"], ["frappuccino"])
+c("drink.frappuccino", "Frappe", "Frappé", "frappe", [], [])
 c("drink.instant_coffee", "Hazır kahve", "Instant coffee", "instant coffee", ["granül kahve"], [])
 c("drink.coffee_with_milk", "Sütlü kahve", "Coffee with milk", "coffee with milk", [], [])
 c("drink.hot_chocolate", "Sıcak çikolata", "Hot chocolate", "hot chocolate", [], ["hot cocoa"])
@@ -525,7 +522,7 @@ c("drink.gin", "Cin", "Gin", "gin", [], [])
 c("drink.rum", "Rom", "Rum", "rum", [], [])
 c("drink.tequila", "Tekila", "Tequila", "tequila", [], [])
 s("drink.raki", "Rakı", "Anise liqueur", "anise liqueur", [], ["raki", "ouzo"])
-c("drink.champagne", "Şampanya", "Champagne", "champagne", [], ["sparkling wine"])
+c("drink.champagne", "Şampanya", "Champagne", "champagne", [], [])
 c("drink.rose_wine", "Roze şarap", "Rosé wine", "rose wine", ["pembe şarap"], ["rose wine"])
 c("drink.light_beer", "Light bira", "Light beer", "light beer", ["hafif bira"], [])
 c("drink.alcohol_free_beer", "Alkolsüz bira", "Non-alcoholic beer", "non alcoholic beer", [],
@@ -533,14 +530,14 @@ c("drink.alcohol_free_beer", "Alkolsüz bira", "Non-alcoholic beer", "non alcoho
 c("drink.cider", "Elma şarabı", "Hard cider", "hard cider", ["sider"], [])
 c("drink.cocktail_mojito", "Mojito", "Mojito", "mojito", [], [])
 c("drink.cocktail_margarita", "Margarita (kokteyl)", "Margarita", "margarita cocktail", [], ["margarita"])
-c("drink.aperol_spritz", "Aperol spritz", "Aperol spritz", "aperol spritz", [], ["spritz"])
+c("drink.aperol_spritz", "Aperol spritz", "Aperol spritz", "aperol spritz", [], [])
 c("drink.coconut_milk", "Hindistan cevizi sütü", "Coconut milk", "coconut milk", [], [])
 c("drink.rice_milk", "Pirinç sütü", "Rice milk", "rice milk", [], [])
 c("drink.protein_coffee", "Proteinli kahve", "Protein coffee", "protein coffee", [], [], match="similar")
 
 # ---------------------------------------------------------------- prepared
 c("prepared.chicken_burger", "Tavuk burger", "Chicken burger", "chicken burger",
-  ["tavuk burgeri"], ["chicken sandwich"])
+  ["tavuk burgeri"], [])
 c("prepared.veggie_burger", "Sebze burger", "Veggie burger", "veggie burger",
   ["vejetaryen burger"], ["vegetarian burger"])
 c("prepared.double_cheeseburger", "Duble çizburger", "Double cheeseburger",
@@ -560,8 +557,8 @@ c("prepared.pasta_alfredo", "Kremalı makarna (Alfredo)", "Fettuccine Alfredo", 
 c("prepared.carbonara", "Karbonara", "Spaghetti carbonara", "spaghetti carbonara",
   ["carbonara", "karbonara makarna"], ["carbonara"])
 c("prepared.pesto_pasta", "Pesto soslu makarna", "Pesto pasta", "pesto pasta", [], [])
-c("prepared.mac_and_cheese", "Peynirli makarna", "Macaroni and cheese", "macaroni and cheese",
-  [], ["mac and cheese", "mac n cheese"])
+c("prepared.mac_and_cheese", "Mac and cheese", "Macaroni and cheese", "macaroni and cheese",
+  [], ["mac n cheese"])
 c("prepared.pasta_salad", "Makarna salatası", "Pasta salad", "pasta salad", [], [], match="similar")
 c("prepared.risotto", "Risotto", "Risotto", "risotto", ["rizotto"], [])
 c("prepared.mushroom_risotto", "Mantarlı risotto", "Mushroom risotto", "mushroom risotto", [], [])

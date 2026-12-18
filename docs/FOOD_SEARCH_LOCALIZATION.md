@@ -167,7 +167,11 @@ the route or the FatSecret transport.
    point `ACTIVE` at it.
 5. Regenerate the golden and wire fixtures (`run_qualification.py OUT
    --golden … --wire …`). Re-score the dev corpus; the holdout is scored
-   once and reported separately.
+   once and reported separately. The runner also lists every pair of
+   foods one typo apart (`one_edit_neighbours`). A new pair fails the tests
+   until a reviewer adds it to
+   `qualification/food_search_localization/reviewed_neighbours.json`
+   (two real foods are kept, not removed).
 6. Mobile: copy the JSON and golden into `docs/food-search-vocabulary/`,
    then run `emit-dart`. Mobile autocomplete updates with the next binary,
    but server resolution is already live without one.
