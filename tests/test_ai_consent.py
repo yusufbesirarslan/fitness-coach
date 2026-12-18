@@ -14,14 +14,18 @@ def test_source_candidate_registers_exactly_the_five_approved_disclosures():
         "d1-closure02-nutrition-plan-candidate", "d1-closure02-pump-check-candidate",
         "d1-closure02-qr-menu-candidate", "d1-pd6-weekly-checkin-review-v1",
         # FD-4/FD-5 expanded versions: registered, never launched (records 42/43).
-        "v12-pump-check-analysis-v2", "d1-pd6-weekly-checkin-review-v2"}
+        "v12-pump-check-analysis-v2", "d1-pd6-weekly-checkin-review-v2",
+        # V12-08 W8-1: registered, never launched until FD-1 (41_/47_).
+        "v12-pump-check-comparison-v1"}
     assert {p.purpose for p in consent.POLICIES.values()} == {
         "training.plan", "coach.conversation", "nutrition.plan", "pump_check.analysis",
-        "qr_menu.analysis", "coach.weekly_checkin_review"}
+        "qr_menu.analysis", "coach.weekly_checkin_review", "pump_check.comparison"}
     assert set(consent.BINDINGS) == {'coach', 'training_plan', 'nutrition_plan', 'vision', 'menu_extract',
                                      'coach_weekly_review',
                                      # FD-4/FD-5 per-version bindings (record 43 C-4).
-                                     'vision_goal', 'coach_weekly_review_workouts'}
+                                     'vision_goal', 'coach_weekly_review_workouts',
+                                     # V12-08 W8-1 (inert while unlaunched).
+                                     'vision_comparison'}
 
 
 @pytest.mark.parametrize('record', [None, True, {}, {'version': []},

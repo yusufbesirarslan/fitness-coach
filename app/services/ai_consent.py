@@ -150,6 +150,21 @@ POLICIES = MappingProxyType({
         texts=(("en", "ab014d39e0e7487726fc4d3807de74cffd75aeaa940a5c5b42530ad22c0e5e81"),
                ("tr", "1b2894126544a69b8c341c2c2d9ac70b1638b294130cfa2e6f1f76dda4d2893a")),
     ),
+    # V12-08 W8-1 (WS-C 41_ as amended by 42_ FD-4, pins 47_): a SEPARATE
+    # purpose, so pump_check.analysis is not re-versioned and nobody is
+    # re-prompted. Registered only: never in LAUNCH_VERSIONS (so never offered,
+    # granted or admitted) and create_pump_check_comparison stays closed until
+    # the founder's FD-1 decision.
+    "v12-pump-check-comparison-v1": Disclosure(
+        version="v12-pump-check-comparison-v1",
+        purpose="pump_check.comparison",
+        categories=("fitness_image", "fitness_context", "personal_free_text",
+                    "fitness_preferences"),
+        recipients=(("bedrock", "eu.anthropic.claude-sonnet-5-5"),
+                    ("bedrock", "eu.anthropic.claude-haiku-5-5")),
+        texts=(("en", "f69c69eb4eba946c10fc330a21579d6933e11a8656787fee113571d3228dd9cc"),
+               ("tr", "d51c4771540bf7af79cc9cff22562622bd3d134e9a60bb2796b494aaf887bb7d")),
+    ),
 })
 # Purpose projections only: a binding is not a user grant.
 # New category tuples remain inert until exact source disclosures are approved.
@@ -173,6 +188,10 @@ BINDINGS = MappingProxyType({
     "coach_weekly_review_workouts": ("coach.weekly_checkin_review",
                                      ("body_metrics", "recovery_ratings", "fitness_checkin",
                                       "training_history")),
+    # V12-08 W8-1/W8-2: comparison dispatch runs ONLY under its own purpose; an
+    # analysis grant never opens it. Inert while the purpose is unlaunched.
+    "vision_comparison": ("pump_check.comparison", ("fitness_image", "fitness_context",
+                                                    "personal_free_text", "fitness_preferences")),
 })
 
 
@@ -198,7 +217,7 @@ EXPANSIONS = MappingProxyType({
 # A physical taxonomy label cannot turn legacy image/tool paths into a new
 # purpose. These native families require original logical-operation authority.
 NATIVE_OPERATION_FEATURES = frozenset({"coach", "vision", "vision_goal", "menu_extract",
-                                       "coach_weekly_review_workouts"})
+                                       "coach_weekly_review_workouts", "vision_comparison"})
 
 
 def _expansion(version):
