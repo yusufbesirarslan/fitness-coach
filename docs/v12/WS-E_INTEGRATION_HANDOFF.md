@@ -11,6 +11,7 @@ Each is read exactly as written. Build 101127 sends none of them and gets its ex
 | Personalized Pump Check (V12-07) | `POST /api/v1/pump-checks?include_personalized=1`, `GET /api/v1/pump-checks/<id>?include_personalized=1` | `pump_check.personalized_analysis` | 400 `INVALID_PUMP_CHECK_REQUEST`, before any work |
 | Weekly trends (V12-09) | `GET /api/v1/progress/check-ins/<id>/evaluation?contract_version=<1 or 2>&include_longitudinal=1` | `evaluation.longitudinal`, and `evaluation.workout_evidence` under FD-5 | 400 `CHECKIN_INVALID_REQUEST` |
 | Comparison dates (V12-08) | `?include_dates=1` on comparison POST and GET | `baseline_captured_at`, `current_captured_at` (UTC) | Read as not requested |
+| Comparison goal marker (V12-08) | `?include_personalized=1` on comparison POST and GET | `context_used: ["goal"]` when the saved goal was sent | Read as not requested |
 
 An opt-in changes the response only. It never widens what is sent to the provider; the stored grant decides that.
 
@@ -23,6 +24,7 @@ A v2 grant is permission, not use. Only these server members state use, and only
 | Statement | Authority | Not used when |
 | --- | --- | --- |
 | The saved goal was used in this Pump Check | `personalized_analysis.context_used` contains `"goal"` | The member or entry is absent |
+| The saved goal was used in this comparison | `pump_check_comparison.context_used` contains `"goal"` (requires `?include_personalized=1`) | The member is absent |
 | Logged workouts contributed to this Weekly Check-in | `workout_evidence.status` is `limited` or `comparable_sets` | The status is `no_records`, or the member is absent |
 
 - Both are stored with the result, so later consent, offer, goal or workout changes do not alter them.
@@ -35,7 +37,7 @@ Details: `WS-E_FD4_PUMP_CHECK_GOAL_WIRE.md`, `WS-E_FD5_WEEKLY_WORKOUT_WIRE.md`.
 
 1. The picker uses `GET /api/v1/pump-checks` (owner only; ids and `captured_at`). The user selects or confirms the earlier photo. There is no minimum interval, so three-day and one-week pairs both work.
 2. The client posts both ids to `/api/v1/pump-check-comparisons` with its own idempotency key. The server checks ownership, same body region, an earlier baseline and usable analyses.
-3. Until FD-1 is approved and WS-A registers `pump_check.comparison` with `vision_comparison`, the endpoint returns 403 `AI_CONSENT_DISCLOSURE_UNAVAILABLE` and nothing is sent. A `pump_check.analysis` grant does not open it.
+3. #620 registers the `pump_check.comparison` disclosure and its `vision_comparison` binding, unlaunched. Until FD-1 is approved and the version is launched, the endpoint returns 403 `AI_CONSENT_DISCLOSURE_UNAVAILABLE` and nothing is sent. A `pump_check.analysis` grant does not open it.
 
 Details: `WS-E_COMPARISON_WIRE.md`.
 
@@ -49,7 +51,9 @@ Details: `WS-E_COMPARISON_WIRE.md`.
 1. #603, then #615 (WS-A).
 2. #606, #608, #607 (independent of #615).
 3. #611 after #608 and #615. #612 after #607 and #615.
-4. #609 last. It can merge while comparison is closed.
+4. #620 (after #615), then #609 last, in the same release. Never ship #620 without #609: #620 binds `vision_comparison`, and only #609 adds it to the provider taxonomy, so `tests/test_d1_launch_integration_pg.py` fails in its four `vision_comparison` cases on #620 alone.
+
+Merging does not launch comparison. Launch still needs FD-1, the `pump_comparison` plan decision (D-2; until then the allowance door returns 402 `AI_FEATURE_NOT_IN_PLAN`), and a founder GO.
 
 Conflicts found while composing, and their resolution in this branch:
 
