@@ -284,3 +284,35 @@ def test_regional_shoulders_arms_day_needs_both():
 def test_auto_is_still_unconstrained_by_role_evidence():
     split.validate_split([_ids("core")] * 3, "otomatik", lookup)
     split.validate_split([[]] * 7, "otomatik", lookup)
+
+
+# ── PR #603 re-review P3-2: calves are not the lower half of a full-body day ──
+
+@pytest.mark.parametrize("upper", ["chest", "back", "shoulders", "arms"])
+def test_review_p3_2_upper_plus_calves_is_not_a_full_body_day(upper):
+    assert not split.role_satisfied(split.ROLE_FULL, [(upper, "horizontal_push"), ("calves", "calf_raise")])
+    bad = _ids(upper) + _ids("calves")
+    full = _ids("chest") + _ids("lower_body", "squat")
+    with pytest.raises(split.SplitViolation) as error:
+        split.validate_split([full, bad, full], "tum_vucut", lookup)
+    assert (error.value.reason, error.value.day_index) == ("SPLIT_FULL_BODY_INCOMPLETE", 1)
+
+
+@pytest.mark.parametrize("day", [
+    [("chest", "horizontal_push"), ("calves", "calf_raise"), ("lower_body", "squat")],
+    [("back", "horizontal_pull"), ("lower_body", "hinge")],
+    [("full_body", "carry")],
+    [("full_body", "carry"), ("calves", "calf_raise")],
+])
+def test_review_p3_2_real_full_body_days_still_pass(day):
+    assert split.role_satisfied(split.ROLE_FULL, day)
+
+
+def test_review_p3_2_calves_stay_allowed_on_full_body_and_leg_days():
+    """Only the EVIDENCE rule moved: calves remain permitted accessory work."""
+    for role in (split.ROLE_FULL, split.ROLE_LEGS, split.ROLE_LOWER,
+                 split.ROLE_PUSH_LEGS, split.ROLE_PULL_LEGS):
+        assert split.role_allows(role, "calves", "calf_raise")
+    full = _ids("chest") + _ids("lower_body", "squat") + _ids("calves")
+    split.validate_split([full] * 3, "tum_vucut", lookup)
+    assert split.SPLIT_DAY_COUNTS["tum_vucut"] == frozenset({3, 4, 5})  # matrix unchanged
