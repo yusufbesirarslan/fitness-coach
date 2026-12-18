@@ -1,0 +1,651 @@
+{
+  "_source": "Responses returned by the composed WS-E + WS-A backend under tests/test_v12_ws_e_composed_pg.py. Identity, storage and the provider SDK are synthetic, so coaching text, ids, image URLs and times are sample values. Not staging or production output.",
+  "pump_check_goal_used_en": {
+    "request": "POST /api/v1/pump-checks?include_personalized=1",
+    "status": 201,
+    "body": {
+      "pump_check": {
+        "analysis": {
+          "focus_areas": [
+            "Keep lighting even."
+          ],
+          "limitations": [
+            "One image cannot establish progress."
+          ],
+          "next_check_guidance": "Repeat this framing next time.",
+          "observations": [
+            "Shoulder outline is visible."
+          ],
+          "quality": "sufficient",
+          "strengths": [
+            "Consistent framing."
+          ],
+          "summary": "Visible definition can be assessed in this image."
+        },
+        "analysis_status": "completed",
+        "analysis_version": "pump-check-analysis/v1",
+        "body_region": "upper_body",
+        "captured_at": "2026-12-17T21:28:45.363560Z",
+        "created_at": "2026-12-17T21:28:45.364241Z",
+        "description": "progress",
+        "environment": "gym",
+        "id": "QaAR6CQ2HgDxaeeldhkgvIfr",
+        "image_url": "https://media.example.test/temporary",
+        "personalized_analysis": {
+          "coaching_feedback": [
+            "Keep the elbow angle consistent for the next check at home."
+          ],
+          "context_used": [
+            "goal"
+          ],
+          "version": "pump-check-analysis/v2"
+        }
+      }
+    }
+  },
+  "pump_check_goal_used_tr": {
+    "request": "POST /api/v1/pump-checks?include_personalized=1",
+    "status": 201,
+    "body": {
+      "pump_check": {
+        "analysis": {
+          "focus_areas": [
+            "Keep lighting even."
+          ],
+          "limitations": [
+            "One image cannot establish progress."
+          ],
+          "next_check_guidance": "Repeat this framing next time.",
+          "observations": [
+            "Shoulder outline is visible."
+          ],
+          "quality": "sufficient",
+          "strengths": [
+            "Consistent framing."
+          ],
+          "summary": "Visible definition can be assessed in this image."
+        },
+        "analysis_status": "completed",
+        "analysis_version": "pump-check-analysis/v1",
+        "body_region": "upper_body",
+        "captured_at": "2026-12-17T21:28:48.380056Z",
+        "created_at": "2026-12-17T21:28:48.381111Z",
+        "description": "progress",
+        "environment": "gym",
+        "id": "LLKt_7fJ_Felc2Y3r8LDYaer",
+        "image_url": "https://media.example.test/temporary",
+        "personalized_analysis": {
+          "coaching_feedback": [
+            "Keep the elbow angle consistent for the next check at home."
+          ],
+          "context_used": [
+            "goal"
+          ],
+          "version": "pump-check-analysis/v2"
+        }
+      }
+    }
+  },
+  "pump_check_goal_not_used": {
+    "request": "POST /api/v1/pump-checks?include_personalized=1",
+    "status": 201,
+    "body": {
+      "pump_check": {
+        "analysis": {
+          "focus_areas": [
+            "Keep lighting even."
+          ],
+          "limitations": [
+            "One image cannot establish progress."
+          ],
+          "next_check_guidance": "Repeat this framing next time.",
+          "observations": [
+            "Shoulder outline is visible."
+          ],
+          "quality": "sufficient",
+          "strengths": [
+            "Consistent framing."
+          ],
+          "summary": "Visible definition can be assessed in this image."
+        },
+        "analysis_status": "completed",
+        "analysis_version": "pump-check-analysis/v1",
+        "body_region": "upper_body",
+        "captured_at": "2026-12-17T21:28:44.720624Z",
+        "created_at": "2026-12-17T21:28:44.721396Z",
+        "description": "progress",
+        "environment": "gym",
+        "id": "gTzfEqcTR8uO_bJ4Eg2w_p8j",
+        "image_url": "https://media.example.test/temporary",
+        "personalized_analysis": {
+          "coaching_feedback": [
+            "Keep the elbow angle consistent for the next check at home."
+          ],
+          "version": "pump-check-analysis/v2"
+        }
+      }
+    }
+  },
+  "pump_check_v2_offer_closed": {
+    "request": "POST /api/v1/pump-checks?include_personalized=1",
+    "status": 201,
+    "body": {
+      "pump_check": {
+        "analysis": {
+          "focus_areas": [
+            "Keep lighting even."
+          ],
+          "limitations": [
+            "One image cannot establish progress."
+          ],
+          "next_check_guidance": "Repeat this framing next time.",
+          "observations": [
+            "Shoulder outline is visible."
+          ],
+          "quality": "sufficient",
+          "strengths": [
+            "Consistent framing."
+          ],
+          "summary": "Visible definition can be assessed in this image."
+        },
+        "analysis_status": "completed",
+        "analysis_version": "pump-check-analysis/v1",
+        "body_region": "upper_body",
+        "captured_at": "2026-12-17T21:28:45.984898Z",
+        "created_at": "2026-12-17T21:28:45.985871Z",
+        "description": "progress",
+        "environment": "gym",
+        "id": "7sgl_SXKIwXsw6N_ffOBOGJx",
+        "image_url": "https://media.example.test/temporary",
+        "personalized_analysis": {
+          "coaching_feedback": [
+            "Keep the elbow angle consistent for the next check at home."
+          ],
+          "version": "pump-check-analysis/v2"
+        }
+      }
+    }
+  },
+  "pump_check_101127_replay_of_goal_result": {
+    "request": "POST /api/v1/pump-checks",
+    "status": 200,
+    "body": {
+      "pump_check": {
+        "analysis": {
+          "focus_areas": [
+            "Keep lighting even."
+          ],
+          "limitations": [
+            "One image cannot establish progress."
+          ],
+          "next_check_guidance": "Repeat this framing next time.",
+          "observations": [
+            "Shoulder outline is visible."
+          ],
+          "quality": "sufficient",
+          "strengths": [
+            "Consistent framing."
+          ],
+          "summary": "Visible definition can be assessed in this image."
+        },
+        "analysis_status": "completed",
+        "analysis_version": "pump-check-analysis/v1",
+        "body_region": "upper_body",
+        "captured_at": "2026-12-17T21:28:45.363560Z",
+        "created_at": "2026-12-17T21:28:45.364241Z",
+        "description": "progress",
+        "environment": "gym",
+        "id": "QaAR6CQ2HgDxaeeldhkgvIfr",
+        "image_url": "https://media.example.test/temporary"
+      }
+    }
+  },
+  "pump_check_permission_withdrawn": {
+    "request": "POST /api/v1/pump-checks?include_personalized=1",
+    "status": 403,
+    "body": {
+      "error": {
+        "code": "AI_CONSENT_REQUIRED",
+        "message": "AI processing is unavailable. Review sharing permissions before continuing.",
+        "request_id": "sample-request-id",
+        "retryable": false
+      }
+    }
+  },
+  "weekly_workouts_used_en": {
+    "request": "GET /api/v1/progress/check-ins/1/evaluation?contract_version=1&include_longitudinal=1",
+    "status": 200,
+    "body": {
+      "check_in_id": 1,
+      "contract_version": 1,
+      "evaluation": {
+        "changes": [],
+        "language": "en",
+        "longitudinal": {
+          "previous_check_in_day": null,
+          "recommendations": [
+            {
+              "action": "recovery",
+              "metrics": [
+                "fatigue",
+                "training_intensity"
+              ],
+              "text": "Pick a day for lighter activity and check how rested you feel afterward."
+            }
+          ],
+          "trends": {
+            "fatigue": [
+              {
+                "direction": "insufficient",
+                "points": [
+                  {
+                    "day": "2026-12-18",
+                    "value": 2
+                  }
+                ],
+                "scale": null
+              }
+            ],
+            "progressive_overload": [
+              {
+                "direction": "insufficient",
+                "points": [
+                  {
+                    "day": "2026-12-18",
+                    "value": "yes"
+                  }
+                ],
+                "scale": null
+              }
+            ],
+            "sleep_quality": [
+              {
+                "direction": "insufficient",
+                "points": [
+                  {
+                    "day": "2026-12-18",
+                    "value": 5
+                  }
+                ],
+                "scale": null
+              }
+            ],
+            "training_intensity": [
+              {
+                "direction": "insufficient",
+                "points": [
+                  {
+                    "day": "2026-12-18",
+                    "value": 4
+                  }
+                ],
+                "scale": null
+              }
+            ],
+            "weight_kg": [
+              {
+                "direction": "insufficient",
+                "points": [
+                  {
+                    "day": "2026-12-18",
+                    "value": 78.0
+                  }
+                ],
+                "scale": null
+              }
+            ]
+          },
+          "version": 1,
+          "window_weeks": 12
+        },
+        "next_week_actions": [
+          "Pick a day for lighter activity and check how rested you feel afterward."
+        ],
+        "summary": "Training intensity: 4/5.",
+        "workout_evidence": {
+          "load_direction": "higher",
+          "recommendations": [],
+          "status": "comparable_sets",
+          "summary": "For one logged exercise, your latest comparable set used more weight at the same rep count.",
+          "version": 1
+        }
+      },
+      "status": "completed"
+    }
+  },
+  "weekly_workouts_used_tr": {
+    "request": "GET /api/v1/progress/check-ins/1/evaluation?contract_version=1&include_longitudinal=1",
+    "status": 200,
+    "body": {
+      "check_in_id": 1,
+      "contract_version": 1,
+      "evaluation": {
+        "changes": [],
+        "language": "tr",
+        "longitudinal": {
+          "previous_check_in_day": null,
+          "recommendations": [
+            {
+              "action": "recovery",
+              "metrics": [
+                "fatigue",
+                "training_intensity"
+              ],
+              "text": "Daha hafif hareket edeceğin bir gün seç ve sonrasında ne kadar dinlenmiş hissettiğine bak."
+            }
+          ],
+          "trends": {
+            "fatigue": [
+              {
+                "direction": "insufficient",
+                "points": [
+                  {
+                    "day": "2026-12-18",
+                    "value": 2
+                  }
+                ],
+                "scale": null
+              }
+            ],
+            "progressive_overload": [
+              {
+                "direction": "insufficient",
+                "points": [
+                  {
+                    "day": "2026-12-18",
+                    "value": "yes"
+                  }
+                ],
+                "scale": null
+              }
+            ],
+            "sleep_quality": [
+              {
+                "direction": "insufficient",
+                "points": [
+                  {
+                    "day": "2026-12-18",
+                    "value": 5
+                  }
+                ],
+                "scale": null
+              }
+            ],
+            "training_intensity": [
+              {
+                "direction": "insufficient",
+                "points": [
+                  {
+                    "day": "2026-12-18",
+                    "value": 4
+                  }
+                ],
+                "scale": null
+              }
+            ],
+            "weight_kg": [
+              {
+                "direction": "insufficient",
+                "points": [
+                  {
+                    "day": "2026-12-18",
+                    "value": 78.0
+                  }
+                ],
+                "scale": null
+              }
+            ]
+          },
+          "version": 1,
+          "window_weeks": 12
+        },
+        "next_week_actions": [
+          "Daha hafif hareket edeceğin bir gün seç ve sonrasında ne kadar dinlenmiş hissettiğine bak."
+        ],
+        "summary": "Antrenman yoğunluğu: 4/5.",
+        "workout_evidence": {
+          "load_direction": "higher",
+          "recommendations": [],
+          "status": "comparable_sets",
+          "summary": "Kaydettiğin bir harekette son karşılaştırılabilir sette aynı tekrar sayısında daha fazla ağırlık kullandın.",
+          "version": 1
+        }
+      },
+      "status": "completed"
+    }
+  },
+  "weekly_no_records": {
+    "request": "GET /api/v1/progress/check-ins/1/evaluation?contract_version=1&include_longitudinal=1",
+    "status": 200,
+    "body": {
+      "check_in_id": 1,
+      "contract_version": 1,
+      "evaluation": {
+        "changes": [],
+        "language": "en",
+        "longitudinal": {
+          "previous_check_in_day": null,
+          "recommendations": [
+            {
+              "action": "recovery",
+              "metrics": [
+                "fatigue",
+                "training_intensity"
+              ],
+              "text": "Pick a day for lighter activity and check how rested you feel afterward."
+            }
+          ],
+          "trends": {
+            "fatigue": [
+              {
+                "direction": "insufficient",
+                "points": [
+                  {
+                    "day": "2026-12-18",
+                    "value": 2
+                  }
+                ],
+                "scale": null
+              }
+            ],
+            "progressive_overload": [
+              {
+                "direction": "insufficient",
+                "points": [
+                  {
+                    "day": "2026-12-18",
+                    "value": "yes"
+                  }
+                ],
+                "scale": null
+              }
+            ],
+            "sleep_quality": [
+              {
+                "direction": "insufficient",
+                "points": [
+                  {
+                    "day": "2026-12-18",
+                    "value": 5
+                  }
+                ],
+                "scale": null
+              }
+            ],
+            "training_intensity": [
+              {
+                "direction": "insufficient",
+                "points": [
+                  {
+                    "day": "2026-12-18",
+                    "value": 4
+                  }
+                ],
+                "scale": null
+              }
+            ],
+            "weight_kg": [
+              {
+                "direction": "insufficient",
+                "points": [
+                  {
+                    "day": "2026-12-18",
+                    "value": 78.0
+                  }
+                ],
+                "scale": null
+              }
+            ]
+          },
+          "version": 1,
+          "window_weeks": 12
+        },
+        "next_week_actions": [
+          "Pick a day for lighter activity and check how rested you feel afterward."
+        ],
+        "summary": "Training intensity: 4/5.",
+        "workout_evidence": {
+          "load_direction": null,
+          "recommendations": [],
+          "status": "no_records",
+          "summary": "No completed workouts were available in the review window.",
+          "version": 1
+        }
+      },
+      "status": "completed"
+    }
+  },
+  "weekly_v1_grant": {
+    "request": "GET /api/v1/progress/check-ins/1/evaluation?contract_version=1&include_longitudinal=1",
+    "status": 200,
+    "body": {
+      "check_in_id": 1,
+      "contract_version": 1,
+      "evaluation": {
+        "changes": [],
+        "language": "en",
+        "longitudinal": {
+          "previous_check_in_day": null,
+          "recommendations": [
+            {
+              "action": "recovery",
+              "metrics": [
+                "fatigue",
+                "training_intensity"
+              ],
+              "text": "Pick a day for lighter activity and check how rested you feel afterward."
+            }
+          ],
+          "trends": {
+            "fatigue": [
+              {
+                "direction": "insufficient",
+                "points": [
+                  {
+                    "day": "2026-12-18",
+                    "value": 2
+                  }
+                ],
+                "scale": null
+              }
+            ],
+            "progressive_overload": [
+              {
+                "direction": "insufficient",
+                "points": [
+                  {
+                    "day": "2026-12-18",
+                    "value": "yes"
+                  }
+                ],
+                "scale": null
+              }
+            ],
+            "sleep_quality": [
+              {
+                "direction": "insufficient",
+                "points": [
+                  {
+                    "day": "2026-12-18",
+                    "value": 5
+                  }
+                ],
+                "scale": null
+              }
+            ],
+            "training_intensity": [
+              {
+                "direction": "insufficient",
+                "points": [
+                  {
+                    "day": "2026-12-18",
+                    "value": 4
+                  }
+                ],
+                "scale": null
+              }
+            ],
+            "weight_kg": [
+              {
+                "direction": "insufficient",
+                "points": [
+                  {
+                    "day": "2026-12-18",
+                    "value": 78.0
+                  }
+                ],
+                "scale": null
+              }
+            ]
+          },
+          "version": 1,
+          "window_weeks": 12
+        },
+        "next_week_actions": [
+          "Pick a day for lighter activity and check how rested you feel afterward."
+        ],
+        "summary": "Training intensity: 4/5."
+      },
+      "status": "completed"
+    }
+  },
+  "weekly_101127_read_of_workout_review": {
+    "request": "GET /api/v1/progress/check-ins/1/evaluation?contract_version=1",
+    "status": 200,
+    "body": {
+      "check_in_id": 1,
+      "contract_version": 1,
+      "evaluation": {
+        "changes": [],
+        "language": "en",
+        "next_week_actions": [
+          "Pick a day for lighter activity and check how rested you feel afterward."
+        ],
+        "summary": "Training intensity: 4/5."
+      },
+      "status": "completed"
+    }
+  },
+  "weekly_permission_withdrawn": {
+    "request": "GET /api/v1/progress/check-ins/1/evaluation?contract_version=1&include_longitudinal=1",
+    "status": 200,
+    "body": {
+      "check_in_id": 1,
+      "contract_version": 1,
+      "evaluation": null,
+      "status": "unavailable"
+    }
+  },
+  "comparison_closed": {
+    "request": "POST /api/v1/pump-check-comparisons?include_dates=1",
+    "status": 403,
+    "body": {
+      "error": {
+        "code": "AI_CONSENT_DISCLOSURE_UNAVAILABLE",
+        "message": "AI processing is unavailable. Review sharing permissions before continuing.",
+        "request_id": "sample-request-id",
+        "retryable": false
+      }
+    }
+  }
+}

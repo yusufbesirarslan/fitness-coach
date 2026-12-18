@@ -27,7 +27,10 @@ This module adds that typed signal and nothing else:
 
 What decides "this turn needed it" is the model's call of a closed tool —
 the same intent channel every plan tool uses — bounded by server state the
-model cannot touch. The tool establishes no authority: the most it can do is
+model cannot touch. It is the ONLY source of an offer: no server code reads
+the user's text or the model's prose to manufacture one (PR #603 Task 05,
+founder Option B; the V12-04 lexical fallback was removed), so a turn
+without the call keeps its normal, grounded Coach reply. The tool establishes no authority: the most it can do is
 offer the user a review of a permission the server already considers missing
 and grantable. Nothing is replayed after a grant: the user re-sends their own
 message.
@@ -117,14 +120,19 @@ def tool_def(capabilities):
     return {
         "name": REQUEST_CAPABILITY_TOOL,
         "description": (
-            "Call ONLY when the user explicitly asks in this message to change their "
-            "training plan (" + coach_capabilities.TRAINING_PLAN_WRITE + ") or to read "
-            "or change their saved Nutrition Plan (" + coach_capabilities.NUTRITION_PLAN_ACCESS
-            + ") and that capability is listed here: it is currently not permitted. "
-            "This grants nothing, reads nothing and changes nothing; the app shows the "
-            "user a permission they may review, allow or decline. Never call it for "
-            "advice, questions or anything else. After it, say no change was made and "
-            "that the user can review the permission in the app, then answer normally."),
+            "Call ONLY when the user explicitly asks in this message for an operation "
+            "on THEIR OWN saved plan that needs a capability listed here: changing their "
+            "saved training plan or its upcoming workouts (" + coach_capabilities.TRAINING_PLAN_WRITE
+            + "), or seeing or changing their saved Nutrition Plan ("
+            + coach_capabilities.NUTRITION_PLAN_ACCESS + "). The capability is currently "
+            "not permitted. This grants nothing, reads nothing and changes nothing; the "
+            "app shows the user a permission they may review, allow or decline. Never "
+            "call it for advice, general or nutrition questions, meal ideas, sample or "
+            "example plans, exercise technique, pain, logging or past workouts, "
+            "subscriptions, someone else's plan, a declined or later request, or an "
+            "unclear message: answer those normally. After it, say briefly that no "
+            "change was made and the user can review the permission in the app, then "
+            "still answer helpfully."),
         "parameters": {
             "type": "object",
             "properties": {"capability": {"type": "string", "enum": list(capabilities)}},

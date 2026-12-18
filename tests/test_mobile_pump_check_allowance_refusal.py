@@ -14,7 +14,7 @@ from PIL import Image
 from ai_allowance_support import enable_subscriptions, premium_row
 from app.extensions import db
 from app.models import PumpCheck, User
-from app.services import ai_consent, mobile_auth
+from app.services import ai_consent, ai_launch, mobile_auth
 from app.services.ai_allowances import execution as E
 from app.services.ai_allowances.policy import (
     AllowancePolicy, ScopePolicy, SUPPORTED_FEATURES)
@@ -62,6 +62,10 @@ def owner(app, make_user, monkeypatch):
     premium_row(user.id)
     monkeypatch.setattr(ai_consent, "begin_operation", lambda uid, f, *route:
                         ai_consent.OperationAuthority(uid, f, 1, "synthetic"))
+    # The grant-selecting capture (FD-4) resolves to the legacy feature here.
+    monkeypatch.setattr(ai_consent, "begin_selected_operation", lambda uid, f, *route:
+                        ai_consent.OperationAuthority(uid, f, 1, "synthetic"))
+    monkeypatch.setattr(ai_launch, "select_operation_feature", lambda uid, f: f)
     monkeypatch.setattr(ai_consent, "authorize_operation", lambda authority: authority)
     monkeypatch.setattr(ai_consent, "fence", lambda *args: None)
     monkeypatch.setattr(

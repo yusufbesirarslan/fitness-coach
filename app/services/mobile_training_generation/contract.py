@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass
 
 from app.services.training_generation.capability import require_supported
 from app.services.training_generation.models import TrainingPreferences
+from app.services.training_generation.split_preference import DEFAULT_SPLIT, SPLIT_VALUES
 from app.services.training_generation.preference_contract import (
     BODY_FOCUS_VALUES,
     CARDIO_INTENSITIES,
@@ -46,6 +47,9 @@ _TOKEN_FIELDS = {
     "antrenman_tarzi": frozenset(STYLE_RULE_KEYS),
     "odak_hedef": FOCUS_VALUES,
 }
+#: V12-10: optional members. Absent = the pre-V1.2 request, byte-identical
+#: identity; present at its default = the same request.
+OPTIONAL_FIELDS = frozenset({"bolunme"})
 _KEY_RE = re.compile(r"^[A-Za-z0-9._:-]{8,64}$")
 _FINGERPRINT_DOMAIN = b"axisai:training-plan-generation:v1\0"
 _INJURIES_MAX = 2_000
@@ -73,6 +77,10 @@ def _validate_native_types(payload: dict) -> None:
     for field in _INTEGER_FIELDS:
         if type(payload[field]) is not int:
             raise InvalidPlanRequest("integer preference has the wrong type")
+    if "bolunme" in payload:
+        raw = payload["bolunme"]
+        if not isinstance(raw, str) or raw.strip().lower() not in SPLIT_VALUES:
+            raise InvalidPlanRequest("token preference is not canonical")
     for field, allowed in _TOKEN_FIELDS.items():
         raw = payload[field]
         if not isinstance(raw, str) or raw.strip().lower() not in allowed:
@@ -102,7 +110,7 @@ def parse_native_request(raw: object, *, sessions: bool = False) -> NativePlanRe
     """Parse one exact native request through canonical Training authorities."""
     if not isinstance(raw, dict) or isinstance(raw, bool):
         raise InvalidPlanRequest("request body must be an object")
-    if set(raw) != REQUEST_FIELDS:
+    if not (REQUEST_FIELDS <= set(raw) <= REQUEST_FIELDS | OPTIONAL_FIELDS):
         raise InvalidPlanRequest("request fields do not match the contract")
     _validate_native_types(raw)
     try:
@@ -114,6 +122,9 @@ def parse_native_request(raw: object, *, sessions: bool = False) -> NativePlanRe
     sessions = sessions is True
     require_supported(preferences, sessions=sessions)
     normalized = asdict(preferences)
+    if normalized.get("bolunme") == DEFAULT_SPLIT:
+        # A default split is the pre-V1.2 request: same identity, same replay.
+        del normalized["bolunme"]
     identity = dict(normalized)
     if sessions:
         # One key can never mean both contracts: an opted-in request is a

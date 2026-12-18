@@ -334,6 +334,13 @@ APPROVED_CONSUMERS = {
         PACKAGE_DOTTED + '.queries': {'load_candidates'},
         PACKAGE_DOTTED + '.selection': {'classify', 'performed_sets'},
     },
+    'app/services/weekly_review/workouts.py': {
+        'app.services.exercise_catalog': {'ExerciseIdentityInvalid', 'resolve_historical_exercise'},
+        PACKAGE_DOTTED + '.models': {'ROW_EXCLUDED'},
+        PACKAGE_DOTTED + '.queries': {'load_weekly_candidates'},
+        PACKAGE_DOTTED + '.selection': {'classify', 'performed_sets'},
+        'app.timeutil': {'app_date_of'},
+    },
 }
 
 
