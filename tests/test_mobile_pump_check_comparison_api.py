@@ -429,12 +429,22 @@ def test_comparison_withdrawn_before_finalize_does_not_publish(
     def deny(*_):
         raise ai_consent.ConsentDenied("AI_CONSENT_CHANGED")
 
+    real_fence = ai_consent.fence
     monkeypatch.setattr(ai_consent, "fence", deny)
     response = client.post(PATH, json=_command(), headers=auth_headers)
     assert response.status_code == 403
     row = PumpCheckComparison.query.one()
     assert row.status == "failed"
     assert row.analysis is None
+
+    # A denial at finalize must not lock the pair: once authority is valid
+    # again, the same pair can be analysed under a new request.
+    monkeypatch.setattr(ai_consent, "fence", real_fence)
+    retry = client.post(PATH, json=_command(), headers=dict(
+        auth_headers, **{"Idempotency-Key": "comparison-operation-retry"}))
+    assert retry.status_code == 200
+    assert retry.get_json()["pump_check_comparison"]["status"] == "completed"
+    assert PumpCheckComparison.query.count() == 1
 
 
 @pytest.mark.parametrize("registered", [False, True])
