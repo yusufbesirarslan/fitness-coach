@@ -7352,6 +7352,155 @@
    "similar": [],
    "suggestions": [],
    "suggest5": []
+  },
+  {
+   "input": "0% greek yogurts",
+   "key": "0% greek yogurts",
+   "kind": "concept",
+   "entry": "dairy.greek_yogurt_nonfat",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.greek_yogurt_nonfat"
+   ]
+  },
+  {
+   "input": "0% greek yogurtlar",
+   "key": "0% greek yogurtlar",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "acı biberler",
+   "key": "aci biberler",
+   "kind": "concept",
+   "entry": "veg.chili_pepper",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "acı biberlar",
+   "key": "aci biberlar",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "açmalar",
+   "key": "acmalar",
+   "kind": "regional",
+   "entry": "regional.pogaca",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "açmas",
+   "key": "acmas",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "regional.pogaca"
+   ],
+   "suggest5": [
+    "regional.pogaca"
+   ]
+  },
+  {
+   "input": "açai bowllar",
+   "key": "acai bowllar",
+   "kind": "concept",
+   "entry": "prepared.acai_bowl",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": []
+  },
+  {
+   "input": "açai bowls",
+   "key": "acai bowls",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "prepared.acai_bowl"
+   ],
+   "suggest5": [
+    "prepared.acai_bowl"
+   ]
+  },
+  {
+   "input": "acai bowls",
+   "key": "acai bowls",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "prepared.acai_bowl"
+   ],
+   "suggest5": [
+    "prepared.acai_bowl"
+   ]
+  },
+  {
+   "input": "sütler",
+   "key": "sutler",
+   "kind": "concept",
+   "entry": "dairy.milk",
+   "similar": [],
+   "suggestions": [],
+   "suggest5": [
+    "dairy.banana_milk"
+   ]
+  },
+  {
+   "input": "sütlar",
+   "key": "sutlar",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "dairy.rice_pudding"
+   ],
+   "suggest5": [
+    "dairy.rice_pudding"
+   ]
+  },
+  {
+   "input": "bries",
+   "key": "bries",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "dairy.brie",
+    "veg.french_fries"
+   ],
+   "suggest5": [
+    "dairy.brie",
+    "veg.french_fries"
+   ]
+  },
+  {
+   "input": "adanas",
+   "key": "adanas",
+   "kind": "none",
+   "entry": null,
+   "similar": [],
+   "suggestions": [
+    "regional.kebap",
+    "fruit.pineapple"
+   ],
+   "suggest5": [
+    "regional.kebap",
+    "fruit.pineapple"
+   ]
   }
  ]
 }

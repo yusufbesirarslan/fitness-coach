@@ -29,6 +29,14 @@ NORMALIZATION_EDGES = [
     "a" * 100, "a" * 101, "", "  ", "x-y_z.w,v/u(t)&s+r;q:p'o’n‘m`l\"k!j?i",
 ]
 
+# v3 plural guard: a generated plural must be in the alias's own language
+# and, in Turkish, follow vowel harmony. Each pair is a kept and a refused form.
+PLURAL_GUARD = [
+    "0% greek yogurts", "0% greek yogurtlar", "acı biberler", "acı biberlar",
+    "açmalar", "açmas", "açai bowllar", "açai bowls", "acai bowls",
+    "bananas", "elmalar", "sütler", "sütlar", "bries", "adanas",
+]
+
 
 def load_corpus(name):
     spec = importlib.util.spec_from_file_location(name, HERE / f"{name}.py")
@@ -232,7 +240,7 @@ def reviewed_neighbours():
 def golden(vocabulary, corpora):
     inputs = list(dict.fromkeys(
         [q for corpus in corpora for items in corpus.values() for q, _ in items]
-        + NORMALIZATION_EDGES))
+        + NORMALIZATION_EDGES + PLURAL_GUARD))
     cases = []
     for text in inputs:
         result = vocab.resolve_with(vocabulary, text)
