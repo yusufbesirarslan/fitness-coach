@@ -1,0 +1,279 @@
+{
+  "capture_date_utc": "2026-12-17",
+  "method": "Credential-free live acquisition via the production HTTPS fetch boundary, without AI analysis. Public snapshots retain only a small factual excerpt and outcome metadata.",
+  "sources": [
+    {
+      "key": "gramercy",
+      "url": "https://www.gramercytavern.com/tavern-menu/",
+      "source": "static_html",
+      "quality": {
+        "status": "usable",
+        "score": 0.826,
+        "item_count": 44,
+        "price_coverage": 0.659,
+        "name_coverage": 1.0,
+        "description_coverage": 0.864,
+        "duplicate_ratio": 0.312
+      },
+      "sample": [
+        {
+          "name": "Bacon & Cheddar Biscuits",
+          "price": "$ 12",
+          "description_available": true
+        },
+        {
+          "name": "Grilled Flatbread",
+          "price": "$ 28",
+          "description_available": true
+        }
+      ]
+    },
+    {
+      "key": "dishoom",
+      "url": "https://www.dishoom.com/menu/all-day-main/",
+      "source": "structured",
+      "quality": {
+        "status": "usable",
+        "score": 1.0,
+        "item_count": 57,
+        "price_coverage": 1.0,
+        "name_coverage": 1.0,
+        "description_coverage": 1.0,
+        "duplicate_ratio": 0.0
+      },
+      "sample": [
+        {
+          "name": "Turkey Raan Bun",
+          "price": "9.90 GBP",
+          "description_available": true
+        },
+        {
+          "name": "No-Turkey Raan Bun",
+          "price": "9.90 GBP",
+          "description_available": true
+        }
+      ]
+    },
+    {
+      "key": "breakfast-club",
+      "url": "https://www.thebreakfastclubcafes.com/menu/",
+      "reason": "FETCH_REJECTED",
+      "detail": "MENU_PARSE_LIMIT",
+      "status": null
+    },
+    {
+      "key": "pastis",
+      "url": "https://pastisnyc.com/",
+      "source": "static_html",
+      "quality": {
+        "status": "usable",
+        "score": 0.795,
+        "item_count": 101,
+        "price_coverage": 1.0,
+        "name_coverage": 1.0,
+        "description_coverage": 0.574,
+        "duplicate_ratio": 0.551
+      },
+      "sample": [
+        {
+          "name": "Two Eggs Any Style*",
+          "price": "$19",
+          "description_available": true
+        },
+        {
+          "name": "Eggs and Soldiers*",
+          "price": "$12",
+          "description_available": true
+        }
+      ]
+    },
+    {
+      "key": "union-square",
+      "url": "https://www.unionsquarecafe.com/menu/restaurant-week-2026/",
+      "source": "static_html",
+      "quality": {
+        "status": "usable",
+        "score": 0.766,
+        "item_count": 22,
+        "price_coverage": 0.136,
+        "name_coverage": 1.0,
+        "description_coverage": 0.955,
+        "duplicate_ratio": 0.043
+      },
+      "sample": [
+        {
+          "name": "Garlic Potato Chips",
+          "price": null,
+          "description_available": false
+        },
+        {
+          "name": "Duck Liver Profiterole",
+          "price": null,
+          "description_available": true
+        }
+      ]
+    },
+    {
+      "key": "katz",
+      "url": "https://katzsdelicatessen.com/menu",
+      "reason": "CONNECTION",
+      "detail": null,
+      "status": 405
+    },
+    {
+      "key": "le-pain",
+      "url": "https://www.lepainquotidien.com/us/en/menu",
+      "reason": "FETCH_REJECTED",
+      "detail": "MENU_PARSE_LIMIT",
+      "status": null
+    },
+    {
+      "key": "cafe-central",
+      "url": "https://cafecentral.wien/wp-content/uploads/cafe-central-speisekarte.pdf",
+      "source": "pdf",
+      "quality": {
+        "status": "usable",
+        "score": 0.75,
+        "item_count": 30,
+        "price_coverage": 1.0,
+        "name_coverage": 1.0,
+        "description_coverage": 0.0,
+        "duplicate_ratio": 0.0
+      },
+      "sample": [
+        {
+          "name": "Beef Tatar",
+          "price": "18,50",
+          "description_available": false
+        },
+        {
+          "name": "Räucherfischteller",
+          "price": "17,50",
+          "description_available": false
+        }
+      ]
+    },
+    {
+      "key": "wolseley",
+      "url": "https://www.thewolseleypiccadilly.com/wp-content/uploads/2026/10/00728-wolseley-og-winter-2026-all-day-kcals.pdf",
+      "source": "pdf",
+      "quality": {
+        "status": "usable",
+        "score": 0.746,
+        "item_count": 67,
+        "price_coverage": 1.0,
+        "name_coverage": 1.0,
+        "description_coverage": 0.0,
+        "duplicate_ratio": 0.029
+      },
+      "sample": [
+        {
+          "name": "Banana Bread with vanilla butter and fruit compote (652)",
+          "price": "6.50",
+          "description_available": false
+        },
+        {
+          "name": "Caramelised Pink Grapefruit (152) (vg)",
+          "price": "8.75",
+          "description_available": false
+        }
+      ]
+    },
+    {
+      "key": "turquaz",
+      "url": "https://www.turquazturkishrestaurant.co.uk/wp-content/uploads/2026/03/Turquaz-Menu-6pp-Menu-MAR26-v4-PROOF.pdf",
+      "reason": "FETCH_REJECTED",
+      "detail": "MENU_BODY_LIMIT",
+      "status": null
+    },
+    {
+      "key": "barrafina",
+      "url": "https://www.barrafina.com/locations/dean-street/",
+      "reason": "INSUFFICIENT_DATA",
+      "detail": "NO_GROUNDED_MENU_ITEMS",
+      "status": null
+    },
+    {
+      "key": "bigchefs",
+      "url": "https://bigchefs.com.tr/Menu/",
+      "reason": "INSUFFICIENT_DATA",
+      "detail": "NO_GROUNDED_MENU_ITEMS",
+      "status": null
+    },
+    {
+      "key": "midpoint",
+      "url": "https://www.midpoint.com.tr/assets/uploads/midpoint_menu_haziranTR.pdf",
+      "reason": "INSUFFICIENT_DATA",
+      "detail": "PDF_TEXT_UNREADABLE",
+      "status": null
+    },
+    {
+      "key": "wagamama",
+      "url": "https://www.wagamama.com/our-menu",
+      "reason": "INSUFFICIENT_DATA",
+      "detail": "NO_GROUNDED_MENU_ITEMS",
+      "status": null
+    },
+    {
+      "key": "pret",
+      "url": "https://www.pret.co.uk/en-GB/our-menu",
+      "reason": "FETCH_REJECTED",
+      "detail": "MENU_PARSE_LIMIT",
+      "status": null
+    },
+    {
+      "key": "shake-shack",
+      "url": "https://shakeshack.com/food-and-drink",
+      "reason": "CONNECTION",
+      "detail": null,
+      "status": 404
+    },
+    {
+      "key": "balthazar",
+      "url": "https://balthazarny.com/menus/dinner-menu/",
+      "source": "static_html",
+      "quality": {
+        "status": "usable",
+        "score": 0.763,
+        "item_count": 38,
+        "price_coverage": 1.0,
+        "name_coverage": 1.0,
+        "description_coverage": 0.053,
+        "duplicate_ratio": 0.0
+      },
+      "sample": [
+        {
+          "name": "Onion Soup Gratinée",
+          "price": "24.00",
+          "description_available": false
+        },
+        {
+          "name": "Balthazar Salad with haricots verts, asparagus, fennel, avocado, ricotta salata, and truffle vinaigrette",
+          "price": "25.00",
+          "description_available": false
+        }
+      ]
+    },
+    {
+      "key": "roberta",
+      "url": "https://www.robertaspizza.com/",
+      "reason": "INSUFFICIENT_DATA",
+      "detail": "NO_GROUNDED_MENU_ITEMS",
+      "status": null
+    },
+    {
+      "key": "mother-wolf",
+      "url": "https://motherwolfla.com/",
+      "reason": "FETCH_REJECTED",
+      "detail": "MENU_PARSE_LIMIT",
+      "status": null
+    },
+    {
+      "key": "eataly",
+      "url": "https://www.eataly.com/us_en/stores/nyc-flatiron/restaurants",
+      "reason": "INSUFFICIENT_DATA",
+      "detail": "NO_GROUNDED_MENU_ITEMS",
+      "status": null
+    }
+  ]
+}

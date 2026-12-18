@@ -1183,8 +1183,21 @@ def authorize_active():
     return operation
 
 
+MENU_DOCUMENT_SCOPE = "public_https_menu_pdf"
+MENU_OCR_SCOPE = "public_https_menu_ocr"
+
+
+def menu_media_available(scope):
+    """Only a QR operation bound to a registered disclosure can offer media."""
+    authority = current_operation()
+    if authority is None or authority.feature != "menu_extract":
+        return False
+    policy = POLICIES.get(authority.version)
+    return policy is not None and scope in policy.external_scopes
+
+
 @contextmanager
-def menu_source_dispatch():
+def menu_source_dispatch(*, media_scope=None):
     """QR-only, public HTTPS/text acquisition under the original generation.
 
     The credential-free fetch worker retains DNS/peer/redirect/size/deadline
@@ -1193,6 +1206,8 @@ def menu_source_dispatch():
     Legacy first-party acquisition is unchanged and cannot open an AI endpoint.
     """
     authority = current_operation()
+    if media_scope is not None and not menu_media_available(media_scope):
+        raise ConsentDenied("AI_CONSENT_RECIPIENT_OR_SCOPE_UNAVAILABLE")
     if authority is None:
         yield
         return
