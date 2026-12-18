@@ -53,7 +53,7 @@ Details: `WS-E_COMPARISON_WIRE.md`.
 3. #611 after #608 and #615. #612 after #607 and #615.
 4. #620 (after #615), then #609 last, in the same release. Never ship #620 without #609: #620 binds `vision_comparison`, and only #609 adds it to the provider taxonomy, so `tests/test_d1_launch_integration_pg.py` fails in its four `vision_comparison` cases on #620 alone.
 
-Merging does not launch comparison. Launch still needs FD-1, the `pump_comparison` plan decision (D-2; until then the allowance door returns 402 `AI_FEATURE_NOT_IN_PLAN`), and a founder GO.
+Merging does not launch comparison. Launch still needs FD-1 and a founder GO. D-2 is decided (founder, 2026-12-18): a comparison spends the Pump Check allowance; see `docs/AI_ALLOWANCE_LEDGER.md`.
 
 Conflicts found while composing, and their resolution in this branch:
 
