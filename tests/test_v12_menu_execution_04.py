@@ -75,12 +75,12 @@ def test_worded_price_needs_currency_and_inline_markup_only(wire, price_text):
     assert _refusal(wire, html) == ("INSUFFICIENT_DATA", "NO_GROUNDED_MENU_ITEMS")
 
 
-def test_a_labelled_number_is_never_a_dish_name():
+def test_a_rating_or_nutrition_fact_is_never_a_dish_name():
     from app.services.menu_cards import _is_label
     price = menu_acquisition_v2.CARD_PRICE
     for text in ("Puan: 4.5 (12 oy)", "Kalori: 250", "Rating: 4"):
         assert _is_label(text, price)
-    for text in ("İçindekiler: 110 g kırmızı et", "Pizza: Margherita", "Tavuk Döner: 85 TL"):
+    for text in ("Lahmacun: 85", "İçindekiler: 110 g kırmızı et", "Pizza: Margherita", "Tavuk Döner: 85 TL"):
         assert not _is_label(text, price)
 
 
@@ -119,6 +119,24 @@ def test_page_builder_rows_need_a_menu_page_and_ingredient_lists(wire):
     prose = "".join(_widget(name, "Bu hafta mutfakta yeni bir deneme var.") for name, _ in DISHES)
     assert _refusal(wire, "<title>Menü</title><main>" + prose + "</main>") == (
         "INSUFFICIENT_DATA", "NO_GROUNDED_MENU_ITEMS")
+
+
+def test_a_line_repeated_under_every_heading_is_not_an_ingredient_list(wire):
+    # Staff, branches or opening areas: one comma line under six names.
+    rows = "".join(f'<section><div><h3>{name}</h3></div></section><div><p>Şef, kurucu, ortak</p></div>'
+                   for name in ("Ahmet", "Ayşe", "Mehmet", "Zeynep", "Can", "Elif"))
+    assert _refusal(wire, "<title>Menu</title><main>" + rows + "</main>") == (
+        "INSUFFICIENT_DATA", "NO_GROUNDED_MENU_ITEMS")
+
+
+def test_a_number_after_the_dish_name_keeps_the_dish_and_is_no_price(wire):
+    rows = "".join(f"<div><h3>{name}: 85</h3><p>{text}</p></div>" for name, text in (
+        ("Lahmacun", "Domates, biber, soğan"), ("Tavuk Döner", "Tavuk, marul, lavaş"),
+        ("Pide", "Kıyma, biber, hamur"), ("Menemen", "Yumurta, domates, biber"),
+        ("Künefe", "Kadayıf, peynir, şerbet"), ("Mantı", "Kıyma, yoğurt, hamur")))
+    scan = _scan(wire, "<title>Menü</title><main>" + rows + "</main>")
+    assert [(i["name"], i["price"]) for i in scan["items"]] == [
+        (name, None) for name in ("Lahmacun", "Tavuk Döner", "Pide", "Menemen", "Künefe", "Mantı")]
 
 
 def test_page_builder_stops_at_the_next_heading_or_link(wire):

@@ -32,8 +32,13 @@ _LOOSE_PRICE = re.compile(r"[$£€₺₹]\s*\d|\d[.,]\d{1,2}(?!\w)")
 # `<p><strong>Fiyat:</strong> 70.00 TL</p>`: the page labels the price in words.
 _PRICE_WORD = re.compile(r"(?:fiyat[ıi]?|price)\s*:\s*", re.IGNORECASE)
 _INLINE = frozenset({"strong", "b", "span", "em", "i", "small"})
-# `Puan: 4.5 (12 oy)`, `Kalori: 250`: a labelled number is a fact, never a name.
-_FACT = re.compile(r"[^\W\d_]{2,24}\s*:\s*[\d.,]+(?:\s*\([^()]{0,24}\))?")
+# `Puan: 4.5 (12 oy)`, `Kalori: 250`: a rating or nutrition fact is never a name.
+_FACT = re.compile(
+    r"(?:puan|oy|yorum|de[ğg]erlendirme|rating|score|reviews?|votes?|kalori|calories|enerji|energy|"
+    r"gramaj|gram|a[ğg][ıi]rl[ıi]k|weight|porsiyon|servings?|protein|karbonhidrat|carbs?|ya[ğg]|fat|"
+    r"stok|stock|kod|code|s[üu]re)\s*:\s*[\d.,]+(?:\s*\([^()]{0,24}\))?", re.IGNORECASE)
+# `Lahmacun: 85`: the dish is named; a number without a currency is not read as its price.
+_NAME_NUMBER = re.compile(r"(?P<name>.*[^\W\d_][^:]*?)\s*:\s*\d[\d.,]{0,8}")
 # A line that continues the dish above it is not a name of its own.
 CONTINUATION = re.compile(r"(?:with|and|or|add|extra toppings?|ekstra malzeme|served (?:with|on|in)|includes?|ile|ve|veya|yanında)\b|.*:$", re.IGNORECASE)
 # "Only overdress on Sundays." is a section slogan; "Dr. Pepper" is not.
@@ -154,6 +159,9 @@ def _listed_dishes(scope, taken, price_pattern):
     groups = {}
     for heading in scope.find_all(sorted(_HEADINGS)):
         name = _flat(heading, 200)
+        numbered = None if _is_label(name, price_pattern) else _NAME_NUMBER.fullmatch(name)
+        if numbered:
+            name = numbered.group("name")
         if (_is_label(name, price_pattern) or len(name) > 80 or "," in name
                 or id(heading) in taken or _inside(heading, taken)):
             continue
@@ -182,8 +190,12 @@ def _listed_dishes(scope, taken, price_pattern):
             # Page builders put the dish title and its ingredients in sibling widgets.
             groups.setdefault((heading.name, "next", alone.name), []).append(
                 Card(alone, name, text, sectioned=False))
-    return [row for rows in groups.values()
+    return [row for key, rows in groups.items()
             if len({row.name.casefold() for row in rows}) >= MIN_LISTED
+            # Text outside the block is weaker evidence: dishes differ in their
+            # ingredients, while a role or an area line repeats.
+            and (key[1] != "next"
+                 or 5 * len({row.description.casefold() for row in rows}) >= 4 * len(rows))
             and 2 * sum(_ingredient_list(row.description) for row in rows) >= len(rows)
             for row in rows if _ingredient_list(row.description)]
 

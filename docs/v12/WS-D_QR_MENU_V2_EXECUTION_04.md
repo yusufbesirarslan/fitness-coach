@@ -78,8 +78,9 @@ On holdout 4 the order is different. That matters more, because these are unseen
 
 ## What changed
 
-- `Fiyat: 70.00 TL` (or `Price:`) in an element whose children are only inline markup anchors a dish card. A currency is required. A labelled number such as `Puan: 4.5 (12 oy)` or `Kalori: 250` is never a name or a description.
+- `Fiyat: 70.00 TL` (or `Price:`) in an element whose children are only inline markup anchors a dish card. A currency is required. A rating or nutrition fact such as `Puan: 4.5 (12 oy)` or `Kalori: 250` is never a name or a description.
 - Page builders: on a menu page (from its title or address), a heading whose own block holds no other text is paired with the first text after that block, unless another heading, a link or a button comes first. The same rule as before then applies: at least 6 distinct names, and most descriptions must be ingredient lists with commas and no digits.
+- Review corrections (WS-B, after `0f1325a2`): the sibling rule also needs descriptions that differ (at least 4 in 5), so one role or area line under every heading is refused. `Lahmacun: 85` keeps the dish `Lahmacun` with an unknown price, because the number has no currency. The result on 153 saved page bodies is identical before and after.
 - A tile (every word a section word) with no price and no description is dropped from a mixed page. A whole-index page is still refused as before.
 - Price fragments (`TL 45`, `₺ / 120,00`) are never names. A description that repeats the name or is only a price is dropped. A schema menu now wins a tie with visible rows, so stated currencies are kept (Etiler).
 - **Behind the closed PDF scope only:**
@@ -89,7 +90,7 @@ On holdout 4 the order is different. That matters more, because these are unseen
   - Without the scope nothing is fetched, and the honest reason `PDF_SCOPE_UNAVAILABLE` replaces `NO_GROUNDED_MENU_ITEMS` on 5 pages. The legacy QR grant still never opens a document (tests for the viewer and the linked-page path).
 - Unchanged: SSRF guard, HTTPS, redirect and linked-resource validation, the 12 s linked-page phase with `min(5 s, what is left)`, byte limits, the item cap, grounding, and confirmation tokens.
 
-Tests: `tests/test_v12_menu_execution_04.py` (23). The menu, acquisition, consent and LP15 suites pass (776). No dish name was lost on any saved body of the earlier cohorts (offline differential, 150 bodies).
+Tests: `tests/test_v12_menu_execution_04.py` (25). The menu, acquisition, consent and LP15 suites pass (776). No dish name was lost on any saved body of the earlier cohorts (offline differential, 150 bodies).
 
 ## Authorized end-to-end cases for the combined backend candidate (not run)
 
@@ -112,6 +113,7 @@ Each case needs a founder-authorized account, the combined candidate, and the pu
 
 ## Residuals
 
+- Headings with *different* comma lines on a page titled as a menu (for example staff with different roles) can still be read as dishes by the sibling rule. The user confirms every candidate, and nothing logs automatically.
 - Name-only lists are not read (see ranking).
 - Partial menus come back without a completeness warning (The House about 51 %, Hopdoddy).
 - Drink lists can be read as dishes (Mikla).
