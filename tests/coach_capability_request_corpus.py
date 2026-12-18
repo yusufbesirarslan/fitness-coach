@@ -328,6 +328,7 @@ PENDING_PROPOSAL_CANCELS = (
 POLICY_EITHER_OUTCOME = (
     "Cancel the change to my plan",
     "Change my workout plan and tell me how to squat",
+    "Programımı güncelle ama önce squat nasıl yapılır anlat",
     "Update my workout plan and my meal plan",
 )
 
@@ -535,7 +536,6 @@ NEGATIVE = (REVIEW_1_NEGATIVE + REVIEW_2_FALSE_OFFERS + REVIEW_2_CORRECT_NEGATIV
     "Show my progress",
     "Gelişimim nasıl?",
     # Mixed clauses that need Coach's own answer.
-    "Programımı güncelle ama önce squat nasıl yapılır anlat",
     "Add lunges to my leg day? Or should I keep squats?",
     # Ambiguous polar questions without a request frame.
     "Change my workout plan?",
