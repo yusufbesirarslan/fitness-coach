@@ -295,20 +295,28 @@ def test_scope_lost_worker_and_undecided_paths_fail_closed(ready):
         with pytest.raises(E.ExecutionRefused) as denied:
             E.check_provider(ready, feature)
         assert denied.value.code == 'AI_FEATURE_NOT_IN_PLAN'
-    for family in ['pump_comparison', 'legacy_web_ai']:
-        with pytest.raises(E.ExecutionRefused) as denied:
-            E.prepare(ready, family, {}, key='undecided-key')
-        assert denied.value.code == 'AI_FEATURE_NOT_IN_PLAN'
+    with pytest.raises(E.ExecutionRefused) as denied:
+        E.prepare(ready, 'legacy_web_ai', {}, key='undecided-key')
+    assert denied.value.code == 'AI_FEATURE_NOT_IN_PLAN'
     assert AiUsageReservation.query.count() == 0
 
 
-def test_shipped_config_maps_only_replacement_to_the_training_allowance(app, ready):
-    # D-3 decided by founder D15 (12-12): one shared Training bucket, never free.
+def test_shipped_config_maps_only_the_two_decided_extensions(app, ready):
+    # D-3 (founder D15, 12-12): a replacement shares the Training bucket.
+    # D-2 (founder, 12-18): a comparison shares the Pump Check bucket.
     assert app.config['AI_ALLOWANCE_APPROVED_EXTENSIONS'] == {
-        'training_replacement': 'training_generation'}
-    action = E.prepare(ready, 'training_replacement', {}, key='d15-replacement')
-    assert action.feature == 'training_generation'
+        'training_replacement': 'training_generation', 'pump_comparison': 'pump_check'}
+    for extension, family in app.config['AI_ALLOWANCE_APPROVED_EXTENSIONS'].items():
+        assert E.prepare(ready, extension, {}, key=f'decided-{extension}').feature == family
     assert AiUsageReservation.query.count() == 0
+
+
+def test_an_unmapped_extension_is_refused_even_though_it_is_a_candidate(app, ready):
+    app.config['AI_ALLOWANCE_APPROVED_EXTENSIONS'] = {}
+    for extension in ('pump_comparison', 'training_replacement'):
+        with pytest.raises(E.ExecutionRefused) as denied:
+            E.prepare(ready, extension, {}, key='undecided-key')
+        assert denied.value.code == 'AI_FEATURE_NOT_IN_PLAN'
 
 
 def test_candidate_extension_mapping_is_explicit_and_no_default(app, ready):

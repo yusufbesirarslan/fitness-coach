@@ -329,7 +329,10 @@ class Admission:
         """Blocking call with charged, bounded transient retries."""
         transport = self._take(transport)
         from app.services.ai_allowances import execution as allowance_execution
-        attempts = 1 if self.feature in {"coach_weekly_review", "coach_weekly_review_workouts"} else _max_attempts(self.family)
+        # A comparison's one attempt already uses its unit's image ceiling: a
+        # transport retry could only turn a transient failure into a refusal.
+        attempts = 1 if self.feature in {"coach_weekly_review", "coach_weekly_review_workouts",
+                                         "vision_comparison"} else _max_attempts(self.family)
         for attempt in range(1, attempts + 1):
             allowance_execution.check_provider(self.subject, self.feature)
             if attempt > 1 and self._charge:
