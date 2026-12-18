@@ -151,6 +151,16 @@ The 11 failures on holdout 6:
 | PDF (PDF scope closed) | 3 (Ulus 29, Eataly, The North Shield) |
 | No menu in the HTML (client-rendered or app-only) | 4 (Şampiyon Kokoreç, Etliekmek, KFC Türkiye, Magnolia Bakery) |
 
+**Review corrections (WS-B, APPROVE_WITH_P2 on `81907068..bb8339ad`):**
+
+- **P2-1.** Name lists are now read only inside the same landmark as the other rules (`main` unless it is nearly empty). They are never read from `nav`, `header`, `footer`, `aside` or `form` anywhere on the page. Before the fix, a food link list in a site header was read on a page titled "Menü".
+- **P2-2.** Words shared by every name at the start or end of the list (a brand, as in "Kahve Dünyası Kadıköy" or "Kadıköy Simit Sarayı") no longer count toward the food check. Branch headings (`şubelerimiz`, `mağazalarımız`, `branches`, `locations`, `stores`) skip the list.
+  - The cost: a list of flavour variants such as "Pizza Margarita", "Pizza Sucuklu" cannot be told apart from a branch list and is refused. "Tavuk Döner", "Et Döner" is still read.
+  - Upper-case Turkish names are compared without case folding, so "İ" survives.
+- **P3, recorded.** Name-only lists replace one older guarantee. `test_page_builder_stops_at_the_next_heading_or_link` used to assert that the page gives no dish names at all. Now it asserts only that no row gets a description: the page's headings can be read as a name-only list.
+
+After these corrections holdout 6 still gives 7 / 18 usable and genuine. Park Fora gives 78 rows (the file-name row is gone), and Kahve Dükkanı gives 38 (the dash twins merged). No row changes on the 174 saved bodies.
+
 The two dash and file-name fixes were found on holdout 6, so holdout 6 is no longer unseen either. The next acceptance measurement needs a new frozen holdout 7. Offline, on 174 saved page bodies, the second pass loses no row on any page.
 
 ## Authorized end-to-end cases for the combined backend candidate (not run)

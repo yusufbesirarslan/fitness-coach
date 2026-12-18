@@ -230,9 +230,27 @@ def named_dishes(scope, price_pattern, is_food, is_section):
                 and not any(is_section(text) or _LOOSE_PRICE.search(text) or _CURRENCY.search(text)
                             for text in distinct)
                 and 3 * sum(any(c.isdigit() for c in text) for text in distinct) <= len(distinct)
-                and 5 * sum(is_food(text) for text in distinct) >= 2 * len(distinct)):
+                and 5 * sum(is_food(text) for text in _varying(distinct)) >= 2 * len(distinct)):
             found.extend(names)
     return found
+
+
+def _varying(names):
+    """Each name without the words every name in the list shares at its start or end.
+
+    "Kahve Dünyası Kadıköy", "Kahve Dünyası Moda" are branches of one brand:
+    the food word is in the shared part, and what varies is a district.
+    """
+    words = [text.split() for text in names]  # compared case-blind, returned as written
+    lead = 0
+    while (all(len(w) > lead for w in words)
+           and len({w[lead].casefold() for w in words}) == 1):
+        lead += 1
+    tail = 0
+    while (all(len(w) > lead + tail for w in words)
+           and len({w[-1 - tail].casefold() for w in words}) == 1):
+        tail += 1
+    return [" ".join(w[lead:len(w) - tail]) for w in words]
 
 
 def find_cards(scope, price_pattern, *, menu_page=False):

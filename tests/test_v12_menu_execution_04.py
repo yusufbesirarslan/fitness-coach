@@ -290,6 +290,10 @@ def test_a_repeated_list_of_dish_names_is_read_with_nothing_invented(wire, tag):
               "Can Öztürk", "Elif Arslan", "Murat Doğan", "Derya Aydın"]),
     ("Menü", ["Kadıköy", "Beşiktaş", "Moda", "Bakırköy", "Ataşehir",        # branches
               "Levent", "Üsküdar", "Maltepe"]),
+    ("Menü", [f"Kahve Dünyası {d}" for d in ["Kadıköy", "Beşiktaş", "Moda", "Bakırköy",
+                                              "Ataşehir", "Levent", "Üsküdar", "Maltepe"]]),
+    ("Menü", [f"{d} Simit Sarayı" for d in ["Kadıköy", "Beşiktaş", "Moda", "Bakırköy",
+                                             "Ataşehir", "Levent", "Üsküdar", "Maltepe"]]),
     ("Menü", NAMES + ["Tatlılar"]),                                         # category navigation
     ("Menü", [f"{name} 250 gr" for name in NAMES]),                         # retail packs
     ("Menü", NAMES + ["Pide 85 TL"]),                                       # a stated price
@@ -298,6 +302,40 @@ def test_names_that_do_not_read_as_a_dish_list_are_refused(wire, title, names):
     assert _refusal(wire, f"<title>{title}</title>" + _tiles(names),
                     "https://public.example/" + ("menu" if title != "Blog" else "yazilar")) == (
         "INSUFFICIENT_DATA", "NO_GROUNDED_MENU_ITEMS")
+
+
+NEWS = "".join(f"<section><h2>Haber {i}</h2><p>Duyuru metni {i}.</p></section>" for i in range(30))
+
+
+@pytest.mark.parametrize("place", ["<header><nav>{}</nav></header>", "<footer>{}</footer>",
+                                   "<div class='side'>{}</div>"])
+def test_names_outside_the_main_landmark_are_never_dishes(wire, place):
+    links = "".join(f'<a class="l" href="/u/{i}"><span class="t">{n}</span></a>'
+                    for i, n in enumerate(NAMES))
+    html = "<title>Menü</title>" + place.format(links) + f"<main>{NEWS}</main>"
+    assert _refusal(wire, html, "https://public.example/menu") == (
+        "INSUFFICIENT_DATA", "NO_GROUNDED_MENU_ITEMS")
+
+
+def test_a_list_under_a_branches_heading_is_never_dishes(wire):
+    html = "<title>Menü</title><main><h2>Şubelerimiz</h2>" + _tiles(NAMES)[6:]
+    assert _refusal(wire, html, "https://public.example/menu") == (
+        "INSUFFICIENT_DATA", "NO_GROUNDED_MENU_ITEMS")
+
+
+def test_a_shared_word_counts_once_and_the_varying_part_must_read_as_food(wire):
+    upper = ["SICAK ÇİKOLATA", "ÇİĞ KÖFTE", "İSKENDER", "PİDE", "PİLAV", "SİMİT",
+             "BİBER DOLMASI", "TİRAMİSU"]  # "İ" must survive the shared-word comparison
+    assert [i["name"] for i in _scan(wire, "<title>Menü</title>" + _tiles(upper))["items"]] == upper
+    doner = [f"{n} Döner" for n in ("Tavuk", "Et", "Köfte", "Kuzu", "Hindi", "Sucuk",
+                                    "Karışık", "Pilav Üstü")]
+    assert [i["name"] for i in _scan(wire, "<title>Menü</title>" + _tiles(doner))["items"]] == doner
+    # The cost of refusing branch lists: variants named only by flavour are
+    # indistinguishable from "<brand> <district>", so they are refused too.
+    pizza = [f"Pizza {n}" for n in ("Margarita", "Sucuklu", "Karışık", "Ton Balıklı",
+                                    "Mantarlı", "Vejetaryen", "Kavurmalı", "Pastırmalı")]
+    assert _refusal(wire, "<title>Menü</title>" + _tiles(pizza),
+                    "https://public.example/menu") == ("INSUFFICIENT_DATA", "NO_GROUNDED_MENU_ITEMS")
 
 
 def test_dish_names_alone_need_the_food_vocabulary(wire, monkeypatch):

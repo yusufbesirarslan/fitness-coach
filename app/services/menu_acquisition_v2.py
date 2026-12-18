@@ -63,7 +63,8 @@ NON_DISH = re.compile(r"^(?:gift (?:cards?|vouchers?)|opening hours|service char
                       r"|^(?:kuver|servis ücreti|kargo ücreti|hediye kartı|rezervasyon)\b",
                       re.IGNORECASE)
 NON_MENU_SECTION = re.compile(r"\b(?:hours|reservations|private events|contact|gift cards|book a table|rezervasyon|"
-                              r"iletişim|çalışma saatleri|hediye kartları)\b",
+                              r"iletişim|çalışma saatleri|hediye kartları|şube(?:ler)?(?:imiz)?|"
+                              r"mağazalar(?:ımız)?|branches|locations|stores)\b",
                               re.IGNORECASE)
 IMAGE_PATH = re.compile(r"\.(?:png|jpe?g|webp|gif)$", re.IGNORECASE)
 DECIMAL_PRICE = re.compile(r"(?<!\w)\d{1,5}[.,]\d{2}(?!\w)")
@@ -410,11 +411,17 @@ def _html_rows(soup, url=""):
 def _name_rows(soup, url):
     """Dish names alone on a declared menu page whose other rules found nothing.
 
-    ``soup`` is what ``_html_rows`` left: no navigation, header or footer.
+    Read within the same landmark as ``_html_rows`` and never in navigation,
+    a header, a footer, an aside or a form anywhere on the page.
     """
     if not (_menu_title(soup) or _menu_address(url)):
         return
-    for tag, name in named_dishes(soup, CARD_PRICE, _names_food, _is_tile):
+    for tag in soup(["nav", "footer", "header", "aside", "form"]):
+        tag.decompose()
+    scope = soup.find("main") or soup.find(attrs={"role": "main"}) or soup
+    if scope is not soup and 3 * len(scope.find_all(True)) < len(soup.find_all(True)):
+        scope = soup
+    for tag, name in named_dishes(scope, CARD_PRICE, _names_food, _is_tile):
         heading = tag.find_previous(("h1", "h2", "h3"))
         heading = _field(bounded_text(heading, 160), 160) if heading and heading is not tag else None
         if heading and NON_MENU_SECTION.search(heading):
