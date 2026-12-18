@@ -55,6 +55,8 @@ MAX_CARD_NODES = 80
 MAX_VARIANTS = 4
 MIN_REPEATED = 4
 MIN_LISTED = 6
+MIN_NAMED = 8
+MAX_NAMED = 400
 
 
 def not_a_dish(name, price):
@@ -198,6 +200,39 @@ def _listed_dishes(scope, taken, price_pattern):
                  or 5 * len({row.description.casefold() for row in rows}) >= 4 * len(rows))
             and 2 * sum(_ingredient_list(row.description) for row in rows) >= len(rows)
             for row in rows if _ingredient_list(row.description)]
+
+
+def named_dishes(scope, price_pattern, is_food, is_section):
+    """``[(tag, name)]``: dish names alone, repeated in one markup pattern.
+
+    The last resort for a menu page with no price, description or calories.
+    Navigation, branches and staff repeat in the same way, so the names must
+    read as food. One section tile makes the list navigation, a stated price
+    belongs to the other rules, and numbers in most names are retail packs.
+    """
+    groups = {}
+    for tag in scope.find_all(True):
+        if tag.find(True) or tag.name in ("option", "button", "label", "time", "address"):
+            continue
+        text = _flat(tag, 81)
+        if _letters(text) < 2:
+            continue
+        key = tuple((node.name, tuple(node.get("class", ()))) for node in (tag, tag.parent))
+        rows = groups.setdefault(key, [])
+        if len(rows) < MAX_NAMED:
+            rows.append((tag, text))
+    found = []
+    for rows in groups.values():
+        names = [(tag, text) for tag, text in rows
+                 if len(text) <= 60 and "," not in text and not _is_label(text, price_pattern)]
+        distinct = {text.casefold(): text for _, text in names}.values()
+        if (len(distinct) >= MIN_NAMED and 5 * len(names) >= 4 * len(rows)
+                and not any(is_section(text) or _LOOSE_PRICE.search(text) or _CURRENCY.search(text)
+                            for text in distinct)
+                and 3 * sum(any(c.isdigit() for c in text) for text in distinct) <= len(distinct)
+                and 5 * sum(is_food(text) for text in distinct) >= 2 * len(distinct)):
+            found.extend(names)
+    return found
 
 
 def find_cards(scope, price_pattern, *, menu_page=False):

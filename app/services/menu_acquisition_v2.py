@@ -11,9 +11,10 @@ from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 
 import requests
 
-from app.services import ai_consent, menu_pdf_text
+from app.services import ai_consent, food_search_vocabulary, menu_pdf_text
 from app.services.menu_analysis import MenuAcquisitionError
-from app.services.menu_cards import MIN_REPEATED, find_cards, not_a_dish, without_diet_marks
+from app.services.menu_cards import (
+    MIN_REPEATED, find_cards, named_dishes, not_a_dish, without_diet_marks)
 from app.services.menu_fetch import _safe_requests_get, _validate_menu_url
 from app.services.menu_parse import MAX_DEPTH, MAX_NODES, bounded_json, bounded_text, menu_html_soup
 from app.services.menu_remote import SCRIPT_MEDIA, menu_operation, operation_seconds_remaining
@@ -142,6 +143,20 @@ def _records(items):
 
 def _is_tile(name):
     return all(SECTION_WORD.fullmatch(word) for word in re.findall(r"[^\W_]+", name))
+
+
+def _names_food(name):
+    """Whether a word or phrase of the name is in the pinned food vocabulary.
+
+    Whole-phrase lookups only: no typo tolerance, no suggestion, no rewrite.
+    """
+    vocabulary = food_search_vocabulary.current()
+    if vocabulary is None:
+        return False
+    words = [key for word in re.findall(r"[^\W\d_]+", name)[:10]
+             if (key := food_search_vocabulary.normalize(word))]
+    return any(vocabulary.lookup_key(" ".join(words[start:start + size]))
+               for size in (1, 2, 3) for start in range(len(words) - size + 1))
 
 
 def _is_index(items):
@@ -381,6 +396,21 @@ def _html_rows(soup, url=""):
             match = PRICE_LINE.fullmatch(lines[0])
             if match and not PRICE_SENTENCE.search(match["name"].rstrip()):
                 yield _item(match["name"], category, price=match["price"])
+
+
+def _name_rows(soup, url):
+    """Dish names alone on a declared menu page whose other rules found nothing.
+
+    ``soup`` is what ``_html_rows`` left: no navigation, header or footer.
+    """
+    if not (_menu_title(soup) or _menu_address(url)):
+        return
+    for tag, name in named_dishes(soup, CARD_PRICE, _names_food, _is_tile):
+        heading = tag.find_previous(("h1", "h2", "h3"))
+        heading = _field(bounded_text(heading, 160), 160) if heading and heading is not tag else None
+        if heading and NON_MENU_SECTION.search(heading):
+            continue
+        yield _item(name, heading if heading and FOOD_CONTEXT.search(heading) else None)
 
 
 def _pdf_rows(text):
@@ -776,11 +806,12 @@ def _script_records(text):
             yield _item(row.get("title"), category, row.get("description"), str(price))
 
 
-def _linked_records(target, script, seconds=LINKED_PAGE_SECONDS, documents=None):
+def _linked_records(target, script, seconds=LINKED_PAGE_SECONDS, documents=None, names=None):
     """Items of one same-origin linked source. No JS execution and no cookies.
 
     ``documents`` collects the menu PDFs this page links to. Nothing here
-    opens them: the caller decides under the document scope.
+    opens them: the caller decides under the document scope. ``names``
+    collects name-only dishes, which count only when nothing better exists.
     """
     response = _get(target, max_bytes=MAX_DYNAMIC if script else MAX_HTML, seconds=seconds,
                     dynamic=True, script=script)
@@ -797,13 +828,16 @@ def _linked_records(target, script, seconds=LINKED_PAGE_SECONDS, documents=None)
         documents.extend(_links(soup, address)[0])  # reads only; the soup is unchanged
     static, structured = _structured_and_static(soup, address)
     structured = _with_state(static, structured, soup, response.text, address)
+    if names is not None and not static[0] and not structured[0]:
+        names.extend(_name_rows(soup, address))
     return static[0] if len(static[0]) >= len(structured[0]) else structured[0]
 
 
-def _dynamic(url, raw_html, links, title, documents=None):
+def _dynamic(url, raw_html, links, title, documents=None, names=None):
     """Read the sources the page itself links to. One level, no further discovery.
 
     Menu PDFs found on those pages go to ``documents``; they are not opened here.
+    Name-only dishes go to ``names``.
     """
     if not links:
         try:
@@ -823,7 +857,8 @@ def _dynamic(url, raw_html, links, title, documents=None):
         if left < LINKED_PAGE_MIN_SECONDS or len(found) >= MAX_ITEMS:
             break
         try:
-            found.extend(_linked_records(target, script, left, documents=documents))
+            found.extend(_linked_records(
+                target, script, left, documents=documents, names=names))
         except (ValueError, requests.RequestException):
             continue
     return _scan(_records(found), "dynamic", url, title)
@@ -873,8 +908,8 @@ def acquire(url):
         if result:
             return result
     # Public images and scanned PDFs are outside the approved OCR disclosure.
-    linked_pdfs = []
-    result = _dynamic(final_url, response.text, pages, title, linked_pdfs)
+    linked_pdfs, linked_names = [], []
+    result = _dynamic(final_url, response.text, pages, title, linked_pdfs, linked_names)
     if result:
         return result
     linked_pdfs = [pdf for pdf in dict.fromkeys(linked_pdfs) if pdf not in pdfs][:2]
@@ -890,6 +925,11 @@ def acquire(url):
         if result:
             return result
     pdfs = pdfs or linked_pdfs
+    if not pdfs:  # a linked document is the real menu; names beside it are a teaser
+        names = list(_name_rows(soup, final_url)) + linked_names
+        result = _scan(_records(names), "dynamic" if linked_names else "static_html", clean, title)
+        if result:
+            return result
     if pdfs and not pdf_allowed:
         reason = "PDF_SCOPE_UNAVAILABLE"
     elif image_found:

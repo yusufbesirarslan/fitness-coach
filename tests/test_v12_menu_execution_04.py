@@ -151,8 +151,7 @@ def test_page_builder_stops_at_the_next_heading_or_link(wire):
             scan = _scan(wire, "<title>Menü</title><main>" + html + "</main>")
         except MenuAcquisitionError:
             pass
-        names = {i["name"] for i in scan["items"]} if scan else set()
-        assert not names & {name for name, _ in DISHES}
+        assert not any(i["description"] for i in scan["items"]) if scan else True
 
 
 # -- Tiles and price fragments --------------------------------------------------
@@ -263,3 +262,70 @@ def test_legacy_qr_grant_never_opens_viewer_or_linked_page_documents(wire, monke
     with pytest.raises(MenuAcquisitionError, match="INSUFFICIENT_DATA"):
         menu_acquisition_v2.acquire(ROOT)
     assert wire.urls() == paths
+
+
+# -- Dish names alone, the last resort on a declared menu page ------------------
+NAMES = ["Menemen", "Köy Kaymağı", "Yeşil Zeytin", "Mercimek Çorbası", "Tavuk Döner",
+         "Ayran", "Künefe", "Çoban Salata", "Karışık Tabak"]
+
+
+def _tiles(names, tag="div"):
+    return "<main>" + "".join(
+        f'<a class="card" href="/u/{index}"><img alt=""><{tag} class="t">{name}</{tag}></a>'
+        for index, name in enumerate(names)) + "</main>"
+
+
+@pytest.mark.parametrize("tag", ["div", "h5", "span"])
+def test_a_repeated_list_of_dish_names_is_read_with_nothing_invented(wire, tag):
+    scan = _scan(wire, "<title>Menü</title>" + _tiles(NAMES, tag))
+    assert [(i["name"], i["price"], i["description"]) for i in scan["items"]] == [
+        (name, None, None) for name in NAMES]
+    assert scan["quality"]["price_coverage"] == scan["quality"]["description_coverage"] == 0
+
+
+@pytest.mark.parametrize("title, names", [
+    ("Blog", NAMES),                                                        # not a menu page
+    ("Menü", NAMES[:7]),                                                    # too few
+    ("Menü", ["Ahmet Yılmaz", "Ayşe Kaya", "Mehmet Demir", "Zeynep Şahin",  # staff
+              "Can Öztürk", "Elif Arslan", "Murat Doğan", "Derya Aydın"]),
+    ("Menü", ["Kadıköy", "Beşiktaş", "Moda", "Bakırköy", "Ataşehir",        # branches
+              "Levent", "Üsküdar", "Maltepe"]),
+    ("Menü", NAMES + ["Tatlılar"]),                                         # category navigation
+    ("Menü", [f"{name} 250 gr" for name in NAMES]),                         # retail packs
+    ("Menü", NAMES + ["Pide 85 TL"]),                                       # a stated price
+])
+def test_names_that_do_not_read_as_a_dish_list_are_refused(wire, title, names):
+    assert _refusal(wire, f"<title>{title}</title>" + _tiles(names),
+                    "https://public.example/" + ("menu" if title != "Blog" else "yazilar")) == (
+        "INSUFFICIENT_DATA", "NO_GROUNDED_MENU_ITEMS")
+
+
+def test_dish_names_alone_need_the_food_vocabulary(wire, monkeypatch):
+    monkeypatch.setattr(menu_acquisition_v2.food_search_vocabulary, "current", lambda: None)
+    assert _refusal(wire, "<title>Menü</title>" + _tiles(NAMES)) == (
+        "INSUFFICIENT_DATA", "NO_GROUNDED_MENU_ITEMS")
+
+
+def test_a_linked_priced_menu_outranks_names_on_the_index(wire):
+    page = ROOT + "/yemekler"
+    wire.route(page, "<title>Menü</title><main><h2>Ana Yemekler</h2><ul><li>Köfte 240 TL</li>"
+                     "<li>Pide 180 TL</li><li>Ayran 40 TL</li></ul></main>")
+    scan = _scan(wire, "<title>Menü</title>" + _tiles(NAMES).replace(
+        "</main>", f'<a href="{page}">Yemekler menü</a></main>'))
+    assert [(i["name"], i["price"]) for i in scan["items"]] == [
+        ("Köfte", "240 TL"), ("Pide", "180 TL"), ("Ayran", "40 TL")]
+
+
+def test_category_pages_of_names_are_read_from_their_index(wire):
+    page = ROOT + "/kahvaltilar"
+    wire.route(page, "<title>Kahvaltılar</title>" + _tiles(NAMES))
+    scan = _scan(wire, f'<title>Menü</title><main><a href="{page}">Kahvaltılar menü</a></main>')
+    assert scan["source_kind"] == "dynamic"
+    assert [i["name"] for i in scan["items"]] == NAMES
+
+
+def test_names_beside_a_linked_document_keep_the_honest_document_reason(wire):
+    html = "<title>Menü</title>" + _tiles(NAMES).replace(
+        "</main>", f'<a href="{DOC}">Menü</a></main>')
+    assert _refusal(wire, html) == ("INSUFFICIENT_DATA", "PDF_SCOPE_UNAVAILABLE")
+    assert wire.urls() == [ROOT]

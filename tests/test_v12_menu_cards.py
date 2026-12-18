@@ -301,7 +301,7 @@ def test_linked_pages_get_only_what_is_left_of_the_phase(monkeypatch):
     now = [1000.0]
     given = []
 
-    def slow_page(target, script, seconds=menu_acquisition_v2.LINKED_PAGE_SECONDS, documents=None):
+    def slow_page(target, script, seconds=menu_acquisition_v2.LINKED_PAGE_SECONDS, documents=None, names=None):
         given.append(seconds)
         now[0] += seconds
         raise menu_remote.requests.Timeout()
