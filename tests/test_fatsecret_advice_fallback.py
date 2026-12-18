@@ -286,3 +286,15 @@ from pytest import fixture as _fixture
 @_fixture(autouse=True)
 def _dormant_food_search(food_search_reopened):
     pass
+
+
+def test_menu_v2_estimate_cache_isolated_from_legacy_zero_filled_estimates(app, redis):
+    legacy = {"calories": 160, "protein": 40, "carbs": 0, "fat": 0}
+    with app.app_context():
+        fatsecret_boundary.cache_estimates({"Dish": legacy})
+        assert fatsecret_boundary.cached_estimates(
+            ["Dish"], complete_menu=True) == ({}, ["Dish"])
+        fatsecret_boundary.cache_estimates({"Dish": MACROS}, complete_menu=True)
+        assert fatsecret_boundary.cached_estimates(
+            ["Dish"], complete_menu=True) == ({"Dish": MACROS}, [])
+        assert fatsecret_boundary.cached_estimates(["Dish"]) == ({"Dish": legacy}, [])
