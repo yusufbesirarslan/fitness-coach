@@ -13,6 +13,10 @@ class ProviderFoodNotFound(Exception):
     """The provider food or serving cannot be resolved authoritatively."""
 
 
+class UnsupportedPortionConversion(Exception):
+    """The selected serving has no authoritative mass in grams."""
+
+
 @dataclass(frozen=True)
 class ProviderNutrition:
     energy_kcal: Decimal
@@ -44,9 +48,13 @@ class ProviderFoodSnapshot:
     grams: Decimal
     nutrition_per_100g: ProviderNutrition | None
 
+    portion: str = "serving"
+
     @property
     def description(self):
         quantity = format(self.quantity.normalize(), "f")
+        if self.portion == "gram":
+            return f"{self.food_name} ({quantity} g)"
         return f"{self.food_name} ({quantity}x {self.serving_description})"
 
 
@@ -65,7 +73,7 @@ def _nutrition(values, multiplier=Decimal("1")):
         raise ProviderFoodNotFound from None
 
 
-def resolve_provider_food(provider, food_id, serving_id, quantity):
+def resolve_provider_food(provider, food_id, serving_id, quantity, *, portion="serving"):
     """Resolve and scale one semantic serving selection from provider truth.
 
     Every caller persists the result (MealLog / CustomMealItem), so the D-B2
@@ -88,18 +96,22 @@ def resolve_provider_food(provider, food_id, serving_id, quantity):
     if not serving:
         raise ProviderFoodNotFound
 
-    nutrition = _nutrition(serving.get("nutrition") or {}, quantity)
+    metric = serving.get("metric_mass") or {}
+    mass = Decimal("0")
+    if metric.get("unit") == "g":
+        try:
+            mass = Decimal(str(metric["amount"]))
+        except (KeyError, TypeError, ValueError, ArithmeticError):
+            mass = Decimal("0")
+        if not mass.is_finite() or mass <= 0:
+            mass = Decimal("0")
+    if portion == "gram" and not mass:
+        raise UnsupportedPortionConversion
+    multiplier = quantity / mass if portion == "gram" else quantity
+    nutrition = _nutrition(serving.get("nutrition") or {}, multiplier)
     per_100g_values = serving.get("nutrition_per_100g")
     per_100g = _nutrition(per_100g_values) if per_100g_values else None
-    metric = serving.get("metric_mass") or {}
-    grams = Decimal("0")
-    if str(metric.get("unit") or "").lower() == "g":
-        try:
-            grams = Decimal(str(metric["amount"])) * quantity
-        except (KeyError, TypeError, ValueError):
-            raise ProviderFoodNotFound from None
-        if not grams.is_finite() or grams < 0:
-            raise ProviderFoodNotFound
+    grams = quantity if portion == "gram" else quantity * mass
 
     return ProviderFoodSnapshot(
         provider=provider,
@@ -110,5 +122,6 @@ def resolve_provider_food(provider, food_id, serving_id, quantity):
         serving_description=str(serving.get("description") or "serving"),
         nutrition=nutrition,
         grams=grams,
+        portion=portion,
         nutrition_per_100g=per_100g,
     )

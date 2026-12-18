@@ -87,9 +87,36 @@ def _quantity_text(quantity):
     return text
 
 
-def provider_component(food_id, serving_id, quantity):
-    return {"provider": PROVIDER, "food_id": str(food_id),
-            "serving_id": str(serving_id), "quantity": _quantity_text(quantity)}
+def provider_component(food_id, serving_id, quantity, *, portion="serving"):
+    component = {"provider": PROVIDER, "food_id": str(food_id),
+                 "serving_id": str(serving_id), "quantity": _quantity_text(quantity)}
+    if portion != "serving":
+        component["portion"] = portion
+    return component
+
+
+def editable_portion(row):
+    if row.source not in LEGACY_PROVIDER_SOURCES or is_due(row):
+        return None
+    components = _components(row)
+    if not components or len(components) != 1:
+        return None
+    component = components[0]
+    if not _is_provider(component) or not component.get("serving_id"):
+        return None
+    try:
+        from app.services.mobile_log_food.parsing import parse_portion, parse_provider_quantity
+        basis = parse_portion(component.get("portion", "serving"))
+        quantity = parse_provider_quantity(component.get("quantity"))
+    except ValueError:
+        return None
+    return {"provider": PROVIDER, "basis": basis, "quantity": _quantity_text(quantity),
+            "food_id": component["food_id"], "serving_id": component["serving_id"]}
+
+
+def _portion_label(component):
+    quantity = component.get("quantity") or "1"
+    return f"{quantity} g" if component.get("portion") == "gram" else f"{quantity}x"
 
 
 def text_component(label):
@@ -145,7 +172,7 @@ def neutral_label(components):
     parts = []
     for component in components:
         if _is_provider(component):
-            parts.append(f"{PLACEHOLDER} ({component.get('quantity') or '1'}x)")
+            parts.append(f"{PLACEHOLDER} ({_portion_label(component)})")
         elif isinstance(component, dict) and isinstance(component.get("text"), str):
             parts.append(component["text"])
         else:
@@ -536,14 +563,16 @@ class LiveNames:
             if isinstance(component, dict) and isinstance(component.get("text"), str):
                 return component["text"]
             return PLACEHOLDER
-        quantity = component.get("quantity") or "1"
+        portion = _portion_label(component)
         food = self._food(str(component["food_id"]))
         if not isinstance(food, dict) or not food.get("name"):
-            return f"{PLACEHOLDER} ({quantity}x)"
+            return f"{PLACEHOLDER} ({portion})"
+        if component.get("portion") == "gram":
+            return f"{food['name']} ({portion})"
         serving = (food.get("servings") or {}).get(str(component.get("serving_id")))
         if serving:
-            return f"{food['name']} ({quantity}x {serving})"
-        return f"{food['name']} ({quantity}x)"
+            return f"{food['name']} ({portion} {serving})"
+        return f"{food['name']} ({portion})"
 
     def description(self, row):
         """The display description of one row; stored text unless due."""
