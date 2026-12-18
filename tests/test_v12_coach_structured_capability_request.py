@@ -28,7 +28,7 @@ import pytest
 
 from app.prompts import system
 from app.services import coach_capabilities as caps
-from app.services import coach_confirmation, coach_plan_tools
+from app.services import coach_confirmation, coach_plan_policy, coach_plan_tools
 from app.services.coach_plan_tools import capability_request as request_tool
 from tests import coach_capability_request_corpus as corpus
 from tests.test_coach_capability_authority import CAP_VERSION, NUTRITION_PLAN, R2, _record
@@ -48,15 +48,17 @@ WIRE = {TRAINING: TRAINING_WIRE, NUTRITION: NUTRITION_WIRE}
 POSITIVE = ([(m, TRAINING) for m in corpus.TRAINING_POSITIVE]
             + [(m, NUTRITION) for m in corpus.NUTRITION_POSITIVE])
 ALL_MESSAGES = tuple(dict.fromkeys(
-    [m for m, _ in POSITIVE] + [m for m in corpus.NEGATIVE if m.strip()]))
+    [m for m, _ in POSITIVE] + [m for m in corpus.NEGATIVE if m.strip()]
+    + list(corpus.POLICY_EITHER_OUTCOME)))
 REVIEW_NEGATIVES = tuple(dict.fromkeys(
     corpus.REVIEW_1_NEGATIVE + corpus.REVIEW_2_FALSE_OFFERS + corpus.REVIEW_2_CORRECT_NEGATIVES
     + corpus.REVIEW_2_PAIN_KEPT_NEGATIVE + corpus.REVIEW_3_FALSE_OFFERS
     + corpus.REVIEW_3_SAME_DAY_UNITS + corpus.REVIEW_4_FALSE_OFFERS + corpus.REVIEW_5_FALSE_OFFERS
-    + corpus.FOUNDER_ROUTINE_NEGATIVES))
+    + corpus.FOUNDER_ROUTINE_NEGATIVES + corpus.PENDING_PROPOSAL_CANCELS))
 REVIEW_POSITIVES = tuple(dict.fromkeys(
     [(m, TRAINING) for m in corpus.REVIEW_2_TRAINING_POSITIVES + corpus.REVIEW_3_POSITIVES
-     + corpus.REVIEW_4_POSITIVES + corpus.REVIEW_5_POSITIVES]
+     + corpus.REVIEW_4_POSITIVES + corpus.REVIEW_5_POSITIVES
+     + corpus.TASK05_RELABELED_POSITIVES + corpus.EXPLICIT_UNDO_POSITIVES]
     + [(m, NUTRITION) for m in corpus.REVIEW_2_NUTRITION_POSITIVES]))
 
 
@@ -68,9 +70,33 @@ def test_corpus_size_and_review_coverage():
     assert len(POSITIVE) >= 90 and len(set(corpus.NEGATIVE)) >= 280
     assert not {m for m, _ in POSITIVE} & set(corpus.NEGATIVE)
     assert set(REVIEW_NEGATIVES) <= set(corpus.NEGATIVE)
+    assert not set(corpus.POLICY_EITHER_OUTCOME) & (set(corpus.NEGATIVE) | {m for m, _ in POSITIVE})
+    # Undo of an applied change is a request; cancelling an unconfirmed proposal is not.
+    assert set(corpus.EXPLICIT_UNDO_POSITIVES) <= {m for m, c in POSITIVE if c == TRAINING}
+    assert set(corpus.PENDING_PROPOSAL_CANCELS) <= set(corpus.NEGATIVE)
+    assert all(coach_plan_policy.parse_confirmation_intent(m) == coach_plan_policy.NONE
+               for m in corpus.PENDING_PROPOSAL_CANCELS + corpus.EXPLICIT_UNDO_POSITIVES)
     assert {m for m, _ in REVIEW_POSITIVES} <= {m for m, _ in POSITIVE}
     languages = {_language(m) for m in ALL_MESSAGES}
     assert languages == {"en", "tr"}
+
+
+def test_the_tier1_evaluation_matrix_is_frozen():
+    """P3-2: the real-model matrix is frozen before any provider run."""
+    import hashlib
+    import json
+    import pathlib
+    rows = corpus.TIER1_MATRIX
+    digest = hashlib.sha256(json.dumps(
+        rows, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+    assert digest == corpus.TIER1_DIGEST
+    labels = [label for label, _, _ in rows]
+    assert (len(rows), labels.count("negative"), labels.count("positive"),
+            labels.count("either")) == (200, 148, 51, 1)
+    assert {m for label, _, m in rows if label == "negative"} == set(REVIEW_NEGATIVES)
+    assert {(m, c) for label, c, m in rows if label == "positive"} == set(REVIEW_POSITIVES)
+    doc = pathlib.Path(__file__).resolve().parents[1] / "docs/v12/V12_04_CAPABILITY_REQUEST_MODEL_EVAL.md"
+    assert corpus.TIER1_DIGEST in doc.read_text(encoding="utf-8")
 
 
 def test_the_lexical_fallback_is_gone():

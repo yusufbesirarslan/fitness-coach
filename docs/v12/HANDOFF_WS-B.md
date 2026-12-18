@@ -32,7 +32,7 @@ The status gains `disclosure_groups`:
 
 ### V12-04: `POST /api/v1/coach/messages`
 
-No wire change. `plan_effects.capability_request = {capability, purpose}` now also appears when the user explicitly asks for a plan change the model did not route to the request tool. The existing card (#235) handles it.
+No wire change. `plan_effects.capability_request = {capability, purpose}` appears only when the model calls the `request_coach_capability` tool (Task 05; the earlier server fallback that read the user's text was removed). Without that call the turn is a normal Coach reply with no card. The existing card (#235) handles it.
 
 ### V12-10: workout split (`bolunme`)
 

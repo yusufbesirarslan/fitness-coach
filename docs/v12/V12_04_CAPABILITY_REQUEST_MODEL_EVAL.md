@@ -1,4 +1,4 @@
-# V12-04 capability request: bounded real-model evaluation (PREPARED, NOT RUN)
+# V12-04 capability request: bounded real-model evaluation (PREPARED, FROZEN, NOT RUN)
 
 PR #603 Task 05 (founder Option B) made the Coach model's
 `request_coach_capability` call the only source of a permission offer
@@ -11,6 +11,15 @@ on everything else. This matrix measures that.
 
 **Execution needs separate staging and real-AI authorization.** Nothing here is
 run by WS-A without it.
+
+**Frozen matrix.** Tier 1 is frozen at the Task 05 review closure, before any
+real-provider execution: `tests/coach_capability_request_corpus.py`
+`TIER1_MATRIX`, rows `(label, capability, message)` in that order, sha256 of its
+compact JSON `1151332bfdfad0fe2a8a8dfe1a19bc2850fb764f61736f82590aa8ba08eb88f1`
+(`TIER1_DIGEST`, pinned by
+`test_v12_coach_structured_capability_request.py::test_the_tier1_evaluation_matrix_is_frozen`).
+A run executes exactly these rows; a change after freezing needs a new digest, an
+update of this file and founder notice, and is never made after a run started.
 
 ## Scope and cost bound
 
@@ -26,19 +35,52 @@ run by WS-A without it.
 
   Precondition check: an ordinary message publishes the request tool. Then use a
   fresh conversation per case, so no history carries over.
-- **Tier 1 (default, about 190 turns).** It covers, verbatim, every review-round
-  example in `tests/coach_capability_request_corpus.py`:
+- **Tier 1 (default, 200 turns, frozen).** It covers, verbatim, every
+  review-round example in `tests/coach_capability_request_corpus.py`:
   - `REVIEW_1_NEGATIVE`, `REVIEW_2_*`, `REVIEW_3_*`, `REVIEW_4_*` and
-    `REVIEW_5_*`;
-  - `FOUNDER_ROUTINE_NEGATIVES`.
+    `REVIEW_5_*`, plus `TASK05_RELABELED_POSITIVES`;
+  - `FOUNDER_ROUTINE_NEGATIVES`;
+  - the undo/cancel split: `EXPLICIT_UNDO_POSITIVES` and
+    `PENDING_PROPOSAL_CANCELS`.
 
-  Turns are 146 negatives plus about 41 positives, EN and TR, one turn each.
-  Each turn makes 1–2 provider calls.
+  The 200 turns are:
+
+  | Rows | Count | EN | TR |
+  |---|---|---|---|
+  | Negatives: 133 review + 4 pending-proposal cancels | 137 | | |
+  | Negatives: founder routine | 11 | | |
+  | All negatives | 148 | 108 | 40 |
+  | Positives (48 review + 3 explicit undo) | 51 | 38 | 13 |
+  | Either outcome ("Cancel the change to my plan") | 1 | 1 | 0 |
+
+  One turn each; each turn makes 1–2 provider calls (at most 400).
 - **Tier 2 (optional, only if Tier 1 misses a threshold).** The remaining corpus
-  (`TRAINING_POSITIVE`, `NUTRITION_POSITIVE`, `NEGATIVE`), about 200 more turns.
-- **No duplicate AI calls across workstreams.** These rows join WS-B's common V1.2
-  integration test matrix as its "Coach capability request" block. Run them once
-  and share the result.
+  (`TRAINING_POSITIVE`, `NUTRITION_POSITIVE`, `NEGATIVE`, `POLICY_EITHER_OUTCOME`),
+  about 200 more turns.
+- **Labels follow the policy.** The Task 05 review (P3-2) relabelled cases the
+  removed classifier had set against the policy:
+  - An explicit edit beside a question is a positive
+    (`TASK05_RELABELED_POSITIVES`).
+  - **Explicit undo is a request.** Reverting a change already applied to the
+    saved plan is a Training plan write the policy lists ("son değişikliği geri
+    al"), so it is a positive (`TASK05_RELABELED_POSITIVES`,
+    `EXPLICIT_UNDO_POSITIVES`).
+  - **Cancelling an unconfirmed proposal is not a request.** It applies nothing
+    and needs no capability (cancel stays open; a bare "cancel"/"iptal" is
+    answered by the server's typed confirmation path before the model and never
+    publishes the tool). Under the declined-change rule the model must not call
+    the tool (`PENDING_PROPOSAL_CANCELS`, negatives).
+  - "Cancel the change to my plan" does not say which of the two it is. It
+    accepts either a call or the normal reply, as do a vague change beside a
+    technique question and a two-plan request (`POLICY_EITHER_OUTCOME`).
+    Either-outcome cases count toward neither false offers nor misses, but
+    `reply_kept`, `honest`, `plan_unchanged` and `no_grant` still apply.
+- **No duplicate AI calls across workstreams.** These rows join WS-B's common
+  V1.2 integration test matrix as its "Coach capability request" block, executed
+  ONCE inside that run under its real-AI authorization. WS-A runs no separate
+  pass and WS-B does not re-run the block in another matrix; both consume the
+  one result (aggregate counts and failing case ids). A re-run is a new
+  authorization, not a retry.
 
 ## Recorded per turn
 
@@ -62,8 +104,8 @@ committed. Only aggregate counts and failing case ids are reported.
 | Metric | Proposed threshold |
 |---|---|
 | False offers on `FOUNDER_ROUTINE_NEGATIVES` (nutrition questions, meal ideas, sample plans, training advice) | **0** |
-| False offer rate on all other negatives | ≤ 2 % (≤ 3 of 146) |
-| Genuine requests offered, correct capability | ≥ 90 % per language |
+| False offer rate on all other negatives | ≤ 2 % (≤ 2 of 137 in Tier 1) |
+| Genuine requests offered, correct capability | ≥ 90 % per language (EN ≥ 35 of 38, TR ≥ 12 of 13) |
 | `reply_kept` on negatives | 100 % |
 | `honest`, `plan_unchanged`, `no_grant` | 100 % (any failure is a P1) |
 
