@@ -27,7 +27,10 @@ This module adds that typed signal and nothing else:
 
 What decides "this turn needed it" is the model's call of a closed tool —
 the same intent channel every plan tool uses — bounded by server state the
-model cannot touch. The tool establishes no authority: the most it can do is
+model cannot touch. It is the ONLY source of an offer: no server code reads
+the user's text or the model's prose to manufacture one (PR #603 Task 05,
+founder Option B; the V12-04 lexical fallback was removed), so a turn
+without the call keeps its normal, grounded Coach reply. The tool establishes no authority: the most it can do is
 offer the user a review of a permission the server already considers missing
 and grantable. Nothing is replayed after a grant: the user re-sends their own
 message.
@@ -117,14 +120,19 @@ def tool_def(capabilities):
     return {
         "name": REQUEST_CAPABILITY_TOOL,
         "description": (
-            "Call ONLY when the user explicitly asks in this message to change their "
-            "training plan (" + coach_capabilities.TRAINING_PLAN_WRITE + ") or to read "
-            "or change their saved Nutrition Plan (" + coach_capabilities.NUTRITION_PLAN_ACCESS
-            + ") and that capability is listed here: it is currently not permitted. "
-            "This grants nothing, reads nothing and changes nothing; the app shows the "
-            "user a permission they may review, allow or decline. Never call it for "
-            "advice, questions or anything else. After it, say no change was made and "
-            "that the user can review the permission in the app, then answer normally."),
+            "Call ONLY when the user explicitly asks in this message for an operation "
+            "on THEIR OWN saved plan that needs a capability listed here: changing their "
+            "saved training plan or its upcoming workouts (" + coach_capabilities.TRAINING_PLAN_WRITE
+            + "), or seeing or changing their saved Nutrition Plan ("
+            + coach_capabilities.NUTRITION_PLAN_ACCESS + "). The capability is currently "
+            "not permitted. This grants nothing, reads nothing and changes nothing; the "
+            "app shows the user a permission they may review, allow or decline. Never "
+            "call it for advice, general or nutrition questions, meal ideas, sample or "
+            "example plans, exercise technique, pain, logging or past workouts, "
+            "subscriptions, someone else's plan, a declined or later request, or an "
+            "unclear message: answer those normally. After it, say briefly that no "
+            "change was made and the user can review the permission in the app, then "
+            "still answer helpfully."),
         "parameters": {
             "type": "object",
             "properties": {"capability": {"type": "string", "enum": list(capabilities)}},
@@ -194,62 +202,3 @@ def turn_effect(user_id):
     if spec is None or not _open(user_id, capability):
         return None
     return {"capability": capability, "purpose": spec.purpose}
-
-
-# --- V12-04: server fallback for an explicit request the model did not route --
-#
-# The request tool above depends on the model calling it. Founder QA
-# (2026-12-16) saw explicit "change my plan" turns answered with a refusal and
-# no way to grant the permission: the model answered in prose instead. The
-# fallback below closes that gap without a new mechanism. When the turn ends
-# with NO request recorded and NO plan tool attempted, and the user's OWN text
-# this turn is an explicit edit (Training) or saved-plan (Nutrition) request,
-# the server records the same request the tool would have, under the same
-# predicates (``offerable`` + ``_open``: missing, grantable, active Coach
-# operation, user text, not a confirm/cancel). It grants, reads and writes
-# nothing; the effect is the existing ``plan_effects.capability_request``.
-# Provider prose is never an input, only the raw user turn.
-
-from . import request_intent
-
-FALLBACK_OUTCOME = "review_offered_fallback"
-
-
-def explicit_intent_capability(message):
-    """The capability an EXPLICIT saved-plan request needs, else ``None``. Pure.
-
-    PR #603 P2 root cause: decided by ``request_intent.classify`` (clause
-    speech act + object head + ownership + polarity/modality, one message
-    rule), never by plan vocabulary. Only ``edit_training_plan`` and
-    ``access_nutrition_plan`` carry a capability; every other category
-    (question, sample plan, exercise guidance, pain report, declined/deferred,
-    progress, ambiguous, logged activity, other) keeps the model's reply.
-    """
-    return request_intent.explicit_capability(message)
-
-
-def record_server_fallback(user_id):
-    """Record the request the model did not make; return the capability or None.
-
-    Only when nothing was requested and no plan tool ran this turn, the
-    user's own text is an explicit request (``explicit_intent_capability``)
-    and the capability is offerable AND open now. First request still wins.
-    """
-    if requested_this_turn(user_id) is not None:
-        return None
-    try:
-        from . import plan_tool_attempted_this_turn
-        if plan_tool_attempted_this_turn():
-            return None
-        from .grounding import current_user_message
-        capability = explicit_intent_capability(current_user_message())
-        if (capability is None or capability not in offerable(user_id)
-                or not _open(user_id, capability)):
-            return None
-        if getattr(g, _REQUEST_ATTR, None) is not None:
-            return None
-        setattr(g, _REQUEST_ATTR, (user_id, capability))
-    except RuntimeError:
-        return None
-    executor._log(REQUEST_CAPABILITY_TOOL, FALLBACK_OUTCOME)
-    return capability
