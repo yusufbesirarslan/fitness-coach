@@ -121,7 +121,8 @@ def test_prompt_marker_and_provider_feature_follow_the_authority(authority, monk
     "Hedefine doğru ilerliyorsun.", "You look leaner.", "Muscle growth is visible.",
     "Yağ kaybetmişsin.", "Kilo vermişsin.", "Your goal is within reach.",
     "You are nearer to your goal.", "You are within reach of your goal.", "You moved closer to your target.",
-    "Hedefinize daha yakınsınız.", "Hedefe yakınsın.", "Hedeften uzaksın."])
+    "Hedefinize daha yakınsınız.", "Hedefe yakınsın.", "Hedeften uzaksın.",
+    "You are approaching your goal.", "Hedefine az kaldı.", "Amacına yaklaştın."])
 def test_goal_progress_and_body_change_claims_are_refused(claim):
     with pytest.raises(analysis.InvalidComparisonAnalysis):
         analysis.parse_analysis(json.dumps(_valid(summary=claim)), "comparable")
@@ -133,7 +134,14 @@ def test_goal_progress_and_body_change_claims_are_refused(claim):
     "Move closer to the camera next time.",
     "Hedefine ulaşmak için aynı ışığı kullan.",
     "Hedefin için omuz hattını aynı ışıkta kontrol et.",
-    "Hedef bölgeyi yakından çek.", "Target the upper chest next time."])
+    "Hedef bölgeyi yakından çek.", "Target the upper chest next time.",
+    # "target"/"hedef" is also the camera's target area: framing advice stays legal.
+    "Move the camera closer to the target area next time.",
+    "Hold the phone closer to your target muscle.",
+    "Make sure you hit the target angle again.",
+    "Hedef bölgeyi kameraya yakın tut.",
+    "Kamerayı hedef bölgeye daha yakın konumlandır.",
+    "Hedef bölge ışığa uzak kalmış."])
 def test_goal_framed_advice_stays_legal(advice):
     _, result = analysis.parse_analysis(
         json.dumps(_valid(next_check_guidance=advice)), "comparable")
@@ -182,7 +190,10 @@ def test_health_denial_at_dispatch_is_a_retryable_authorization_failure(
     "Keep the lose weight plan in mind.", "Weight loss focus: same framing.",
     "Kas kazanma hedefin için aynı ışığı kullan.", "Kilo verme hedefin için aynı açıyı kullan.",
     "Zayıflama hedefin için aynı ışığı kullan.", "Goal BUILD-MUSCLE noted.",
-    "Goal build\\u005fmuscle noted."])
+    "Goal build\\u005fmuscle noted.",
+    "Since your goal is to build lean muscle, check shoulder framing.",
+    "Bulking hedefin için aynı ışığı kullan.",
+    "Hedefin kilonu düşürmek olduğu için aynı açıyı kullan."])
 @pytest.mark.parametrize("field", ["summary", "focus_areas", "next_check_guidance"])
 def test_stored_text_never_names_the_saved_goal(authority, monkeypatch, named, field):
     """G-5: under a sent goal, parsed text naming it is refused, escapes included."""
@@ -201,3 +212,13 @@ def test_stored_text_never_names_the_saved_goal(authority, monkeypatch, named, f
             assert "body claim" in str(exc)
         else:
             assert "context_used" not in result
+
+
+def test_observation_words_near_goal_names_stay_legal_with_a_goal(authority, monkeypatch):
+    """G-5 refuses naming the goal, not ordinary observation ("kas yapısı")."""
+    document = _valid(summary="Omuz kas yapısı benzer görünüyor.",
+                      next_check_guidance="Hold the phone closer to your target muscle.")
+    monkeypatch.setattr(ai, "_bedrock_compare_images", Mock(return_value=json.dumps(document)))
+    with ai_consent.operation_scope(authority):
+        _, result = analysis.analyze_images(IMAGE, IMAGE, _context("build_muscle"), "comparable")
+    assert result["context_used"] == ["goal"]

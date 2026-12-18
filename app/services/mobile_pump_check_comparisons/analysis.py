@@ -65,23 +65,30 @@ _GOAL_PROGRESS_RE = re.compile(
     r"\b(?:(?:closer|nearer)\s+to|on\s+track\s+(?:for|to|with|toward|towards)|"
     r"(?:further|farther|away)\s+from|progress(?:ed|ing)?\s+(?:to|toward|towards|on)|"
     r"(?:moved|moving|advanced|advancing)\s+(?:toward|towards)|within\s+reach\s+of|"
+    r"approach(?:ed|ing)|"
     r"(?:have|has|'ve|you)\s+(?:nearly\s+|almost\s+)?(?:reached|achieved|met|hit))\s+"
-    r"(?:\w+\s+){0,3}(?:goal|target)s?\b|"
-    r"\b(?:goal|target)s?\s+(?:\w+\s+){0,3}(?:within|in)\s+reach\b",
+    r"(?:(?:\w+\s+){0,3}goals?\b|(?:\w+\s+){0,2}your\s+(?:\w+\s+)?targets?\b(?!\s+\w))|"
+    r"\b(?:goals?|your\s+targets?)\s+(?:\w+\s+){0,3}(?:within|in)\s+reach\b",
     re.IGNORECASE,
 )
+# "hedef" alone is also the camera's target area ("hedef bölgeyi yakın tut"),
+# so the closeness forms need the second-person goal ("hedefine yakınsın").
 _TR_GOAL_PROGRESS_RE = re.compile(
-    r"\bhedef\w*\s+(?:\w+\s+){0,2}"
+    r"\b(?:hedef|amac)\w*\s+(?:\w+\s+){0,2}"
     r"(?:yaklas(?:ti|mis|iyor)|ulas(?:ti|mis)|ilerle(?:di|mis)|ilerliyor|"
     r"uzaklas(?:ti|mis|iyor))\w*|"
-    r"\bhedef\w*\s+(?:\w+\s+){0,2}(?:daha\s+)?(?:yakin|uzak)(?:sin(?:iz)?)?\b")
+    r"\bhedef(?:e|ine|inize|ten|inden|inizden)\s+(?:\w+\s+){0,2}"
+    r"(?:(?:daha\s+)?(?:yakin|uzak)(?:sin(?:iz)?)?\b|az\s+kal\w*)")
 # With a saved goal in the prompt, no stored text may name it (WS-C 42, G-5):
 # the token in any spelling, or its EN/TR phrasing. Checked on parsed text, so
 # a JSON escape cannot hide it. Folded and separator-free before matching.
 _GOAL_NAME_RE = re.compile(
-    r"\b(?:build(?:s|ing)?\s*muscles?|muscles?\s*(?:building|builder|gain(?:s|ing)?)|"
-    r"gain(?:s|ing)?\s*muscles?|los(?:e|es|ing)\s*weight|weight\s*loss|"
-    r"kas\s*(?:kazan|yap|gelistir|insa)\w*|kilo\s*(?:ver|kayb|kaybet)\w*|zayifla\w*)")
+    r"\b(?:build(?:s|ing)?\s*(?:\w+\s+)?muscles?|"
+    r"muscles?\s*(?:building|builder|gain(?:s|ing)?)|"
+    r"gain(?:s|ing)?\s*(?:\w+\s+)?muscles?|los(?:e|es|ing)\s*(?:\w+\s+)?weight|"
+    r"weight\s*loss|bulk(?:ing)?\b|"
+    r"kas\s*(?:kazan|gelistir|insa)\w*|kas\s*yap(?:ma|ar|ti|mis|iyor)\w*|"
+    r"kilo\w*\s*(?:ver|kayb|kaybet|dusur)\w*|zayifla\w*)")
 
 
 class InvalidComparisonAnalysis(ValueError):
