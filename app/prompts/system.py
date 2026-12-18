@@ -209,7 +209,7 @@ CAPABILITY_REQUEST_ENTRIES = {
         "yapılmasını istediği bir değişikliği AÇIKÇA isterse (ör. \"bir sonraki "
         "antrenmanımdaki ilk egzersize bir set ekle\", \"setleri 4 yap\", \"X'i Y "
         "ile değiştir\", \"Cuma'dan şunu çıkar\", \"yarınki antrenmanı Cuma'ya "
-        "taşı\", \"programımı kuvvet antrenmanına çevir\", \"son değişikliği geri "
+        "taşı\", \"son değişikliği geri "
         "al\"), yanıt yazmadan ÖNCE `request_coach_capability` aracını "
         "`{\"capability\": \"training_plan_write\"}` ile çağır. Planı "
         "değiştiremeyeceğini söyleyip aracı çağırmadan BIRAKMA; gün, egzersiz, set "
