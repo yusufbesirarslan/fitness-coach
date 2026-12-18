@@ -9,13 +9,13 @@ from app.models import User
 from app.services import ai_consent as consent, ai_consent_disclosures as disclosures, ai, ai_provider_call as calls, ai_spend_guard, ai_launch
 from test_ai_consent_pg import pg_app, command
 from subscription_support import adult_account
-from test_d1_launch_integration import approved_cohort
+from test_d1_launch_integration import approved_cohort, LEGACY_BINDINGS
 
 pytestmark = pytest.mark.pg_concurrency
 PD6 = "coach_weekly_review"
 
 
-@pytest.mark.parametrize("feature", list(consent.BINDINGS))
+@pytest.mark.parametrize("feature", LEGACY_BINDINGS)
 @pytest.mark.parametrize("route,family,model", [
     ("legacy", "openai", "gpt-4o-mini"),
     ("legacy", "bedrock", "global.anthropic.claude-sonnet-4-5-20250929-v1:0"),
