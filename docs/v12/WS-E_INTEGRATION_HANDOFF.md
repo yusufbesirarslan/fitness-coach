@@ -56,5 +56,6 @@ Conflicts found while composing, and their resolution in this branch:
 | File | Resolution |
 | --- | --- |
 | `ai_input_budget.py`, `ai_model_policy.py`, `ai_allowances/execution.py`, two registry tests | Keep every new feature: `vision_goal`, `vision_comparison`, `coach_weekly_review_workouts` |
+| `tests/test_finops01_provider_inventory.py` `CANONICAL` (the only #611 × #612 conflict) | Union of both sides: `coach_weekly_review_workouts` (#612) and `vision_goal` (#611), plus `vision_comparison` once #609 lands. Whichever of #611/#612 merges second takes this resolution |
 | `mobile_pump_checks.py` (blueprint) | `_response` takes both `personalized` and `comparison` |
 | `mobile_pump_check_comparisons/service.py` `_source_quality` | Keep #611's version (`provider_members` + `allow_coaching=True`). #609's version strips only `coaching_feedback` and would reject every goal-informed source photo |
