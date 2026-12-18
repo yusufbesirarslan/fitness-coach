@@ -63,9 +63,12 @@ NON_DISH = re.compile(r"^(?:gift (?:cards?|vouchers?)|opening hours|service char
                       r"|^(?:kuver|servis ücreti|kargo ücreti|hediye kartı|rezervasyon)\b",
                       re.IGNORECASE)
 NON_MENU_SECTION = re.compile(r"\b(?:hours|reservations|private events|contact|gift cards|book a table|rezervasyon|"
-                              r"iletişim|çalışma saatleri|hediye kartları|şube(?:ler)?(?:imiz)?|"
-                              r"mağazalar(?:ımız)?|branches|locations|stores)\b",
+                              r"iletişim|çalışma saatleri|hediye kartları)\b",
                               re.IGNORECASE)
+# Only for unpriced name lists: a priced menu may sit under "Şube Menüsü" or in
+# a page or block named after locations, and must still be read.
+BRANCH_SECTION = re.compile(r"\b(?:şube(?:ler)?(?:imiz)?|mağazalar(?:ımız)?|branches|locations|stores)\b",
+                            re.IGNORECASE)
 IMAGE_PATH = re.compile(r"\.(?:png|jpe?g|webp|gif)$", re.IGNORECASE)
 DECIMAL_PRICE = re.compile(r"(?<!\w)\d{1,5}[.,]\d{2}(?!\w)")
 PRICE_SENTENCE = re.compile(r"\b(?:for|from|için)$", re.IGNORECASE)
@@ -424,7 +427,7 @@ def _name_rows(soup, url):
     for tag, name in named_dishes(scope, CARD_PRICE, _names_food, _is_tile):
         heading = tag.find_previous(("h1", "h2", "h3"))
         heading = _field(bounded_text(heading, 160), 160) if heading and heading is not tag else None
-        if heading and NON_MENU_SECTION.search(heading):
+        if heading and (NON_MENU_SECTION.search(heading) or BRANCH_SECTION.search(heading)):
             continue
         yield _item(name, heading if heading and FOOD_CONTEXT.search(heading) else None)
 

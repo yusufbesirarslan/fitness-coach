@@ -323,6 +323,23 @@ def test_a_list_under_a_branches_heading_is_never_dishes(wire):
         "INSUFFICIENT_DATA", "NO_GROUNDED_MENU_ITEMS")
 
 
+PRICED = [("Mercimek Çorbası", "90.00 TL"), ("Adana Kebap", "320.00 TL"), ("Lahmacun", "110.00 TL"),
+          ("Kaşarlı Pide", "220.00 TL"), ("İskender", "350.00 TL"), ("Mantı", "240.00 TL"),
+          ("Künefe", "160.00 TL"), ("Ayran", "40.00 TL"), ("Çay", "25.00 TL")]
+
+
+@pytest.mark.parametrize("wrap", [
+    "<main><h2>Şube Menüsü</h2>{}</main>",
+    '<body class="page locations"><main><h2>Menü</h2>{}</main></body>',
+    '<main><div id="stores"><h2>Menü</h2>{}</div></main>',
+])
+def test_branch_words_never_refuse_a_priced_menu(wire, wrap):
+    # Branch words refuse unpriced name lists only; a priced row is evidence.
+    rows = "".join(_fiyat_card(n, p) for n, p in PRICED)
+    items = _scan(wire, "<title>Menü</title>" + wrap.format(rows))["items"]
+    assert [(i["name"], i["price"]) for i in items] == PRICED
+
+
 def test_a_shared_word_counts_once_and_the_varying_part_must_read_as_food(wire):
     upper = ["SICAK ÇİKOLATA", "ÇİĞ KÖFTE", "İSKENDER", "PİDE", "PİLAV", "SİMİT",
              "BİBER DOLMASI", "TİRAMİSU"]  # "İ" must survive the shared-word comparison

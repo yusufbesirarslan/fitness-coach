@@ -159,6 +159,12 @@ The 11 failures on holdout 6:
   - Upper-case Turkish names are compared without case folding, so "İ" survives.
 - **P3, recorded.** Name-only lists replace one older guarantee. `test_page_builder_stops_at_the_next_heading_or_link` used to assert that the page gives no dish names at all. Now it asserts only that no row gets a description: the page's headings can be read as a name-only list.
 
+**Re-check correction (WS-B, APPROVE_WITH_P2 on `bb8339ad..793e767f`):**
+
+- **P2, fixed.** `793e767f` added the branch words to `NON_MENU_SECTION`. That pattern also guards priced rows: section headings, ancestor `id`/`class` hints and linked-page hints. So a priced menu under "Şube Menüsü", or inside `<body class="page locations">` or `<div id="stores">`, was refused (`NO_GROUNDED_MENU_ITEMS`; 9/9 at `bb8339ad`). The branch words now live in a separate `BRANCH_SECTION`, used only by the name-only heading check, and `NON_MENU_SECTION` is back to its `bb8339ad` form. `test_branch_words_never_refuse_a_priced_menu` covers all three shapes; it fails on `793e767f` and passes now.
+- **P3, recorded.** When `<main>` is nearly empty, a side `div` can still be read through the whole-page fallback once nav, header, footer, aside and form are removed. `["Pide", "Pide Kaşarlı", …]` is refused, because removing the shared start leaves the bare "Pide" empty. This is the same fail-closed cost as the "Pizza" case.
+- **Found on the way, not changed.** `FOOD_CONTEXT` has `menü`, `menüler` and `menümüz` but not the possessive `menüsü`. So price *lines* (not cards) under a heading such as "Şube Menüsü" or "Kahvaltı Menüsü" were never read, at `bb8339ad` either. Widening it is a parser change that needs holdout 7.
+
 After these corrections holdout 6 still gives 7 / 18 usable and genuine. Park Fora gives 78 rows (the file-name row is gone), and Kahve Dükkanı gives 38 (the dash twins merged). No row changes on the 174 saved bodies.
 
 The two dash and file-name fixes were found on holdout 6, so holdout 6 is no longer unseen either. The next acceptance measurement needs a new frozen holdout 7. Offline, on 174 saved page bodies, the second pass loses no row on any page.
@@ -191,4 +197,5 @@ Each case needs a founder-authorized account, the combined candidate, and the pu
 - Partial menus come back without a completeness warning (The House about 51 %, Hopdoddy).
 - Drink lists can be read as dishes (Mikla).
 - P3-2 from execution 03 is unchanged: a text page with a literal `%PDF-` in its first bytes is refused.
+- Price lines under a possessive heading ("Kahvaltı Menüsü") get no menu context; cards and other rules are unaffected.
 - Holdouts 4, 5 and 6 have now been viewed. The next acceptance measurement needs holdout 7.
