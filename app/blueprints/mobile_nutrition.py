@@ -88,10 +88,12 @@ def _concept_search(concept_id):
     if entry is None:
         return _invalid_concept()
     resolution = food_search_vocabulary.Resolution("concept", entry, [], [])
+    # A brand composite's results keep FatSecret's names verbatim (A1-7).
+    relabel = not food_search_vocabulary.is_composite(entry)
     try:
         foods = mobile_food_discovery.search(entry["search_term"])
         foods = [dict(food, **food_display_locale.name_fields(
-            food["name"], g.food_display_locale)) for food in foods]
+            food["name"], g.food_display_locale, relabel=relabel)) for food in foods]
     except Exception as error:
         return _discovery_failure(error)
     return jsonify({"foods": foods,

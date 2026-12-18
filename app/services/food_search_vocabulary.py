@@ -7,18 +7,27 @@ request from user fragments:
 * ``resolve(query)`` normalises the whole query (``axisai-fold-1``) and looks
   it up exactly (plus two collision-validated variant keys: a final plural
   fold and a token-order key). A hit is an AxisAI concept, choice or regional
-  entry. A miss is ``none`` and the caller keeps the existing Option A path.
+  entry. A miss is ``none`` with local "did you mean" suggestions; under
+  FD-3 vocabulary-only egress nothing is sent to the provider for it.
 * Only a ``concept`` hit carries a provider search expression, and that
   expression is the concept's AxisAI-authored ``search_term``. The set of such
   expressions is finite, fixed by the pinned artifact and screened at build
   time (``validate``) with the same egress policy as every query.
 * ``suggest(text)`` ranks entries for local autocomplete or an honest
   "did you mean" hint. Suggestions are never searched without a user tap.
+* From v5 (``COMPOSITES_SINCE``) a ``concept`` may be a brand composite
+  (``brand`` + ``base``): its search term is exactly the brand token, a space
+  and the base concept's term, fixed and screened at build time (FD-3
+  Addendum A1 draft). A composite has no aliases: typed text never resolves
+  to it. A query containing a brand token answers locally with the brand's
+  composites paired with the food it names (``options``); only a tap
+  (``?concept=<id>``) searches a composite's pinned term. Composites never
+  label a provider result (``display_labels`` excludes them).
 
 The artifact contains no provider records, identifiers or nutrition values.
 It is loaded once, checked against ``ACTIVE.sha256`` and ``validate``; any
-failure disables the resolver (``available()`` is False) and every query
-takes the unchanged Option A free-text path. Rollback is a one-line change
+failure disables the resolver (``available()`` is False): every query is
+``none`` and nothing reaches the provider (fail closed). Rollback is a one-line change
 of ``ACTIVE`` to an entry of ``RETAINED`` (every retained version is
 validated in CI).
 
@@ -51,10 +60,29 @@ V3 = Pin("vocabulary_v3.json",
          "90db2f67e535dbb4f5f9b5853860bc7a9367bc1af262eae5107e8ecc2a3b54f2")
 V4 = Pin("vocabulary_v4.json",
          "ad7df271f215ffdb35976949919ccac452dbf029a0f1ce1edf56de5a943da128")
+V5 = Pin("vocabulary_v5.json",
+         "740d34e6bb1d3967ce9d2909065b9d2c5f731535fc1b17fd6fa767fc82288a72")
 ACTIVE = V4
 # Valid versions kept in the image for a one-line rollback of ACTIVE. The
 # newest first; tests validate every retained file and its pin.
 RETAINED = (V4, V3, V2, V1)
+# Pinned and validated in CI, NOT loaded: v5 brand composites wait for the
+# signed FD-3 Addendum A1 and the activation requirements. Activation is a
+# reviewed one-line change of ACTIVE to V5.
+PENDING = (V5,)
+
+# From this vocabulary version on, brand composites exist and a brand query
+# answers with composite options (see the module docstring).
+COMPOSITES_SINCE = 5
+COMPOSITE_GROUP = "branded"
+MAX_BRAND_OPTIONS = 8
+# A1-6: a composite term naming a free-from, diet, infant, clinical,
+# meal-replacement or weight-loss line is a build error.
+COMPOSITE_DENIED_WORDS = frozenset({
+    "free", "diet", "diabetic", "lactose", "gluten", "infant", "baby", "formula",
+    "replacement", "slim", "weight", "light", "lite", "low", "zero", "keto",
+    "sugarless", "clinical", "medical", "toddler", "kids",
+})
 
 # From this vocabulary version on, a GENERATED plural (``plural_fold``) must
 # be a plural of the alias's own language: "-s" only on an English alias,
@@ -276,12 +304,15 @@ def validate(doc, previous=None):
             entry_aliases = []
         else:
             entry_aliases = aliases
-        if entry.get("status") == "active" and not entry_aliases:
+        if entry.get("status") == "active" and not entry_aliases \
+                and not _is_composite(entry):
             err(f"{cid} has no alias")
         allowed = {"id", "kind", "status", "since", "group", "label", "aliases"}
         kind = entry.get("kind")
         if kind == "concept":
             allowed |= {"search_term", "match", "qualifiers", "refine"}
+            if version >= COMPOSITES_SINCE:
+                allowed |= {"brand", "base"}
             term = entry.get("search_term")
             if not isinstance(term, str) or not SEARCH_TERM_RE.fullmatch(term) \
                     or "  " in term:
@@ -352,15 +383,22 @@ def validate(doc, previous=None):
             if owner != cid:
                 err(f"variant key collision between {owner} and {cid}")
 
+    alias_tokens = {token for key in primary for token in key.split(" ")}
     brands = doc.get("brand_tokens")
     if not isinstance(brands, list) or brands != sorted(set(brands)):
         err("brand_tokens must be a sorted unique list")
+        brands = []
     else:
         for token in brands:
             if not isinstance(token, str) or normalize(token) != token or " " in token:
                 err("brand token not a normalised single token")
             elif token in primary:
                 err("brand token collides with an alias")
+            elif version >= COMPOSITES_SINCE and token in alias_tokens:
+                # "eti" in "tavuk eti": a token inside an alias would turn
+                # an ordinary food query into a brand query.
+                err("brand token is a token of an alias")
+    _validate_composites(by_id, brands, err)
 
     if previous is not None:
         old_version = previous.get("vocabulary_version")
@@ -383,6 +421,60 @@ def validate(doc, previous=None):
     return errors
 
 
+def _is_composite(entry):
+    return isinstance(entry, dict) and ("brand" in entry or "base" in entry)
+
+
+def _validate_composites(by_id, brands, err):
+    """A1-1/A1-2/A1-5/A1-6/A1-7 build rules of brand composites."""
+    brand_set = {token for token in brands if isinstance(token, str)}
+    pairs = set()
+    for cid, entry in by_id.items():
+        if entry.get("kind") != "concept":
+            continue
+        term = entry.get("search_term")
+        if isinstance(term, str) and term in brand_set:
+            err(f"{cid} search_term is a brand token alone")      # A1-5
+        if not _is_composite(entry):
+            if entry.get("group") == COMPOSITE_GROUP:
+                err(f"{cid} branded group without brand and base")
+            continue
+        brand, base_id = entry.get("brand"), entry.get("base")
+        base = by_id.get(base_id) if isinstance(base_id, str) else None
+        if brand not in brand_set:
+            err(f"{cid} brand is not a brand token")
+            continue
+        if not (isinstance(base, dict) and base.get("kind") == "concept"
+                and base.get("status") == "active" and not _is_composite(base)):
+            err(f"{cid} base is not an active plain concept")
+            continue
+        if cid != f"{COMPOSITE_GROUP}.{brand}.{base_id.replace('.', '_')}":
+            err(f"{cid} composite id")
+        if entry.get("group") != COMPOSITE_GROUP:
+            err(f"{cid} composite group")
+        if (brand, base_id) in pairs:
+            err(f"{cid} repeated brand and base pair")
+        pairs.add((brand, base_id))
+        if term != f"{brand} {base.get('search_term')}":
+            err(f"{cid} search_term is not brand + base search_term")    # A1-1
+        elif set(term.replace("-", " ").split(" ")) & COMPOSITE_DENIED_WORDS:
+            err(f"{cid} search_term names an excluded product line")    # A1-6
+        if entry.get("match") != base.get("match") \
+                or entry.get("qualifiers") != base.get("qualifiers"):
+            err(f"{cid} match or qualifiers differ from the base")
+        if entry.get("refine") != []:
+            err(f"{cid} composite refines")
+        if entry.get("aliases") != {"tr": [], "en": []}:
+            err(f"{cid} composite has aliases")                         # A1-4
+        label, base_label = entry.get("label"), base.get("label")
+        if isinstance(label, dict) and isinstance(base_label, dict) and not all(
+                isinstance(label.get(lang), str) and isinstance(base_label.get(lang), str)
+                and label[lang].endswith(" " + base_label[lang])
+                and len(label[lang]) > len(base_label[lang]) + 1
+                for lang in ("tr", "en")):
+            err(f"{cid} label is not the brand name + the base label")
+
+
 def canonical_bytes(doc):
     """The one serialisation the pinned digest is computed over."""
     return (json.dumps(doc, ensure_ascii=False, indent=1) + "\n").encode("utf-8")
@@ -399,7 +491,7 @@ class Vocabulary:
         self.primary = {}
         label_owners = {}
         for entry in doc["entries"]:
-            if entry["status"] != "active":
+            if entry["status"] != "active" or _is_composite(entry):
                 continue
             for lang in ("tr", "en"):
                 for alias in entry["aliases"][lang]:
@@ -449,6 +541,10 @@ class Vocabulary:
         self.search_terms = frozenset(
             entry["search_term"] for entry in doc["entries"]
             if entry["kind"] == "concept" and entry["status"] == "active")
+        self.composites_by_brand = {}
+        for entry in doc["entries"]:
+            if entry["status"] == "active" and _is_composite(entry):
+                self.composites_by_brand.setdefault(entry["brand"], []).append(entry["id"])
 
     def _near_another_entry(self, key, cid):
         """Whether ``key`` is within one edit of an alias of another entry."""
@@ -523,22 +619,87 @@ class Vocabulary:
         return result
 
 
+    def contained(self, key, limit):
+        """Entries whose alias is a contiguous run of whole tokens of ``key``.
+
+        Longer aliases first. Suggestions only: never searched without a tap.
+        """
+        tokens = key.split(" ")
+        found = []
+        for size in range(len(tokens) - 1, 0, -1):
+            for start in range(len(tokens) - size + 1):
+                cid = self.primary.get(" ".join(tokens[start:start + size]))
+                if cid is not None and len(" ".join(tokens[start:start + size])) >= 3 \
+                        and cid not in found:
+                    found.append(cid)
+                    if len(found) == limit:
+                        return found
+        return found
+
+    def brand_options(self, tokens, found):
+        """Composite ids for the brand tokens in ``tokens`` and the entry found.
+
+        ``found`` None (nothing or an unknown food beside the brand): every
+        composite of the brand(s), at most ``MAX_BRAND_OPTIONS``. A found
+        concept or choice: only composites whose base is that concept, one of
+        its refinements or one of the choice's options. A regional entry
+        offers none: its ``similar`` concepts are other foods ("ayran" is not
+        plain yogurt), and a brand option must name the food the user typed.
+        """
+        pool = []
+        for token in tokens:
+            for brand in (token, token + "s"):
+                if token in self.brand_tokens:
+                    for cid in self.composites_by_brand.get(brand, ()):
+                        if cid not in pool:
+                            pool.append(cid)
+        if found is None:
+            return pool[:MAX_BRAND_OPTIONS]
+        if found["kind"] == "regional":
+            return []
+        bases = {found["id"]}
+        bases.update(found.get("refine") or found.get("options") or ())
+        return [cid for cid in pool if self.entries[cid]["base"] in bases][
+            :MAX_BRAND_OPTIONS]
+
+
 Resolution = namedtuple("Resolution", "kind entry suggestions similar")
 
 
 def resolve_with(vocabulary, query):
-    """Whole-query resolution of ``query`` against ``vocabulary``."""
+    """Whole-query resolution of ``query`` against ``vocabulary``.
+
+    For the ``brand`` kind, ``suggestions`` carries the composite options
+    (v5+) and ``similar`` the generic concept named beside the brand.
+    """
     key = normalize(query)
     entry = vocabulary.lookup_key(key)
     if entry is not None:
         return Resolution(entry["kind"], entry, [], [])
-    if key and any(token in vocabulary.brand_tokens for token in key.split(" ")):
-        rest = " ".join(token for token in key.split(" ")
-                        if token not in vocabulary.brand_tokens)
+    tokens = key.split(" ") if key else []
+    if any(token in vocabulary.brand_tokens for token in tokens):
+        rest_tokens = []
+        for index, token in enumerate(tokens):
+            if token in vocabulary.brand_tokens:
+                continue
+            # "McDonald's" folds to "mcdonald s": the lone "s" is possessive.
+            if (vocabulary.version >= COMPOSITES_SINCE and token == "s" and index
+                    and tokens[index - 1] in vocabulary.brand_tokens):
+                continue
+            rest_tokens.append(token)
+        rest = " ".join(rest_tokens)
         found = vocabulary.lookup_key(rest)
         similar = [found["id"]] if found and found["kind"] == "concept" else []
-        return Resolution("brand", None, [], similar)
-    return Resolution("none", None, vocabulary.suggest(query, 3), [])
+        options = []
+        if vocabulary.version >= COMPOSITES_SINCE:
+            options = vocabulary.brand_options(tokens, found)
+        return Resolution("brand", None, options, similar)
+    suggestions = vocabulary.suggest(query, 3)
+    if vocabulary.version >= COMPOSITES_SINCE and key and len(suggestions) < 3:
+        for cid in vocabulary.contained(key, 3):
+            if cid not in suggestions and len(suggestions) < 3:
+                suggestions.append(cid)
+    return Resolution("none", None, suggestions, [])
 
 
 # ------------------------------------------------------------------ loading
@@ -598,6 +759,11 @@ def concept(cid):
     return vocabulary.concept(cid) if vocabulary is not None else None
 
 
+def is_composite(entry):
+    """Whether ``entry`` is a brand composite (v5+)."""
+    return _is_composite(entry)
+
+
 def valid_concept_id(value):
     return (isinstance(value, str) and len(value) <= MAX_ID_CHARS
             and ID_RE.fullmatch(value) is not None)
@@ -629,6 +795,8 @@ def wire(resolution):
         payload["similar"] = [_summary(entries[ref]) for ref in entry["similar"]]
     elif resolution.kind == "brand":
         payload["similar"] = [_summary(entries[ref]) for ref in resolution.similar]
+        if vocabulary is not None and vocabulary.version >= COMPOSITES_SINCE:
+            payload["options"] = [_summary(entries[ref]) for ref in resolution.suggestions]
     else:
         payload["suggestions"] = [_summary(entries[ref]) for ref in resolution.suggestions]
     return payload
