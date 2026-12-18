@@ -82,6 +82,8 @@ DOTTED_PRICE = re.compile(rf"^(?P<name>[^.].*?)\s*(?:\.{2,}|\s[|·]\s)\s*(?P<pri
 # `TL 45`, `₺ / 120,00`: price text split away from its dish is never a name.
 # `01. TACO RICO`: the list's own numbering. `7 Up` and `3'lü Pizza` keep theirs.
 LIST_NUMBER = re.compile(r"^0\d[.)]\s+(?=[^\W\d_])")
+EMPTY_PRICE_SLOT = re.compile(r"\s+[-–—]+$")  # "Espresso -" where the price is left blank
+FILE_NAME = re.compile(r"\.(?:jpe?g|png|webp|gif|svg|avif|pdf)$", re.IGNORECASE)
 PRICE_FRAGMENT = re.compile(rf"(?:{CURRENCY}|[\d.,/+\-–—:()\s])+", re.IGNORECASE)
 
 
@@ -103,11 +105,12 @@ def _key(name):
 def _item(name, category=None, description=None, price=None):
     name = _field(name, 160)
     if name:
-        name = LIST_NUMBER.sub("", name)
+        name = EMPTY_PRICE_SLOT.sub("", LIST_NUMBER.sub("", name))
     if name and price and name.endswith(":"):
         name = name[:-1].rstrip()  # "Tavuk Döner: 85 TL"
     if (not name or name.startswith("+") or NON_DISH.search(name) or not_a_dish(name, price)
-            or not any(c.isalpha() for c in name) or PRICE_FRAGMENT.fullmatch(name)):
+            or not any(c.isalpha() for c in name) or PRICE_FRAGMENT.fullmatch(name)
+            or FILE_NAME.search(name)):
         return None
     description = _field(description, 500)
     if description and (PRICE_FRAGMENT.fullmatch(description) or _key(description) == _key(name)):

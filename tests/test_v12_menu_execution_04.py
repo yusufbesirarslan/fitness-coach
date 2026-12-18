@@ -363,3 +363,20 @@ def test_cart_lines_and_unit_prices_are_never_dishes(name):
     ("Tavuk Sepeti", "Tavuk Sepeti"), ("1 kg Baklava", "1 kg Baklava")])
 def test_list_numbers_go_and_real_names_stay(raw, name):
     assert menu_acquisition_v2._item(raw, price="90 TL")["name"] == name
+
+
+@pytest.mark.parametrize("raw, name", [("Espresso -", "Espresso"), ("Ice Latte –", "Ice Latte"),
+                                       ("Coca-Cola", "Coca-Cola"), ("Çay - Demlik", "Çay - Demlik")])
+def test_a_blank_price_dash_leaves_the_name(raw, name):
+    assert menu_acquisition_v2._item(raw)["name"] == name
+
+
+def test_a_dash_twin_is_one_dish():
+    found, _seen = menu_acquisition_v2._records(
+        [menu_acquisition_v2._item(n) for n in ("Latte -", "Latte", "Mocha -", "Mocha")])
+    assert [i["name"] for i in found] == ["Latte", "Mocha"]
+
+
+@pytest.mark.parametrize("name", ["Yoğurtlu Semizotu.jpg", "menu.PDF", "kapak.webp"])
+def test_an_image_file_name_is_never_a_dish(name):
+    assert menu_acquisition_v2._item(name) is None
