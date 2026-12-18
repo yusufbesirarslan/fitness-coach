@@ -495,6 +495,42 @@ def _only_nutrition(domains):
     return NUTRITION_DOMAIN in domains and TRAINING_DOMAIN not in domains
 
 
+def _format_batch_proposal(payload, language):
+    """V12-05: every change of one all-or-nothing proposal, one line each."""
+    lines = []
+    for item in payload.get("operations") or ():
+        kind, op = item.get("type"), item.get("payload") or {}
+        day = _day_for_copy(op.get("day") or "", language)
+        changes = [t(f"coach.confirm.prescription_{key}", locale=language, value=op[key])
+                   for key in ("sets", "reps") if key in op and kind != "add_exercise"]
+        if kind == "add_exercise":
+            line = t("coach.confirm.batch_add", locale=language, day=day,
+                     exercise=op.get("exercise") or "", sets=op.get("sets") or "",
+                     reps=op.get("reps") or "")
+        elif kind == "remove_exercise":
+            line = t("coach.confirm.batch_remove", locale=language, day=day,
+                     exercise=results.remove_target_label(
+                         op.get("exercise") or "", op.get("match_sets"), op.get("match_reps")))
+        elif kind == "replace_exercise":
+            key = "batch_replace_prescription" if changes else "batch_replace"
+            line = t(f"coach.confirm.{key}", locale=language, day=day,
+                     exercise=op.get("exercise") or "", replacement=op.get("replacement") or "",
+                     prescription=", ".join(changes))
+        elif kind == "update_exercise_prescription":
+            line = t("coach.confirm.batch_prescription", locale=language, day=day,
+                     exercise=op.get("exercise") or "", prescription=", ".join(changes))
+        elif kind == "move_training_day":
+            line = t("coach.confirm.batch_move", locale=language, day=day,
+                     target=_day_for_copy(op.get("target_day") or "", language))
+        else:
+            return t("coach.confirm.propose_plan", locale=language)
+        lines.append(line)
+    if not lines:
+        return t("coach.confirm.propose_plan", locale=language)
+    return t("coach.confirm.propose_batch", locale=language, count=len(lines),
+             changes="\n".join(lines))
+
+
 @display_only_reply
 def _no_change_copy(domains, language):
     if _only_nutrition(domains):
@@ -1136,6 +1172,8 @@ def _day_for_copy(value, language):
 def _format_plan_proposal(pending, language):
     payload = pending.command_payload or {}
     kind = pending.command_type
+    if kind == "batch_plan_change":
+        return _format_batch_proposal(payload, language)
     day = _day_for_copy(payload.get("day") or "", language)
     if kind == "add_exercise":
         return t(
