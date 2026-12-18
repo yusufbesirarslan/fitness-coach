@@ -64,7 +64,7 @@ _CAUSAL_CLAIM_RE = re.compile(
 # "target"/"hedef" is also the camera's target area ("closer to the target
 # area", "hedef bölgeyi yakın tut"): followed by a framing noun it is advice;
 # anything else (target weight, hedef kilo, the bare target) is the goal.
-_EN_FRAMING_NOUN = (r"(?!\s+(?:areas?|muscles?|regions?|angles?|zones?|spots?|sides?|"
+_EN_FRAMING_NOUN = (r"(?!\s+(?:areas?|muscles?(?!\s+(?:size|definition|mass|growth|tone|shape|look|gains?)\b)|regions?|angles?|zones?|spots?|sides?|"
                     r"parts?|groups?|lines?|points?)\b)")
 _GOAL_PROGRESS_RE = re.compile(
     r"\b(?:(?:closer|nearer)\s+to|on\s+track\s+(?:for|to|with|toward|towards)|"
@@ -92,7 +92,7 @@ _GOAL_NAME_RE = re.compile(
     r"gain(?:s|ing)?\s*(?:\w+\s+)?muscles?|"
     r"los(?:e|es|ing)\s*(?:(?!(?:the|a|an|your)\b)\w+\s+)?weight|"
     r"weight\s*loss|bulking\b|"
-    r"kas\s*(?:kazan|gelistir|insa)\w*|kas\s*yap(?:ma|ar|ti|mis|iyor)\w*|"
+    r"kas\s*(?:kazan|gelistir|insa)\w*|kas\s*yap(?!i(?:s|lar|nin)\w*\b)\w*|"
     r"kilo\w*\s*(?:ver|kayb|kaybet|dusur)\w*|zayifla\w*)")
 
 

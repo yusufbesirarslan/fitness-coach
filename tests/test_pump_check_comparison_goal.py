@@ -127,7 +127,9 @@ def test_prompt_marker_and_provider_feature_follow_the_authority(authority, monk
     "You are closer to your target weight.", "You are on track for your target body.",
     "You're further from your target shape.", "You moved closer to the target.",
     "The target is within reach.", "Hedef kilona yakınsın.", "Hedef kiloya daha yakınsın.",
-    "Hedeflediğin forma yakınsın.", "Hedefin kilona yakın."])
+    "Hedeflediğin forma yakınsın.", "Hedefin kilona yakın.",
+    "You are on track for your target muscle size.",
+    "Your target muscle definition is within reach."])
 def test_goal_progress_and_body_change_claims_are_refused(claim):
     with pytest.raises(analysis.InvalidComparisonAnalysis):
         analysis.parse_analysis(json.dumps(_valid(summary=claim)), "comparable")
@@ -200,7 +202,8 @@ def test_health_denial_at_dispatch_is_a_retryable_authorization_failure(
     "Goal build\\u005fmuscle noted.",
     "Since your goal is to build lean muscle, check shoulder framing.",
     "Bulking hedefin için aynı ışığı kullan.",
-    "Hedefin kilonu düşürmek olduğu için aynı açıyı kullan."])
+    "Hedefin kilonu düşürmek olduğu için aynı açıyı kullan.",
+    "Bu programla kas yapabilirsin.", "Kas yapacaksın, aynı ışığı kullan."])
 @pytest.mark.parametrize("field", ["summary", "focus_areas", "next_check_guidance"])
 def test_stored_text_never_names_the_saved_goal(authority, monkeypatch, named, field):
     """G-5: under a sent goal, parsed text naming it is refused, escapes included."""
@@ -223,7 +226,7 @@ def test_stored_text_never_names_the_saved_goal(authority, monkeypatch, named, f
 
 def test_observation_words_near_goal_names_stay_legal_with_a_goal(authority, monkeypatch):
     """G-5 refuses naming the goal, not ordinary observation ("kas yapısı")."""
-    document = _valid(summary="Omuz kas yapısı benzer görünüyor.",
+    document = _valid(summary="Omuz kas yapısı benzer, kas yapıları net görünüyor.",
                       limitations=["The bulk of the shadow falls on the left shoulder."],
                       focus_areas=["Lose the weight belt next time for a clearer waistline view."],
                       next_check_guidance="Hold the phone closer to your target muscle.")
