@@ -51,7 +51,10 @@ ANALYSIS_LEASE_SECONDS = 900
 # `invalid_media` is terminal: the stored object cannot become decodable, so
 # reclaiming it would only repeat the same bounded failure. `persistence` is
 # terminal for the same reason PR1 treats it so — the row is unreconciled.
-RETRYABLE_FAILURES = frozenset({"storage", "invalid_output", "provider"})
+# `authorization` is retryable: admission takes a fresh consent authority
+# before any reclaim, so only a request under a valid grant can run it again.
+RETRYABLE_FAILURES = frozenset(
+    {"storage", "invalid_output", "provider", "authorization"})
 
 
 class InvalidCommand(ValueError):
