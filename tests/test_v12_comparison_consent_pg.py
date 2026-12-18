@@ -268,6 +268,7 @@ def test_goal_is_the_only_profile_value_sent_and_is_never_stored(compared, caplo
     sent = json.dumps(payload, default=str)
     for field, value in PRIVATE_PROFILE.items():
         assert f'"{field}"' not in prompt
+        assert str(value) not in prompt  # the age too: the prompt has no "37" of its own
         if not isinstance(value, int):
             assert str(value) not in sent
     if stored:

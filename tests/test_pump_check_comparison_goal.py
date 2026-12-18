@@ -119,7 +119,9 @@ def test_prompt_marker_and_provider_feature_follow_the_authority(authority, monk
     "You have almost reached your fitness goal.", "You are on track with your goal.",
     "You’ve hit your goal.", "Hedefine yaklaşmışsın.", "Hedefinize ulaştınız.",
     "Hedefine doğru ilerliyorsun.", "You look leaner.", "Muscle growth is visible.",
-    "Yağ kaybetmişsin.", "Kilo vermişsin."])
+    "Yağ kaybetmişsin.", "Kilo vermişsin.", "Your goal is within reach.",
+    "You are nearer to your goal.", "You are within reach of your goal.", "You moved closer to your target.",
+    "Hedefinize daha yakınsınız.", "Hedefe yakınsın.", "Hedeften uzaksın."])
 def test_goal_progress_and_body_change_claims_are_refused(claim):
     with pytest.raises(analysis.InvalidComparisonAnalysis):
         analysis.parse_analysis(json.dumps(_valid(summary=claim)), "comparable")
@@ -130,7 +132,8 @@ def test_goal_progress_and_body_change_claims_are_refused(claim):
     "For your goal, check shoulder definition in the same light.",
     "Move closer to the camera next time.",
     "Hedefine ulaşmak için aynı ışığı kullan.",
-    "Hedefin için omuz hattını aynı ışıkta kontrol et."])
+    "Hedefin için omuz hattını aynı ışıkta kontrol et.",
+    "Hedef bölgeyi yakından çek.", "Target the upper chest next time."])
 def test_goal_framed_advice_stays_legal(advice):
     _, result = analysis.parse_analysis(
         json.dumps(_valid(next_check_guidance=advice)), "comparable")
@@ -171,3 +174,30 @@ def test_health_denial_at_dispatch_is_a_retryable_authorization_failure(
     assert (row.status, row.analysis_failure_kind) == ("failed", "authorization")
     assert counts["bedrock"] == 0
     assert service.create_or_replay(owner.id, KEY, _command())[0].status == "completed"
+
+
+@pytest.mark.parametrize("named", [
+    "Since your goal is to build muscle, check shoulder framing.",
+    "For your muscle-building goal, check framing.", "Muscle gain needs matched light.",
+    "Keep the lose weight plan in mind.", "Weight loss focus: same framing.",
+    "Kas kazanma hedefin için aynı ışığı kullan.", "Kilo verme hedefin için aynı açıyı kullan.",
+    "Zayıflama hedefin için aynı ışığı kullan.", "Goal BUILD-MUSCLE noted.",
+    "Goal build\\u005fmuscle noted."])
+@pytest.mark.parametrize("field", ["summary", "focus_areas", "next_check_guidance"])
+def test_stored_text_never_names_the_saved_goal(authority, monkeypatch, named, field):
+    """G-5: under a sent goal, parsed text naming it is refused, escapes included."""
+    document = _valid(**{field: [named] if field == "focus_areas" else named})
+    raw = json.dumps(document).replace("\\\\u005f", "\\u005f")
+    monkeypatch.setattr(ai, "_bedrock_compare_images", Mock(return_value=raw))
+    assert analysis._names_goal(named.replace("\\u005f", "_"))  # as the parser decodes it
+    with ai_consent.operation_scope(authority):
+        with pytest.raises(analysis.InvalidComparisonAnalysis):
+            analysis.analyze_images(IMAGE, IMAGE, _context("build_muscle"), "comparable")
+        # Without a sent goal the words are not a stored goal: only the
+        # standing body-claim rules apply (weight wording stays refused).
+        try:
+            _, result = analysis.analyze_images(IMAGE, IMAGE, _context(None), "comparable")
+        except analysis.InvalidComparisonAnalysis as exc:
+            assert "body claim" in str(exc)
+        else:
+            assert "context_used" not in result

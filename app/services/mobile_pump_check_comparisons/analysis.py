@@ -62,17 +62,26 @@ _CAUSAL_CLAIM_RE = re.compile(
 # is a weight-change claim in other words. Advice ("to reach your goal, ...")
 # stays legal. The Turkish pattern runs on the folded copy.
 _GOAL_PROGRESS_RE = re.compile(
-    r"\b(?:closer\s+to|on\s+track\s+(?:for|to|with|toward|towards)|"
+    r"\b(?:(?:closer|nearer)\s+to|on\s+track\s+(?:for|to|with|toward|towards)|"
     r"(?:further|farther|away)\s+from|progress(?:ed|ing)?\s+(?:to|toward|towards|on)|"
-    r"(?:moved|moving|advanced|advancing)\s+(?:toward|towards)|"
+    r"(?:moved|moving|advanced|advancing)\s+(?:toward|towards)|within\s+reach\s+of|"
     r"(?:have|has|'ve|you)\s+(?:nearly\s+|almost\s+)?(?:reached|achieved|met|hit))\s+"
-    r"(?:\w+\s+){0,3}goals?\b",
+    r"(?:\w+\s+){0,3}(?:goal|target)s?\b|"
+    r"\b(?:goal|target)s?\s+(?:\w+\s+){0,3}(?:within|in)\s+reach\b",
     re.IGNORECASE,
 )
 _TR_GOAL_PROGRESS_RE = re.compile(
     r"\bhedef\w*\s+(?:\w+\s+){0,2}"
     r"(?:yaklas(?:ti|mis|iyor)|ulas(?:ti|mis)|ilerle(?:di|mis)|ilerliyor|"
-    r"uzaklas(?:ti|mis|iyor))\w*")
+    r"uzaklas(?:ti|mis|iyor))\w*|"
+    r"\bhedef\w*\s+(?:\w+\s+){0,2}(?:daha\s+)?(?:yakin|uzak)(?:sin(?:iz)?)?\b")
+# With a saved goal in the prompt, no stored text may name it (WS-C 42, G-5):
+# the token in any spelling, or its EN/TR phrasing. Checked on parsed text, so
+# a JSON escape cannot hide it. Folded and separator-free before matching.
+_GOAL_NAME_RE = re.compile(
+    r"\b(?:build(?:s|ing)?\s*muscles?|muscles?\s*(?:building|builder|gain(?:s|ing)?)|"
+    r"gain(?:s|ing)?\s*muscles?|los(?:e|es|ing)\s*weight|weight\s*loss|"
+    r"kas\s*(?:kazan|yap|gelistir|insa)\w*|kilo\s*(?:ver|kayb|kaybet)\w*|zayifla\w*)")
 
 
 class InvalidComparisonAnalysis(ValueError):
@@ -145,6 +154,18 @@ def parse_analysis(raw, source_quality_cap):
         "next_check_guidance": _plain_text(
             value["next_check_guidance"], 300),
     }
+
+
+def _names_goal(text):
+    folded = re.sub(r"[\W_]+", " ", _tr_folded(_en_normalized(text)))
+    return _GOAL_NAME_RE.search(folded) is not None  # covers both GOALS tokens
+
+
+def _refuse_goal_names(analysis):
+    for value in analysis.values():
+        for text in (value if isinstance(value, list) else [value]):
+            if isinstance(text, str) and _names_goal(text):
+                raise InvalidComparisonAnalysis("comparison names the saved goal")
 
 
 def _usable_goal(context, include_goal):
@@ -225,10 +246,8 @@ def analyze_images(
         max_tokens=1200,
     )
     goal_used = _usable_goal(context, include_goal) is not None
-    if goal_used and isinstance(raw, str) and any(
-            token in raw.lower() for token in GOALS):
-        raise InvalidComparisonAnalysis("stored goal token in comparison")
     comparability, analysis = parse_analysis(raw, source_quality_cap)
     if goal_used:
+        _refuse_goal_names(analysis)
         analysis[CONTEXT_USED_FIELD] = [CONTEXT_GOAL]
     return comparability, analysis

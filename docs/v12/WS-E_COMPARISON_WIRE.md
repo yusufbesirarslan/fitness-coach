@@ -17,6 +17,7 @@ There is no request field for the goal. The server reads the saved goal at dispa
 - The goal value is never stored, returned or logged. A completed pair keeps its result when the goal changes later, so a result note must not name a goal.
 - Ignore unknown entries in the list. Without the opt-in the response is unchanged.
 - Claims of progress toward a goal are refused, like weight, body-fat and muscle-gain claims.
+- When a goal was sent, a result that names it is refused, whether it gives the token in any spelling (a JSON escape included) or the EN/TR phrasing (build muscle, lose weight, kas kazanma, kilo verme). The check runs on the parsed text, so no goal can be stored in the result prose.
 
 This does not approve FD-1. The comparison stays closed until its disclosure is published and the purpose is launched.
 
