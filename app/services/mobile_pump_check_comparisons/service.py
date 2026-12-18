@@ -8,6 +8,7 @@ from sqlalchemy import null as sa_null
 from sqlalchemy.exc import IntegrityError
 
 import s3_helper
+from app.services import ai_consent, health_consent
 from app.extensions import db
 from app.services.ai_allowances import execution as meter
 from app.i18n import DEFAULT_LOCALE
@@ -18,9 +19,12 @@ from app.models import (
 )
 from app.services.mobile_pump_check_comparisons.analysis import (
     ANALYSIS_VERSION,
+    CONTEXT_USED_FIELD,
+    FEATURE,
     InvalidComparisonAnalysis,
     analyze_images,
 )
+from app.services.mobile_pump_check_comparisons import profile_goal
 from app.services.mobile_pump_check_comparisons.identity import (
     fingerprint,
     is_valid_comparison_id,
@@ -32,6 +36,7 @@ from app.services.mobile_pump_checks.analysis import (
     parse_analysis as parse_source_analysis,
 )
 from app.services.mobile_pump_checks.identity import is_valid_pump_check_id
+from app.timeutil import app_date_of
 from app.services.vision_images import (
     ImagePreparationError,
     prepare_image_for_vision,
@@ -47,7 +52,10 @@ ANALYSIS_LEASE_SECONDS = 900
 # `invalid_media` is terminal: the stored object cannot become decodable, so
 # reclaiming it would only repeat the same bounded failure. `persistence` is
 # terminal for the same reason PR1 treats it so — the row is unreconciled.
-RETRYABLE_FAILURES = frozenset({"storage", "invalid_output", "provider"})
+# `authorization` is retryable: admission takes a fresh consent authority
+# before any reclaim, so only a request under a valid grant can run it again.
+RETRYABLE_FAILURES = frozenset(
+    {"storage", "invalid_output", "provider", "authorization"})
 
 
 class InvalidCommand(ValueError):
@@ -94,7 +102,7 @@ class SourceMedia:
 
     baseline_key: str
     current_key: str
-    body_region: str
+    context: dict
     source_quality_cap: str
 
 
@@ -129,8 +137,10 @@ def _owned_source(user_id, token):
 def _source_quality(row):
     """Re-validate the stored PR1 analysis instead of trusting the column."""
     try:
-        analysis = parse_source_analysis(json.dumps(row.analysis))
-    except (InvalidAnalysis, TypeError, ValueError) as exc:
+        analysis = parse_source_analysis(json.dumps({
+            key: value for key, value in row.analysis.items() if key != "coaching_feedback"
+        }))
+    except (InvalidAnalysis, AttributeError, TypeError, ValueError) as exc:
         raise ChecksNotComparable("source analysis is not usable") from exc
     return analysis.get("quality")
 
@@ -188,11 +198,23 @@ def resolve_eligible_sources(user_id, command):
         baseline=baseline, current=current, source_quality_cap=cap)
 
 
+def _photo_context(row):
+    return {
+        "setting": row.location_type or "",
+        "description": row.description or "",
+        "capture_date": app_date_of(row.captured_at).isoformat(),
+    }
+
+
 def _media_of(sources):
     return SourceMedia(
         baseline_key=sources.baseline.image_key,
         current_key=sources.current.image_key,
-        body_region=sources.baseline.body_region,
+        context={
+            "body_region": sources.baseline.body_region,
+            "baseline": _photo_context(sources.baseline),
+            "current": _photo_context(sources.current),
+        },
         source_quality_cap=sources.source_quality_cap,
     )
 
@@ -353,9 +375,13 @@ def _run_or_reuse_analysis(user_id, row_id, created, media, *,
         current_image = _load_image(media.current_key, user_id)
         if not _owns_attempt(row_id, user_id, attempt):
             return _fresh(row_id), False
+        # Read at dispatch, under the comparison authority only; never kept on
+        # the row, in the command fingerprint or in a log line.
+        goal = profile_goal.load(user_id)
+        context = media.context if goal is None else {**media.context, "goal": goal}
         comparability, analysis = analyze_images(
             baseline_image, current_image,
-            {"body_region": media.body_region},
+            context,
             media.source_quality_cap, language=language)
         if not _finalize_success(
                 row_id, user_id, attempt, comparability, analysis):
@@ -366,6 +392,10 @@ def _run_or_reuse_analysis(user_id, row_id, created, media, *,
             attempt=attempt,
             duration_ms=_elapsed_ms(started))
         return _fresh(row_id), created
+    except (ai_consent.ConsentDenied, health_consent.HealthConsentDenied):
+        db.session.rollback()
+        _finalize_failure(row_id, user_id, attempt, "authorization")
+        raise
     except PersistenceFinalizationUncertain as exc:
         db.session.rollback()
         _log_outcome("failed", status="failed", attempt=attempt,
@@ -467,6 +497,9 @@ def _owns_attempt(row_id, user_id, attempt):
 
 
 def _finalize_success(row_id, user_id, attempt, comparability, analysis):
+    authority = ai_consent.current_operation()
+    if authority is not None:
+        ai_consent.fence(authority, user_id, FEATURE)
     meter.canonical_within(user_id)
     updated = PumpCheckComparison.query.filter_by(
         id=row_id,
@@ -546,14 +579,25 @@ def _iso(value):
     return value.replace(tzinfo=timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def serialize_comparison(row):
-    return {
+def serialize_comparison(row, *, include_dates=False, personalized=False):
+    analysis, context_used = row.analysis, None
+    if isinstance(analysis, dict):
+        context_used = analysis.get(CONTEXT_USED_FIELD)
+        analysis = {field: value for field, value in analysis.items()
+                    if field != CONTEXT_USED_FIELD}
+    result = {
         "id": row.public_id,
         "baseline_pump_check_id": row.baseline_pump_check.public_id,
         "current_pump_check_id": row.current_pump_check.public_id,
         "status": row.status,
         "comparability": row.comparability,
-        "analysis": row.analysis,
+        "analysis": analysis,
         "analysis_version": row.analysis_version,
         "created_at": _iso(row.created_at),
     }
+    if include_dates:
+        result["baseline_captured_at"] = _iso(row.baseline_pump_check.captured_at)
+        result["current_captured_at"] = _iso(row.current_pump_check.captured_at)
+    if personalized and context_used:
+        result[CONTEXT_USED_FIELD] = list(context_used)
+    return result
