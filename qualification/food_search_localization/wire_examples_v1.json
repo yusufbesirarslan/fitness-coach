@@ -1,10 +1,10 @@
 {
- "vocabulary_sha256": "0061d661ef94cf2900a316bc7d86fa0045b40c8cb35dd7b58c6cbc3d5bb08d13",
+ "vocabulary_sha256": "90db2f67e535dbb4f5f9b5853860bc7a9367bc1af262eae5107e8ecc2a3b54f2",
  "examples": [
   {
    "query": "tavuk göğsü",
    "resolution": {
-    "vocabulary_version": 2,
+    "vocabulary_version": 3,
     "kind": "concept",
     "concept": {
      "id": "poultry.chicken_breast",
@@ -59,7 +59,7 @@
   {
    "query": "pilav",
    "resolution": {
-    "vocabulary_version": 2,
+    "vocabulary_version": 3,
     "kind": "concept",
     "concept": {
      "id": "grain.rice_pilaf",
@@ -77,7 +77,7 @@
   {
    "query": "yağ",
    "resolution": {
-    "vocabulary_version": 2,
+    "vocabulary_version": 3,
     "kind": "choice",
     "entry": {
      "id": "choice.oil",
@@ -130,7 +130,7 @@
   {
    "query": "simit",
    "resolution": {
-    "vocabulary_version": 2,
+    "vocabulary_version": 3,
     "kind": "regional",
     "entry": {
      "id": "regional.simit",
@@ -156,7 +156,7 @@
   {
    "query": "pınar süt",
    "resolution": {
-    "vocabulary_version": 2,
+    "vocabulary_version": 3,
     "kind": "brand",
     "similar": [
      {
@@ -174,7 +174,7 @@
   {
    "query": "karnıbahar",
    "resolution": {
-    "vocabulary_version": 2,
+    "vocabulary_version": 3,
     "kind": "none",
     "suggestions": [
      {
@@ -192,7 +192,7 @@
   {
    "query": "kuzu tandır",
    "resolution": {
-    "vocabulary_version": 2,
+    "vocabulary_version": 3,
     "kind": "none",
     "suggestions": []
    }
@@ -200,7 +200,7 @@
   {
    "query": "zzzz",
    "resolution": {
-    "vocabulary_version": 2,
+    "vocabulary_version": 3,
     "kind": "none",
     "suggestions": []
    }

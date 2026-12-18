@@ -1,5 +1,5 @@
 {
- "vocabulary_sha256": "0061d661ef94cf2900a316bc7d86fa0045b40c8cb35dd7b58c6cbc3d5bb08d13",
+ "vocabulary_sha256": "90db2f67e535dbb4f5f9b5853860bc7a9367bc1af262eae5107e8ecc2a3b54f2",
  "cases": [
   {
    "input": "tavuk göğsü",
@@ -183,8 +183,8 @@
     "fish.salmon",
     "fish.salmon_smoked",
     "fish.salmon_grilled",
-    "fish.salmon_raw",
-    "fish.salmon_baked"
+    "prepared.sashimi",
+    "fish.salmon_raw"
    ]
   },
   {
@@ -511,7 +511,6 @@
    "suggestions": [],
    "suggest5": [
     "dairy.ice_cream",
-    "sweet.sorbet",
     "sweet.gelato",
     "dairy.chocolate_ice_cream"
    ]
@@ -792,8 +791,7 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "cereal.corn_flakes",
-    "cereal.chocolate_cereal"
+    "cereal.corn_flakes"
    ]
   },
   {
@@ -806,7 +804,6 @@
    "suggest5": [
     "cereal.granola",
     "sports.granola_bar",
-    "prepared.yogurt_parfait",
     "sweet.granola_bar_choc"
    ]
   },
@@ -949,8 +946,8 @@
    "suggest5": [
     "fruit.orange",
     "fruit.orange_juice",
-    "fruit.marmalade",
     "drink.orange_soda",
+    "fruit.marmalade",
     "fruit.blood_orange"
    ]
   },
@@ -1013,7 +1010,7 @@
     "fruit.grape_juice",
     "fruit.raisins",
     "regional.pekmez",
-    "condiment.vinegar"
+    "fruit.gooseberries"
    ]
   },
   {
@@ -1061,9 +1058,9 @@
    "suggestions": [],
    "suggest5": [
     "fruit.apricot",
-    "fruit.apricot_juice",
     "fruit.dried_apricots",
     "spread.jam",
+    "fruit.apricot_juice",
     "egg.soft_boiled"
    ]
   },
@@ -1211,9 +1208,9 @@
    "suggest5": [
     "veg.onion",
     "veg.onion_rings",
-    "prepared.french_onion_soup",
     "regional.menemen",
-    "veg.spring_onion"
+    "veg.spring_onion",
+    "prepared.french_onion_soup"
    ]
   },
   {
@@ -1296,8 +1293,8 @@
    "suggestions": [],
    "suggest5": [
     "veg.mushrooms",
-    "veg.mushroom_soup",
-    "prepared.mushroom_risotto"
+    "prepared.mushroom_risotto",
+    "veg.mushroom_soup"
    ]
   },
   {
@@ -1312,7 +1309,7 @@
     "veg.mashed_potatoes",
     "sweet.potato_chips",
     "veg.potato_wedges",
-    "veg.hash_browns"
+    "veg.french_fries"
    ]
   },
   {
@@ -1541,8 +1538,8 @@
    "suggestions": [],
    "suggest5": [
     "spread.tahini",
-    "regional.tahin_pekmez",
-    "spread.halva"
+    "spread.halva",
+    "regional.tahin_pekmez"
    ]
   },
   {
@@ -1569,8 +1566,7 @@
    "suggestions": [],
    "suggest5": [
     "spread.jam",
-    "fruit.jam_sour_cherry",
-    "fruit.marmalade"
+    "fruit.jam_sour_cherry"
    ]
   },
   {
@@ -1617,8 +1613,7 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "sweet.turkish_delight",
-    "sweet.marshmallow"
+    "sweet.turkish_delight"
    ]
   },
   {
@@ -1726,10 +1721,10 @@
    "suggestions": [],
    "suggest5": [
     "drink.coffee",
+    "drink.frappuccino",
     "grain.rice_brown",
     "drink.latte",
-    "drink.iced_coffee",
-    "drink.instant_coffee"
+    "drink.iced_coffee"
    ]
   },
   {
@@ -2067,7 +2062,7 @@
     "fruit.grape_juice",
     "fruit.raisins",
     "regional.pekmez",
-    "condiment.vinegar"
+    "fruit.gooseberries"
    ]
   },
   {
@@ -2091,9 +2086,9 @@
    "suggestions": [],
    "suggest5": [
     "fruit.apricot",
-    "fruit.apricot_juice",
     "fruit.dried_apricots",
     "spread.jam",
+    "fruit.apricot_juice",
     "egg.soft_boiled"
    ]
   },
@@ -2134,9 +2129,9 @@
    "suggest5": [
     "veg.onion",
     "veg.onion_rings",
-    "prepared.french_onion_soup",
     "regional.menemen",
-    "veg.spring_onion"
+    "veg.spring_onion",
+    "prepared.french_onion_soup"
    ]
   },
   {
@@ -2256,8 +2251,7 @@
    "suggestions": [],
    "suggest5": [
     "spread.jam",
-    "fruit.jam_sour_cherry",
-    "fruit.marmalade"
+    "fruit.jam_sour_cherry"
    ]
   },
   {
@@ -2290,8 +2284,7 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "cereal.corn_flakes",
-    "cereal.chocolate_cereal"
+    "cereal.corn_flakes"
    ]
   },
   {
@@ -2343,7 +2336,8 @@
     "poultry.chicken_grilled",
     "poultry.chicken_thigh_grilled",
     "meat.chicken_skewer",
-    "poultry.chicken_breast_grilled"
+    "poultry.chicken_breast_grilled",
+    "prepared.chicken_salad"
    ]
   },
   {
@@ -3246,8 +3240,7 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "regional.ayran",
-    "dairy.buttermilk"
+    "regional.ayran"
    ]
   },
   {
@@ -3281,7 +3274,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "regional.doner"
+    "regional.doner",
+    "regional.tavuk_doner_durum"
    ]
   },
   {
@@ -3292,7 +3286,8 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "regional.doner"
+    "regional.doner",
+    "regional.tavuk_doner_durum"
    ]
   },
   {
@@ -3362,8 +3357,7 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "regional.manti",
-    "grain.gnocchi"
+    "regional.manti"
    ]
   },
   {
@@ -3581,7 +3575,7 @@
     "regional.dolma",
     "regional.biber_salcasi",
     "veg.fried_peppers",
-    "prepared.stuffed_peppers"
+    "veg.chili_pepper"
    ]
   },
   {
@@ -3665,9 +3659,9 @@
    "suggest5": [
     "choice.chocolate",
     "sweet.chocolate_bar",
-    "sweet.chocolate_sauce",
     "dairy.chocolate_milk",
-    "sweet.chocolate_cake"
+    "sweet.chocolate_cake",
+    "sweet.chocolate_sauce"
    ]
   },
   {
@@ -3680,9 +3674,9 @@
    "suggest5": [
     "choice.fish",
     "fish.fish_sticks",
-    "fish.fish_fillet_fried",
     "prepared.tuna_salad",
-    "prepared.tuna_sandwich"
+    "prepared.tuna_sandwich",
+    "fish.fish_fillet_fried"
    ]
   },
   {
@@ -3722,8 +3716,8 @@
     "choice.soup",
     "prepared.chicken_soup",
     "veg.vegetable_soup",
-    "prepared.french_onion_soup",
-    "veg.mushroom_soup"
+    "prepared.tomato_soup",
+    "regional.tarhana"
    ]
   },
   {
@@ -3736,9 +3730,9 @@
    "suggest5": [
     "choice.meat",
     "meat.shish_kebab",
-    "meat.meat_saute",
-    "condiment.beef_broth",
-    "regional.doner"
+    "regional.doner",
+    "regional.dolma",
+    "prepared.chili"
    ]
   },
   {
@@ -3961,10 +3955,10 @@
    "suggestions": [],
    "suggest5": [
     "fish.salmon",
+    "prepared.sashimi",
     "fish.salmon_raw",
     "fish.salmon_baked",
-    "fish.salmon_smoked",
-    "fish.salmon_grilled"
+    "fish.salmon_smoked"
    ]
   },
   {
@@ -4030,8 +4024,8 @@
    "suggestions": [],
    "suggest5": [
     "veg.broccoli",
-    "prepared.broccoli_soup",
-    "veg.broccoli_boiled"
+    "veg.broccoli_boiled",
+    "prepared.broccoli_soup"
    ]
   },
   {
@@ -4576,12 +4570,10 @@
    "entry": null,
    "similar": [],
    "suggestions": [
-    "cereal.corn_flakes",
-    "cereal.chocolate_cereal"
+    "cereal.corn_flakes"
    ],
    "suggest5": [
-    "cereal.corn_flakes",
-    "cereal.chocolate_cereal"
+    "cereal.corn_flakes"
    ]
   },
   {
@@ -5249,15 +5241,15 @@
    "similar": [],
    "suggestions": [
     "poultry.goose",
-    "meat.brisket",
-    "meat.beef"
+    "meat.beef",
+    "meat.lamb"
    ],
    "suggest5": [
     "poultry.goose",
-    "meat.brisket",
     "meat.beef",
     "meat.lamb",
-    "poultry.chicken"
+    "poultry.chicken",
+    "poultry.chicken_breast"
    ]
   },
   {
@@ -5595,9 +5587,9 @@
    "suggest5": [
     "dairy.cream",
     "veg.mushroom_soup",
-    "prepared.pasta_alfredo",
     "prepared.broccoli_soup",
-    "dairy.sour_cream"
+    "dairy.sour_cream",
+    "spread.chocolate_hazelnut"
    ]
   },
   {
@@ -6165,8 +6157,7 @@
    "similar": [],
    "suggestions": [],
    "suggest5": [
-    "prepared.sushi",
-    "prepared.sushi_roll"
+    "prepared.sushi"
    ]
   },
   {
@@ -6348,7 +6339,8 @@
     "poultry.chicken_grilled",
     "poultry.chicken_thigh_grilled",
     "meat.chicken_skewer",
-    "poultry.chicken_breast_grilled"
+    "poultry.chicken_breast_grilled",
+    "prepared.chicken_salad"
    ]
   },
   {
@@ -6622,10 +6614,11 @@
    "input": "şalgam",
    "key": "salgam",
    "kind": "regional",
-   "entry": "regional.salgam",
+   "entry": "regional.salgam_ambiguous",
    "similar": [],
    "suggestions": [],
    "suggest5": [
+    "regional.salgam_ambiguous",
     "regional.salgam"
    ]
   },

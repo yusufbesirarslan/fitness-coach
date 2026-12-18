@@ -1,6 +1,18 @@
 [
  {
   "pair": [
+   "choice.coconut_milk",
+   "fruit.coconut_water"
+  ],
+  "example": [
+   "hindistan cevizi suyu",
+   "hindistan cevizi sutu"
+  ],
+  "since": 3,
+  "review": "Independent PD8 review 2026-12-18: ACCEPT. Coconut water and coconut milk differ materially in fat and preparation; keep both exact names, distinguish canned milk. v3 re-keys drink.coconut_milk to choice.coconut_milk as that review asked; same spellings."
+ },
+ {
+  "pair": [
    "choice.meat",
    "sweet.eclair"
   ],
@@ -9,31 +21,7 @@
    "ekler"
   ],
   "since": 2,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
- },
- {
-  "pair": [
-   "choice.oil",
-   "veg.sweet_potato"
-  ],
-  "example": [
-   "yam",
-   "yag"
-  ],
-  "since": 1,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
- },
- {
-  "pair": [
-   "condiment.ketchup",
-   "regional.kebap"
-  ],
-  "example": [
-   "kecap",
-   "kebap"
-  ],
-  "since": 1,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
+  "review": "Independent PD8 review 2026-12-18: ACCEPT. Etler is a meat category; ekler is éclair dessert. Keep both; category choice must show its name before selection."
  },
  {
   "pair": [
@@ -45,19 +33,7 @@
    "tuz"
   ],
   "since": 2,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
- },
- {
-  "pair": [
-   "dairy.brie",
-   "veg.french_fries"
-  ],
-  "example": [
-   "fries",
-   "bries"
-  ],
-  "since": 2,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
+  "review": "Independent PD8 review 2026-12-18: ACCEPT. Muz fruit versus tuz salt, large nutrition divergence; exact names necessary, require visible confirmation."
  },
  {
   "pair": [
@@ -69,7 +45,7 @@
    "bitter"
   ],
   "since": 1,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
+  "review": "Independent PD8 review 2026-12-18: ACCEPT. Butter fat versus bitter Turkish dark chocolate; retain meaningful terms and show full Turkish label."
  },
  {
   "pair": [
@@ -81,19 +57,7 @@
    "oat milk"
   ],
   "since": 1,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
- },
- {
-  "pair": [
-   "dairy.milk",
-   "dairy.rice_pudding"
-  ],
-  "example": [
-   "sutlac",
-   "sutlar"
-  ],
-  "since": 1,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
+  "review": "Independent PD8 review 2026-12-18: ACCEPT. Goat milk dairy versus oat milk plant drink; keep exact names, preserve dietary identity."
  },
  {
   "pair": [
@@ -105,7 +69,7 @@
    "su"
   ],
   "since": 1,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
+  "review": "Independent PD8 review 2026-12-18: ACCEPT. Süt versus su; essential names, high nutritional divergence. No automatic typo correction."
  },
  {
   "pair": [
@@ -117,19 +81,7 @@
    "dut"
   ],
   "since": 1,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
- },
- {
-  "pair": [
-   "dairy.whipped_cream",
-   "regional.manti"
-  ],
-  "example": [
-   "manti",
-   "santi"
-  ],
-  "since": 2,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
+  "review": "Independent PD8 review 2026-12-18: ACCEPT. Süt dairy versus dut mulberry; essential names, confirm selected item."
  },
  {
   "pair": [
@@ -141,7 +93,7 @@
    "beer"
   ],
   "since": 1,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
+  "review": "Independent PD8 review 2026-12-18: ACCEPT. Beef meat versus beer alcohol; essential terms, show clear food identity and no auto correction."
  },
  {
   "pair": [
@@ -153,7 +105,7 @@
    "beer"
   ],
   "since": 1,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
+  "review": "Independent PD8 review 2026-12-18: ACCEPT. Beet vegetable versus beer alcohol; distinct exact names."
  },
  {
   "pair": [
@@ -165,43 +117,7 @@
    "teas"
   ],
   "since": 1,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
- },
- {
-  "pair": [
-   "drink.coconut_milk",
-   "fruit.coconut_water"
-  ],
-  "example": [
-   "hindistan cevizi suyu",
-   "hindistan cevizi sutu"
-  ],
-  "since": 2,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
- },
- {
-  "pair": [
-   "drink.gin",
-   "sweet.potato_chips"
-  ],
-  "example": [
-   "cips",
-   "cins"
-  ],
-  "since": 2,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
- },
- {
-  "pair": [
-   "drink.gin",
-   "veg.ginger"
-  ],
-  "example": [
-   "ginger",
-   "ginler"
-  ],
-  "since": 2,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
+  "review": "Independent PD8 review 2026-12-18: ACCEPT. Peas vegetable versus teas beverage; preserve aliases with full label, avoid generic tea category narrowing if possible."
  },
  {
   "pair": [
@@ -213,7 +129,7 @@
    "green teas"
   ],
   "since": 1,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
+  "review": "Independent PD8 review 2026-12-18: ACCEPT. Green peas versus green teas; meaningful foods, keep exact labels, distinguish beverage."
  },
  {
   "pair": [
@@ -225,19 +141,7 @@
    "moka"
   ],
   "since": 2,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
- },
- {
-  "pair": [
-   "drink.raki",
-   "grain.vermicelli"
-  ],
-  "example": [
-   "orzo",
-   "ouzo"
-  ],
-  "since": 2,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
+  "review": "Independent PD8 review 2026-12-18: ACCEPT. Roka leaf vs moka coffee; legitimate Turkish spelling, label coffee clearly."
  },
  {
   "pair": [
@@ -249,7 +153,7 @@
    "rum"
   ],
   "since": 2,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
+  "review": "Independent PD8 review 2026-12-18: ACCEPT. Gum confection versus rum spirit; retain both exact words and clear descriptors."
  },
  {
   "pair": [
@@ -261,7 +165,7 @@
    "wafer"
   ],
   "since": 2,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
+  "review": "Independent PD8 review 2026-12-18: ACCEPT. Water beverage vs wafer biscuit; keep both, fix generic wafer search narrowing to chocolate."
  },
  {
   "pair": [
@@ -273,7 +177,7 @@
    "hams"
   ],
   "since": 2,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
+  "review": "Independent PD8 review 2026-12-18: CORRECT. Hamsi fish vs hams pork; hams plural rarely needed, retain ham, label pork; keep hamsi. v3: ham labelled pork (Domuz jambonu); generated English plural kept, both names preserved."
  },
  {
   "pair": [
@@ -285,7 +189,7 @@
    "lor"
   ],
   "since": 1,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
+  "review": "Independent PD8 review 2026-12-18: ACCEPT. Lox cured salmon versus lor curd cheese; retain, mark lox preparation if exact smoked identity unverified."
  },
  {
   "pair": [
@@ -297,19 +201,7 @@
    "gevrek"
   ],
   "since": 1,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
- },
- {
-  "pair": [
-   "fruit.cranberries_dried",
-   "fruit.raisins"
-  ],
-  "example": [
-   "craisins",
-   "raisins"
-  ],
-  "since": 1,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
+  "review": "Independent PD8 review 2026-12-18: ACCEPT. Levrek fish versus gevrek İzmir simit name; retain genuine regional use."
  },
  {
   "pair": [
@@ -321,19 +213,7 @@
    "pear"
   ],
   "since": 1,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
- },
- {
-  "pair": [
-   "fruit.pineapple",
-   "regional.kebap"
-  ],
-  "example": [
-   "ananas",
-   "adanas"
-  ],
-  "since": 1,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
+  "review": "Independent PD8 review 2026-12-18: ACCEPT. Peas legume versus pear fruit; retain common terms."
  },
  {
   "pair": [
@@ -345,7 +225,7 @@
    "dana"
   ],
   "since": 1,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
+  "review": "Independent PD8 review 2026-12-18: ACCEPT. Adana kebab versus dana cattle meat; bare Adana regional query is meaningful in food context; show kebab."
  },
  {
   "pair": [
@@ -357,19 +237,7 @@
    "beet"
   ],
   "since": 1,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
- },
- {
-  "pair": [
-   "meat.frankfurter",
-   "prepared.sushi"
-  ],
-  "example": [
-   "sosis",
-   "susis"
-  ],
-  "since": 1,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
+  "review": "Independent PD8 review 2026-12-18: ACCEPT. Beef meat versus beet vegetable; retain clear exact names."
  },
  {
   "pair": [
@@ -381,31 +249,19 @@
    "ham"
   ],
   "since": 2,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
- },
- {
-  "pair": [
-   "meat.ham",
-   "veg.sweet_potato"
-  ],
-  "example": [
-   "yam",
-   "ham"
-  ],
-  "since": 2,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
+  "review": "Independent PD8 review 2026-12-18: ACCEPT. Jam fruit preserve versus ham pork meat; keep exact names, disambiguating labels."
  },
  {
   "pair": [
    "meat.salami",
-   "regional.salgam"
+   "regional.salgam_ambiguous"
   ],
   "example": [
    "salgam",
    "salam"
   ],
-  "since": 1,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
+  "since": 3,
+  "review": "Independent PD8 review 2026-12-18: ACCEPT. Şalgam drink versus salam processed meat; distinct, show drink vs turnip root. v3 re-keys regional.salgam to regional.salgam_ambiguous as that review asked; same spellings."
  },
  {
   "pair": [
@@ -417,7 +273,7 @@
    "cam fistigi"
   ],
   "since": 1,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
+  "review": "Independent PD8 review 2026-12-18: ACCEPT. Şam fıstığı regional pistachio vs çam fıstığı pine kernel; both legitimate, allergy and identity consequences; keep clear full names."
  },
  {
   "pair": [
@@ -429,7 +285,7 @@
    "zeytinyagi"
   ],
   "since": 1,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
+  "review": "Independent PD8 review 2026-12-18: ACCEPT. Zeytinyağlı dish family vs zeytinyağı oil; preserve separate regional choice and oil."
  },
  {
   "pair": [
@@ -441,19 +297,7 @@
    "greek salad"
   ],
   "since": 2,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
- },
- {
-  "pair": [
-   "regional.helva",
-   "spread.halva"
-  ],
-  "example": [
-   "halva",
-   "helva"
-  ],
-  "since": 1,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
+  "review": "Independent PD8 review 2026-12-18: ACCEPT. Green salad vs Greek salad (often feta/olives); legitimate both, retain explicit names."
  },
  {
   "pair": [
@@ -465,30 +309,6 @@
    "turlu"
   ],
   "since": 2,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
- },
- {
-  "pair": [
-   "spread.jam",
-   "sweet.jelly"
-  ],
-  "example": [
-   "jelly",
-   "jello"
-  ],
-  "since": 2,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
- },
- {
-  "pair": [
-   "spread.jam",
-   "veg.sweet_potato"
-  ],
-  "example": [
-   "yam",
-   "jam"
-  ],
-  "since": 1,
-  "review": "two real foods one edit apart; each exact name resolves to its own food"
+  "review": "Independent PD8 review 2026-12-18: ACCEPT. Türlü stew vs turşu pickle; real foods, diacritic folding can convert türşü to turşu; retain exact with confirmation."
  }
 ]

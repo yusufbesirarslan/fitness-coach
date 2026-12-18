@@ -28,9 +28,9 @@ def _doc(pin):
     return json.loads((vocab.ASSET_DIR / pin.file).read_text(encoding="utf-8"))
 
 
-def test_v2_is_active_and_v1_stays_retained_for_rollback():
-    assert vocab.ACTIVE == vocab.V2
-    assert vocab.RETAINED == (vocab.V2, vocab.V1)
+def test_v2_stays_retained_for_rollback_and_valid_against_v1():
+    # v3 (independent PD8 review corrections) is ACTIVE; v2 stays pinned.
+    assert vocab.RETAINED[1:] == (vocab.V2, vocab.V1)
     assert vocab.validate(_doc(vocab.V2), previous=_doc(vocab.V1)) == []
 
 
@@ -66,14 +66,15 @@ def test_new_exact_concepts_give_a_turkish_display_name(app, english, turkish):
 
 
 def test_similar_and_regional_entries_never_rename_a_provider_food(app):
+    # No Turkish label: the original provider name is shown unchanged (P-5).
     with app.app_context():
-        doc = vocab.current()
-        assert doc is not None and doc.version == 2
-        for entry in _doc(vocab.V2)["entries"]:
-            if entry["since"] != 2 or entry.get("match") == "exact":
+        assert vocab.current() is not None
+        for entry in _doc(vocab.ACTIVE)["entries"]:
+            if entry["since"] < 2 or entry.get("match") == "exact":
                 continue
             for alias in entry["aliases"]["en"]:
-                assert food_display_locale.name_fields(alias, "tr")["display_name"] is None
+                assert food_display_locale.name_fields(alias, "tr") == {
+                    "display_name": alias, "display_name_locale": "en"}
 
 
 # A new exact label whose head (the label without its parenthetical) is

@@ -47,10 +47,24 @@ V1 = Pin("vocabulary_v1.json",
          "4046da210b045ad5e41341f13eaebdfc2686ebf82d183487ae6d5e0ec5b14dd3")
 V2 = Pin("vocabulary_v2.json",
          "0061d661ef94cf2900a316bc7d86fa0045b40c8cb35dd7b58c6cbc3d5bb08d13")
-ACTIVE = V2
+V3 = Pin("vocabulary_v3.json",
+         "90db2f67e535dbb4f5f9b5853860bc7a9367bc1af262eae5107e8ecc2a3b54f2")
+ACTIVE = V3
 # Valid versions kept in the image for a one-line rollback of ACTIVE. The
 # newest first; tests validate every retained file and its pin.
-RETAINED = (V2, V1)
+RETAINED = (V3, V2, V1)
+
+# From this vocabulary version on, a GENERATED plural (``plural_fold``) must
+# be a plural of the alias's own language: "-s" only on an English alias,
+# "-lar"/"-ler" only on a Turkish alias and only with the vowel harmony of its
+# unfolded spelling (süt → sütler, never "sütlar"). Mixed forms such as "cins"
+# (cin + s), "adanas", "susis", "bries" (Turkish aliases) or "ginler" (English
+# "gin") no longer resolve silently next to another food; they get
+# suggestions and a user tap. Earlier versions keep their recorded behaviour,
+# so a rollback of ACTIVE replays them exactly.
+GUARDED_VARIANTS_SINCE = 3
+_BACK_VOWELS = frozenset("aıouâû")
+_FRONT_VOWELS = frozenset("eiöüî")
 
 ID_RE = re.compile(r"[a-z]+(?:\.[a-z0-9_]+){1,3}")
 MAX_ID_CHARS = 64
@@ -395,6 +409,20 @@ class Vocabulary:
             for claim in variant_keys(key):
                 self.derived.setdefault(claim, cid)
         self.primary_items = sorted(self.primary.items())
+        self.plural_suffixes = {}
+        for entry in doc["entries"]:
+            if entry["status"] != "active":
+                continue
+            for lang in ("tr", "en"):
+                for alias in entry["aliases"][lang]:
+                    allowed = self.plural_suffixes.setdefault(normalize(alias), set())
+                    if lang == "en":
+                        allowed.add("s")
+                    else:
+                        vowels = [ch for ch in alias.lower() if ch in _BACK_VOWELS
+                                  or ch in _FRONT_VOWELS]
+                        if vowels:
+                            allowed.add("lar" if vowels[-1] in _BACK_VOWELS else "ler")
         self.brand_tokens = frozenset(doc["brand_tokens"])
         self.search_terms = frozenset(
             entry["search_term"] for entry in doc["entries"]
@@ -408,8 +436,23 @@ class Vocabulary:
             for claim in variant_keys(key):
                 cid = self.derived.get(claim)
                 if cid is not None:
+                    if self.version >= GUARDED_VARIANTS_SINCE \
+                            and not self._plural_allowed(key, claim):
+                        cid = None
                     break
         return self.entries.get(cid) if cid else None
+
+    def _plural_allowed(self, key, claim):
+        """Whether ``key`` → ``claim`` is a plural of the alias's language.
+
+        ``claim`` is either an alias (the query is its plural) or the singular
+        of an authored plural alias (the query is that singular; authored
+        aliases are natural by review, so that direction is always allowed).
+        """
+        if claim not in self.primary:
+            return True
+        suffix = key[len(claim):]
+        return suffix in self.plural_suffixes.get(claim, ())
 
     def concept(self, cid):
         entry = self.entries.get(cid) if isinstance(cid, str) else None

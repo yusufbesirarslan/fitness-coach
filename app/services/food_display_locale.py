@@ -44,18 +44,32 @@ def _known_alias(name):
 
 
 def name_fields(original, locale, *, origin_locale="en"):
+    """``display_name`` and the language it is in (WS-C 46_ P-1..P-5).
+
+    An exact PD8 label is shown when the vocabulary has one. Otherwise the
+    original provider name is shown unchanged (P-5): ``display_name`` is never
+    null while a name is retained, and ``display_name_locale`` names the
+    language of that text, which may differ from the requested ``locale``.
+    Clients render it as is, with no untranslated badge or gap state. The
+    origin of a historical row without name provenance is the language whose
+    vocabulary spelling it matches; if it matches none the language is not
+    known and is null. Only an expired or never-retained name gives a null
+    ``display_name``: that is retention, not a translation gap.
+    """
     if not locale:
         return {}
-    name = None
-    if original and locale == origin_locale:
-        name = original
-    elif original:
-        entry, aliases = _known_alias(original)
-        if locale == "tr" and "en" in aliases:
-            name = entry["label"]["tr"]
-        elif origin_locale is None and locale in aliases:
-            name = original
-    return {"display_name": name, "display_name_locale": locale if name else None}
+    if not original:
+        return {"display_name": None, "display_name_locale": None}
+    if locale == origin_locale:
+        return {"display_name": original, "display_name_locale": locale}
+    entry, aliases = _known_alias(original)
+    if locale == "tr" and "en" in aliases:
+        return {"display_name": entry["label"]["tr"], "display_name_locale": "tr"}
+    language = origin_locale
+    if language is None:
+        language = locale if locale in aliases else (
+            next(iter(aliases)) if len(aliases) == 1 else None)
+    return {"display_name": original, "display_name_locale": language}
 
 
 def meal_fields(row, shown, locale):

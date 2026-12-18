@@ -63,3 +63,67 @@ Every v2 row still needs bilingual review by the PD8 owner before release (`keki
 1. Have the account owner supply the applicable written account entitlement, including whether `US/tr` is available without changing the regional catalog. Preserve the existing no-paid-tier and no-new-egress instructions unless the founder changes them. A future specifically authorized staging comparison should use the existing approved US query pathway and fetch the same US IDs in both languages. Compare the sets of food and serving IDs, grams, and all four macros, stratified across exact generics, close preparation/brand variants and common products. Record match and gap counts and request outcomes. Retain only approved facts and eligible IDs.
 2. If provider localization remains unavailable, extend the independently authored PD8 vocabulary in a separate reviewed source revision. Start with common foods across the existing PD8 food groups and known gaps in cut, preparation, packaging and fat-level qualifiers. Use bilingual domain reviewers, source and rights notes for each entry, exact qualifiers, collision validation, and an independent held-out vocabulary and user-journey test. Use approved first-party linguistic sources and manufacturer-provided localized names where permission and identity provenance are established. Keep provider results out of the authoring dataset. Do not derive provider-name translations, infer loose equivalence, or attach localized names to IDs without rights and a verified identity match.
 3. Report coverage over an authorized, stratified provider result sample independently of vocabulary self-coverage. When a manufacturer has no authorized localized name or a historical record has only expired/unknown name data, the present explicit-gap contract applies. Full parity requires rights and coverage for these classes or an explicit founder acceptance change. No request or response shape change is needed for Web or WS-B to consume the improved exact matches.
+
+## Vocabulary v3 (Continuation 04): independent PD8 review corrections
+
+The independent bilingual review of v2 (`0061d661…` at `e6507772`) returned CORRECTIONS_REQUIRED. It gave 254 ACCEPT, 106 CORRECT and 0 ESCALATE on the 360 v2 rows, and 26 ACCEPT and 15 CORRECT on the 41 pinned typo pairs. It also froze a 66-query holdout, SHA-256 `ace38af0…`. The reviewer's files are copied verbatim into `qualification/food_search_localization/independent_review_v2/`. The founder did not review any rows.
+
+`vocabulary_v3.json` (SHA-256 `90db2f67e535dbb4f5f9b5853860bc7a9367bc1af262eae5107e8ecc2a3b54f2`) is `ACTIVE`, with `RETAINED = (V3, V2, V1)`. v2 is not edited or replaced. Source: `scripts/food_search_vocabulary_authoring/author_vocabulary_v3.py`. It is the pinned v2 file plus reviewed patches, and `validate(v3, previous=v2)` passes.
+
+**Entry corrections.** All 106 are applied, one patch per reviewer row:
+
+- 102 of the 106 reviewed entries changed labels, search expressions or aliases in place (the other four are the three retired entries and `veg.turnip`, below).
+- Three routes that needed another kind were retired and replaced by new IDs, never repurposed:
+  - Rakı became the faithful `drink.raki_spirit`, searched as `raki`. Ouzo and anise liqueur are no longer equivalences.
+  - Kids meal became the regional `regional.cocuk_menusu`, which has no provider expression.
+  - Aperol Spritz became a brand query.
+- Coconut milk became a choice between the beverage and canned coconut milk.
+- For `veg.turnip`, the reviewer's qualified alias `şalgam kökü` cannot be added. The v1 invariant bars the protected token `şalgam` from exact concepts. The collision is removed instead: bare `şalgam` now opens `regional.salgam_ambiguous`, which names both foods and offers the turnip, and `şalgam suyu` stays the drink.
+
+The 254 accepted rows are byte-identical.
+
+**Typo-collision corrections.** These cover all 15 CORRECT pairs:
+
+- Data changes (v1 entries, narrowly scoped):
+  - `keçap` is removed.
+  - `craisins` and `jello` become brand tokens.
+  - `yam` is removed from sweet potato, which closes two pairs.
+  - Bare `halva` opens the helva regional entry, and tahini halva needs its qualifier.
+  - `jelly` is a choice between jam and gelatin dessert.
+  - `şanti` and `ouzo` are gone through their entry findings.
+- One lookup rule, from v3 on: a generated plural must belong to the alias's own language, as specified in the wire doc. This removes `bries`, `sütlar`, `cins`, `ginler`, `adanas` and `susis` without suppressing natural plurals (`bananas`, `elmalar`, `sütler`).
+- `hams`/`hamsi` follows the reviewer's fix: both names are kept and ham is labelled pork (`Domuz jambonu`).
+- Consequences:
+  - The accepted pair yam/yağ disappears, because `yam` was removed.
+  - Two accepted pairs are re-keyed to the new choice and regional IDs, with the same spellings.
+- The v1 holdout row `şalgam` now accepts the ambiguity route. This follows the reviewer's finding and is not tuning.
+
+| Measure | v2 | v3 |
+|---|---:|---:|
+| Active entries (exact / similar / regional / choice) | 816 (660 / 80 / 61 / 15) | 819 (661 / 78 / 63 / 17), 3 retired |
+| Active aliases | 2,817 | 2,737 |
+| Exact concepts whose English label gives the TR display name | 654 / 660 | 655 / 661 |
+| v1 dev corpus / v1 holdout representative | 1.0 / 1.0 | 1.0 / 1.0 (377/377, 131/131) |
+| Unsafe false equivalences, corpus and holdout | 0 | 0 |
+| Seeded typo stress: wrong auto-resolutions | 1 / 3,183 | 0 / 3,187 |
+| Exhaustive one-edit neighbour pairs, all reviewed | 41 | 26 |
+| Author scenarios: TR / EN / parity (not acceptance evidence) | 184 / 185 / 178 | 172 / 176 / 166 |
+
+The author-written scenarios drop because v3 removes broad aliases the reviewer judged unsafe, for example `chicken sandwich`, `curry`, `sashimi`, `wok` and `et kavurma`. That is the intended trade: none of those phrases may silently pick one food. The scenarios share the vocabulary author, so they are not acceptance evidence for either version.
+
+**Independent frozen holdout replay.** Run `qualification/food_search_localization/replay_independent_holdout.py`, offline, with no provider call.
+
+| Reviewer's v2 classification | Rows | v3 outcome |
+|---|---:|---|
+| UNSAFE_OR_AMBIGUOUS_MAPPING | 20 | All 20 changed: none keeps its v2 concept and search expression |
+| INTENT_COVERED | 28 | All 28 unchanged |
+| SUGGESTION_ONLY | 3 | All 3 unchanged |
+| BRAND_QUERY_PRESERVED | 5 | 3 unchanged; `Starbucks Frappuccino` and `Jell-O` are now explicit brand outcomes (still no generic rewrite) |
+| COVERAGE_GAP | 9 | 4 now resolve (`tavuk döner dürüm`, `salmon sashimi`, `su teresi`, `clam`); `tost` only changed its suggestion list and still does not resolve; 4 unchanged |
+| AMBIGUITY_PRESERVED | 1 | Still unresolved (`köri`), with suggestions only |
+
+Every changed row needs the reviewer's re-adjudication. The author does not score it as a pass. Because the reviewer's findings shaped v3, this holdout is no longer blind. A fresh independent holdout is required for the generalisation assessment and has been requested from the reviewer.
+
+**Original-name fallback (P-5).** A name with no exact label is now returned unchanged as `display_name`, with its origin language, and is never null. Examples are `Chipotle Glazed Chicken Bites` and `Chicken breast (skin not eaten)`. This is an availability safeguard. TR/EN parity is still measured only by exact labels.
+
+Not claimed: provider recall, ranking, serving availability, or real-provider/end-to-end localization parity. All results above are offline vocabulary results. `US/tr` entitlement remains unproven.

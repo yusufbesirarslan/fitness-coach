@@ -123,7 +123,10 @@ CORPUS = {
         ("kumpir", R("regional.kumpir")),
         ("salep", R("regional.salep")),
         ("boza", R("regional.boza")),
-        ("şalgam", R("regional.salgam")),
+        # v3: the independent PD8 review (2026-12-18) found bare "şalgam"
+        # ambiguous (turnip or the drink); it moved to an ambiguity route.
+        ("şalgam", {"kind": "regional",
+                    "ids": ["regional.salgam", "regional.salgam_ambiguous"]}),
         ("aşure", R("regional.asure")),
         ("iskender", R("regional.doner")),
         ("karnıyarık", R("regional.karniyarik")),

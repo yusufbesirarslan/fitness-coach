@@ -172,6 +172,13 @@ the route or the FatSecret transport.
    until a reviewer adds it to
    `qualification/food_search_localization/reviewed_neighbours.json`
    (two real foods are kept, not removed).
+   From vocabulary v3 the final-plural fold accepts only a plural of the
+   alias's own language (English `s`; Turkish `lar`/`ler` by the vowel
+   harmony of the unfolded spelling), so mixed forms such as `cins` or
+   `sütlar` give suggestions instead of a silent pick
+   (`GUARDED_VARIANTS_SINCE`; earlier pins keep their behaviour).
+   Independent review: replay the reviewer's frozen holdout with
+   `replay_independent_holdout.py`; changed rows go back to the reviewer.
 6. Mobile: copy the JSON and golden into `docs/food-search-vocabulary/`,
    then run `emit-dart`. Mobile autocomplete updates with the next binary,
    but server resolution is already live without one.

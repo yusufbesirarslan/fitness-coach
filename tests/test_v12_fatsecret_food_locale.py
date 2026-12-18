@@ -104,9 +104,10 @@ def test_concurrent_locales_and_missing_translation(app, journey):
     with ThreadPoolExecutor(max_workers=2) as workers:
         tr, en = workers.map(search, ("tr", "en"))
     assert [row["food_id"] for row in tr] == [row["food_id"] for row in en]
-    assert [row["display_name"] for row in tr] == ["Tavuk", None]
+    # P-5: no exact label → the original name, in its own language, no gap.
+    assert [row["display_name"] for row in tr] == ["Tavuk", "Chipotle Glazed Chicken Bites"]
     assert tr[1]["name"] == en[1]["display_name"] == "Chipotle Glazed Chicken Bites"
-    assert tr[1]["display_name_locale"] is None
+    assert [row["display_name_locale"] for row in tr] == ["tr", "en"]
     assert journey == [("search", "chicken"), ("search", "chicken")]
 
 
@@ -158,12 +159,15 @@ def test_historical_turkish_and_unknown_names_cannot_be_labeled_english(raw_clie
 
     turkish = raw_client.get(PREFIX + "/diary/today", headers=_headers("tr")).json["meals"]
     english = raw_client.get(PREFIX + "/diary/today", headers=_headers("en")).json["meals"]
+    # P-5: the retained name is shown as is. Its language is the one whose
+    # PD8 spelling it matches; an unknown name is never labelled English.
     assert [(m["display_name"], m["display_name_locale"]) for m in turkish] == [
-        ("Tavuk", "tr"), (None, None),
+        ("Tavuk", "tr"), ("Özel baharatlı tavuk tabağı", None),
     ]
     assert [(m["display_name"], m["display_name_locale"]) for m in english] == [
-        (None, None), (None, None),
+        ("Tavuk", "tr"), ("Özel baharatlı tavuk tabağı", None),
     ]
+    assert all(m["localized_description"].startswith(m["display_name"]) for m in english)
     assert [m["revision"] for m in english] == [m["revision"] for m in turkish]
     assert journey == []
 
@@ -180,5 +184,6 @@ def test_display_only_exact_pd8_labels_keep_unknown_variants_visible(name, local
     vocabulary = food_search_vocabulary.current()
     key = food_search_vocabulary.normalize(name)
     assert key not in vocabulary.primary
-    assert food_display_locale.name_fields(name, "tr")["display_name"] == localized
+    assert food_display_locale.name_fields(name, "tr") == {
+        "display_name": localized or name, "display_name_locale": "tr" if localized else "en"}
     assert food_display_locale.name_fields(name, "en")["display_name"] == name
