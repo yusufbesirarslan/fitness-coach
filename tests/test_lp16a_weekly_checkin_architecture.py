@@ -22,7 +22,7 @@ WRITER_VIEWS = ("checkin", "update_weight")
 # app.blueprints, ai_*, coach*, mobile_*, progress_*, bedrock/openai/anthropic,
 # training/nutrition plans) is a boundary break.
 ALLOWED_IMPORTS = {
-    "__future__", "enum", "dataclasses", "typing", "json",
+    "__future__", "datetime", "enum", "dataclasses", "typing", "json",
     "sqlalchemy.exc",
     "app.extensions", "app.models", "app.services", "app.timeutil",
     "app.services.calculations",
