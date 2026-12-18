@@ -62,8 +62,11 @@ RETAINED = (V4, V3, V2, V1)
 # unfolded spelling (süt → sütler, never "sütlar"). Mixed forms such as "cins"
 # (cin + s), "adanas", "susis" (Turkish aliases) or "ginler" (English "gin") no
 # longer resolve silently next to another food; they get suggestions and a
-# user tap. Earlier versions keep their recorded behaviour, so a rollback of
-# ACTIVE replays them exactly.
+# user tap. Earlier versions keep their recorded LOOKUP behaviour, so a
+# rollback of ACTIVE replays their resolutions exactly. Typo suggestions are
+# not version-gated: the F-04 first-letter rule (``suggest``) applies to every
+# version, so a rolled-back version's "did you mean" list can differ from the
+# one it recorded.
 #
 # One exception (PD8 v3 review F-01): an entry's OWN English name, its English
 # label or its search term, also takes the English "-s" when the same spelling
