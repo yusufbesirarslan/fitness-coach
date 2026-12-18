@@ -91,7 +91,7 @@ The 254 accepted rows are byte-identical.
   - Bare `halva` opens the helva regional entry, and tahini halva needs its qualifier.
   - `jelly` is a choice between jam and gelatin dessert.
   - `şanti` and `ouzo` are gone through their entry findings.
-- One lookup rule, from v3 on: a generated plural must belong to the alias's own language, as specified in the wire doc. This removes `bries`, `sütlar`, `cins`, `ginler`, `adanas` and `susis` without suppressing natural plurals (`bananas`, `elmalar`, `sütler`).
+- One lookup rule, from v3 on: a generated plural must belong to the alias's own language, as specified in the wire doc. This removes `bries`, `sütlar`, `cins`, `ginler`, `adanas` and `susis`. As first shipped (416eb59b) it also suppressed 78 natural English plurals of an entry's own name (`bagels`, `pizzas`, `lattes`…), because a name spelled the same in both languages is stored only as a Turkish alias; the earlier claim that natural plurals were not suppressed was wrong (independent review F-01). The F-01 correction accepts `s` on the entry's own English label or search term unless that plural is one edit from another food; see the wire doc.
 - `hams`/`hamsi` follows the reviewer's fix: both names are kept and ham is labelled pork (`Domuz jambonu`).
 - Consequences:
   - The accepted pair yam/yağ disappears, because `yam` was removed.

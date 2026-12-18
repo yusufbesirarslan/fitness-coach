@@ -58,10 +58,16 @@ RETAINED = (V3, V2, V1)
 # be a plural of the alias's own language: "-s" only on an English alias,
 # "-lar"/"-ler" only on a Turkish alias and only with the vowel harmony of its
 # unfolded spelling (süt → sütler, never "sütlar"). Mixed forms such as "cins"
-# (cin + s), "adanas", "susis", "bries" (Turkish aliases) or "ginler" (English
-# "gin") no longer resolve silently next to another food; they get
-# suggestions and a user tap. Earlier versions keep their recorded behaviour,
-# so a rollback of ACTIVE replays them exactly.
+# (cin + s), "adanas", "susis" (Turkish aliases) or "ginler" (English "gin") no
+# longer resolve silently next to another food; they get suggestions and a
+# user tap. Earlier versions keep their recorded behaviour, so a rollback of
+# ACTIVE replays them exactly.
+#
+# One exception (PD8 v3 review F-01): an entry's OWN English name, its English
+# label or its search term, also takes the English "-s" when the same spelling
+# is stored only in the Turkish list ("pizza" → "pizzas", "latte" → "lattes",
+# "bagel" → "bagels"), unless that plural is one edit from an alias of another
+# entry ("bries" next to "fries" stays a suggestion).
 GUARDED_VARIANTS_SINCE = 3
 _BACK_VOWELS = frozenset("aıouâû")
 _FRONT_VOWELS = frozenset("eiöüî")
@@ -423,10 +429,26 @@ class Vocabulary:
                                   or ch in _FRONT_VOWELS]
                         if vowels:
                             allowed.add("lar" if vowels[-1] in _BACK_VOWELS else "ler")
+        for entry in doc["entries"]:
+            if entry["status"] != "active":
+                continue
+            for source in (entry["label"]["en"], entry.get("search_term") or ""):
+                key = normalize(source)
+                if not key or self.primary.get(key) != entry["id"] \
+                        or "s" in self.plural_suffixes[key] \
+                        or plural_fold(key + "s") != key:
+                    continue
+                if not self._near_another_entry(key + "s", entry["id"]):
+                    self.plural_suffixes[key].add("s")
         self.brand_tokens = frozenset(doc["brand_tokens"])
         self.search_terms = frozenset(
             entry["search_term"] for entry in doc["entries"]
             if entry["kind"] == "concept" and entry["status"] == "active")
+
+    def _near_another_entry(self, key, cid):
+        """Whether ``key`` is within one edit of an alias of another entry."""
+        return any(owner != cid and osa_distance(key, alias_key, 1) <= 1
+                   for alias_key, owner in self.primary_items)
 
     def lookup_key(self, key):
         if not key:
@@ -477,7 +499,12 @@ class Vocabulary:
             scored.append((rank, len(alias_key), self.order[cid], alias_key, cid))
         if not scored and len(key) >= 4:
             cap = 1 if len(key) < 8 else 2
+            # A typo suggestion keeps the first letter (PD8 v3 review F-04):
+            # "şanti" no longer suggests Mantı, nor "toast cheese" goat cheese.
+            # Every misspelling in the qualification corpora keeps it.
             for alias_key, cid in self.primary_items:
+                if alias_key[0] != key[0]:
+                    continue
                 distance = osa_distance(key, alias_key, cap)
                 if distance <= cap:
                     scored.append((3 + distance, len(alias_key), self.order[cid],

@@ -175,7 +175,9 @@ the route or the FatSecret transport.
    From vocabulary v3 the final-plural fold accepts only a plural of the
    alias's own language (English `s`; Turkish `lar`/`ler` by the vowel
    harmony of the unfolded spelling), so mixed forms such as `cins` or
-   `sütlar` give suggestions instead of a silent pick
+   `sütlar` give suggestions instead of a silent pick. An entry's own
+   English label or search term also takes `s` (`pizzas`, `bagels`) unless
+   that plural is one edit from another food (`bries`/`fries`)
    (`GUARDED_VARIANTS_SINCE`; earlier pins keep their behaviour).
    Independent review: replay the reviewer's frozen holdout with
    `replay_independent_holdout.py`; changed rows go back to the reviewer.

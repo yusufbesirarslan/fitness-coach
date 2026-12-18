@@ -30,12 +30,20 @@ NORMALIZATION_EDGES = [
 ]
 
 # v3 plural guard: a generated plural must be in the alias's own language
-# and, in Turkish, follow vowel harmony. Each pair is a kept and a refused form.
+# and, in Turkish, follow vowel harmony (pairs of a kept and a refused form;
+# "açai bowls" and "acai bowls" resolve again since F-01, an own English name).
 PLURAL_GUARD = [
     "0% greek yogurts", "0% greek yogurtlar", "acı biberler", "acı biberlar",
     "açmalar", "açmas", "açai bowllar", "açai bowls", "acai bowls",
     "bananas", "elmalar", "sütler", "sütlar", "bries", "adanas",
 ]
+
+# F-01 (PD8 v3 review): plurals of an entry's own English name that v3 as
+# first shipped refused, plus the F-04 typo-suggestion cases. Must stay in
+# the golden file so the mobile mirror replays them.
+OWN_NAME_PLURALS = json.loads((HERE / "own_name_plurals_v3.json").read_text(encoding="utf-8"))
+SUGGESTION_GUARD = ["şanti", "toast cheese", "ouzo", "burgers", "nuggets", "steaks",
+                    "tortillas", "gainers", "smoothies", "rakis", "cins", "susis"]
 
 
 def load_corpus(name):
@@ -240,7 +248,7 @@ def reviewed_neighbours():
 def golden(vocabulary, corpora):
     inputs = list(dict.fromkeys(
         [q for corpus in corpora for items in corpus.values() for q, _ in items]
-        + NORMALIZATION_EDGES + PLURAL_GUARD))
+        + NORMALIZATION_EDGES + PLURAL_GUARD + OWN_NAME_PLURALS + SUGGESTION_GUARD))
     cases = []
     for text in inputs:
         result = vocab.resolve_with(vocabulary, text)

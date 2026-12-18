@@ -161,10 +161,41 @@ def test_accepted_collision_spellings_keep_both_real_foods(row, v3):
     ("ginler", "drink.gin", "none"),                      # English "gin" + ler
     ("adanas", "regional.kebap", "none"),
     ("susis", "prepared.sushi", "none"),
+    ("pizzas", "prepared.pizza", "prepared.pizza"),       # own English name + s (F-01)
+    ("lattes", "drink.latte", "drink.latte"),
 ])
 def test_generated_plurals_follow_the_alias_language_from_v3(v2, v3, text, v2_id, v3_id):
     assert _resolved(v2, text) == v2_id      # rollback replays v2 exactly
     assert _resolved(v3, text) == v3_id
+
+
+OWN_NAME_PLURALS = json.loads(
+    (ROOT / "qualification" / "food_search_localization" / "own_name_plurals_v3.json")
+    .read_text(encoding="utf-8"))
+
+
+def test_own_english_name_plurals_resolve_again(v2, v3):
+    """F-01: the 78 plurals v3 first refused resolve as in v2, except "bries"."""
+    v1 = vocab.load_pin(vocab.V1)
+    assert len(OWN_NAME_PLURALS) == 78
+    restored = [q for q in OWN_NAME_PLURALS if _resolved(v3, q) == _resolved(v2, q)]
+    assert sorted(set(OWN_NAME_PLURALS) - set(restored)) == ["bries"]
+    # "bries" is one edit from "fries": a suggestion and a tap, never a pick.
+    found = vocab.resolve_with(v3, "bries")
+    assert found.kind == "none" and found.suggestions[0] == "dairy.brie"
+    # The 36 that v1 (on main) resolves are all among the restored.
+    in_v1 = [q for q in OWN_NAME_PLURALS if _resolved(v1, q) == _resolved(v2, q)]
+    assert len(in_v1) == 36 and set(in_v1) <= set(restored)
+
+
+@pytest.mark.parametrize("text, wrong", [
+    ("şanti", "regional.manti"),
+    ("toast cheese", "dairy.goat_cheese"),
+])
+def test_typo_suggestions_keep_the_first_letter(v3, text, wrong):
+    """F-04: no lone edit-distance suggestion that changes the first letter."""
+    assert wrong not in vocab.resolve_with(v3, text).suggestions
+    assert wrong not in v3.suggest(text, 5)
 
 
 def test_brand_tokens_never_collide_and_fold_punctuation(v3):
