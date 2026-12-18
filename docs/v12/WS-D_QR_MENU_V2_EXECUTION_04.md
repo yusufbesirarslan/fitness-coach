@@ -92,6 +92,67 @@ On holdout 4 the order is different. That matters more, because these are unseen
 
 Tests: `tests/test_v12_menu_execution_04.py` (25). The menu, acquisition, consent and LP15 suites pass (776). No dish name was lost on any saved body of the earlier cohorts (offline differential, 150 bodies).
 
+## Second pass: name-only lists and food-section tiles (holdouts 5 and 6)
+
+**Rules added** (`541d8720`, `30d660ee`, `49ea2e88`):
+
+- **Name-only lists.** Used only when nothing else grounded and no menu document was found. On a page that declares itself a menu (by title or address), a repeated list of short dish names is read when all of these hold:
+  - at least 8 distinct names;
+  - at least 80 % of the group are valid names;
+  - no tile, price fragment or currency in any name;
+  - digits in at most a third of the names;
+  - at least 40 % of the names contain a food word from the PD8 vocabulary.
+  
+  Lists under a non-menu heading (staff, branches, contact) are skipped. If the vocabulary cannot load, the page is refused.
+- **Food-section tiles.** On a declared menu page, a link whose text is a food-section tile (for example "Sıcak Kahveler") is followed like a menu link. Same origin and the 12 s linked-page budget still apply.
+- **Never dishes:** cart and subtotal lines, bare units (`1 kg`), and names ending in an image or document file extension.
+- **Name cleanup:**
+  - List numbering (`01. `) is stripped.
+  - A trailing blank-price dash (`Latte -`) is stripped, so its twin merges with the plain name.
+
+**Holdout 5:** 24 unseen TR pages, frozen at `b0b71d95` before the name-only rule was run on it. Old `81907068` and new `541d8720` give the same result, 6 / 24 usable. A manual check finds 4 genuine:
+
+| Page | Rows | Price | Description | Manual check |
+|---|---:|---:|---:|---|
+| Sushico | 160 (cap) | 100 % | 98 % | genuine |
+| Çiğköftem | 17 | 0 % | 100 % | genuine |
+| Ranchero | 8 | 0 % | 100 % | genuine (list numbers, now stripped) |
+| Pizza Tomato | 8 | 100 % | 100 % | genuine |
+| Kronotrop | 2 | | | false: both rows were cart lines. Refused since `30d660ee` |
+| Tchibo | 24 | 100 % | 0 % | false: retail coffee products in a shop, not a menu (open) |
+
+The name-only rule added no page here. Holdout 5 then informed the cart, list-number and tile rules, so it is no longer unseen.
+
+**Holdout 6:** 18 unseen pages, mostly TR, frozen at `1eb6fc94` before the tile rule was run on it. One live run each: old `81907068` against new `30d660ee`, 3 workers.
+
+| Measure | Old | New |
+|---|---:|---:|
+| Acquisition (usable) | 3 / 18 | **7 / 18** |
+| Genuine menu after manual check | 3 / 18 | **7 / 18** |
+| False pages | 0 | 0 |
+
+| Page | Source | Rows | Price | Description | Manual check |
+|---|---|---:|---:|---:|---|
+| Chef Mezze | static | 68 | 0 % | 100 % | genuine (old and new) |
+| Lokanta Maya | static | 31 | 100 % | 6 % | genuine (old and new) |
+| Midpoint | static | 160 (cap) | 100 % | 0 % | genuine (old and new); may be truncated by the cap |
+| Park Fora | name list | 79 | 0 % | 0 % | **new**, genuine. 1 false row (`Yoğurtlu Semizotu.jpg`, refused since `49ea2e88`). 6 names are short as published (`Atom`, `Acılı`, `Beyaz`, `Çoban`, `Çengelköy`, `Balık`), and sections are lost (77 of 79 rows show "Menu") |
+| Kahve Dükkanı | tile → name list | 76 | 0 % | 0 % | **new**, genuine: 38 drinks, each listed twice (`Latte -` and `Latte`). Merged since `49ea2e88` |
+| Burger Station | tile → name list | 21 | 0 % | 0 % | **new**, genuine; 11 of 21 keep the "Burgers" section |
+| Gönül Kahvesi | name list | 154 | 0 % | 0 % | **new**, genuine. Short variant names (`SÜTLÜ`, `SADE`, `ÇİLEK`) appear without their parent (Türk kahvesi, ice-cream flavours). Two section labels are dish names (`CHAI TEA LATTE`) |
+
+Over the 4 new pages, 1 row of 330 is false (0.3 %), and that row is now refused. Every new row has no price and no description. These rows can only help the user pick a dish. Nutrition still has to come from user confirmation, and nothing logs automatically.
+
+The 11 failures on holdout 6:
+
+| Family | Pages |
+|---|---|
+| Image menu (OCR scope closed) | 5 (Antiochia, Carl's Jr., Pizza Max, Bisquitte, and Park Fora before this pass) |
+| PDF (PDF scope closed) | 3 (Ulus 29, Eataly, The North Shield) |
+| No menu in the HTML (client-rendered or app-only) | 4 (Şampiyon Kokoreç, Etliekmek, KFC Türkiye, Magnolia Bakery) |
+
+The two dash and file-name fixes were found on holdout 6, so holdout 6 is no longer unseen either. The next acceptance measurement needs a new frozen holdout 7. Offline, on 174 saved page bodies, the second pass loses no row on any page.
+
 ## Authorized end-to-end cases for the combined backend candidate (not run)
 
 Each case needs a founder-authorized account, the combined candidate, and the published QR disclosure. Nothing here was run live.
@@ -114,8 +175,10 @@ Each case needs a founder-authorized account, the combined candidate, and the pu
 ## Residuals
 
 - Headings with *different* comma lines on a page titled as a menu (for example staff with different roles) can still be read as dishes by the sibling rule. The user confirms every candidate, and nothing logs automatically.
-- Name-only lists are not read (see ranking).
+- Name-only lists are read only as a last resort, with no price, description or section in most cases (second pass).
+- Retail shop pages can still pass as menus (Tchibo on holdout 5).
+- A PDF needing a cold text worker can fall back to no text on a heavily loaded host, because of the 4 s worker bound. This only applies under the closed PDF scope.
 - Partial menus come back without a completeness warning (The House about 51 %, Hopdoddy).
 - Drink lists can be read as dishes (Mikla).
 - P3-2 from execution 03 is unchanged: a text page with a literal `%PDF-` in its first bytes is refused.
-- Holdout 4 has now been viewed. The next acceptance measurement needs holdout 5.
+- Holdouts 4, 5 and 6 have now been viewed. The next acceptance measurement needs holdout 7.
