@@ -316,14 +316,21 @@ def create_or_replay(user_id, key, command, *, language=DEFAULT_LOCALE):
     if not meter.enabled() or _terminal_state(user_id, row_id)[0] == "completed":
         return _run_or_reuse_analysis(user_id, row_id, created, media, language=language)
     # Requests with DIFFERENT keys can converge to the same canonical pair.
-    # Its durable pair identity, not the request key, owns one dispatch.
+    # Its durable pair identity, not the request key, owns one dispatch; the
+    # claim narrows this key to its analysis attempt (``_attempt_key``).
     action = meter.prepare(user_id, "pump_comparison", {"pair": row_id},
-                           key=f"comparison-pair:{row_id}")
+                           key=_attempt_key(row_id, 0))
     with meter.scope(action):
         try:
             return _run_or_reuse_analysis(user_id, row_id, created, media, language=language)
         finally:
             action.finish()
+
+
+def _attempt_key(row_id, attempt):
+    """One hold per claimed attempt: the ledger never reuses a settled key, so a
+    pair-wide key would refuse every retry of a failed (released) comparison."""
+    return f"comparison-pair:{row_id}:{attempt}"
 
 
 def _terminal_state(user_id, row_id):
@@ -395,6 +402,7 @@ def _run_or_reuse_analysis(user_id, row_id, created, media, *,
     except (ai_consent.ConsentDenied, health_consent.HealthConsentDenied):
         db.session.rollback()
         _finalize_failure(row_id, user_id, attempt, "authorization")
+        meter.failure("provider_error", result_known=True)
         raise
     except PersistenceFinalizationUncertain as exc:
         db.session.rollback()
@@ -410,6 +418,10 @@ def _run_or_reuse_analysis(user_id, row_id, created, media, *,
             meter.failure("provider_timeout")
         kind = _failure_kind(exc)
         _finalize_failure(row_id, user_id, attempt, kind)
+        # The failed row is durable and carries no result, so the unit is
+        # released even when billing stays UNKNOWN (as in Pump Check).
+        meter.failure("invalid_output" if kind == "invalid_output" else "provider_error",
+                      result_known=True)
         _log_outcome("failed", status="failed", attempt=attempt,
                      duration_ms=_elapsed_ms(started))
         if kind == "invalid_media":
@@ -469,6 +481,9 @@ def _claim_analysis(row_id, user_id, now=None):
     action = meter.current_action()
     try:
         if claimed and action is not None:
+            action.key = _attempt_key(row_id, db.session.query(
+                PumpCheckComparison.analysis_attempt).filter_by(
+                    id=row_id, user_id=user_id).scalar())
             action.bind_within()
         db.session.commit()
     except BaseException:
