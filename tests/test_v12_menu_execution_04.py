@@ -1,0 +1,247 @@
+"""Execution 04: Turkish labelled prices, page-builder dish lists, tiles, price
+fragments, and document links that stay closed without the PDF scope."""
+from contextlib import nullcontext
+from types import SimpleNamespace
+from urllib.parse import quote
+
+import pytest
+
+from app.services import ai_consent, menu_acquisition_v2
+from app.services.menu_analysis import MenuAcquisitionError
+from menu_wire_support import PUBLIC, routed_wire  # noqa: F401
+from test_menu_ocr import _minimal_pdf
+
+ROOT = "https://public.example/menu"
+DOC = "https://cdn.example/lunch-menu.pdf"
+VIEWER = "https://drive.google.com/viewerng/viewer?url=" + quote(DOC, safe=":")
+
+
+@pytest.fixture
+def wire(routed_wire):  # noqa: F811
+    routed_wire.host("public.example", PUBLIC)
+    routed_wire.host("cdn.example", PUBLIC)
+    routed_wire.host("drive.google.com", PUBLIC)
+    return routed_wire
+
+
+@pytest.fixture
+def synthetic_pdf_scope(monkeypatch):
+    monkeypatch.setattr(ai_consent, "menu_media_available",
+                        lambda scope: scope == ai_consent.MENU_DOCUMENT_SCOPE)
+    monkeypatch.setattr(ai_consent, "menu_source_dispatch", lambda **kwargs: nullcontext())
+
+
+def _scan(wire, html, url=ROOT):
+    wire.route(url, html)
+    return menu_acquisition_v2.acquire(url)
+
+
+def _refusal(wire, html, url=ROOT):
+    wire.route(url, html)
+    with pytest.raises(MenuAcquisitionError) as error:
+        menu_acquisition_v2.acquire(url)
+    return error.value.reason, error.value.detail
+
+
+# -- Turkish QR cards: `Fiyat: 70.00 TL` ----------------------------------------
+def _fiyat_card(name, price, rating="Puan: 0.0 (0 oy)"):
+    return (f'<div class="card"><div class="card-body"><h5 class="card-title">{name}</h5>'
+            f'<p class="card-text"><strong>Fiyat:</strong> {price}</p>'
+            f'<p class="card-text"><strong>Puan:</strong> {rating[6:]}</p>'
+            f'<button type="button">Puanla</button></div></div>')
+
+
+def test_worded_turkish_price_anchors_a_card_and_a_rating_is_no_description(wire):
+    html = ("<html><head><title>QR Menü - Kafe</title></head><body><h3>Sıcak İçecekler</h3>"
+            + _fiyat_card("TÜRK KAHVESİ", "60.00 TL") + _fiyat_card("ÇAY", "15.00 TL")
+            + _fiyat_card("SAHLEP", "70,00 ₺", "Puan: 4.5 (12 oy)") + "</body></html>")
+    scan = _scan(wire, html)
+    assert [(i["name"], i["price"], i["description"]) for i in scan["items"]] == [
+        ("TÜRK KAHVESİ", "60.00 TL", None), ("ÇAY", "15.00 TL", None),
+        ("SAHLEP", "70,00 ₺", None)]
+    assert {i["category"] for i in scan["items"]} == {"Sıcak İçecekler"}
+
+
+@pytest.mark.parametrize("price_text", [
+    "<strong>Fiyat:</strong> 70.00",                      # no currency: not stated as a price
+    "<strong>Fiyat:</strong><div>70.00</div> TL",          # a block inside is not a label
+    "<strong>Fiyat:</strong> 70.00 TL ve 80.00 TL",       # two prices in prose
+])
+def test_worded_price_needs_currency_and_inline_markup_only(wire, price_text):
+    card = ('<div class="card-body"><h5 class="card-title">{}</h5>'
+            '<p class="card-text">' + price_text + '</p></div>')
+    html = ("<title>QR Menü</title><h3>Kahveler</h3>"
+            + "".join(card.format(name) for name in ("Latte", "Mocha", "Filtre")))
+    assert _refusal(wire, html) == ("INSUFFICIENT_DATA", "NO_GROUNDED_MENU_ITEMS")
+
+
+def test_a_labelled_number_is_never_a_dish_name():
+    from app.services.menu_cards import _is_label
+    price = menu_acquisition_v2.CARD_PRICE
+    for text in ("Puan: 4.5 (12 oy)", "Kalori: 250", "Rating: 4"):
+        assert _is_label(text, price)
+    for text in ("İçindekiler: 110 g kırmızı et", "Pizza: Margherita", "Tavuk Döner: 85 TL"):
+        assert not _is_label(text, price)
+
+
+# -- Page builders: title widget, then the ingredients in a sibling widget -------
+def _widget(name, ingredients):
+    return (f'<div class="elementor-element"><div class="sc_title"><h6><span>{name}</span></h6>'
+            f'<div class="sc_item_descr"></div></div></div>'
+            f'<div class="elementor-element"><div class="elementor-divider"><span></span></div></div>'
+            f'<div class="elementor-element"><div class="widget"><p>{ingredients}</p></div></div>')
+
+
+DISHES = [("MENEMEN", "Domates, biber, yumurta, tereyağı"),
+          ("MÜCVER", "Kabak, ceviz, ezine peyniri, yoğurt"),
+          ("BURRATA", "Domates, pesto sos, roka, ceviz"),
+          ("SEZAR SALATA", "Izgara tavuk, parmesan, marul, kruton"),
+          ("FALAFEL KASE", "Falafel, marul, havuç, humus"),
+          ("MARGHERITA PİZZA", "Domates sosu, mozzarella, fesleğen"),
+          ("PENNE ARRABBIATA", "Acı domates sos, sarımsak, maydanoz")]
+
+
+def test_page_builder_title_and_sibling_ingredients_make_a_dish(wire):
+    html = ("<title>Yemek - Kafe</title><main><h2>Kahvaltı</h2>"
+            + "".join(_widget(*dish) for dish in DISHES) + "</main>")
+    scan = _scan(wire, html)
+    assert [(i["name"], i["description"], i["price"]) for i in scan["items"]] == [
+        (name, text, None) for name, text in DISHES]
+
+
+def test_page_builder_rows_need_a_menu_page_and_ingredient_lists(wire):
+    page = "".join(_widget(*dish) for dish in DISHES)
+    # Not a menu page: a blog with the same layout gives nothing.
+    assert _refusal(wire, "<title>Blog</title><main>" + page + "</main>",
+                    "https://public.example/blog/post") == (
+        "INSUFFICIENT_DATA", "NO_GROUNDED_MENU_ITEMS")
+    # Prose after each heading is not an ingredient list.
+    prose = "".join(_widget(name, "Bu hafta mutfakta yeni bir deneme var.") for name, _ in DISHES)
+    assert _refusal(wire, "<title>Menü</title><main>" + prose + "</main>") == (
+        "INSUFFICIENT_DATA", "NO_GROUNDED_MENU_ITEMS")
+
+
+def test_page_builder_stops_at_the_next_heading_or_link(wire):
+    # The text after a heading belongs to the next heading, never to this one.
+    rows = "".join(f'<div class="w"><h6>{name}</h6></div><div class="w"><h6>Not</h6></div>'
+                   f'<div class="w"><p>{text}</p></div>' for name, text in DISHES)
+    linked = "".join(f'<div class="w"><h6>{name}</h6></div><a href="/x">Sipariş</a>'
+                     f'<div class="w"><p>{text}</p></div>' for name, text in DISHES)
+    for html in (rows, linked):
+        scan = None
+        try:
+            scan = _scan(wire, "<title>Menü</title><main>" + html + "</main>")
+        except MenuAcquisitionError:
+            pass
+        names = {i["name"] for i in scan["items"]} if scan else set()
+        assert not names & {name for name, _ in DISHES}
+
+
+# -- Tiles and price fragments --------------------------------------------------
+def test_a_tile_beside_real_dishes_is_dropped_and_a_priced_one_is_kept(wire):
+    html = """<main><h2>Lunch</h2><ul>
+      <li><strong>Lentil Soup</strong><span>£7.50</span></li>
+      <li><strong>Roasted Aubergine</strong><span>£12.25</span></li>
+      <li><strong>Fish Pie</strong><span>£16.00</span></li></ul>
+      <div class="menu-card"><h3 class="menu-card-title">Desserts</h3></div>
+      <ul><li><strong>Hot Drinks</strong><span>£3.00</span></li></ul></main>"""
+    names = [i["name"] for i in _scan(wire, html)["items"]]
+    assert "Desserts" not in names
+    assert names[:3] == ["Lentil Soup", "Roasted Aubergine", "Fish Pie"]
+
+
+@pytest.mark.parametrize("name", ["TL 45", "₺ / 120,00", "45 - 60 TRY", "(EUR)"])
+def test_price_fragments_are_never_names(name):
+    assert menu_acquisition_v2._item(name, price="45 TL") is None
+
+
+def test_a_description_that_repeats_the_name_or_is_a_price_is_dropped():
+    assert menu_acquisition_v2._item("Ayran", description="ayran")["description"] is None
+    assert menu_acquisition_v2._item("Ayran", description="₺ 45")["description"] is None
+    assert menu_acquisition_v2._item("Ayran", description="Ev yapımı")["description"] == "Ev yapımı"
+
+
+# -- Document links stay closed without the PDF scope ---------------------------
+def test_a_hosted_viewer_names_its_document_but_the_viewer_is_never_contacted(wire):
+    html = f'<title>Menu</title><main><h1>Menus</h1><iframe src="{VIEWER}"></iframe></main>'
+    assert _refusal(wire, html) == ("INSUFFICIENT_DATA", "PDF_SCOPE_UNAVAILABLE")
+    assert wire.urls() == [ROOT]
+
+
+def test_a_viewer_never_admits_a_plain_http_document(wire, synthetic_pdf_scope):
+    viewer = "https://drive.google.com/viewerng/viewer?url=" + quote(
+        "http://cdn.example/lunch-menu.pdf", safe=":")
+    html = f'<title>Menu</title><main><iframe src="{viewer}"></iframe></main>'
+    assert menu_acquisition_v2._links(menu_acquisition_v2.menu_html_soup(html), ROOT)[0] == []
+    assert _refusal(wire, html) == ("INSUFFICIENT_DATA", "NO_GROUNDED_MENU_ITEMS")
+    assert wire.urls() == [ROOT]
+
+
+@pytest.mark.parametrize("inner", ["https://10.0.0.8/lunch-menu.pdf",
+                                   "https://internal.example/lunch-menu.pdf"])
+def test_a_viewer_document_still_meets_the_fetch_guard(wire, synthetic_pdf_scope, inner):
+    # A wrapped address is an ordinary link: the guarded fetch refuses a private
+    # answer even under the PDF scope, and nothing is sent to it.
+    wire.host("internal.example", "10.0.0.9")
+    viewer = "https://drive.google.com/viewerng/viewer?url=" + quote(inner, safe=":")
+    html = f'<title>Menu</title><main><iframe src="{viewer}"></iframe></main>'
+    with pytest.raises(MenuAcquisitionError):
+        _scan(wire, html)
+    assert wire.urls() == [ROOT]
+
+
+def test_viewer_document_is_read_only_under_the_pdf_scope(wire, synthetic_pdf_scope):
+    wire.route(DOC, _minimal_pdf("Lentil Soup 7.50) Tj 0 -20 Td (Roasted Aubergine 12.25"),
+               headers={"Content-Type": "application/pdf"})
+    scan = _scan(wire, f'<title>Menu</title><main><iframe src="{VIEWER}"></iframe></main>')
+    assert scan["source_kind"] == "pdf"
+    assert [i["name"] for i in scan["items"]] == ["Lentil Soup", "Roasted Aubergine"]
+    assert wire.urls() == [ROOT, DOC]
+
+
+LOCATION = "https://public.example/menus/soho"
+
+
+def _two_levels(wire):
+    wire.route(ROOT, f'<title>Menus</title><main><a href="{LOCATION}">Soho menu</a></main>')
+    wire.route(LOCATION, f'<title>Soho menu</title><main><a href="{DOC}">Dinner menu</a></main>')
+    wire.route(DOC, _minimal_pdf("Lentil Soup 7.50) Tj 0 -20 Td (Roasted Aubergine 12.25"),
+               headers={"Content-Type": "application/pdf"})
+
+
+def test_a_pdf_on_a_linked_page_is_reported_and_never_fetched_without_scope(wire):
+    _two_levels(wire)
+    with pytest.raises(MenuAcquisitionError) as error:
+        menu_acquisition_v2.acquire(ROOT)
+    assert (error.value.reason, error.value.detail) == ("INSUFFICIENT_DATA", "PDF_SCOPE_UNAVAILABLE")
+    assert wire.urls() == [ROOT, LOCATION]
+
+
+def test_a_pdf_on_a_linked_page_is_read_under_the_scope(wire, synthetic_pdf_scope):
+    _two_levels(wire)
+    scan = menu_acquisition_v2.acquire(ROOT)
+    assert scan["source_kind"] == "pdf"
+    assert [i["name"] for i in scan["items"]] == ["Lentil Soup", "Roasted Aubergine"]
+    assert wire.urls() == [ROOT, LOCATION, DOC]
+
+
+@pytest.mark.parametrize("mode", ["viewer", "linked_page"])
+def test_legacy_qr_grant_never_opens_viewer_or_linked_page_documents(wire, monkeypatch, mode):
+    authority = SimpleNamespace(feature="menu_extract", owner=1,
+                                version="d1-closure02-qr-menu-candidate")
+    monkeypatch.setattr(ai_consent, "current_operation", lambda: authority)
+    monkeypatch.setattr(ai_consent, "_operation_binding", lambda *args: None)
+    monkeypatch.setattr(ai_consent, "_transaction", lambda *args: nullcontext(None))
+    monkeypatch.setattr(ai_consent, "_state", lambda *args: None)
+    monkeypatch.setattr(ai_consent, "_check_operation", lambda *args: None)
+    monkeypatch.setattr(menu_acquisition_v2, "_run_pdf_worker",
+                        lambda *args: pytest.fail("legacy grant entered PDF worker"))
+    if mode == "viewer":
+        wire.route(ROOT, f'<title>Menu</title><iframe src="{VIEWER}"></iframe>')
+        paths = [ROOT]
+    else:
+        _two_levels(wire)
+        paths = [ROOT, LOCATION]
+    with pytest.raises(MenuAcquisitionError, match="INSUFFICIENT_DATA"):
+        menu_acquisition_v2.acquire(ROOT)
+    assert wire.urls() == paths

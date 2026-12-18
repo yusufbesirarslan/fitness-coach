@@ -29,6 +29,11 @@ _KCAL = re.compile(r"\(?\s*\d[\d.,]{0,6}\s*(?:k?cals?|kkal|kalori)\b\.?\s*\)?", 
 _CURRENCY = re.compile(r"[$£€₺₹]|\b(?:USD|CAD|EUR|GBP|TRY|TL|AUD|INR)\b", re.IGNORECASE)
 _LABELLED_PRICE = re.compile(r"[$£€₺₹]\s*\d")
 _LOOSE_PRICE = re.compile(r"[$£€₺₹]\s*\d|\d[.,]\d{1,2}(?!\w)")
+# `<p><strong>Fiyat:</strong> 70.00 TL</p>`: the page labels the price in words.
+_PRICE_WORD = re.compile(r"(?:fiyat[ıi]?|price)\s*:\s*", re.IGNORECASE)
+_INLINE = frozenset({"strong", "b", "span", "em", "i", "small"})
+# `Puan: 4.5 (12 oy)`, `Kalori: 250`: a labelled number is a fact, never a name.
+_FACT = re.compile(r"[^\W\d_]{2,24}\s*:\s*[\d.,]+(?:\s*\([^()]{0,24}\))?")
 # A line that continues the dish above it is not a name of its own.
 CONTINUATION = re.compile(r"(?:with|and|or|add|extra toppings?|ekstra malzeme|served (?:with|on|in)|includes?|ile|ve|veya|yanında)\b|.*:$", re.IGNORECASE)
 # "Only overdress on Sundays." is a section slogan; "Dr. Pepper" is not.
@@ -51,6 +56,19 @@ def not_a_dish(name, price):
     """Text that only looks like a name: a size, a continuation, a slogan, a price."""
     return bool(CONTINUATION.match(name) or _SIZE.fullmatch(name)
                 or not price and (_SENTENCE.match(name) or _LABELLED_PRICE.search(name)))
+
+
+def _worded_price(tag, price_pattern):
+    """`Fiyat: 70.00 TL` with only inline markup inside: a labelled price."""
+    if tag.name not in ("p", "div", "span", "li") or any(
+            child.name not in _INLINE or child.find(True) for child in tag.find_all(True, recursive=False)):
+        return None
+    text = _flat(tag, 64)
+    label = _PRICE_WORD.match(text)
+    if not label:
+        return None
+    price = without_diet_marks(text[label.end():])
+    return price if _CURRENCY.search(price) and price_pattern.fullmatch(price) else None
 
 
 @dataclass
@@ -103,13 +121,32 @@ def _letters(text):
 
 def _is_label(text, price_pattern):
     return (not text or _letters(text) < 2 or _SIZE.fullmatch(text) or CONTINUATION.match(text)
-            or _KCAL.fullmatch(text) or price_pattern.fullmatch(text))
+            or _KCAL.fullmatch(text) or price_pattern.fullmatch(text) or _FACT.fullmatch(text))
 
 
 def _ingredient_list(text):
     # "cheese, olives, tomato" describes a dish. An address, a phone number or
     # an event teaser carries digits or no list.
     return "," in text and not any(c.isdigit() for c in text)
+
+
+def _following_text(heading, block, taken):
+    """The first text after ``block`` in reading order, unless a heading or a card comes first."""
+    tail = block
+    for tail in block.descendants:  # the caller bounds the block to MAX_CARD_NODES
+        pass
+    for node in islice(tail.next_elements, MAX_CARD_NODES):
+        if isinstance(node, Tag):
+            if node.name in _HEADINGS or node.name in ("h1", "a", "button") or id(node) in taken:
+                return None
+            continue
+        text = " ".join(node.split())
+        if text:
+            parent = node.parent
+            if parent.name not in ("p", "div", "span") or _inside(node, taken):
+                return None
+            return _flat(parent, 500)
+    return None
 
 
 def _listed_dishes(scope, taken, price_pattern):
@@ -120,6 +157,7 @@ def _listed_dishes(scope, taken, price_pattern):
         if (_is_label(name, price_pattern) or len(name) > 80 or "," in name
                 or id(heading) in taken or _inside(heading, taken)):
             continue
+        alone = None  # the largest block that holds this heading and no other text
         for depth, root in enumerate(heading.parents):
             if root is scope or depth >= MAX_CLIMB or root.name in ("body", "html", "main"):
                 break
@@ -137,7 +175,13 @@ def _listed_dishes(scope, taken, price_pattern):
                 if not others and not any(id(node) in taken for node in nodes):
                     groups.setdefault((heading.name, depth, root.name), []).append(
                         Card(root, name, rest[:500], sectioned=False))
+                    alone = None
                 break
+            alone = root
+        if alone is not None and (text := _following_text(heading, alone, taken)):
+            # Page builders put the dish title and its ingredients in sibling widgets.
+            groups.setdefault((heading.name, "next", alone.name), []).append(
+                Card(alone, name, text, sectioned=False))
     return [row for rows in groups.values()
             if len({row.name.casefold() for row in rows}) >= MIN_LISTED
             and 2 * sum(_ingredient_list(row.description) for row in rows) >= len(rows)
@@ -168,6 +212,10 @@ def find_cards(scope, price_pattern, *, menu_page=False):
                 if _KCAL.fullmatch(text):
                     anchors[id(tag)] = (tag, None)
                     continue
+            text = _worded_price(tag, price_pattern)
+            if text:
+                anchors[id(tag)] = (tag, text)
+                continue
             if tag.name in _HEADINGS or kinds & NAME_TOKENS:
                 names[id(tag)] = tag
             if kinds & DESCRIPTION_TOKENS:

@@ -7,7 +7,7 @@ import time
 import unicodedata
 from html import unescape
 from pathlib import Path
-from urllib.parse import urlencode, urljoin, urlsplit
+from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 
 import requests
 
@@ -70,9 +70,14 @@ FOOD_PAGE = re.compile(
     r"dinner|a-la-carte|kahvalti|icecek(?:ler)?)(?:[/?-]|$)", re.IGNORECASE)
 DRINK_PAGE = re.compile(r"wine|cocktail|drinks?\b|beer|spirits|şarap|sarap|kokteyl|içecek|icecek",
                         re.IGNORECASE)
+KIDS_PAGE = re.compile(r"kids|children|çocuk|cocuk", re.IGNORECASE)
+DOCUMENT_VIEWERS = {"drive.google.com": ("/viewerng/viewer",),
+                    "docs.google.com": ("/viewer", "/gview", "/viewerng/viewer")}
 OCCASION_PAGE = re.compile(r"christmas|festive|new.?year|valentine|easter|party|event|catering|"
                            r"group|set.menu|yılbaşı|yilbasi|davet|organizasyon", re.IGNORECASE)
 DOTTED_PRICE = re.compile(rf"^(?P<name>[^.].*?)\s*(?:\.{2,}|\s[|·]\s)\s*(?P<price>{PRICE_NUMBER})$")
+# `TL 45`, `₺ / 120,00`: price text split away from its dish is never a name.
+PRICE_FRAGMENT = re.compile(rf"(?:{CURRENCY}|[\d.,/+\-–—:()\s])+", re.IGNORECASE)
 
 
 def _field(value, limit):
@@ -94,8 +99,12 @@ def _item(name, category=None, description=None, price=None):
     name = _field(name, 160)
     if name and price and name.endswith(":"):
         name = name[:-1].rstrip()  # "Tavuk Döner: 85 TL"
-    if not name or name.startswith("+") or NON_DISH.search(name) or not_a_dish(name, price) or not any(c.isalpha() for c in name):
+    if (not name or name.startswith("+") or NON_DISH.search(name) or not_a_dish(name, price)
+            or not any(c.isalpha() for c in name) or PRICE_FRAGMENT.fullmatch(name)):
         return None
+    description = _field(description, 500)
+    if description and (PRICE_FRAGMENT.fullmatch(description) or _key(description) == _key(name)):
+        description = None
     price = _field(price, 48)
     if price:
         price = without_diet_marks(
@@ -103,7 +112,7 @@ def _item(name, category=None, description=None, price=None):
         if not PRICE_LABEL.fullmatch(price):
             price = None
     return {"name": name, "category": _field(category, 80) or "Menu",
-            "description": _field(description, 500), "price": price}
+            "description": description, "price": price}
 
 
 def _records(items):
@@ -123,17 +132,23 @@ def _records(items):
             if not current[field] and (not current[other] or not item[other]
                                        or current[other] == item[other]):
                 current[field] = item[field]
-    found = list(unique.values())[:MAX_ITEMS]
-    return ([], count) if _is_index(found) else (found, count)
+    found = list(unique.values())
+    if _is_index(found):
+        return [], count
+    # A page with real dishes can still carry a few tiles; a tile is never a dish.
+    return [item for item in found if item["price"] or item["description"]
+            or not _is_tile(item["name"])][:MAX_ITEMS], count
+
+
+def _is_tile(name):
+    return all(SECTION_WORD.fullmatch(word) for word in re.findall(r"[^\W_]+", name))
 
 
 def _is_index(items):
     """Tiles such as "Breakfast", "Desserts", "Drinks" link to menus. They are not dishes."""
     if not items or any(item["price"] for item in items):
         return False
-    sections = sum(all(SECTION_WORD.fullmatch(word) for word in re.findall(r"[^\W_]+", item["name"]))
-                   for item in items)
-    return 2 * sections >= len(items)
+    return 2 * sum(_is_tile(item["name"]) for item in items) >= len(items)
 
 
 def _structured_tree(document):
@@ -405,6 +420,7 @@ def _links(soup, base):
         target = tag.get("href") or tag.get("src") or tag.get("data")
         if not target:
             continue
+        target = _viewed_document(target)
         try:
             url = urljoin(base, target)
             parsed, clean, error = _validate_menu_url(url)
@@ -439,7 +455,25 @@ def _links(soup, base):
     for _, clean, script in sorted(scripts + pages, key=lambda row: row[0]):
         # A fragment or a language switch is the same page again.
         ordered.setdefault(clean.split("#", 1)[0], script)
-    return list(dict.fromkeys(pdfs))[:2], list(ordered.items())[:MAX_MENU_PAGES], image_found
+    # Food menus before drinks, kids and occasion menus; otherwise page order.
+    pdfs = sorted(dict.fromkeys(pdfs), key=lambda clean: (
+        bool(DRINK_PAGE.search(clean)), bool(KIDS_PAGE.search(clean) or OCCASION_PAGE.search(clean))))
+    return pdfs[:2], list(ordered.items())[:MAX_MENU_PAGES], image_found
+
+
+def _viewed_document(target):
+    """A hosted viewer wrapping a public document links to that document.
+
+    Only the wrapped address is returned; it is validated like any other link
+    and the viewer itself is never contacted.
+    """
+    parsed = urlsplit(target)
+    if (parsed.scheme == "https" and parsed.netloc.lower() in DOCUMENT_VIEWERS
+            and parsed.path in DOCUMENT_VIEWERS[parsed.netloc.lower()]):
+        inner = parse_qs(parsed.query).get("url", [])
+        if len(inner) == 1 and inner[0].startswith("https://"):
+            return inner[0]
+    return target
 
 
 def _get(url, *, max_bytes=MAX_HTML, pdf=False, seconds=7, dynamic=False, script=False):
@@ -648,7 +682,7 @@ def _prefer_visible(static, structured, url, title):
         visible_quality, schema_quality = visible["quality"], schema["quality"]
         if (schema_quality["item_count"] > visible_quality["item_count"]
                 or (schema_quality["item_count"] == visible_quality["item_count"]
-                    and schema_quality["score"] > visible_quality["score"])):
+                    and schema_quality["score"] >= visible_quality["score"])):
             return schema
     return visible or schema
 
@@ -742,8 +776,12 @@ def _script_records(text):
             yield _item(row.get("title"), category, row.get("description"), str(price))
 
 
-def _linked_records(target, script, seconds=LINKED_PAGE_SECONDS):
-    """Items of one same-origin linked source. No JS execution and no cookies."""
+def _linked_records(target, script, seconds=LINKED_PAGE_SECONDS, documents=None):
+    """Items of one same-origin linked source. No JS execution and no cookies.
+
+    ``documents`` collects the menu PDFs this page links to. Nothing here
+    opens them: the caller decides under the document scope.
+    """
     response = _get(target, max_bytes=MAX_DYNAMIC if script else MAX_HTML, seconds=seconds,
                     dynamic=True, script=script)
     media = response.headers.get("Content-Type")
@@ -755,13 +793,18 @@ def _linked_records(target, script, seconds=LINKED_PAGE_SECONDS):
     if soup is None:
         return []
     address = response.url or target
+    if documents is not None:
+        documents.extend(_links(soup, address)[0])  # reads only; the soup is unchanged
     static, structured = _structured_and_static(soup, address)
     structured = _with_state(static, structured, soup, response.text, address)
     return static[0] if len(static[0]) >= len(structured[0]) else structured[0]
 
 
-def _dynamic(url, raw_html, links, title):
-    """Read the sources the page itself links to. One level, no further discovery."""
+def _dynamic(url, raw_html, links, title, documents=None):
+    """Read the sources the page itself links to. One level, no further discovery.
+
+    Menu PDFs found on those pages go to ``documents``; they are not opened here.
+    """
     if not links:
         try:
             soup = _wordpress(url, raw_html)
@@ -780,7 +823,7 @@ def _dynamic(url, raw_html, links, title):
         if left < LINKED_PAGE_MIN_SECONDS or len(found) >= MAX_ITEMS:
             break
         try:
-            found.extend(_linked_records(target, script, left))
+            found.extend(_linked_records(target, script, left, documents=documents))
         except (ValueError, requests.RequestException):
             continue
     return _scan(_records(found), "dynamic", url, title)
@@ -830,9 +873,23 @@ def acquire(url):
         if result:
             return result
     # Public images and scanned PDFs are outside the approved OCR disclosure.
-    result = _dynamic(final_url, response.text, pages, title)
+    linked_pdfs = []
+    result = _dynamic(final_url, response.text, pages, title, linked_pdfs)
     if result:
         return result
+    linked_pdfs = [pdf for pdf in dict.fromkeys(linked_pdfs) if pdf not in pdfs][:2]
+    for pdf in linked_pdfs if pdf_allowed else ():
+        if operation_seconds_remaining() < LINKED_PAGE_MIN_SECONDS:
+            break
+        try:
+            resource = _get(pdf, max_bytes=menu_pdf_text.MAX_BYTES, pdf=True,
+                            seconds=min(5, operation_seconds_remaining()))
+            result = _scan(_records(_pdf_rows(_pdf_text(resource))), "pdf", clean, title)
+        except (ValueError, requests.RequestException):
+            continue
+        if result:
+            return result
+    pdfs = pdfs or linked_pdfs
     if pdfs and not pdf_allowed:
         reason = "PDF_SCOPE_UNAVAILABLE"
     elif image_found:
