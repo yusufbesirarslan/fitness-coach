@@ -20,7 +20,10 @@ def test_groups_cover_every_launched_purpose_exactly_once(year_end_coach_capabil
     # WS-C 45_ §7.1 (R-1): every launched purpose is grouped exactly once,
     # except the context-only Coach capabilities, which are in no group.
     assert not set(grouped) & copy.CONTEXT_ONLY_PURPOSES
-    assert set(grouped) | copy.CONTEXT_ONLY_PURPOSES == set(copy.LAUNCH_VERSIONS)
+    # V12-08 W8-9: pump_check.comparison is grouped ahead of its launch (FD-1)
+    # and shown only once offered; it is the one grouped unlaunched purpose.
+    assert set(grouped) | copy.CONTEXT_ONLY_PURPOSES == set(copy.LAUNCH_VERSIONS) | {
+        "pump_check.comparison"}
     assert tuple(group_id for group_id, _ in copy.DISCLOSURE_GROUPS) == GROUP_IDS
 
 
@@ -74,7 +77,10 @@ def test_native_status_is_additive_for_older_clients(client, make_user, bearer, 
     response = client.get("/api/v1/ai-consent", headers=bearer(user))
     assert response.status_code == 200
     body = response.json
-    assert set(body) == {"generation", "scopes", "available_disclosures", "disclosure_groups"}
+    # FD-4/FD-5 adds two more additive members (record 43 C-2, X-2).
+    assert set(body) == {"generation", "scopes", "available_disclosures", "disclosure_groups",
+                         "upgrade_disclosures", "granted_versions"}
+    assert body["upgrade_disclosures"] == [] and body["granted_versions"] == {}
     assert body["generation"] == 0 and body["scopes"] == {}
     for group in body["disclosure_groups"]:
         assert set(group) == {"id", "purposes"}
