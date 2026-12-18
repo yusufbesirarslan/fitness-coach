@@ -29,8 +29,8 @@ def _doc(pin):
 
 
 def test_v2_stays_retained_for_rollback_and_valid_against_v1():
-    # v3 (independent PD8 review corrections) is ACTIVE; v2 stays pinned.
-    assert vocab.RETAINED[1:] == (vocab.V2, vocab.V1)
+    # v4 is ACTIVE; v3 and v2 stay pinned for rollback.
+    assert vocab.RETAINED[-2:] == (vocab.V2, vocab.V1)
     assert vocab.validate(_doc(vocab.V2), previous=_doc(vocab.V1)) == []
 
 
