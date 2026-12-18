@@ -154,13 +154,33 @@ Supported: `coach`, `training_generation`, `nutrition_generation`, `pump_check`,
 |---|---|---|
 | `web_coach`, `web_training_generation`, `web_nutrition_generation` | FAMILY | Same operation on the web transport; resolves to the family unit |
 | `training_replacement` | UNDECIDED | Candidate family `training_generation` (D-3); refused until decided |
-| `pump_comparison` | UNDECIDED | D-2 |
+| `pump_comparison` | UNDECIDED here; mapped to `pump_check` by the dispatch door | D-2, founder 2026-12-18. See below |
 | `legacy_web_ai` | UNDECIDED | check-in feedback, plan comment, social, food AI (D-6) |
 | `workout_photo_proof` | EXEMPT | Core completion action; must never consume a unit |
 | `coach_summary` | EXEMPT | Background; spend guard only |
 
 Unsupported/undecided names raise `AI_ALLOWANCE_FEATURE_UNSUPPORTED`; nothing is
 mapped silently.
+
+### D-2: Pump Check comparison (founder, 2026-12-18)
+
+A successful new comparison spends one unit of the existing Pump Check balance:
+20 per 30-day window on Launch Free, 16 per month on Premium, 1 in total on
+Starter. There is no separate comparison balance, price or plan.
+
+- `app/config.py` `AI_ALLOWANCE_APPROVED_EXTENSIONS` maps `pump_comparison` to
+  `pump_check`. It is a source constant; no environment switch selects it.
+- A replay, another key for the same photo pair, and opening a comparison spend
+  nothing. A failed or withdrawn attempt releases its unit; the retry of the
+  same pair takes a new hold, one per analysis attempt.
+- A worker that dies mid-analysis follows the ledger's normal rule: its hold
+  expires as consumed, and a later retry takes another unit.
+- One comparison call carries both photos, so it uses the unit's whole two-image
+  ceiling. The physical limits are unchanged, and the call has one attempt.
+
+D-2 does not launch comparison. FD-1 (the disclosure) and production activation
+are separate founder decisions, and the endpoint stays closed (403
+`AI_CONSENT_DISCLOSURE_UNAVAILABLE`).
 
 ## Retention
 
