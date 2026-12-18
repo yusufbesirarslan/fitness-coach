@@ -359,6 +359,17 @@ NEGATIVE = (REVIEW_1_NEGATIVE + REVIEW_2_FALSE_OFFERS + REVIEW_2_CORRECT_NEGATIV
     "Programımı değiştirmeliyim",
     "Programımı değiştirdim",
     "Planımı değiştirsene ama sonra",
+    # Not the user's own saved plan (no ownership) or not a training/meal plan.
+    "Change the plan",
+    "Update the training program",
+    "Rearrange the routine",
+    "Show the meal plan",
+    "Update the diet plan",
+    "Show Monday's meal plan",
+    "Change my study plan",
+    "Update my savings plan",
+    "Move my birthday plan to Friday",
+    "Edit my reading program",
     # Cross-domain (both capabilities) is ambiguous.
     "Update my workout plan and my meal plan",
 ))
