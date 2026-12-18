@@ -63,7 +63,11 @@ _ONLY_ON_EXPLICIT_REQUEST = (
     "YALNIZCA kullanıcı bu değişikliği bu turda AÇIKÇA istediğinde çağır. "
     "Tavsiye, öneri, varsayımsal tartışma, senin kendi önerin ya da "
     "gözlemlerinden (yorgunluk, plato, kaçırılan antrenman) çıkardığın bir "
-    "sonuç için ASLA çağırma. Tüm programı yeniden kurmak için de kullanma."
+    "sonuç için ASLA çağırma. Birden çok değişiklik ya da bir hedefe göre "
+    "planı dönüştürme (ör. V-taper) isteniyorsa bunu değil, hepsini tek teklif "
+    "yapan propose_training_plan_changes aracını kullan. Gün sayısı, ekipman ya "
+    "da bölünme değişen, baştan yeni bir program için hiçbir plan aracını "
+    "kullanma; plan üretme akışına yönlendir."
 )
 
 #: Weekday enum, straight from the generator's canonical vocabulary. Sent to
