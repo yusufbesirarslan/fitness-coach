@@ -262,6 +262,48 @@ def test_include_split_is_strict(client, mobile_user, as_mobile, path, value):
     assert answer.json["error"]["code"] == "TRAINING_READ_INVALID_REQUEST"
 
 
+@pytest.mark.usefixtures("synthetic_ai_layer")
+def test_split_opt_in_composes_with_the_other_opt_ins_ws_b_sends(
+        client, mobile_user, as_mobile, successful_provider):
+    """WS-B #249 appends ``include_split=1`` after ``include_origin=1`` and,
+    behind its rollout, ``include_sessions=1``. Each opt-in adds only its own
+    member; the combination equals the single opt-ins merged."""
+    created = client.post("/api/v1/training/plans", json=dict(CANONICAL, bolunme=PPL),
+                          headers=as_mobile(mobile_user, "v12-split-key-compose"))
+    assert created.status_code == 201, created.json
+
+    def plan(query):
+        answer = client.get(CURRENT_PATH + query, headers=as_mobile(mobile_user))
+        assert answer.status_code == 200, (query, answer.json)
+        return answer.json["plan"]
+
+    origin = plan("?include_origin=1")
+    both = plan("?include_origin=1&include_split=1")
+    assert both["split"] == {"bolunme": PPL}
+    assert {k: v for k, v in both.items() if k != "split"} == origin
+    sessions = plan("?include_origin=1&include_sessions=1")
+    all_three = plan("?include_origin=1&include_sessions=1&include_split=1")
+    assert all_three["split"] == {"bolunme": PPL}
+    assert {k: v for k, v in all_three.items() if k != "split"} == sessions
+
+    def prefs(query):
+        answer = client.get(PREFERENCES_PATH + query, headers=as_mobile(mobile_user))
+        assert answer.status_code == 200, (query, answer.json)
+        return answer.json
+
+    split_only = prefs("?include_split=1")
+    sessions_only = prefs("?include_sessions=1")
+    combined = prefs("?include_sessions=1&include_split=1")
+    assert combined["fields"]["bolunme"] == split_only["fields"]["bolunme"]
+    assert {k: v for k, v in combined["fields"].items() if k != "bolunme"} == \
+        sessions_only["fields"]
+    split_reasons = [c for c in combined["capability_constraints"]
+                     if c["reason"].startswith("SPLIT_")]
+    assert split_reasons == public_split_constraints()
+    assert [c for c in combined["capability_constraints"]
+            if not c["reason"].startswith("SPLIT_")] == sessions_only["capability_constraints"]
+
+
 def test_preferences_contract_is_unchanged_without_opt_in_and_adds_bolunme_with_it(
         client, mobile_user, as_mobile):
     legacy = client.get(PREFERENCES_PATH, headers=as_mobile(mobile_user)).json
