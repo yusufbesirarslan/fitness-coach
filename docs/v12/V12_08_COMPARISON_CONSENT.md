@@ -40,8 +40,5 @@ Source: WS-C 41_ (V12_08 disposition, W8 table), as amended by 42_ (the FD-4 goa
   - with the mapping plus `LAUNCH_VERSIONS`: 403 `AI_CONSENT_REQUIRED`.
 
   The provider was never called. 360 unit tests and 35 PG tests passed on that tree.
-- **Open, decided at FD-1:** #609 sends `fitness_image`, `fitness_context` and `personal_free_text`, but no goal. `fitness_preferences` is therefore disclosed but unused. The founder has two options:
-  - (a) build the comparison goal under G-1..G-5 (record 42, W8-5 amended); or
-  - (b) have WS-C and WS-A drop `fitness_preferences` from `v12-pump-check-comparison-v1`. That needs a new text, new hashes and new pins before launch, never an edit to a launched version.
-
-  This is not a blocker while the disclosure is closed.
+- **Superseded (#609 `b2f6d572`):** this point said #609 sends no goal, so `fitness_preferences` was disclosed but unused. That is no longer true. #609 `7b247e63` adds the saved fitness goal to the comparison under G-1..G-5 (record 42, W8-5 amended). That is option (a) of the two options this section listed. Commits `89109463`..`b2f6d572` refuse results that name the saved goal or claim a target. `fitness_preferences` is therefore used, and `v12-pump-check-comparison-v1` keeps its four categories. Its text, hashes and pins are unchanged.
+- **Still open: FD-1 itself.** Activation, `LAUNCH_VERSIONS` and the 101127 question above remain the founder's decision. This note records only what the code does. It does not claim that FD-1 or option (a) is approved.
