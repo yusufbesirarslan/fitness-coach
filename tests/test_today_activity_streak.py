@@ -73,6 +73,17 @@ def test_workout_cardio_and_food_each_count_a_day(client, mobile_user, other_use
     assert retention["streak_status"] == "verified"
 
 
+@pytest.mark.parametrize("activity", [_workout, _cardio, _food])
+def test_another_users_activity_never_counts(
+        client, mobile_user, other_user, as_mobile, activity):
+    _food(mobile_user.id, WEEK[3])
+    activity(other_user.id, WEEK[2])    # would extend the streak and light Wednesday
+    db.session.commit()
+    retention = _read(client, as_mobile(mobile_user))
+    assert retention["counted_days"] == [False, False, False, True, False, False, False]
+    assert retention["streak_days"] == 1
+
+
 def test_an_empty_day_resets_the_streak(client, mobile_user, as_mobile):
     owner = mobile_user.id
     for day in (WEEK[0] - timedelta(days=3), WEEK[0] - timedelta(days=2), WEEK[0]):
