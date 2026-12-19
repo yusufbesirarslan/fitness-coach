@@ -17,9 +17,30 @@ Send JSON and an `Idempotency-Key` header of 8–64 ASCII letters, digits, or `.
 | `/training/editor/remove` | `day_slot`, `position`, `exercise_id` | |
 | `/training/editor/replace` | `day_slot`, `position`, `exercise_id`, `replacement_id` | `sets`, `reps` |
 | `/training/editor/prescription` | `day_slot`, `position`, `exercise_id`, at least one of `sets` or `reps` | Either prescription field when the other is present |
+| `/training/editor/move` | `day_slot`, `position`, `exercise_id`, `to_position` | `session` |
 | `/training/editor/undo` | `mutation_id` from the most recent reversible user edit | |
 
 `day_slot` is Monday through Sunday, indexed 0–6. `position` is the zero-based index in that day's `exercises` array. The server verifies the exact plan revision and the ID at the specified index under lock. Send the index from the original response if the UI sorts or filters rows. Position expires when that revision changes. It can distinguish two occurrences with identical IDs and prescriptions.
+
+### Move (reorder, #627)
+
+`move` reorders one occurrence inside the same list: the day's own `exercises`, or with `"session": "cardio"` the strength day's separate `cardio_session.exercises` (G4, `include_sessions=1` readers). It works on any day slot 0–6 that holds the occurrence. `position` + `exercise_id` name the occurrence exactly as for `remove`. `to_position` is the zero-based index the occurrence holds **after** the move (remove at `position`, then insert at `to_position`), so it must be 0 to `len(list) - 1`. The moved row keeps its ID, sets, reps, rest and notes byte for byte. No other row and no other day changes. Moving to the same index, or between two identical rows, is a durable `no_op` that does not advance `mutation_version`. Membership never changes, so the catalog, equipment and placement rules are not re-run. A legacy mixed day stays reorderable. A move cannot move a row to another day or another list; use remove + add for that. The same revision, idempotency, undo and active-workout rules apply as for every other edit. The Coach has no move tool.
+
+```http
+POST /api/v1/training/editor/move
+Idempotency-Key: drag-7f3c1a9e
+Content-Type: application/json
+
+{"plan_lineage": "<from editor read>", "mutation_version": 4, "snapshot": "<64 hex>",
+ "day_slot": 2, "position": 3, "exercise_id": "ex_plank", "to_position": 0}
+```
+
+```json
+{"contract_version": 1, "outcome": "applied", "mutation_id": "<opaque receipt>",
+ "mutation_version": 5, "reread_required": true}
+```
+
+A drag UI sends one `move` per drop and rereads before the next one. A second drop sent from the old revision gets `409 TRAINING_EDITOR_STALE_PLAN`. `to_position` outside the list or a non-integer gives `400 TRAINING_EDITOR_INVALID_REQUEST`. A row that is no longer at `position` gives `404 TRAINING_EDITOR_TARGET_NOT_FOUND`. A move made while a workout is in flight gives `409 TRAINING_EDITOR_ACTIVE_WORKOUT`. Undo of a move restores the exact previous order.
 
 `sets` accepts integers 1–100. `reps` is non-empty trimmed text up to 40 characters, such as `"10"`, `"8-12"`, or `"30 sn"`. New exercises start with zero rest and empty notes. Replacement keeps the slot and omitted prescription fields. Existing duplicate rows are addressable individually. Adding the same exercise and prescription yields a no-op, while a different prescription or a replacement that would introduce a duplicate is refused. The editor refuses edits that would empty a non-rest day, add to a rest day, exceed 32 exercises in a day, or drop the last strength movement from a mixed day with cardio remaining. The targeted mutation rules limit new cardio placements to dedicated cardio days.
 
