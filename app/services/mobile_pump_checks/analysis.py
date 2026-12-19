@@ -1,10 +1,14 @@
 """Strict canonical schema and Bedrock adapter for Pump Check analysis."""
 import json
+import logging
 import re
 import unicodedata
 
 from app.i18n import AVAILABLE_LOCALES, DEFAULT_LOCALE
 from app.services.vision_images import prepare_image_for_vision
+
+
+logger = logging.getLogger(__name__)
 
 
 ANALYSIS_VERSION = "pump-check-analysis/v1"
@@ -404,7 +408,13 @@ def _tr_folded(value):
 
 
 class InvalidAnalysis(ValueError):
-    """Provider output does not satisfy the public Pump Check contract."""
+    """Provider output does not satisfy the public Pump Check contract.
+
+    The message is always a fixed, server-written rule name and ``field`` a
+    schema field name, so both are safe to log: neither carries model text.
+    """
+
+    field = None
 
 
 def _plain_text(value, maximum, field):
@@ -482,25 +492,34 @@ def parse_analysis(raw, *, allow_coaching=False):
     quality = value["quality"]
     if not isinstance(quality, str) or quality not in QUALITY_VALUES:
         raise InvalidAnalysis("analysis quality is invalid")
-    result = {
-        "summary": _single_image_text(value["summary"], SUMMARY_MAX, "summary"),
-        "observations": _text_list(
-            value["observations"], OBSERVATIONS_MAX, "observations"),
-        "strengths": _text_list(value["strengths"], LIST_MAX, "strengths"),
-        "focus_areas": _text_list(
-            value["focus_areas"], LIST_MAX, "focus_areas"),
-        "limitations": _text_list(
-            value["limitations"], LIST_MAX, "limitations"),
-        "next_check_guidance": _single_image_text(
-            value["next_check_guidance"], GUIDANCE_MAX, "next_check_guidance"),
-        "quality": quality,
-    }
+    result = {}
+    for field, check in (
+            ("summary", lambda v: _single_image_text(v, SUMMARY_MAX, "summary")),
+            ("observations", lambda v: _text_list(v, OBSERVATIONS_MAX, "observations")),
+            ("strengths", lambda v: _text_list(v, LIST_MAX, "strengths")),
+            ("focus_areas", lambda v: _text_list(v, LIST_MAX, "focus_areas")),
+            ("limitations", lambda v: _text_list(v, LIST_MAX, "limitations")),
+            ("next_check_guidance",
+             lambda v: _single_image_text(v, GUIDANCE_MAX, "next_check_guidance"))):
+        try:
+            result[field] = check(value[field])
+        except InvalidAnalysis as exc:
+            exc.field = field
+            raise
+    result["quality"] = quality
 
     if COACHING_FIELD in value:
-        feedback = value[COACHING_FIELD]
-        if not isinstance(feedback, list) or not 1 <= len(feedback) <= 2:
-            raise InvalidAnalysis("coaching feedback is outside bounds")
-        result[COACHING_FIELD] = _text_list(feedback, 2, COACHING_FIELD)
+        # V1.2 coaching is an optional extra published only on opt-in (101127
+        # never sees it). An empty, oversized or policy-violating coaching
+        # list is dropped, never shown, and never fails the core analysis.
+        try:
+            feedback = value[COACHING_FIELD]
+            if not isinstance(feedback, list) or len(feedback) > 2:
+                raise InvalidAnalysis("coaching feedback is outside bounds")
+            if feedback:
+                result[COACHING_FIELD] = _text_list(feedback, 2, COACHING_FIELD)
+        except InvalidAnalysis as exc:
+            logger.warning("[PUMP CHECK] coaching dropped rule=%s", exc)
     return result
 
 
