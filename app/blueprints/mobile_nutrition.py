@@ -88,10 +88,12 @@ def _concept_search(concept_id):
     if entry is None:
         return _invalid_concept()
     resolution = food_search_vocabulary.Resolution("concept", entry, [], [])
+    # A brand composite's results keep FatSecret's names verbatim (A1-7).
+    relabel = not food_search_vocabulary.is_composite(entry)
     try:
         foods = mobile_food_discovery.search(entry["search_term"])
         foods = [dict(food, **food_display_locale.name_fields(
-            food["name"], g.food_display_locale)) for food in foods]
+            food["name"], g.food_display_locale, relabel=relabel)) for food in foods]
     except Exception as error:
         return _discovery_failure(error)
     return jsonify({"foods": foods,
@@ -180,6 +182,13 @@ def nutrition_food_search():
 def nutrition_food_servings(food_id):
     if not food_id or len(food_id) > 128:
         return mobile_error("INVALID_FOOD_ID", "Invalid food identifier.", 400, False)
+    # A food opened from a brand suggestion keeps FatSecret's name verbatim
+    # (A1-7). Only the tapped AxisAI concept identifier is read; the provider
+    # receives the food ID alone.
+    try:
+        verbatim = food_search_vocabulary.brand_suggestion(request.args.get("concept"))
+    except ValueError:
+        return _invalid_concept()
     try:
         food = mobile_food_discovery.servings(food_id)
     except Exception as error:
@@ -187,7 +196,7 @@ def nutrition_food_servings(food_id):
     if not food:
         return mobile_error("FOOD_NOT_FOUND", "Food was not found.", 404, False)
     return jsonify({"food": dict(food, **food_display_locale.name_fields(
-        food["name"], g.food_display_locale))})
+        food["name"], g.food_display_locale, relabel=not verbatim))})
 
 
 @bp.get("/nutrition/foods/barcode")

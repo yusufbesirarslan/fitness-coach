@@ -36,6 +36,9 @@ class ProviderBackedLogFoodCommand:
     quantity: Decimal
     slot: str
     discovery_source: str
+    # Opened from a brand suggestion: show FatSecret's name verbatim (A1-7).
+    # Display provenance only; not part of the semantic fingerprint.
+    name_verbatim: bool = False
 
     def __post_init__(self):
         if self.provider != "fatsecret":
@@ -48,6 +51,10 @@ class ProviderBackedLogFoodCommand:
             raise ValueError("invalid slot")
         if self.discovery_source not in {"search", "barcode"}:
             raise ValueError("invalid discovery source")
+        if type(self.name_verbatim) is not bool:
+            raise ValueError("invalid name provenance")
+        if self.name_verbatim and self.discovery_source != "search":
+            raise ValueError("a brand suggestion is a search")
 
 
 @dataclass(frozen=True)

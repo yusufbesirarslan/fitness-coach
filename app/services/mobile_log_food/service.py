@@ -75,9 +75,11 @@ def log_food(user_id, key, command):
             command.provider, command.food_id, command.serving_id,
             command.quantity)
         # The 24h deadline runs from the moment the provider answered.
-        provenance = ([provider_retention.provider_component(
-            command.food_id, command.serving_id, command.quantity)],
-            provider_retention.utcnow())
+        component = provider_retention.provider_component(
+            command.food_id, command.serving_id, command.quantity)
+        if command.name_verbatim:
+            component["name_verbatim"] = True   # A1-7: opened from a brand suggestion
+        provenance = ([component], provider_retention.utcnow())
         description, nutrition = snapshot.description, snapshot.nutrition
         source = command.discovery_source
     elif isinstance(command, MenuConfirmedLogFoodCommand):

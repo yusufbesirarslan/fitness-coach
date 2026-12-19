@@ -43,7 +43,7 @@ def _known_alias(name):
     return entry, languages
 
 
-def name_fields(original, locale, *, origin_locale="en"):
+def name_fields(original, locale, *, origin_locale="en", relabel=True):
     """``display_name`` and the language it is in (WS-C 46_ P-1..P-5).
 
     An exact PD8 label is shown when the vocabulary has one. Otherwise the
@@ -60,8 +60,10 @@ def name_fields(original, locale, *, origin_locale="en"):
         return {}
     if not original:
         return {"display_name": None, "display_name_locale": None}
-    if locale == origin_locale:
-        return {"display_name": original, "display_name_locale": locale}
+    if locale == origin_locale or not relabel:
+        # ``relabel=False``: results of a brand composite search (FD-3 A1-7)
+        # show the provider's name verbatim, never an AxisAI label.
+        return {"display_name": original, "display_name_locale": origin_locale}
     entry, aliases = _known_alias(original)
     if locale == "tr" and "en" in aliases:
         return {"display_name": entry["label"]["tr"], "display_name_locale": "tr"}
@@ -86,9 +88,11 @@ def meal_fields(row, shown, locale):
     name, separator, suffix = shown.yemekler.partition(f" ({portion}")
     # Legacy/expired records may already carry only the neutral label. Use the
     # existing retained projection and never read expired text from the model.
+    # A food logged from a brand suggestion keeps FatSecret's name (A1-7).
     fields = name_fields(
         name if separator and name != provider_retention.PLACEHOLDER else None,
-        locale, origin_locale=component.get("name_locale"))
+        locale, origin_locale=component.get("name_locale"),
+        relabel=component.get("name_verbatim") is not True)
     fields["localized_description"] = (
         fields["display_name"] + separator + suffix if fields["display_name"] else None)
     return fields
