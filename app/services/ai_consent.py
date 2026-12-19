@@ -199,12 +199,15 @@ def _state(conn, owner):
 
 def _public(state):
     grants = state["grants"] if isinstance(state["grants"], dict) else {}
-    from app.services.ai_consent_disclosures import available_disclosures
+    from app.services.ai_consent_disclosures import available_disclosures, disclosure_groups
+    disclosures = available_disclosures()
     return {"generation": state["generation"], "scopes": {
         purpose: {"state": "granted" if _record_valid(purpose, record) else "unavailable",
                   "version": record.get("version") if isinstance(record, dict) else None}
         for purpose, record in grants.items()
-    }, "available_disclosures": available_disclosures()}
+    }, "available_disclosures": disclosures,
+        # V12-03: additive presentation grouping (older clients ignore it).
+        "disclosure_groups": disclosure_groups(disclosures)}
 
 
 
