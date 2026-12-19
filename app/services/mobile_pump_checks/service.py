@@ -288,6 +288,10 @@ def _run_pump_analysis(row_id, user_id, command, created, language):
         db.session.rollback()
         kind = _failure_kind(exc)
         if isinstance(exc, InvalidAnalysis):
+            # Rule and field names only: never the provider's text or the photo.
+            current_app.logger.warning(
+                "mobile_pump_check event=analysis_invalid field=%s rule=%s",
+                exc.field or "-", exc)
             meter.failure("invalid_output")
         elif isinstance(exc, TimeoutError):
             meter.failure("provider_timeout")
