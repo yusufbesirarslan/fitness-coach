@@ -20,7 +20,10 @@ def test_groups_cover_every_launched_purpose_exactly_once(year_end_coach_capabil
     # WS-C 45_ §7.1 (R-1): every launched purpose is grouped exactly once,
     # except the context-only Coach capabilities, which are in no group.
     assert not set(grouped) & copy.CONTEXT_ONLY_PURPOSES
-    assert set(grouped) | copy.CONTEXT_ONLY_PURPOSES == set(copy.LAUNCH_VERSIONS)
+    # V12-08 W8-9: pump_check.comparison is grouped ahead of its launch (FD-1)
+    # and shown only once offered; it is the one grouped unlaunched purpose.
+    assert set(grouped) | copy.CONTEXT_ONLY_PURPOSES == set(copy.LAUNCH_VERSIONS) | {
+        "pump_check.comparison"}
     assert tuple(group_id for group_id, _ in copy.DISCLOSURE_GROUPS) == GROUP_IDS
 
 
