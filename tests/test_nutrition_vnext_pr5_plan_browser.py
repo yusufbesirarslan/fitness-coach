@@ -73,7 +73,9 @@ def forward(client, route):
 
 
 def fulfill_from(route, response, status=None):
-    route.fulfill(status=status or response.status_code, body=response.get_data(),
+    body = response.get_data()
+    response.close()
+    route.fulfill(status=status or response.status_code, body=body,
                   headers={k: v for k, v in response.headers.items()
                            if k.lower() not in {'content-length', 'set-cookie'}})
 

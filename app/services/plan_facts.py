@@ -27,6 +27,7 @@ clock-based "today" selection, no rest-day inference, no completion-from-storage
 from __future__ import annotations
 
 import json
+import logging
 import math
 
 from sqlalchemy import func
@@ -42,6 +43,8 @@ from app.services.workout_state.serialization import (
     workout_state_payload,
 )
 from app.timeutil import app_today, display_dt
+
+_log = logging.getLogger(__name__)
 
 
 def _text(value) -> str:
@@ -250,6 +253,12 @@ def _nutrition_placement_state(target_state, intake_state, plan_state, *,
     return "empty"
 
 
+def _log_read_failure(read, exc):
+    """Name the degraded read and the driver error type; never values or SQL."""
+    _log.warning("[PLAN FACTS] read failed read=%s error=%s cause=%s", read,
+                 type(exc).__name__, type(getattr(exc, "orig", None) or exc).__name__)
+
+
 def _child_domain_facts(user_id):
     nutrition_target_state = "unavailable"
     nutrition_target = None
@@ -262,26 +271,27 @@ def _child_domain_facts(user_id):
     supplements_count = None
     try:
         nutrition_target_state, nutrition_target = _read_nutrition_target(user_id)
-    except Exception:
-        pass
+    except Exception as exc:
+        _log_read_failure("nutrition_target", exc)
 
     try:
         (nutrition_intake_state, nutrition_consumed,
          nutrition_meal_count) = _read_today_nutrition(user_id)
-    except Exception:
-        pass
+    except Exception as exc:
+        _log_read_failure("nutrition_intake", exc)
 
     try:
         nutrition_plan_state, has_nutrition_plan = (
             _read_nutrition_plan_presence(user_id))
-    except Exception:
-        pass
+    except Exception as exc:
+        _log_read_failure("nutrition_plan", exc)
 
     try:
         with db.session.begin_nested():
             supplements_count = Supplement.query.filter_by(user_id=user_id).count()
         supplements_state = "available" if supplements_count else "empty"
-    except Exception:
+    except Exception as exc:
+        _log_read_failure("supplements", exc)
         supplements_state = "unavailable"
         supplements_count = None
     nutrition_state = _nutrition_placement_state(
