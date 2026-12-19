@@ -36,7 +36,9 @@ def forward(client, traffic, route, status=None, body=None):
                                headers={k: v for k, v in request.headers.items()
                                         if k.lower() in {'content-type', 'origin', 'x-csrftoken'}})
         traffic.append((path, request.method, response.status_code))
-        route.fulfill(status=response.status_code, body=response.get_data(),
+        body = response.get_data()
+        response.close()
+        route.fulfill(status=response.status_code, body=body,
                       content_type='application/json')
         return response
     traffic.append((path, request.method, status or 200))

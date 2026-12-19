@@ -292,11 +292,13 @@ def test_water_failure_leaves_the_day_usable(app, auth_user, client, training_pa
         response = client.open('/water', method=request.method, data=request.post_data,
                                headers={k: v for k, v in request.headers.items()
                                         if k.lower() in {'content-type', 'origin', 'x-csrftoken'}})
+        body = response.get_data()
+        response.close()
         if action == 'commit-then-500':
             route.fulfill(status=500, content_type='application/json', body='{}')
         else:
             route.fulfill(status=response.status_code, content_type='application/json',
-                          body=response.get_data())
+                          body=body)
     page.route('**/water', water)
     if failure == 'unavailable':
         script.append('fail')
@@ -408,8 +410,10 @@ def test_planned_shortcut_is_planned_until_the_write_confirms(app, auth_user, cl
     response = client.open('/api/quick-add-meal', method='POST', data=request.post_data,
                            headers={k: v for k, v in request.headers.items()
                                     if k.lower() in {'content-type', 'origin', 'x-csrftoken', 'idempotency-key'}})
+    body = response.get_data()
+    response.close()
     traffic.clear()
-    held[0].fulfill(status=response.status_code, content_type='application/json', body=response.get_data())
+    held[0].fulfill(status=response.status_code, content_type='application/json', body=body)
     expect(row.locator('.qab-action')).to_have_text('Logged')
     after = assert_summary_matches_server(page, client)
     assert after['totals']['kalori'] == before['totals']['kalori'] + PLAN['kahvalti']['kalori']

@@ -153,7 +153,10 @@ def _router(client, traffic, overrides):
                      if k.lower() in {"content-type", "origin", "x-csrftoken",
                                       "accept", "if-match", "idempotency-key"}})
         traffic.append((url.path, request.method, response.status_code))
-        route.fulfill(status=response.status_code, body=response.get_data(),
+        body = response.get_data()
+        # Close as a WSGI server does: the health authority ends here, not at GC.
+        response.close()
+        route.fulfill(status=response.status_code, body=body,
                       headers={k: v for k, v in response.headers.items()
                                if k.lower() not in {"content-length", "set-cookie"}})
     return route_request
