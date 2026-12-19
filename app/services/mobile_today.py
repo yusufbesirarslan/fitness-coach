@@ -109,6 +109,10 @@ def build_today(
     from the same serialized plan day. Presentation only: `schedule_state`
     stays the one authority for rest, and the opt-in costs no extra read.
 
+    `include_retention` is the retention header opt-in: `1` (or `True`) is the
+    shipped schedule streak; `2` is the #629 activity streak (a day counts on
+    a workout, cardio or food log) plus `counted_days`.
+
     Raises `TodayUnavailable` if a canonical authority cannot be read.
     """
     try:
@@ -132,7 +136,8 @@ def build_today(
             if include_retention:
                 from app.services import workout_retention
                 payload["today"]["retention"] = workout_retention.project(
-                    user_id, day, has_plan=plan is not None)
+                    user_id, day, has_plan=plan is not None,
+                    activity_streak=include_retention == 2)
             return payload
     except Exception as error:  # noqa: BLE001 - every fault fails closed
         raise TodayUnavailable("canonical Today read failed") from error
