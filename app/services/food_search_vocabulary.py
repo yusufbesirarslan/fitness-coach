@@ -662,13 +662,14 @@ class Vocabulary:
             if len(result) == limit:
                 break
         return [(cid, cid in kept) for cid in result]
+
     def contained(self, key, limit, exclude=()):
         """Entries whose alias is a contiguous run of whole tokens of ``key``.
 
         Longer aliases first. Suggestions only: never searched without a tap.
         ``exclude`` (entries already listed) and the limit apply first, so a
-        withheld match is never replaced by another one. Two guards withhold a match that is not the food the user
-        named:
+        withheld match is never replaced by another one. Two guards withhold
+        a match that is not the food the user named:
 
         * a qualifier the match leaves out ("gluten free bread" → bread), see
           ``_drops_qualifier``;
@@ -858,6 +859,23 @@ def is_composite(entry):
 def valid_concept_id(value):
     return (isinstance(value, str) and len(value) <= MAX_ID_CHARS
             and ID_RE.fullmatch(value) is not None)
+
+
+def brand_suggestion(value):
+    """Whether ``value`` names an active brand composite (FD-3 A1-7).
+
+    The client sends the concept identifier it tapped when it opens or logs a
+    food from a brand suggestion; that food then keeps FatSecret's name
+    verbatim wherever it is shown. ``None`` (no identifier) and an identifier
+    that is not an active composite of the loaded vocabulary are ``False``.
+    A malformed identifier raises ``ValueError``. Only this AxisAI identifier
+    is read: it is never sent to the provider and never logged.
+    """
+    if value is None:
+        return False
+    if not valid_concept_id(value):
+        raise ValueError("invalid concept identifier")
+    return _is_composite(concept(value))
 
 
 # ------------------------------------------------------------- wire shape

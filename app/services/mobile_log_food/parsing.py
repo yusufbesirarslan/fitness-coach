@@ -1,6 +1,8 @@
 """Strict transport parsing into validated semantic LogFood commands."""
 from decimal import Decimal, InvalidOperation
 
+from app.services import food_search_vocabulary
+
 from .commands import (
     ManualLogFoodCommand,
     ManualNutritionSnapshot,
@@ -69,7 +71,7 @@ def _decimal(value):
 def _provider(data):
     allowed = {
         "kind", "provider", "food_id", "serving_id", "quantity", "slot",
-        "discovery_source",
+        "discovery_source", "concept",
     }
     if set(data) - allowed:
         raise InvalidLogFoodCommand("mixed or unknown provider fields")
@@ -81,6 +83,8 @@ def _provider(data):
             quantity=_decimal(data.get("quantity", 1)),
             slot=_enum(data.get("slot")),
             discovery_source=_enum(data.get("discovery_source", "search")),
+            # Present only when the food was opened from a brand suggestion.
+            name_verbatim=food_search_vocabulary.brand_suggestion(data.get("concept")),
         )
     except ValueError as error:
         raise InvalidLogFoodCommand(str(error)) from None

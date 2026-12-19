@@ -88,9 +88,11 @@ def meal_fields(row, shown, locale):
     name, separator, suffix = shown.yemekler.partition(f" ({portion}")
     # Legacy/expired records may already carry only the neutral label. Use the
     # existing retained projection and never read expired text from the model.
+    # A food logged from a brand suggestion keeps FatSecret's name (A1-7).
     fields = name_fields(
         name if separator and name != provider_retention.PLACEHOLDER else None,
-        locale, origin_locale=component.get("name_locale"))
+        locale, origin_locale=component.get("name_locale"),
+        relabel=component.get("name_verbatim") is not True)
     fields["localized_description"] = (
         fields["display_name"] + separator + suffix if fields["display_name"] else None)
     return fields

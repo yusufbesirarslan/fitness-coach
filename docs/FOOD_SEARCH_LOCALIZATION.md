@@ -275,3 +275,35 @@ The additive `resolution` member (older clients ignore it):
 
 The mobile parser ignores unknown kinds or shapes, and treats an unknown
 `match` as `similar`. Provider `foods` are byte-identical to before.
+
+### Brand-suggestion foods keep the provider name (A1-7, v5+)
+
+The results of a brand composite tap (`?concept=branded.…`) are shown with
+FatSecret's names verbatim. A food the user then opens or logs **from that
+result list** keeps that name everywhere, instead of the PD8 label of a plain
+food with the same English name (e.g. a branded "Chicken Breast" is never
+shown as "Tavuk göğsü"). The client sends the composite ID it tapped:
+
+* `GET /nutrition/foods/fatsecret/<food_id>/servings?concept=<id>`: the
+  detail's `display_name` is the provider name.
+* `POST /nutrition/logs`, `provider_backed` body, optional `"concept": "<id>"`.
+  The diary entry stores `name_verbatim: true` on its provider component.
+  Today, the diary, history, the log reply, the edit reply and a Repeat copy
+  then show the provider name.
+
+Rules:
+
+* Only an **active** brand composite has this effect. A plain concept, an
+  unknown ID, or any ID while v5 is not loaded changes nothing.
+* A malformed ID is refused: servings returns 400 `INVALID_FOOD_CONCEPT`, and
+  logging returns 400 `INVALID_LOG_FOOD_COMMAND`. Neither makes a provider call.
+* A brand suggestion is always a `search` log; with `barcode` it is refused.
+* The ID is display provenance only:
+  * it is never sent to FatSecret, which receives the food ID alone;
+  * it is never logged;
+  * it is not part of the LogFood fingerprint (v1 unchanged), so a replay
+    with or without it returns the same entry.
+* Foods opened any other way are relabelled exactly as before. Extending
+  verbatim names to every branded food is a separate founder decision.
+
+Tests: `tests/test_v12_food_search_brand_display.py`.
