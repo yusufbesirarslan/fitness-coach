@@ -304,7 +304,7 @@ def test_enabled_startup_exposes_only_approved_mobile_routes(monkeypatch):
             ("/api/v1/training/exercise-families", ("GET",)),
             ("/api/v1/training/private-exercises", ("GET",)),
             ("/api/v1/training/private-exercises", ("POST",)),
-            ("/api/v1/training/editor/<any(add,remove,replace,prescription,undo):operation>", ("POST",)),
+            ("/api/v1/training/editor/<any(add,remove,replace,prescription,move,undo):operation>", ("POST",)),
             ("/api/v1/training/workouts/<workout_reference>", ("GET",)),
             # G4 (#530): one explicit answer for today's cardio session.
             ("/api/v1/training/sessions/<session_reference>/complete", ("POST",)),
