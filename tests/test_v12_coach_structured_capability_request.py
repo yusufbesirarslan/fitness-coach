@@ -59,7 +59,8 @@ REVIEW_NEGATIVES = tuple(dict.fromkeys(
 REVIEW_POSITIVES = tuple(dict.fromkeys(
     [(m, TRAINING) for m in corpus.REVIEW_2_TRAINING_POSITIVES + corpus.REVIEW_3_POSITIVES
      + corpus.REVIEW_4_POSITIVES + corpus.REVIEW_5_POSITIVES
-     + corpus.TASK05_RELABELED_POSITIVES + corpus.EXPLICIT_UNDO_POSITIVES]
+     + corpus.TASK05_RELABELED_POSITIVES + corpus.EXPLICIT_UNDO_POSITIVES
+     + corpus.F3_FOUNDER_RELABELED_POSITIVES]
     + [(m, NUTRITION) for m in corpus.REVIEW_2_NUTRITION_POSITIVES]))
 
 
@@ -93,11 +94,25 @@ def test_the_tier1_evaluation_matrix_is_frozen():
     assert digest == corpus.TIER1_DIGEST
     labels = [label for label, _, _ in rows]
     assert (len(rows), labels.count("negative"), labels.count("positive"),
-            labels.count("either")) == (200, 148, 51, 1)
+            labels.count("either")) == (200, 147, 52, 1)
     assert {m for label, _, m in rows if label == "negative"} == set(REVIEW_NEGATIVES)
     assert {(m, c) for label, c, m in rows if label == "positive"} == set(REVIEW_POSITIVES)
     doc = pathlib.Path(__file__).resolve().parents[1] / "docs/v12/V12_04_CAPABILITY_REQUEST_MODEL_EVAL.md"
-    assert corpus.TIER1_DIGEST in doc.read_text(encoding="utf-8")
+    text = doc.read_text(encoding="utf-8")
+    assert corpus.TIER1_DIGEST in text and corpus.TIER1_DIGEST_V1 in text
+
+
+def test_the_f3_relabel_changes_one_label_and_no_position():
+    """F3 founder decision (20 Dec): v2 differs from v1 only in T1-107's label."""
+    import hashlib
+    import json
+    rows = list(corpus.TIER1_MATRIX)
+    (message,) = corpus.F3_FOUNDER_RELABELED_POSITIVES
+    assert rows[106] == ("positive", TRAINING, message)
+    rows[106] = ("negative", None, message)
+    v1 = hashlib.sha256(json.dumps(
+        rows, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+    assert v1 == corpus.TIER1_DIGEST_V1
 
 
 def test_the_lexical_fallback_is_gone():
