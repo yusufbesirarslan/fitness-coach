@@ -30,11 +30,39 @@ def compare_confirmed(owner, key, command, *, language):
             return service.create_or_replay(owner, key, command, language=language)
 
 
-def _response(row, status=200):
+DIRECTION_OPT_IN = "include_direction"
+
+
+class _InvalidOptIn(ValueError):
+    pass
+
+
+def _direction_requested():
+    """V1.2 opt-in for ``analysis.focus_area_directions``: absent, or one ``1``.
+
+    Build 101127 never sends it and keeps receiving exactly the analysis
+    members it parses with exactKeys; a malformed value is refused.
+    """
+    values = request.args.getlist(DIRECTION_OPT_IN)
+    if not values:
+        return False
+    if values == ["1"]:
+        return True
+    raise _InvalidOptIn()
+
+
+def _invalid_opt_in():
+    return mobile_error(
+        "INVALID_PUMP_CHECK_COMPARISON",
+        "Invalid Pump Check comparison input.", 400, False)
+
+
+def _response(row, status=200, *, include_direction=False):
     response = jsonify({
         "pump_check_comparison": service.serialize_comparison(
             row, include_dates=request.args.get("include_dates") == "1",
-            personalized=request.args.get("include_personalized") == "1"),
+            personalized=request.args.get("include_personalized") == "1",
+            include_direction=include_direction),
     })
     response.status_code = status
     return response
@@ -47,6 +75,10 @@ def _response(row, status=200):
     "PUMP_CHECK_COMPARISON_PROVIDER_BUSY",
     "Pump Check comparison analysis is busy.")
 def create_pump_check_comparison():
+    try:
+        include_direction = _direction_requested()
+    except _InvalidOptIn:
+        return _invalid_opt_in()
     key = meal_idempotency.read_idempotency_key()
     if key is None:
         return mobile_error(
@@ -57,7 +89,8 @@ def create_pump_check_comparison():
         row, created = compare_confirmed(
             g.mobile_user.id, key, command,
             language=resolve_content_language(g.mobile_user.language))
-        return _response(row, 201 if created else 200)
+        return _response(row, 201 if created else 200,
+                         include_direction=include_direction)
     except service.InvalidCommand:
         return mobile_error(
             "INVALID_PUMP_CHECK_COMPARISON",
@@ -90,9 +123,13 @@ def create_pump_check_comparison():
 @require_mobile_auth
 def get_pump_check_comparison(comparison_id):
     try:
+        include_direction = _direction_requested()
+    except _InvalidOptIn:
+        return _invalid_opt_in()
+    try:
         row = service.get_owned(g.mobile_user.id, comparison_id)
     except service.ComparisonNotFound:
         return mobile_error(
             "PUMP_CHECK_COMPARISON_NOT_FOUND",
             "Pump Check comparison was not found.", 404, False)
-    return _response(row)
+    return _response(row, include_direction=include_direction)

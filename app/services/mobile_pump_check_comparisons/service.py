@@ -20,6 +20,7 @@ from app.models import (
 from app.services.mobile_pump_check_comparisons.analysis import (
     ANALYSIS_VERSION,
     CONTEXT_USED_FIELD,
+    DIRECTION_FIELD,
     FEATURE,
     InvalidComparisonAnalysis,
     analyze_images,
@@ -597,12 +598,20 @@ def _iso(value):
     return value.replace(tzinfo=timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def serialize_comparison(row, *, include_dates=False, personalized=False):
+def serialize_comparison(row, *, include_dates=False, personalized=False,
+                         include_direction=False):
+    """Build 101127 parses ``analysis`` with exactKeys, so the V1.2 direction
+    member (#630) is removed unless the request opted in. With the opt-in it is
+    always present: the stored list, or null when unknown (a comparison
+    analysed before #630, or one whose directions were dropped).
+    """
     analysis, context_used = row.analysis, None
     if isinstance(analysis, dict):
         context_used = analysis.get(CONTEXT_USED_FIELD)
         analysis = {field: value for field, value in analysis.items()
-                    if field != CONTEXT_USED_FIELD}
+                    if field not in (CONTEXT_USED_FIELD, DIRECTION_FIELD)}
+        if include_direction:
+            analysis[DIRECTION_FIELD] = row.analysis.get(DIRECTION_FIELD)
     result = {
         "id": row.public_id,
         "baseline_pump_check_id": row.baseline_pump_check.public_id,
