@@ -238,11 +238,24 @@ def _erase_rows(user, held):
             m.TrainingPlanGenerationOperation.user_id == uid,
             m.TrainingPlanGenerationOperation.candidate_plan_data.isnot(None)).update(
             {"candidate_plan_data": None}, synchronize_session=False)
+        # ck_replacement_generation_result ties the content columns to the
+        # status: IN_PROGRESS needs generation_context, SUCCEEDED needs
+        # review_data, FAILED holds neither. Only FAILED can be content-free, so
+        # a row that carries content is retired the way a new key retires
+        # abandoned work (generation._finish + SUPERSEDED): its key replays a
+        # terminal failure, its quota stays spent, and a provider answer still
+        # in flight loses its lease and publishes nothing.
         replacement = m.TrainingPlanReplacementGenerationOperation
+        now = datetime.utcnow()
         changed += replacement.query.filter(
             replacement.user_id == uid,
             db.or_(replacement.generation_context.isnot(None), replacement.review_data.isnot(None))
-        ).update({"generation_context": None, "review_data": None}, synchronize_session=False)
+        ).update({"status": "FAILED", "generation_context": None, "review_data": None,
+                  "lease_token": None, "lease_expires_at": None,
+                  "proposal_public_id": None, "proposal_expires_at": None,
+                  "error_code": "TRAINING_PLAN_GENERATION_SUPERSEDED", "error_http_status": 409,
+                  "completed_at": db.func.coalesce(replacement.completed_at, now),
+                  "updated_at": now}, synchronize_session=False)
         counts["plans"] = changed
 
     # Private IDs can be referenced by either plan snapshots or performed workouts.
