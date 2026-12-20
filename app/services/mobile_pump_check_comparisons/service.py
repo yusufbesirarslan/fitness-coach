@@ -21,6 +21,7 @@ from app.services.mobile_pump_check_comparisons.analysis import (
     ANALYSIS_VERSION,
     CONTEXT_USED_FIELD,
     FEATURE,
+    DIRECTION_FIELD,
     InvalidComparisonAnalysis,
     analyze_images,
 )
@@ -594,7 +595,25 @@ def _iso(value):
     return value.replace(tzinfo=timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def serialize_comparison(row, *, include_dates=False, personalized=False):
+def _published_analysis(stored, include_direction):
+    """The stored analysis as this client may see it.
+
+    Build 101127 parses ``analysis`` with exactKeys, so the V1.2 direction
+    member is removed unless the request opted in. With the opt-in it is
+    always present: the stored list, or null when unknown (a comparison
+    analysed before #630, or one whose directions were dropped).
+    """
+    if not isinstance(stored, dict):
+        return stored
+    published = {key: value for key, value in stored.items()
+                 if key != DIRECTION_FIELD}
+    if include_direction:
+        published[DIRECTION_FIELD] = stored.get(DIRECTION_FIELD)
+    return published
+
+
+def serialize_comparison(row, *, include_dates=False, personalized=False,
+                         include_direction=False):
     analysis, context_used = row.analysis, None
     if isinstance(analysis, dict):
         context_used = analysis.get(CONTEXT_USED_FIELD)
@@ -606,7 +625,7 @@ def serialize_comparison(row, *, include_dates=False, personalized=False):
         "current_pump_check_id": row.current_pump_check.public_id,
         "status": row.status,
         "comparability": row.comparability,
-        "analysis": analysis,
+        "analysis": _published_analysis(analysis, include_direction),
         "analysis_version": row.analysis_version,
         "created_at": _iso(row.created_at),
     }
