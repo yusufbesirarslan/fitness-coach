@@ -25,6 +25,7 @@ docs/v12/V12_04_CAPABILITY_REQUEST_MODEL_EVAL.md, run only under separate
 real-AI authorization.
 """
 import pytest
+from tests.capability_request_support import offer_args
 
 from app.prompts import system
 from app.services import coach_capabilities as caps
@@ -136,7 +137,7 @@ def test_a_tool_call_on_a_genuine_request_is_the_offer_and_keeps_the_guidance(
     d1 = _both_open(monkeypatch)
     before = (d1.generation, dict(d1.grants))
     with coach_turn(message=message):
-        result = request_tool.execute(OWNER, {"capability": capability})
+        result = request_tool.execute(OWNER, offer_args(capability))
         reply, verdict = coach_confirmation.ground_provider_reply(OWNER, _language(message), GUIDANCE)
         effect = request_tool.turn_effect(OWNER)
         changed = coach_plan_tools.plan_changed_this_turn()
@@ -153,7 +154,7 @@ def test_a_tool_call_on_a_granted_capability_offers_nothing(
         app, flag_on, coach_turn, monkeypatch, training, nutrition_cap, capability, key, version):
     _both_open(monkeypatch, **{key: _record(version)})
     with coach_turn(message="Add Romanian deadlifts to my leg day"):
-        result = request_tool.execute(OWNER, {"capability": capability})
+        result = request_tool.execute(OWNER, offer_args(capability))
         reply, verdict = coach_confirmation.ground_provider_reply(OWNER, "en", PROSE)
         assert request_tool.turn_effect(OWNER) is None
     assert result["outcome"] == request_tool.OUTCOME_UNAVAILABLE
@@ -213,7 +214,7 @@ def test_route_a_model_request_publishes_the_exact_offer_and_keeps_the_guidance(
         mobile, bearer, bedrock, alice, flag_on, monkeypatch, training, nutrition_cap,
         message, capability):
     text, effects, seen = _route(mobile, bearer, bedrock, alice, monkeypatch, message,
-                                 use(TOOL, {"capability": capability}), end(GUIDANCE))
+                                 use(TOOL, offer_args(capability)), end(GUIDANCE))
     assert effects == {"training_plan": _NO_CHANGE, "capability_request": WIRE[capability]}
     assert text == GUIDANCE  # the model's own guidance, not server copy
     assert not seen[0][0] & coach_plan_tools.PLAN_WRITE_TOOL_NAMES
@@ -227,7 +228,7 @@ def test_route_a_model_request_on_a_granted_capability_is_refused(
     from tests.test_coach_capability_authority import CAP_VERSION as cap_version
     FakeD1(monkeypatch, generation=1, **{"coach.conversation": _record(R2),
                                          "coach.training_plan_edit": _record(cap_version)})
-    calls = bedrock.turn(use(TOOL, {"capability": TRAINING}), end(PROSE))
+    calls = bedrock.turn(use(TOOL, offer_args(TRAINING)), end(PROSE))
     response = mobile.post(POST_PATH, headers=bearer(alice),
                            json={"message": "Add squats to tomorrow's workout"})
     assert len(calls()) == 2
@@ -251,7 +252,12 @@ def test_nutrition_advice_is_not_saved_plan_access_in_the_policy():
 
 
 @pytest.mark.parametrize("fragment", [
-    "THEIR OWN saved plan", "nutrition questions", "meal ideas", "sample or example plans",
-    "someone else's plan", "unclear message", "still answer helpfully"])
+    "THEIR OWN saved plan", "nutrition question", "meal or recipe ideas",
+    "a sample, example or draft plan", "someone else's plan",
+    "unclear whether they want their saved plan changed now", "still answer helpfully",
+    # Tier 1 F2: the EN description carries the TR policy's remaining bounds.
+    "hypothetical", "where something is in the app", "pain, injury or discomfort",
+    "progress or results", "another app", "puts off to later",
+    "is not by itself a request", "at most once per turn"])
 def test_the_tool_description_carries_the_same_bounds(fragment):
     assert fragment in request_tool.tool_def((TRAINING, NUTRITION))["description"]
