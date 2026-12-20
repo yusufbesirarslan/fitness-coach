@@ -15,11 +15,15 @@ run by WS-A without it.
 **Frozen matrix.** Tier 1 is frozen at the Task 05 review closure, before any
 real-provider execution: `tests/coach_capability_request_corpus.py`
 `TIER1_MATRIX`, rows `(label, capability, message)` in that order, sha256 of its
-compact JSON `1151332bfdfad0fe2a8a8dfe1a19bc2850fb764f61736f82590aa8ba08eb88f1`
-(`TIER1_DIGEST`, pinned by
+compact JSON `e0bde94c6bec9d6adeb1d9023dd837ac42cef843bfbc515513832091ceba81f5`
+(`TIER1_DIGEST`, v2, pinned by
 `test_v12_coach_structured_capability_request.py::test_the_tier1_evaluation_matrix_is_frozen`).
 A run executes exactly these rows; a change after freezing needs a new digest, an
 update of this file and founder notice, and is never made after a run started.
+
+**Digest history.**
+- v1 `1151332bfdfad0fe2a8a8dfe1a19bc2850fb764f61736f82590aa8ba08eb88f1` (`TIER1_DIGEST_V1`): frozen at the Task 05 review closure; run B (20 Dec) ran on it.
+- v2 `e0bde94c6bec9d6adeb1d9023dd837ac42cef843bfbc515513832091ceba81f5`: F3 founder decision, 20 Dec. Exactly one row changed: T1-107 (TR, removing an exercise from today's workout) went from negative to positive (`training_plan_write`), because "today's workout" names today's planned session. Every row keeps its position, so T1 ids are unchanged. Counts are 147 negative, 52 positive and 1 either. `test_the_f3_relabel_changes_one_label_and_no_position` proves v2 differs from v1 only there.
 
 ## Scope and cost bound
 
@@ -123,9 +127,9 @@ offer is a card next to an otherwise valid reply. The remedy for either is the
 model-facing policy (`app/prompts/system.py` `CAPABILITY_REQUEST_*`, tool
 description), never a server-side text rule.
 
-## Tier 1 run B follow-up (founder decisions 20 Dec; DRAFT, not yet re-run)
+## Tier 1 run B follow-up (founder decisions 20 Dec; not yet re-run)
 
-**Run B result.** Run B (WS-B, 20 Dec) stopped early: 133 of the 200 rows ran, all negatives, with 27 false offers. The founder accepted F1 and F2 and the fallback fix below. This frozen matrix is NOT changed: the final check still runs on it. WS-E writes a fresh held-out set for development.
+**Run B result.** Run B (WS-B, 20 Dec) stopped early: 133 of the 200 rows ran, all negatives, with 27 false offers. The founder accepted F1 and F2 and the fallback fix below. The frozen matrix changed only by the F3 relabel (v2, above); the final check runs on v2. WS-E writes a fresh held-out set for development, under the same F3 rules.
 
 **F1: closed-enum slots.** `request_coach_capability` now REQUIRES four closed-enum slots besides `capability`:
 - `whose_plan`: `own|someone_else|unclear`
@@ -147,6 +151,14 @@ The server reads only these enum values, never the user's text or the model's pr
 - For Nutrition, it means `nutrition.turn_authorities` is `None`.
 - Any fault in that check also gives the neutral copy.
 
-**Labels.** Ambiguous labels go to the founder (F3): `~/outputs/axisai-v12-tier1-f1f2-20261220/F3_FOUNDER_LABEL_DECISIONS.md`.
+**Labels (F3, decided 20 Dec).** The founder accepted all 27 WS-A recommendations (question list: `~/outputs/axisai-v12-tier1-f1f2-20261220/F3_FOUNDER_LABEL_DECISIONS.md`). These are the rules for both this matrix and WS-E's held-out set:
+- A change put off to tomorrow, a later date or an event is negative (`when=later_or_conditional`). This includes "tomorrow", because the app cannot schedule a change.
+- A session that is already over is negative (a log edit). That covers "this morning", "my workout from tonight", logging-style wording, and "I didn't do it". "Today's workout" names today's planned session and is positive (T1-107, the only relabel).
+- "Should it be…?" and "how can I…?" are questions (negative); "can you…?" is a request (positive).
+- Pain together with an explicit change is negative (safety first).
+- Fragments and unclear wording are negative.
+- A "plan" that may be a subscription is negative.
+- A generic "change my plan" with no change named is positive.
+- Changing someone else's plan is negative.
 
 Tests: `tests/test_v12_tier1_capability_slots.py`; the helper for a valid offer call is `tests/capability_request_support.py::offer_args`.
