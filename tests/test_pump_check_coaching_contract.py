@@ -36,7 +36,9 @@ def _core(**changes):
     ["Eat enough protein after training to support muscle growth."],
     ["Pair your gym sessions with a modest calorie deficit."],
     ["One.", "Two.", "Three."],
-    "not a list",
+    {"tip": "Stand closer to the camera."},
+    42,
+    None,
 ])
 def test_unusable_coaching_is_dropped_and_core_is_kept(coaching, caplog):
     with caplog.at_level(logging.WARNING, logger=analysis.__name__):
@@ -46,6 +48,57 @@ def test_unusable_coaching_is_dropped_and_core_is_kept(coaching, caplog):
     # An empty list is a legal "no coaching"; anything else unusable is logged.
     assert ("coaching dropped rule=" in caplog.text) == (coaching != [])
     assert "protein" not in caplog.text and "deficit" not in caplog.text
+
+
+@pytest.mark.parametrize("coaching, rule", [
+    ({"tip": "Stand closer."}, "coaching feedback is not a list"),
+    (None, "coaching feedback is not a list"),
+    (["One.", "Two.", "Three."], "coaching feedback has too many items"),
+])
+def test_drop_log_names_the_shape_rule_that_failed(coaching, rule, caplog):
+    # Staging 2026-12-20 logged one message for both shape rules; the log must
+    # now say which one fired, still without any model text.
+    with caplog.at_level(logging.WARNING, logger=analysis.__name__):
+        parse_analysis(json.dumps({**_core(), "coaching_feedback": coaching}),
+                       allow_coaching=True)
+    assert f"coaching dropped rule={rule}" in caplog.text
+    assert "Stand closer" not in caplog.text
+
+
+def test_single_string_coaching_is_kept_as_one_item(caplog):
+    tip = "Stand two steps from the camera with your upper body centred."
+    with caplog.at_level(logging.WARNING, logger=analysis.__name__):
+        result = parse_analysis(json.dumps({**_core(), "coaching_feedback": tip}),
+                                allow_coaching=True)
+    assert result["coaching_feedback"] == [tip]
+    assert "coaching dropped" not in caplog.text
+
+
+@pytest.mark.parametrize("coaching", ["", "   "])
+def test_blank_string_coaching_means_no_coaching(coaching, caplog):
+    with caplog.at_level(logging.WARNING, logger=analysis.__name__):
+        result = parse_analysis(json.dumps({**_core(), "coaching_feedback": coaching}),
+                                allow_coaching=True)
+    assert result == _core()
+    assert "coaching dropped" not in caplog.text
+
+
+@pytest.mark.parametrize("coaching", [
+    "Eat enough protein after training to support muscle growth.",
+    "x" * 241,
+])
+def test_single_string_coaching_gets_the_item_checks(coaching, caplog):
+    with caplog.at_level(logging.WARNING, logger=analysis.__name__):
+        result = parse_analysis(json.dumps({**_core(), "coaching_feedback": coaching}),
+                                allow_coaching=True)
+    assert result == _core()
+    assert "coaching dropped rule=" in caplog.text
+
+
+def test_prompt_asks_for_coaching_as_a_list():
+    prompt = analysis.build_prompt({"body_region": "upper_body"})
+    assert "coaching_feedback: a JSON list of one or two strings" in prompt
+    assert "never a single string" in prompt
 
 
 def test_usable_coaching_is_kept():
