@@ -66,10 +66,14 @@ def test_provider_receives_closed_goal_only_under_expanded_grant(monkeypatch, ex
         assert name in prompt and '"goal": "build_muscle"' in prompt
         assert "target_weight" not in prompt
         assert send.call_args.kwargs["feature"] == expanded.feature
-        for forbidden in ("Estimated body fat is 20%.", "Saved goal: build_muscle."):
-            send.return_value = json.dumps(_valid(summary=forbidden))
-            with pytest.raises(analysis.InvalidAnalysis):
-                analysis.analyze_image(_image_bytes(), "image/jpeg", context, language=language)
+        send.return_value = json.dumps(_valid(summary="Estimated body fat is 20%."))
+        with pytest.raises(analysis.InvalidAnalysis):
+            analysis.analyze_image(_image_bytes(), "image/jpeg", context, language=language)
+        # A copied goal token no longer fails the analysis (staging 12-20):
+        # it is removed and the rest is still validated.
+        send.return_value = json.dumps(_valid(summary="Saved goal: build_muscle."))
+        result = analysis.analyze_image(_image_bytes(), "image/jpeg", context, language=language)
+        assert "build_muscle" not in json.dumps(result)
 
 @pytest.mark.parametrize(("stored", "switch", "last_event", "expected"), [
     ("legacy", True, "legacy", "vision"),

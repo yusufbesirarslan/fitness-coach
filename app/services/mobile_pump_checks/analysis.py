@@ -1,5 +1,6 @@
 """Strict canonical schema and Bedrock adapter for Pump Check analysis."""
 import json
+import logging
 import re
 import unicodedata
 from functools import partial
@@ -7,6 +8,7 @@ from functools import partial
 from app.i18n import AVAILABLE_LOCALES, DEFAULT_LOCALE
 from app.services.vision_images import prepare_image_for_vision
 
+logger = logging.getLogger(__name__)
 
 ANALYSIS_VERSION = "pump-check-analysis/v1"
 PERSONALIZED_VERSION = "pump-check-analysis/v2"
@@ -644,6 +646,70 @@ def build_prompt(context, *, language=DEFAULT_LOCALE, include_goal=False):
     )
 
 
+GOAL_TOKEN_RULE = "stored goal token"
+_GOAL_LIST_FIELDS = (
+    "observations", "strengths", "focus_areas", "limitations", COACHING_FIELD)
+_GOAL_TEXT_FIELDS = ("summary", "next_check_guidance")
+_GOAL_NEUTRAL = {"tr": "hedefin", "en": "your goal"}
+
+
+def _has_goal_token(text, tokens):
+    folded = text.lower()
+    return any(token in folded for token in tokens)
+
+
+def strip_goal_tokens(raw, tokens, language=DEFAULT_LOCALE):
+    """Remove stored goal tokens the provider copied into its reply.
+
+    The prompt tells the model not to repeat the stored goal, but one copied
+    token used to fail the whole analysis. Now a list item that carries one is
+    dropped (coaching left empty is removed, like absent coaching), and in a
+    one-sentence field the token is replaced by a neutral "your goal". Natural
+    words are not used: any weight-loss wording is refused by the body-claim
+    checks. The result still goes through every parse_analysis check. Only the
+    fixed rule and field names are logged, never model text. Anything that is
+    not a JSON object of the expected shape is returned unchanged, so
+    parse_analysis reports it as before.
+    """
+    if not isinstance(raw, str) or len(raw) > 12_000 or not _has_goal_token(raw, tokens):
+        return raw
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError):
+        return raw
+    if not isinstance(value, dict):
+        return raw
+    neutral = _GOAL_NEUTRAL.get(language, _GOAL_NEUTRAL["en"])
+    pattern = re.compile("|".join(re.escape(token) for token in tokens), re.IGNORECASE)
+    for field in _GOAL_LIST_FIELDS:
+        items = value.get(field)
+        if not isinstance(items, list):
+            continue
+        kept = [item for item in items
+                if not (isinstance(item, str) and _has_goal_token(item, tokens))]
+        if len(kept) == len(items):
+            continue
+        logger.warning("[PUMP CHECK] goal token removed rule=%s field=%s action=item_dropped",
+                       GOAL_TOKEN_RULE, field)
+        if field == COACHING_FIELD and not kept:
+            del value[field]
+        else:
+            value[field] = kept
+    for field in _GOAL_TEXT_FIELDS:
+        text = value.get(field)
+        if isinstance(text, str) and _has_goal_token(text, tokens):
+            logger.warning("[PUMP CHECK] goal token removed rule=%s field=%s action=replaced",
+                           GOAL_TOKEN_RULE, field)
+            value[field] = pattern.sub(neutral, text)
+    if _has_goal_token(json.dumps(value, ensure_ascii=False), tokens):
+        # A token outside the text fields (a key, a nested value): the shape is
+        # already wrong, so parse_analysis refuses it without a goal-specific path.
+        logger.warning("[PUMP CHECK] goal token removed rule=%s field=other action=none",
+                       GOAL_TOKEN_RULE)
+        return raw
+    return json.dumps(value, ensure_ascii=False)
+
+
 def analyze_image(image_bytes, media_type, context, provider=None, *,
                   language=DEFAULT_LOCALE):
     from app.services import ai_consent
@@ -667,9 +733,8 @@ def analyze_image(image_bytes, media_type, context, provider=None, *,
         build_prompt(context, language=language, include_goal=expanded),
         max_tokens=600,
     )
-    if expanded and isinstance(raw, str) and any(
-            token in raw.lower() for token in GOALS):
-        raise InvalidAnalysis("Stored goal token in analysis")
+    if expanded:
+        raw = strip_goal_tokens(raw, GOALS, language)
     result = parse_analysis(raw, allow_coaching=True)
     if _usable_goal(context, expanded) is not None:
         result[CONTEXT_USED_FIELD] = [CONTEXT_GOAL]

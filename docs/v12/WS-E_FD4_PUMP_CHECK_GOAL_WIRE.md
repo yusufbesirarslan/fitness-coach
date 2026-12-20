@@ -35,3 +35,14 @@ Use `upgrade_disclosures` for the offer and the shown locale/digest for acceptan
 | v2 grant, offer open, no goal | absent | Existing flow, no goal note |
 | v2 grant, offer open, goal saved | `["goal"]` | Goal note on this result |
 | Grant withdrawn later | unchanged on stored results | The stored result keeps its own note |
+
+## Copied goal token (staging 12-20)
+
+The prompt tells the model not to repeat the stored goal. If it still copies `lose_weight` or `build_muscle` into its reply, the analysis is no longer refused as a whole:
+
+- a list item (observations, strengths, focus_areas, limitations, coaching_feedback) that carries the token is dropped; coaching left empty is removed, like absent coaching;
+- in `summary` or `next_check_guidance` the token is replaced by a neutral "your goal" (TR "hedefin"). Natural words are not used, because any weight-loss wording is refused by the body-claim checks;
+- every other check then runs as before, so an unsafe item still fails the analysis;
+- the log names only the fixed rule and field (`[PUMP CHECK] goal token removed rule=stored goal token field=<field> action=item_dropped|replaced`), never model text.
+
+The wire contract is unchanged. Only operations under the v2 goal grant are affected.
