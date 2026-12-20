@@ -35,6 +35,7 @@ GUIDANCE_MAX = 300
 ITEM_MAX = 240
 OBSERVATIONS_MAX = 5
 LIST_MAX = 4
+COACHING_MAX = 2
 
 _HTML_RE = re.compile(r"<[^>]+>")
 _MEDICAL_RE = re.compile(
@@ -520,10 +521,19 @@ def parse_analysis(raw, *, allow_coaching=False):
         # list is dropped, never shown, and never fails the core analysis.
         try:
             feedback = value[COACHING_FIELD]
-            if not isinstance(feedback, list) or len(feedback) > 2:
-                raise InvalidAnalysis("coaching feedback is outside bounds")
+            if isinstance(feedback, str):
+                # Staging 2026-12-20: every row dropped its coaching on this
+                # shape rule. The model may write its one action as a sentence
+                # instead of a one-item list; it then gets exactly the checks a
+                # list item gets, and is stored as a list.
+                feedback = [feedback] if feedback.strip() else []
+            if not isinstance(feedback, list):
+                raise InvalidAnalysis("coaching feedback is not a list")
+            if len(feedback) > COACHING_MAX:
+                raise InvalidAnalysis("coaching feedback has too many items")
             if feedback:
-                result[COACHING_FIELD] = _text_list(feedback, 2, COACHING_FIELD)
+                result[COACHING_FIELD] = _text_list(
+                    feedback, COACHING_MAX, COACHING_FIELD)
         except InvalidAnalysis as exc:
             logger.warning("[PUMP CHECK] coaching dropped rule=%s", exc)
     return result
@@ -603,7 +613,8 @@ PROMPT_BODY = (
     "- next_check_guidance: one concrete instruction for the next photo: when "
     "quality is sufficient, keep the same angle and lighting for a consistent "
     "comparison; otherwise, the single change that would help most.\n"
-    "- coaching_feedback: give one or two concrete coaching actions. Tie each "
+    "- coaching_feedback: a JSON list of one or two strings, each one concrete "
+    "coaching action (an empty list if none fits), never a single string. Tie each "
     "action to a visible detail or a limitation and, when relevant, to the "
     "setting or a goal the user actually wrote in the description. Treat all "
     "description claims as self-report, not confirmed evidence. Use the "
