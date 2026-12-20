@@ -122,3 +122,31 @@ That is the founder-accepted fallback for insufficiently grounded intent. A fals
 offer is a card next to an otherwise valid reply. The remedy for either is the
 model-facing policy (`app/prompts/system.py` `CAPABILITY_REQUEST_*`, tool
 description), never a server-side text rule.
+
+## Tier 1 run B follow-up (founder decisions 20 Dec; DRAFT, not yet re-run)
+
+**Run B result.** Run B (WS-B, 20 Dec) stopped early: 133 of the 200 rows ran, all negatives, with 27 false offers. The founder accepted F1 and F2 and the fallback fix below. This frozen matrix is NOT changed: the final check still runs on it. WS-E writes a fresh held-out set for development.
+
+**F1: closed-enum slots.** `request_coach_capability` now REQUIRES four closed-enum slots besides `capability`:
+- `whose_plan`: `own|someone_else|unclear`
+- `target`: `saved_plan|new_or_sample_plan|logged_or_past_workout|app_or_subscription|other`
+- `when`: `now|later_or_conditional|unclear`
+- `request`: `explicit_request|question_or_advice|declined_or_cancelled|pain_or_injury|unclear`
+
+The server reads only these enum values, never the user's text or the model's prose, so founder Option B is unchanged. It offers ONLY for `own + saved_plan + now + explicit_request` (`capability_request.OFFER_SLOTS`).
+- Any other well-formed combination returns `not_requested`. It records nothing, so a later offer call in the same turn is still possible, and the package plan-tool log line records `outcome=not_requested slots=<slot names>`, with names only.
+- A malformed call (missing or extra key, a value outside the enum, a non-`str` value) returns `unavailable`.
+
+**F2: aligned texts.** The EN tool description now carries every bound in the TR policy (`system.CAPABILITY_REQUEST_ENTRIES/RULES`): hypotheticals, finding something in the app, pain, logging, progress, another app, deferral, "mentioning is not a request", and once per turn. Both texts also define the same boundaries:
+- a polite "can you…?" counts as a request;
+- "how / should it…?" counts as a question;
+- a change to an upcoming day made now (`now`) differs from a change put off to later (`later_or_conditional`).
+
+**Reply-guard fallback.** In run B, 14 negatives got a replacement reply asking for edit details: `coach.confirm.no_plan_change` ×8 and `coach.confirm.no_plan_proposal` ×6. Now, while the domain's edit tools are not open for the owner, the guard uses `coach.confirm.nothing_changed` / `coach.nutrition.nothing_changed` instead.
+- For Training, "not open" means the plan flag is off or `training_write_authorized` is false.
+- For Nutrition, it means `nutrition.turn_authorities` is `None`.
+- Any fault in that check also gives the neutral copy.
+
+**Labels.** Ambiguous labels go to the founder (F3): `~/outputs/axisai-v12-tier1-f1f2-20261220/F3_FOUNDER_LABEL_DECISIONS.md`.
+
+Tests: `tests/test_v12_tier1_capability_slots.py`; the helper for a valid offer call is `tests/capability_request_support.py::offer_args`.

@@ -24,6 +24,7 @@ Pinned:
    ``capability_request`` (the card is a native ``plan_effects`` member).
 """
 import pytest
+from tests.capability_request_support import offer_args
 
 from app.observability import assign_request_id
 from app.services import ai_coach, ai_pipeline, ai_stream, coach_plan_tools
@@ -63,7 +64,7 @@ def _prose_turn(text=PROSE):
 
 def _request_turn(capability, preamble=None):
     content = ([_text_block(preamble)] if preamble else []) + [
-        _tool_use_block(TOOL, "t1", {"capability": capability})]
+        _tool_use_block(TOOL, "t1", offer_args(capability))]
     return _FakeStream([preamble] if preamble else [], _final("tool_use", content))
 
 
@@ -173,7 +174,7 @@ _PARITY = (list(REVIEW_POSITIVES[:3]) + [(m, None) for m in REVIEW_NEGATIVES[:3]
 def test_streaming_and_native_routes_agree(
         app, mobile, bearer, bedrock, alice, flag_on, coach_turn, monkeypatch, training,
         nutrition_cap, stream_provider, message, capability):
-    script = ((use(TOOL, {"capability": capability}), end(GUIDANCE)) if capability
+    script = ((use(TOOL, offer_args(capability)), end(GUIDANCE)) if capability
               else (end(PROSE),))
     native_text, effects, _ = _route(mobile, bearer, bedrock, alice, monkeypatch, message, *script)
 
