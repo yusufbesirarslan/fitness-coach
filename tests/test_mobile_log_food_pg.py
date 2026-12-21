@@ -221,3 +221,36 @@ def test_menu_confirmation_unique_key_races(pg_log_food_app, monkeypatch, case, 
         winner = next(outcome for outcome in outcomes.values() if outcome[0] == 'ok')
         assert winner[1] is True
         assert row.idempotency_fingerprint == winner[3]
+
+
+def _day_manual(description, *, slot=False):
+    """#628: a meal-free command (slot omitted), or the same with a slot."""
+    from app.services.mobile_log_food import parse_command
+    body = {"kind": "manual", "description": description, "nutrition": {
+        "energy_kcal": 420, "protein_g": 25, "carbohydrate_g": 40, "fat_g": 14}}
+    if slot:
+        body["slot"] = "ogle"
+    return parse_command(body)
+
+
+@pytest.mark.parametrize("case", ["same-day-entry", "day-entry-vs-slotted"])
+def test_meal_free_commands_race_on_the_same_unique_key(pg_log_food_app, case):
+    """#628 on real PostgreSQL: two slot-less retries converge on one row; a
+    slot-less and a slotted command under one key never silently replay."""
+    from app.models import MealLog
+    from app.services.mobile_log_food.service import DAY_LOG_LABEL
+
+    app, user_id = pg_log_food_app
+    first = _day_manual("Meal-free command")
+    second = first if case == "same-day-entry" else _day_manual("Meal-free command", slot=True)
+    outcomes = _race(app, user_id, [first, second])
+    with app.app_context():
+        rows = MealLog.query.filter_by(user_id=user_id).all()
+        assert len(rows) == 1
+        if case == "same-day-entry":
+            assert [outcomes[index][0] for index in range(2)] == ["ok", "ok"]
+            assert sum(outcomes[index][1] for index in range(2)) == 1
+            assert outcomes[0][2]["id"] == outcomes[1][2]["id"]
+            assert rows[0].ogun == DAY_LOG_LABEL
+        else:
+            assert sorted(outcome[0] for outcome in outcomes.values()) == ["conflict", "ok"]
