@@ -44,8 +44,11 @@ class ProviderBackedLogFoodCommand:
     quantity: Decimal
     slot: str | None
     discovery_source: str
+    portion: str = "serving"
 
     def __post_init__(self):
+        if self.portion not in {"serving", "gram"}:
+            raise ValueError("invalid portion basis")
         if self.provider != "fatsecret":
             raise ValueError("unsupported provider")
         if not self.food_id or not self.serving_id:

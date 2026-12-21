@@ -62,6 +62,12 @@ def parse_provider_quantity(value):
     return quantity
 
 
+def parse_portion(value):
+    if not isinstance(value, str) or value not in ("serving", "gram"):
+        raise InvalidLogFoodCommand("invalid portion basis")
+    return value
+
+
 def _decimal(value):
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         raise InvalidLogFoodCommand("invalid number")
@@ -77,16 +83,19 @@ def _decimal(value):
 def _provider(data):
     allowed = {
         "kind", "provider", "food_id", "serving_id", "quantity", "slot",
-        "discovery_source",
+        "discovery_source", "portion",
     }
     if set(data) - allowed:
         raise InvalidLogFoodCommand("mixed or unknown provider fields")
     try:
+        portion = parse_portion(data.get("portion", "serving"))
         return ProviderBackedLogFoodCommand(
             provider=_enum(data.get("provider")),
             food_id=parse_provider_identity(data.get("food_id")),
             serving_id=parse_provider_identity(data.get("serving_id")),
-            quantity=_decimal(data.get("quantity", 1)),
+            quantity=parse_provider_quantity(
+                data.get("quantity", 1 if portion == "serving" else None)),
+            portion=portion,
             slot=_slot(data),
             discovery_source=_enum(data.get("discovery_source", "search")),
         )

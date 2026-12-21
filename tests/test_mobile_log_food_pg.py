@@ -254,3 +254,65 @@ def test_meal_free_commands_race_on_the_same_unique_key(pg_log_food_app, case):
             assert rows[0].ogun == DAY_LOG_LABEL
         else:
             assert sorted(outcome[0] for outcome in outcomes.values()) == ["conflict", "ok"]
+
+
+def test_concurrent_portion_edits_recheck_revision_after_provider(pg_log_food_app, monkeypatch,
+                                                                  food_search_reopened):
+    from app.extensions import db
+    from app.models import MealLog
+    from app.services import mobile_diary_mutation, mobile_food_discovery, provider_retention
+    from app.timeutil import day_key
+    from decimal import Decimal
+
+    app, user_id = pg_log_food_app
+    secret = app.config["SECRET_KEY"]
+    date = day_key()
+    with app.app_context():
+        row = MealLog(user_id=user_id, tarih=date, ogun="Öğle", source="search",
+                      yemekler="Chicken (1x serving)", kalori=120, protein=20, karb=0, yag=4)
+        provider_retention.stamp(row, [
+            provider_retention.provider_component("123", "456", Decimal("1"))],
+            provider_retention.utcnow())
+        db.session.add(row)
+        db.session.commit()
+        token, revision = mobile_diary_mutation.entry_identity(row, secret)
+
+    both_fetching = threading.Barrier(2)
+
+    def servings(food_id):
+        both_fetching.wait(timeout=10)
+        return {"name": "Chicken", "servings": [{
+            "serving_id": "456", "description": "serving",
+            "metric_mass": {"amount": 50, "unit": "g"},
+            "nutrition": {"energy_kcal": 120, "protein_g": 20, "carbohydrate_g": 0, "fat_g": 4},
+        }]}
+
+    monkeypatch.setattr(mobile_food_discovery, "servings", servings)
+    outcomes = {}
+
+    def contender(quantity):
+        with app.app_context():
+            command = mobile_diary_mutation.parse_mutation_command({
+                "operation": "set_portion", "portion": "gram", "quantity": quantity,
+            })
+            try:
+                outcomes[quantity] = mobile_diary_mutation.set_portion(
+                    user_id, date, token, revision, command, secret)
+            except mobile_diary_mutation.StaleDiaryEntry:
+                outcomes[quantity] = None
+
+    threads = [threading.Thread(target=contender, args=(quantity,)) for quantity in (25, 175)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=15)
+        assert not thread.is_alive()
+    assert len(outcomes) == 2
+    winners = [(amount, meal) for amount, meal in outcomes.items() if meal is not None]
+    assert len(winners) == 1
+    amount, meal = winners[0]
+    with app.app_context():
+        stored = MealLog.query.one()
+        assert stored.kalori == amount * 120 / 50
+        assert meal["nutrition"]["energy_kcal"] == stored.kalori
+        assert stored.provider_items[0]["quantity"] == str(amount)
