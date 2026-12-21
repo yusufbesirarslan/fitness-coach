@@ -442,6 +442,8 @@ Content-Type: application/json
 {"operation":"set_slot","slot":"ogle"}
 ```
 
+**Retired for V1.2 clients (#628, see "V1.2 meal-free logging" below); kept for older builds.**
+
 `slot` is exactly one of `kahvalti`, `ogle`, `aksam`, or `ara_ogun`. The request
 sets an absolute target; there is no increment, next-slot, quantity, or delta
 operation. The body must have exactly `operation` and `slot`. Description,
@@ -534,3 +536,82 @@ error taxonomy, ambiguous-write matrix and PR8 map: `docs/NUTRITION_VNEXT_PR7.md
 
 Menu-derived explicit confirmations use the same native LogFood authority;
 see [LP15-D confirmation contract](LP15_D_MENU_CONFIRMATION.md).
+
+## V1.2 meal-free logging (#628, founder decision 19 Dec)
+
+Food is logged to the day without choosing a meal. Every change below is
+backward compatible: an older app build that still sends a `slot`, or still
+reads the grouped diary, gets exactly the pre-#628 answers.
+
+### Optional `slot` on every logging path
+
+`slot` may be **omitted** on `POST /api/v1/nutrition/logs` (search, barcode,
+`manual`, `manual_entered`) and on `POST /api/v1/nutrition/menu/log` (menu
+analysis; the QR menu flow confirms through the same route). An omitted slot
+logs the entry to the server's Istanbul day. A slot that is present keeps the
+old rule: it must be one of `kahvalti` / `ogle` / `aksam` / `ara_ogun`, and JSON
+`null`, `""` or any other value is still `400`. New clients omit the field.
+
+```http
+POST /api/v1/nutrition/logs
+Idempotency-Key: log-5c1e9a20
+Content-Type: application/json
+
+{"kind": "provider_backed", "provider": "fatsecret", "food_id": "33691",
+ "serving_id": "34562", "quantity": 1, "discovery_source": "search"}
+```
+
+```json
+{"meal": {"id": "opaque", "revision": "opaque", "slot": "unknown",
+  "description": "...", "source": "search", "logged_at": "2026-12-20T08:24:00+03:00",
+  "nutrition": {"energy_kcal": 120.0, "protein_g": 4.0, "carbohydrate_g": 20.0, "fat_g": 3.0},
+  "day": "2026-12-20"}}
+```
+
+The response shape is unchanged. A day entry publishes `slot: "unknown"`, the
+token every shipped decoder already accepts (the same one Coach-written rows
+carry). It is stored with the display label `Günlük`, because `MealLog.ogun` is
+NOT NULL and this change needs no migration. Idempotency stays semantic: a
+slot-carrying command keeps its pre-#628 `axisai/mobile-log-food/v1` digest,
+so a retried old key still replays. An omitted slot is a different intent, so
+the same key sent once with and once without a slot is `409 IDEMPOTENCY_CONFLICT`.
+
+### One-list diary day
+
+`GET /api/v1/nutrition/diary/today?view=day_list` returns the same day as one
+list, newest first:
+
+```json
+{"day": {"date": "2026-12-20", "timezone": "Europe/Istanbul"},
+ "view": "day_list",
+ "entries": [ {"id": "...", "revision": "...", "slot": "unknown", "description": "...",
+               "source": "manual", "logged_at": "2026-12-20T13:05:00+03:00",
+               "nutrition": {"energy_kcal": 420.0, "protein_g": 25.0, "carbohydrate_g": 40.0, "fat_g": 14.0}},
+              {"id": "...", "revision": "...", "slot": "kahvalti", "...": "..."} ],
+ "totals": {"energy_kcal": 532.0, "protein_g": 29.0, "carbohydrate_g": 60.0, "fat_g": 17.0},
+ "goal": {"target_energy_kcal": 2200.0}}
+```
+
+- `entries[]` items are exactly the `meals[]` items above, so one decoder
+  serves the diary, LogFood and PATCH answers. Rows logged with a meal (older
+  builds, web, Coach, planned meals) are in the same list. Their `slot` is
+  informational only: the client must not group by it.
+- The order is the exact reverse of the grouped order: `created_at` descending,
+  then entry id descending.
+- `totals` and `goal` are the same values the grouped read publishes, including
+  the retained FatSecret aggregate. The server's totals stay authoritative.
+- Without `view` the body is the four-key grouped contract byte for byte.
+  `view` with any other value, or sent more than once, is `400 INVALID_DIARY_VIEW`.
+  All other query parameters are still ignored.
+
+### Move to meal is retired
+
+`PATCH /api/v1/nutrition/logs/<id>` with `{"operation": "set_slot"}` is retired
+for V1.2 clients: the new app has no meal to move an entry to and must not call
+it. The route keeps answering exactly as documented in "Set slot" so older app
+builds keep working, and it can still move a day entry into a meal for them.
+Removing the route is a separate decision, to be taken once those builds are
+retired. Delete is unchanged.
+
+Tests: `tests/test_mobile_meal_free_logging.py`, PostgreSQL key races in
+`tests/test_mobile_log_food_pg.py::test_meal_free_commands_race_on_the_same_unique_key`.

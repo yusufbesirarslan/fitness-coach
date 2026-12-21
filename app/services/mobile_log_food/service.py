@@ -37,6 +37,12 @@ _MEAL_LABELS = {
     "ara_ogun": "Ara Öğün",
 }
 
+#: #628 meal-free logging: the stored label of an entry logged to the day
+#: without a meal. ``MealLog.ogun`` is NOT NULL, so no migration: the label is
+#: outside the four canonical ones and every reader already maps it to slot
+#: ``unknown`` (the same as Coach-written rows), so older app builds decode it.
+DAY_LOG_LABEL = "Günlük"
+
 
 def _existing_or_conflict(user_id, key, fingerprint):
     existing = meal_idempotency.find_existing(user_id, key)
@@ -101,7 +107,7 @@ def log_food(user_id, key, command):
 
     entry = MealLog(
         user_id=user_id,
-        ogun=_MEAL_LABELS[command.slot],
+        ogun=DAY_LOG_LABEL if command.slot is None else _MEAL_LABELS[command.slot],
         yemekler=description,
         kalori=float(nutrition.energy_kcal),
         protein=float(nutrition.protein_g),
