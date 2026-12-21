@@ -277,8 +277,15 @@ def test_a_pending_turn_publishes_the_proposal_id_to_its_owner(
     proposal_id = _stage(app, alice, authority)
     with app.test_request_context("/ask"):
         effects = coach_plan_tools.turn_plan_effects(alice.id)
+    # S29: plus the additive before/after card of that same proposal.
     assert effects == {"changed": False, "pending_confirmation": True,
-                       "proposal_id": proposal_id}
+                       "proposal_id": proposal_id,
+                       "proposal": {"proposal_id": proposal_id, "changes": [{
+                           "kind": "remove", "day": "Pazartesi",
+                           "before": {"exercise": "Shoulder Press",
+                                      "exercise_id": None, "sets": 4,
+                                      "reps": "10-12"},
+                           "after": None}]}}
 
 
 # ── G4: the mutation surface no longer depends on AI_ADAPTIVE_PLAN_CONTEXT ──

@@ -92,7 +92,7 @@ def test_coach_output_ceiling_is_2048_and_other_budgets_are_unchanged():
             if k != "coach"} == {
         "coach_weekly_review": 520, "training_plan": 7000,
         "nutrition_plan": 2000, "nutrition": 4000, "menu_extract": 5000,
-        "menu_ocr": 4000, "vision": 1200, "summary": 500, "health_probe": 1,
+        "menu_ocr": 4000, "vision": 1200, "vision_goal": 600, "vision_comparison": 1200, "summary": 500, "health_probe": 1,
         "other": 2000}
 
 
@@ -320,7 +320,7 @@ def test_nutrition_offer_only_gets_nutrition_copy_never_training(app, user, coac
         NUTRITION_READ, {"domain": "nutrition_plan", "status": "ok"})
     reply = coach_confirmation.grounded_provider_reply(
         user.id, "tr", "Planındaki kahvaltıyı değiştirmemi ister misin?")
-    assert reply == t("coach.nutrition.no_proposal", locale="tr")
+    assert reply == t("coach.nutrition.nothing_changed", locale="tr")
 
 
 def test_turkish_suffixed_plan_offer_is_checked_and_read_kept(app, user, coach_turn):
@@ -339,7 +339,7 @@ def test_nutrition_pending_claim_without_a_quote_is_replaced(app, user, coach_tu
         NUTRITION_READ, {"domain": "nutrition_plan", "status": "ok"})
     reply = coach_confirmation.grounded_provider_reply(
         user.id, "en", "Your breakfast is oats. I prepared the plan change; please confirm.")
-    assert reply == t("coach.nutrition.no_proposal", locale="en")
+    assert reply == t("coach.nutrition.nothing_changed", locale="en")
 
 
 @pytest.mark.parametrize("text", [
@@ -349,8 +349,9 @@ def test_nutrition_pending_claim_without_a_quote_is_replaced(app, user, coach_tu
 ])
 def test_training_offer_without_evidence_keeps_the_training_copy(app, user, coach_turn, text):
     coach_turn("x")
+    # Tier 1 (12-20): no edit tool is open here (flag off), so the copy is neutral.
     assert coach_confirmation.grounded_provider_reply(user.id, "en", text) == t(
-        "coach.confirm.no_plan_proposal", locale="en")
+        "coach.confirm.nothing_changed", locale="en")
 
 
 def test_training_read_answer_keeps_its_content_too(app, user, coach_turn):
@@ -389,10 +390,10 @@ def test_a_matching_pending_training_row_keeps_the_offer(app, user, coach_turn, 
 
 @pytest.mark.parametrize("evidence, claim, key", [
     (None, "Done — Dumbbell Curl has been added to your Monday workout.",
-     "coach.confirm.no_plan_change"),
+     "coach.confirm.nothing_changed"),
     ("nutrition", "I've updated your meal plan: oats were replaced with eggs.",
-     "coach.nutrition.no_plan_change"),
-    ("training", "Your workout plan is now updated.", "coach.confirm.no_plan_change"),
+     "coach.nutrition.nothing_changed"),
+    ("training", "Your workout plan is now updated.", "coach.confirm.nothing_changed"),
 ])
 def test_completion_claims_need_same_domain_evidence(
         app, user, coach_turn, monkeypatch, evidence, claim, key):
@@ -434,7 +435,8 @@ def test_every_completion_claim_requires_its_own_domain(
         assert reply == claim
         assert not isinstance(reply, DisplayOnlyReply)
     else:
-        key = "coach.nutrition.no_plan_change" if trained else "coach.confirm.no_plan_change"
+        # Tier 1 (12-20): no edit tool is open here, so the copy is neutral.
+        key = "coach.nutrition.nothing_changed" if trained else "coach.confirm.nothing_changed"
         assert reply == t(key, locale="en")
         assert isinstance(reply, DisplayOnlyReply)
 

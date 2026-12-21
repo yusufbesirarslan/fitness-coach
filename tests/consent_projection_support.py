@@ -82,10 +82,13 @@ def assert_default_deny_at_sdk(app, make_user, monkeypatch, recipient):
 
     # Release A: the five core features plus the activated PD6 Weekly AI evaluation.
     assert set(consent.BINDINGS) == {"coach", "training_plan", "nutrition_plan", "vision", "menu_extract",
-                                     "coach_weekly_review"}
+                                     "coach_weekly_review",
+                                     # FD-4/FD-5 per-version bindings (record 43 C-4).
+                                     "vision_goal", "coach_weekly_review_workouts",
+                                     "vision_comparison"}
     assert routes._CLOSED_ENDPOINTS
     assert app.config["AI_MEMORY_ENABLED"] is False
-    assert {p.purpose for p in consent.POLICIES.values()} == {"training.plan", "coach.conversation", "nutrition.plan", "pump_check.analysis", "qr_menu.analysis", "coach.weekly_checkin_review"}
+    assert {p.purpose for p in consent.POLICIES.values()} == {"training.plan", "coach.conversation", "nutrition.plan", "pump_check.analysis", "qr_menu.analysis", "coach.weekly_checkin_review", "pump_check.comparison"}
     monkeypatch.setattr(consent, "generation", lambda owner: 0)
     sdk = Mock()
     for name in ("seam_owner_a", "seam_owner_b"):

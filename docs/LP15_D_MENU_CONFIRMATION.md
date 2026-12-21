@@ -11,6 +11,10 @@ Parent: LP15-C PR #413, exact commit
 {"confirmation_token":"owner-bound LP15-C proof","quantity":1,"slot":"ogle","confirmed":true}
 ```
 
+`slot` is optional since V1.2 (#628): omit it to log to the day (see
+`docs/MOBILE_NUTRITION.md` §V1.2 meal-free logging). A present slot keeps the
+four-token rule.
+
 No other fields are accepted. Cookie auth cannot authorize the command.
 Slots are `kahvalti`, `ogle`, `aksam`, `ara_ogun`; canonical casing and surrounding
 whitespace normalize as in native LogFood. Quantity must be a finite JSON number,

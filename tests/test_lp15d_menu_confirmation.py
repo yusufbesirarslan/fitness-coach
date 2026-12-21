@@ -102,7 +102,8 @@ def test_injection_rejected(app, raw_client, owner, headers, field):
     assert MealLog.query.count() == 0
 
 
-@pytest.mark.parametrize('field', ['confirmation_token', 'quantity', 'slot', 'confirmed'])
+# #628: ``slot`` is optional (meal-free logging); see tests/test_mobile_meal_free_logging.py.
+@pytest.mark.parametrize('field', ['confirmation_token', 'quantity', 'confirmed'])
 def test_all_fields_required(app, raw_client, owner, headers, field):
     payload = body(proof(app, owner)); payload.pop(field)
     assert_error(post(raw_client, headers(owner), payload), 'INVALID_MENU_LOG_COMMAND')

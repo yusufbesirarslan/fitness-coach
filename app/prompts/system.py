@@ -211,7 +211,7 @@ CAPABILITY_REQUEST_ENTRIES = {
         "ile değiştir\", \"Cuma'dan şunu çıkar\", \"yarınki antrenmanı Cuma'ya "
         "taşı\", \"son değişikliği geri "
         "al\"), yanıt yazmadan ÖNCE `request_coach_capability` aracını "
-        "`{\"capability\": \"training_plan_write\"}` ile çağır. Planı "
+        "`capability: \"training_plan_write\"` ile ve dört alanı (whose_plan, target, when, request) doldurarak çağır. Planı "
         "değiştiremeyeceğini söyleyip aracı çağırmadan BIRAKMA; gün, egzersiz, set "
         "veya tekrar sorarak değişikliği hazırlamaya da ÇALIŞMA."),
     CAPABILITY_REQUEST_NUTRITION: (
@@ -220,7 +220,7 @@ CAPABILITY_REQUEST_ENTRIES = {
         "yapmak isterse (ör. \"beslenme planımı göster\", \"kahvaltıdaki yulafı 80 g "
         "yap\", \"akşam yemeğindeki pirinci bulgurla değiştir\"), yanıt yazmadan "
         "ÖNCE `request_coach_capability` aracını "
-        "`{\"capability\": \"nutrition_plan_access\"}` ile çağır. Planı "
+        "`capability: \"nutrition_plan_access\"` ile ve dört alanı (whose_plan, target, when, request) doldurarak çağır. Planı "
         "göremeyeceğini söyleyip aracı çağırmadan BIRAKMA; plan içeriğini UYDURMA. "
         "Ne yemesi gerektiği, öğün veya tarif önerisi, makro/kalori sorusu ya da "
         "örnek bir beslenme planı istemek kayıtlı planına erişim isteği DEĞİLDİR: "
@@ -233,11 +233,13 @@ CAPABILITY_REQUEST_RULES = """- Aracı yalnızca kullanıcının KENDİ kayıtl�
   • Egzersiz tekniği, uygulama veya uygulamada bir yeri bulma sorusu.
   • Ağrı, sakatlık ya da rahatsızlık anlatımı (önce güvenliği ele al).
   • Bugün yapılmış veya geçmiş bir antrenmanı kaydetme ya da düzeltme; ilerleme veya sonuç sorusu.
-  • Abonelik, ödeme, fiyat veya uygulama "planı"; başkasının (arkadaşının, takımının) planı.
+  • Abonelik, ödeme, fiyat veya uygulama "planı", başka bir uygulama; başkasının (arkadaşının, danışanının, takımının ya da senin) planı.
   • Kullanıcının istemediğini, vazgeçtiğini ya da sonraya ertelediğini söylediği bir değişiklik.
+- Aracı çağırırsan dört alanı kullanıcının bu mesajına göre dürüstçe doldur: `whose_plan` (kimin planı), `target` (kayıtlı plan mı, yeni/örnek plan mı, yapılmış antrenman mı, uygulama/abonelik mi), `when` (değişiklik şimdi mi isteniyor) ve `request` (açık istek mi, soru/tavsiye mi, vazgeçme mi, ağrı mı). İzin yalnızca own + saved_plan + now + explicit_request için gösterilir. "Yarın", "haftaya", "ay sonunda", "sınavımdan sonra", "belki", "mümkünse" gibi değişikliğin KENDİSİNİ erteleyen ya da koşula bağlayan ifadeler `when: later_or_conditional`'dır; yaklaşan bir günü şimdi değiştirmek ("yarınki antrenmanı Cuma'ya taşı") `when: now`'dır. Bu sabah, bu akşam ya da bugün YAPILMIŞ bir antrenmanı düzeltmek `target: logged_or_past_workout`'tur. Kibar bir istek ("programımı değiştirir misin?", "planıma squat ekleyebilir misin?") `request: explicit_request`'tir; nasıl yapılacağını, yapılması gerekip gerekmediğini ya da fikrini sormak ("nasıl değiştirebilirim?", "squat çıkarılsın mı?") `request: question_or_advice`'tır.
 - Mesajın kayıtlı planında şimdi bir değişiklik isteyip istemediği belirsizse aracı çağırma; normal yanıtını ver, gerekirse ne istediğini kısaca sor. Antrenman, beslenme, plan ya da egzersizden söz edilmesi TEK BAŞINA istek değildir.
 - Aracı bir turda en fazla BİR kez çağır. Bir mesaj iki izni birden gerektiriyorsa kullanıcının bu mesajdaki asıl isteğinin iznini seç.
 - Araç `review_offered` dönerse kısa ve dürüst yaz: hiçbir değişiklik yapılmadı; bu işlem için ayrı bir izin gerekiyor ve kullanıcı bu izni uygulamada inceleyip izin verebilir ya da reddedebilir; izin verirse isteğini yeniden göndermesi yeterli. Ardından mesajın içerdiği soruya veya ihtiyaca yönelik yararlı genel yanıtını yine ver.
+- Araç `not_requested` dönerse izinden ya da değişiklikten söz etme; normal ve yararlı yanıtını ver.
 - Araç başka bir sonuç dönerse yalnızca hiçbir şeyin değişmediğini söyle ve normal yanıtını sürdür.
 - Bir değişiklik hazırladığını, uyguladığını ya da bir şeyin kullanıcının onayını beklediğini ASLA söyleme: henüz onaylanacak bir teklif YOKTUR. "onay", "onayla", "confirm" kelimelerini ve "ister misin" gibi teklif cümlelerini kullanma. İzni kendin verilmiş sayma."""
 

@@ -622,6 +622,277 @@ PUBLISHED_TEXTS = MappingProxyType({
         'silerseniz tamamlanmış değerlendirmeler, Gizlilik Politikası’ndaki silme kuralları '
         'uyarınca ilgili sağlık kayıtlarıyla birlikte silinir.\n'
     ),
+    # FD-4/FD-5 expanded versions (WS-C records 42/43/45). Registered, not launched:
+    # LAUNCH_VERSIONS is unchanged; see ai_consent.EXPANSIONS and EXPANDED_OFFERS.
+    ('v12-pump-check-analysis-v2', 'en'): (
+        'Allow AxisAI to send one photo you choose for Pump Check, together with the body'
+        ' region and setting you select, the description you write and the fitness goal '
+        'saved in your profile, to Amazon Web Services’ (AWS) Amazon Bedrock service for '
+        'processing using Claude models developed by Anthropic? The goal is used only to '
+        'tailor the feedback to it. It is sent only if you have saved one, and only as '
+        'the goal you chose, such as “build muscle” or “lose weight”; your target weight '
+        'and other profile details are not sent. You can change your goal in your '
+        'profile. A body photo shows your physique and can indirectly reveal '
+        'health-related or other sensitive information. Before sending, our server '
+        're-encodes the photo without embedded details such as location metadata; this '
+        'does not hide what is visible in the picture. Retries needed to produce a valid '
+        'result may send this information again to an authorized model.\n'
+        '\n'
+        'This permission covers analysis of the single photo you submit only. It does not'
+        ' compare photos or measure change over time, and it does not permit Coach '
+        'conversation, plan generation, QR Menu analysis or optional AI Memory. Choosing '
+        'a photo or viewing your Pump Check history does not itself grant AI permission. '
+        'Submit only photos of yourself that you want analysed. You can decline and '
+        'continue all features that do not need Pump Check.\n'
+        '\n'
+        'Withdraw Pump Check permission in Settings → AI sharing permissions → Pump '
+        'Check. Confirmed withdrawal blocks new authorized processing under the old '
+        'permission. Already-transmitted requests cannot be recalled. Withdrawal does not'
+        ' delete saved Pump Check photos and results; account deletion is separate in '
+        'Settings, and withdrawing the separate health data permission deletes Pump Check'
+        ' photos and results as described in section 4 of the Privacy Notice. AWS can '
+        'keep records to operate its service and detect abuse, which can include '
+        'reviewing images that appear to show illegal content. Pump Check gives general '
+        'fitness feedback only; it does not identify you and is not medical advice, '
+        'diagnosis or a body-composition measurement. AI-generated content may be '
+        'inaccurate, incomplete, misleading or out of date. Check important information '
+        'independently before relying on it.\n'
+        '\n'
+        'For this operation, information is received by AWS’s Amazon Bedrock service; '
+        'content is not sent directly to Anthropic. Processing may take place outside '
+        'Türkiye in one of the AWS EU Regions listed in section 5 of the Privacy Notice. '
+        'See section 5 for recipients and processing locations, section 9 for the '
+        'international-transfer arrangement, section 10 for retention and deletion of '
+        'records and provider copies, and section 11 for your rights. You can read this '
+        'information before deciding: https://www.axisaiapp.com/privacy. This permission '
+        'covers only the operation described above; it does not authorize other AI '
+        'features or the use of data outside their permitted scope.\n'
+    ),
+    ('v12-pump-check-analysis-v2', 'tr'): (
+        "AxisAI'ın Pump Check için seçtiğiniz bir fotoğrafı, seçtiğiniz vücut bölgesi ve "
+        'ortamla, yazdığınız açıklamayla ve profilinizde kayıtlı fitness hedefinizle '
+        'birlikte Amazon Web Services’in (AWS) Amazon Bedrock hizmetine, Anthropic '
+        'tarafından geliştirilen Claude modelleriyle işlenmek üzere göndermesine izin '
+        'veriyor musunuz? Hedefiniz yalnızca geri bildirimi ona göre uyarlamak için '
+        'kullanılır. Yalnızca kayıtlı bir hedefiniz varsa ve yalnızca seçtiğiniz hedef '
+        'olarak, örneğin “kas kazanma” veya “kilo verme” şeklinde gönderilir; hedef '
+        'kilonuz ve diğer profil bilgileriniz gönderilmez. Hedefinizi profilinizden '
+        'değiştirebilirsiniz. Bir vücut fotoğrafı fiziğinizi gösterir ve dolaylı olarak '
+        'sağlıkla ilgili veya diğer hassas bilgileri ortaya koyabilir. Göndermeden önce '
+        'sunucumuz fotoğrafı konum meta verisi gibi gömülü ayrıntılar olmadan yeniden '
+        'kodlar; bu, fotoğrafta görüneni gizlemez. Geçerli bir sonuç üretmek için gereken'
+        ' yeniden denemelerde bu bilgiler yetkili bir modele tekrar gönderilebilir.\n'
+        '\n'
+        'Bu izin yalnızca gönderdiğiniz tek fotoğrafın analizini kapsar. Fotoğrafları '
+        'karşılaştırmaz veya zaman içindeki değişimi ölçmez; Koç konuşmasını, plan '
+        "oluşturmayı, QR Menü analizini veya isteğe bağlı AI Hafıza'yı kapsamaz. Fotoğraf"
+        ' seçmek veya Pump Check geçmişinizi görüntülemek AI izni vermez. Yalnızca '
+        'kendinize ait ve analiz edilmesini istediğiniz fotoğrafları gönderin. İzin '
+        'vermeden Pump Check gerektirmeyen tüm özellikleri kullanabilirsiniz.\n'
+        '\n'
+        'Pump Check iznini Ayarlar → Yapay zekâ paylaşım izinleri → Pump Check yolundan '
+        'geri çekebilirsiniz. Onaylanan geri çekme, eski izne dayalı yeni yetkili '
+        'işlemeyi engeller. Önceden gönderilen istekler geri çağrılamaz. İzni geri çekmek'
+        " kayıtlı Pump Check fotoğraflarını ve sonuçlarını silmez; hesap silme Ayarlar'da"
+        ' ayrı bir işlemdir; ayrı sağlık verisi iznini geri çekmek ise Pump Check '
+        'fotoğraflarını ve sonuçlarını Gizlilik ve Aydınlatma Metni’nin 4. bölümünde '
+        'açıklandığı şekilde siler. AWS, hizmetini işletmek ve kötüye kullanımı tespit '
+        'etmek için kayıt tutabilir; bu, yasa dışı içerik gösteriyor gibi görünen '
+        'görsellerin incelenmesini içerebilir. Pump Check yalnızca genel fitness geri '
+        'bildirimi verir; sizi tanımlamaz, tıbbi tavsiye, teşhis veya vücut kompozisyonu '
+        'ölçümü değildir. Yapay zekâ tarafından üretilen içerik hatalı, eksik, yanıltıcı '
+        'veya güncel olmayabilir. Önemli bilgilere güvenmeden önce bağımsız olarak '
+        'doğrulayın.\n'
+        '\n'
+        'Bu işlemde bilgilerin alıcısı AWS’nin Amazon Bedrock hizmetidir; içerik doğrudan'
+        ' Anthropic’e gönderilmez. İşleme, Türkiye dışında, Gizlilik ve Aydınlatma '
+        'Metni’nin 5. bölümünde listelenen AWS AB bölgelerinden birinde gerçekleşebilir. '
+        'Alıcılar ve işleme yerleri için 5. bölüme, yurt dışı aktarım düzenlemesi için 9.'
+        ' bölüme, kayıtların ve sağlayıcı kopyalarının saklanması ve silinmesi için 10. '
+        'bölüme, haklarınız için 11. bölüme bakın. Bu bilgileri karar vermeden önce '
+        'okuyabilirsiniz: https://www.axisaiapp.com/privacy. Bu izin yalnızca yukarıda '
+        'açıklanan işlem içindir; diğer yapay zekâ özelliklerini veya onların '
+        'kullanamadığı verileri kullanma izni vermez.\n'
+    ),
+    ('d1-pd6-weekly-checkin-review-v2', 'en'): (
+        'If you allow Weekly AI evaluation and your Health information permission is '
+        'active, AxisAI can automatically evaluate a new weekly check-in after you save '
+        'it. To summarize what you recorded, show relevant changes and suggest actions '
+        'for next week, AxisAI sends the check-in date, language, weight, training '
+        'intensity, fatigue, sleep quality, nutrition adherence and progressive overload '
+        'to Amazon Web Services (AWS) for processing by its Amazon Bedrock AI service. '
+        'The request includes recorded comparisons where available, such as changes from '
+        'your previous check-in and your weight change. The request also includes a '
+        'summary of the workouts you completed in AxisAI over up to the last 12 weeks: '
+        'the dates of completed workouts and, for each exercise you performed, its name '
+        'and the weight and repetitions you logged for each set. AxisAI uses this to '
+        'compare your logged training with your check-in answers, including progressive '
+        'overload. Food you log is not included. These data can include health '
+        'information.\n'
+        '\n'
+        'Amazon Bedrock uses Anthropic’s Claude Sonnet 5.5 model for this evaluation. '
+        'Processing can take place in AWS Regions in Germany, Sweden, Italy, Spain, '
+        'Ireland and France. AWS processes the request for AxisAI. AxisAI applies your '
+        'separate explicit consent to this purpose under KVKK Article 5(1) and, for '
+        'health data, Article 6(3)(a). The Privacy Policy explains the transfer '
+        'safeguards and your rights at https://www.axisaiapp.com/privacy.\n'
+        '\n'
+        'You can decline and still save weekly check-ins. You can withdraw this '
+        'permission at any time in Settings → AI sharing permissions → Weekly AI '
+        'evaluation. Withdrawal stops new evaluations and prevents pending evaluations '
+        'from being published. Requests already sent to AWS cannot be recalled. Completed'
+        ' evaluations stay visible in your check-in history while your Health information'
+        ' permission is active and the associated check-in is retained. If you withdraw '
+        'your Health information permission or delete your account, completed evaluations'
+        ' are removed with the associated health records under the deletion rules in the '
+        'Privacy Policy.\n'
+    ),
+    ('d1-pd6-weekly-checkin-review-v2', 'tr'): (
+        'Haftalık yapay zekâ değerlendirmesine izin verirseniz ve Sağlık bilgisi izniniz '
+        'geçerliyse AxisAI, yeni haftalık check-in’inizi kaydettiğinizde bu kaydı '
+        'otomatik olarak değerlendirebilir. Kaydettiğiniz bilgileri özetlemek, ilgili '
+        'değişiklikleri göstermek ve gelecek hafta için öneriler sunmak amacıyla AxisAI, '
+        'kayıt tarihini, dil bilgisini, kilonuzu, antrenman yoğunluğunuzu, yorgunluk '
+        'düzeyinizi, uyku kalitenizi, beslenme planınıza uyumunuzu ve kademeli yüklenme '
+        'durumunuzu Amazon Web Services’e (AWS) gönderir. AWS bu verileri Amazon Bedrock '
+        'yapay zekâ hizmetiyle işler. Varsa önceki kaydınıza göre değişiklikler ve kilo '
+        'değişiminiz gibi kayıtlı karşılaştırmalar da isteğe eklenir. İstek ayrıca son 12'
+        ' haftaya kadar AxisAI’da tamamladığınız antrenmanların bir özetini içerir: '
+        'tamamlanan antrenmanların tarihleri ve yaptığınız her egzersizin adı ile her set'
+        ' için kaydettiğiniz ağırlık ve tekrar sayısı. AxisAI bu bilgileri, kaydettiğiniz'
+        ' antrenmanları kademeli yüklenme dahil check-in yanıtlarınızla karşılaştırmak '
+        'için kullanır. Kaydettiğiniz yiyecekler dahil edilmez. Bu veriler sağlık bilgisi'
+        ' içerebilir.\n'
+        '\n'
+        'Amazon Bedrock bu değerlendirme için Anthropic’in Claude Sonnet 5.5 modelini '
+        'kullanır. İşleme Almanya, İsveç, İtalya, İspanya, İrlanda ve Fransa’daki AWS '
+        'bölgelerinde gerçekleşebilir. AWS isteği AxisAI adına işler. AxisAI, bu amaçla '
+        'verdiğiniz ayrı açık rızaya KVKK’nın 5. maddesinin birinci fıkrası ve sağlık '
+        'verileri için 6. maddesinin üçüncü fıkrasının (a) bendi uyarınca dayanır. Yurt '
+        'dışına aktarım güvenceleri ve haklarınız için '
+        'https://www.axisaiapp.com/tr/privacy adresindeki Gizlilik Politikası’nı '
+        'inceleyebilirsiniz.\n'
+        '\n'
+        'İzin vermeseniz de haftalık check-in’lerinizi kaydedebilirsiniz. Bu izni '
+        'dilediğiniz zaman Ayarlar → Yapay zekâ paylaşım izinleri → Haftalık yapay zekâ '
+        'değerlendirmesi bölümünden geri çekebilirsiniz. İzninizi geri çektiğinizde yeni '
+        'değerlendirmeler durur ve bekleyen değerlendirmeler yayımlanmaz. AWS’ye daha '
+        'önce gönderilmiş istekler geri alınamaz. Tamamlanmış değerlendirmeler, Sağlık '
+        'bilgisi izniniz geçerli olduğu ve ilgili kayıt saklandığı sürece haftalık '
+        'check-in geçmişinizde görünür. Sağlık bilgisi izninizi geri çekerseniz veya '
+        'hesabınızı silerseniz tamamlanmış değerlendirmeler, Gizlilik Politikası’ndaki '
+        'silme kuralları uyarınca ilgili sağlık kayıtlarıyla birlikte silinir.\n'
+    ),
+    # V12-08 Pump Check comparison (WS-C records 41/42/47, FD-4 goal amendment).
+    # Registered, not launched: not in LAUNCH_VERSIONS; FD-1 gates activation.
+    ('v12-pump-check-comparison-v1', 'en'): (
+        'Allow AxisAI to send two of your saved Pump Check photos of the same body '
+        'region that you select or confirm, an earlier one and a later one, together '
+        'with the body region, the settings you chose, the descriptions you wrote, the '
+        'dates the photos were taken and the fitness goal saved in your profile, to '
+        'Amazon Web Services’ (AWS) Amazon Bedrock service for processing using Claude '
+        'models developed by Anthropic, to describe visible differences between them? '
+        'The goal is used only to tailor the feedback to it. It is sent only if you '
+        'have saved one, and only as the goal you chose, such as “build muscle” or '
+        '“lose weight”; your target weight and other profile details are not sent. You '
+        'can change your goal in your profile. Body photos show your physique, and '
+        'comparing them over time can indirectly reveal health-related or other '
+        'sensitive information. Before sending, our server re-encodes each photo '
+        'without embedded details such as location metadata; this does not hide what '
+        'is visible in the pictures. Retries needed to produce a valid result may send '
+        'this information again to an authorized model.\n\nThis permission covers Pump '
+        'Check comparison only. The earlier photo can be any Pump Check photo of the '
+        'same body region that is still saved in your account, including photos saved '
+        'before you gave this permission. AxisAI sends only the two photos you select '
+        'or confirm for each comparison and does not compare photos without your '
+        'request. The result describes visible differences, for example in muscle '
+        'fullness (pump), visible veins, definition and overall appearance, and says '
+        'how comparable the photos are; lighting, pose, timing and a recent workout '
+        'can affect it. It does not measure body fat, muscle growth or body '
+        'composition. Analysing a single photo needs the separate Pump Check '
+        'permission. This permission does not permit Coach conversation, plan '
+        'generation, QR Menu analysis or optional AI Memory. Comparison is available '
+        'only while your health data permission is active. You can decline and '
+        'continue all features that do not need Pump Check comparison.\n\nWithdraw this '
+        'permission in Settings → AI sharing permissions → Pump Check comparison. '
+        'Confirmed withdrawal blocks new comparisons, and a comparison that has not '
+        'finished is not saved. Already-transmitted requests cannot be recalled. '
+        'Withdrawal does not delete saved comparison results. Deleting either photo '
+        'deletes the comparisons that use it; withdrawing the separate health data '
+        'permission deletes Pump Check photos, results and comparisons as described in '
+        'section 4 of the Privacy Notice; account deletion is separate in Settings. '
+        'AWS can keep records to operate its service and detect abuse, which can '
+        'include reviewing images that appear to show illegal content. Pump Check '
+        'comparison gives general fitness feedback only; it does not identify you and '
+        'is not medical advice, diagnosis or a body-composition measurement. '
+        'AI-generated content may be inaccurate, incomplete, misleading or out of '
+        'date. Check important information independently before relying on it.\n\nFor '
+        'this operation, information is received by AWS’s Amazon Bedrock service; '
+        'content is not sent directly to Anthropic. Processing may take place outside '
+        'Türkiye in one of the AWS EU Regions listed in section 5 of the Privacy '
+        'Notice. See section 5 for recipients and processing locations, section 9 for '
+        'the international-transfer arrangement, section 10 for retention and deletion '
+        'of records and provider copies, and section 11 for your rights. You can read '
+        'this information before deciding: https://www.axisaiapp.com/privacy. This '
+        'permission covers only the operation described above; it does not authorize '
+        'other AI features or the use of data outside their permitted scope.\n'
+    ),
+    ('v12-pump-check-comparison-v1', 'tr'): (
+        "AxisAI'ın seçtiğiniz veya onayladığınız, aynı vücut bölgesine ait kayıtlı iki "
+        'Pump Check fotoğrafınızı (daha eski bir fotoğraf ve daha yeni bir fotoğraf), '
+        'vücut bölgesi, seçtiğiniz ortamlar, yazdığınız açıklamalar, fotoğrafların '
+        'çekildiği tarihler ve profilinizde kayıtlı fitness hedefinizle birlikte, '
+        'aralarındaki görünür farkları açıklamak için Amazon Web Services’in (AWS) '
+        'Amazon Bedrock hizmetine, Anthropic tarafından geliştirilen Claude '
+        'modelleriyle işlenmek üzere göndermesine izin veriyor musunuz? Hedefiniz '
+        'yalnızca geri bildirimi ona göre uyarlamak için kullanılır. Yalnızca kayıtlı '
+        'bir hedefiniz varsa ve yalnızca seçtiğiniz hedef olarak, örneğin “kas '
+        'kazanma” veya “kilo verme” şeklinde gönderilir; hedef kilonuz ve diğer profil '
+        'bilgileriniz gönderilmez. Hedefinizi profilinizden değiştirebilirsiniz. Vücut '
+        'fotoğrafları fiziğinizi gösterir; bunların zaman içinde karşılaştırılması '
+        'dolaylı olarak sağlıkla ilgili veya diğer hassas bilgileri ortaya koyabilir. '
+        'Göndermeden önce sunucumuz her fotoğrafı konum meta verisi gibi gömülü '
+        'ayrıntılar olmadan yeniden kodlar; bu, fotoğraflarda görüneni gizlemez. '
+        'Geçerli bir sonuç üretmek için gereken yeniden denemelerde bu bilgiler '
+        'yetkili bir modele tekrar gönderilebilir.\n\nBu izin yalnızca Pump Check '
+        'karşılaştırmasını kapsar. Daha eski fotoğraf, bu izni vermeden önce '
+        'kaydettikleriniz dahil, hesabınızda hâlâ kayıtlı olan aynı vücut bölgesine '
+        'ait herhangi bir Pump Check fotoğrafı olabilir. AxisAI her karşılaştırma için '
+        'yalnızca seçtiğiniz veya onayladığınız iki fotoğrafı gönderir ve isteğiniz '
+        'olmadan fotoğrafları karşılaştırmaz. Sonuç; örneğin kas dolgunluğu (pump), '
+        'görünür damarlar, belirginlik ve genel görünümdeki görünür farkları açıklar '
+        've fotoğrafların ne kadar karşılaştırılabilir olduğunu belirtir; ışık, poz, '
+        'zamanlama ve yakın zamanda yapılan bir antrenman sonucu etkileyebilir. Vücut '
+        'yağını, kas gelişimini veya vücut kompozisyonunu ölçmez. Tek bir fotoğrafın '
+        'analizi ayrı Pump Check iznini gerektirir. Bu izin Koç konuşmasını, plan '
+        "oluşturmayı, QR Menü analizini veya isteğe bağlı AI Hafıza'yı kapsamaz. "
+        'Karşılaştırma yalnızca sağlık verisi izniniz geçerliyken kullanılabilir. İzin '
+        'vermeden Pump Check karşılaştırması gerektirmeyen tüm özellikleri '
+        'kullanabilirsiniz.\n\nBu izni Ayarlar → Yapay zekâ paylaşım izinleri → Pump '
+        'Check karşılaştırması yolundan geri çekebilirsiniz. Onaylanan geri çekme yeni '
+        'karşılaştırmaları engeller; tamamlanmamış bir karşılaştırma kaydedilmez. '
+        'Önceden gönderilen istekler geri çağrılamaz. İzni geri çekmek kayıtlı '
+        'karşılaştırma sonuçlarını silmez. Fotoğraflardan birini silmek, o fotoğrafı '
+        'kullanan karşılaştırmaları da siler; ayrı sağlık verisi iznini geri çekmek '
+        'Pump Check fotoğraflarını, sonuçlarını ve karşılaştırmalarını Gizlilik ve '
+        'Aydınlatma Metni’nin 4. bölümünde açıklandığı şekilde siler; hesap silme '
+        "Ayarlar'da ayrı bir işlemdir. AWS, hizmetini işletmek ve kötüye kullanımı "
+        'tespit etmek için kayıt tutabilir; bu, yasa dışı içerik gösteriyor gibi '
+        'görünen görsellerin incelenmesini içerebilir. Pump Check karşılaştırması '
+        'yalnızca genel fitness geri bildirimi verir; sizi tanımlamaz, tıbbi tavsiye, '
+        'teşhis veya vücut kompozisyonu ölçümü değildir. Yapay zekâ tarafından '
+        'üretilen içerik hatalı, eksik, yanıltıcı veya güncel olmayabilir. Önemli '
+        'bilgilere güvenmeden önce bağımsız olarak doğrulayın.\n\nBu işlemde bilgilerin '
+        'alıcısı AWS’nin Amazon Bedrock hizmetidir; içerik doğrudan Anthropic’e '
+        'gönderilmez. İşleme, Türkiye dışında, Gizlilik ve Aydınlatma Metni’nin 5. '
+        'bölümünde listelenen AWS AB bölgelerinden birinde gerçekleşebilir. Alıcılar '
+        've işleme yerleri için 5. bölüme, yurt dışı aktarım düzenlemesi için 9. '
+        'bölüme, kayıtların ve sağlayıcı kopyalarının saklanması ve silinmesi için 10. '
+        'bölüme, haklarınız için 11. bölüme bakın. Bu bilgileri karar vermeden önce '
+        'okuyabilirsiniz: https://www.axisaiapp.com/privacy. Bu izin yalnızca yukarıda '
+        'açıklanan işlem içindir; diğer yapay zekâ özelliklerini veya onların '
+        'kullanamadığı verileri kullanma izni vermez.\n'
+    ),
 })
 # Exact active versions, selected only by reviewed source after approval.
 # Historical contracts may remain in POLICIES but cannot open new launch work.
@@ -636,6 +907,13 @@ LAUNCH_VERSIONS = MappingProxyType({
     "coach.nutrition_plan_access": "d1-closure03-coach-nutrition-plan-candidate-r2",
 })
 LOCALES = frozenset({"en", "tr"})
+#: Record 43 C-7, the per-purpose activation switch for FD-4/FD-5: the
+#: expanded versions (``ai_consent.EXPANSIONS``) whose offer, grant and binding
+#: are open. Reviewed source only, never an environment or request value, like
+#: LAUNCH_VERSIONS. EMPTY: production stays closed until WS-C confirms the
+#: Privacy §5 edit is published (43 P-6, 42 V-5). Staging/tests open one
+#: version at a time, e.g. ``frozenset({"v12-pump-check-analysis-v2"})``.
+EXPANDED_OFFERS: frozenset = frozenset()
 
 
 def localized_texts(policy):
@@ -671,6 +949,10 @@ def available_disclosures():
     for policy in ai_consent.POLICIES.values():
         if LAUNCH_VERSIONS and LAUNCH_VERSIONS.get(policy.purpose) != policy.version:
             continue
+        if policy.version in ai_consent.EXPANSIONS:
+            # Record 43 C-1: the legacy listing never carries an expanded
+            # version, whatever LAUNCH_VERSIONS or the switch say.
+            continue
         texts = localized_texts(policy)
         if texts is None:
             continue
@@ -680,17 +962,36 @@ def available_disclosures():
             # exact version is approved and launched (``version_open``), so a
             # registered but unapproved capability never shows an Allow.
             continue
-        disclosures.append({
-            "version": policy.version,
-            "purpose": policy.purpose,
-            "categories": list(policy.categories),
-            "recipients": [list(recipient) for recipient in policy.recipients],
-            "external_scopes": list(policy.external_scopes),
-            "contract_digest": ai_consent.contract_digest(policy),
-            "texts": dict(policy.texts),
-            "localized_texts": texts,
-        })
+        disclosures.append(_entry(policy, texts))
     return disclosures
+
+
+def _entry(policy, texts):
+    return {
+        "version": policy.version,
+        "purpose": policy.purpose,
+        "categories": list(policy.categories),
+        "recipients": [list(recipient) for recipient in policy.recipients],
+        "external_scopes": list(policy.external_scopes),
+        "contract_digest": ai_consent.contract_digest(policy),
+        "texts": dict(policy.texts),
+        "localized_texts": texts,
+    }
+
+
+def upgrade_disclosures():
+    """Record 43 C-2: the expanded offers, in the ``available_disclosures`` shape.
+
+    Account-independent and empty until a purpose's switch opens
+    (``ai_consent.expansion_open``). Offering grants nothing: a V1.2 client
+    shows the full text and the user grants it with its own digest (C-3/C-8).
+    """
+    offers = []
+    for version in ai_consent.EXPANSIONS:
+        if ai_consent.expansion_open(version):
+            policy = ai_consent.POLICIES[version]
+            offers.append(_entry(policy, localized_texts(policy)))
+    return offers
 
 
 #: V12-03 onboarding presentation: four feature groups, in display order.
@@ -701,7 +1002,8 @@ DISCLOSURE_GROUPS = (
     ("training", ("training.plan",)),
     ("nutrition", ("nutrition.plan", "qr_menu.analysis")),
     ("coach_weekly_checkin", ("coach.conversation", "coach.weekly_checkin_review")),
-    ("visual_progress", ("pump_check.analysis",)),
+    # V12-08 W8-9: comparison after analysis. Shown only once offered (FD-1).
+    ("visual_progress", ("pump_check.analysis", "pump_check.comparison")),
 )
 
 #: WS-C record 45 §7.1 (R-1): the two Coach capabilities stay offered IN

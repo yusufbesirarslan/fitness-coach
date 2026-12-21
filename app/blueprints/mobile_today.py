@@ -37,7 +37,9 @@ def today():
         include_origin = origin_requested(request.args)
         include_day_kind = mobile_today.day_kind_requested(request.args)
         retention = request.headers.getlist("X-AxisAI-Today-Retention")
-        if retention not in ([], ["1"]):
+        # "1" = the shipped projection byte for byte; "2" = #629 activity
+        # streak (workout, cardio or food counts a day) + per-day flags.
+        if retention not in ([], ["1"], ["2"]):
             raise mobile_today.InvalidDayKindExpansion("include_retention")
     except (InvalidOriginExpansion, mobile_today.InvalidDayKindExpansion):
         return mobile_error(
@@ -45,7 +47,7 @@ def today():
     try:
         return jsonify(mobile_today.build_today(
             g.mobile_user.id, include_origin=include_origin,
-            include_day_kind=include_day_kind, include_retention=bool(retention)))
+            include_day_kind=include_day_kind, include_retention=int(retention[0]) if retention else False))
     except mobile_today.TodayUnavailable as error:
         # Fail closed with a Today-shaped error rather than falling through to the
         # blueprint's auth-flavoured handler: a storage fault is not an

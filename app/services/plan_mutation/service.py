@@ -44,7 +44,7 @@ from app.services.plan_session_transition import lock_plan_session_transition
 from app.services.today_facts import get_active_plan
 from app.services.workout_session.queries import get_active_session
 
-from .commands import PLAN_MUTATION_COMMANDS
+from .commands import NATIVE_EDITOR_COMMANDS, PLAN_MUTATION_COMMANDS
 from .context import ACTOR_AI_COACH, ACTOR_USER, validate_context
 from .document import (
     apply_command,
@@ -277,9 +277,12 @@ def apply_plan_mutation(
     the operation key, the actor and an optional bounded reason; it never carries
     authorization and never influences what the mutation does.
     """
-    if not isinstance(command, PLAN_MUTATION_COMMANDS):
+    if not isinstance(command, PLAN_MUTATION_COMMANDS + NATIVE_EDITOR_COMMANDS):
         # Refused before any read: an unsupported command must not even cause a
         # query, let alone take a lock or claim an operation identity.
+        raise InvalidMutation("unsupported mutation command")
+    if isinstance(command, NATIVE_EDITOR_COMMANDS) and editor_revision is None:
+        # #627: a reorder exists only against a bound native editor revision.
         raise InvalidMutation("unsupported mutation command")
 
     context = validate_context(context)
