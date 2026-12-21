@@ -24,8 +24,10 @@ identity, and ``undo_last_change`` reverses the newest reversible change by
 restoring exact stored bytes.
 """
 from .commands import (
+    NATIVE_EDITOR_COMMANDS,
     PLAN_MUTATION_COMMANDS,
     AddExerciseCommand,
+    MoveExerciseCommand,
     MoveTrainingDayCommand,
     RemoveExerciseCommand,
     ReplaceExerciseCommand,
@@ -76,7 +78,9 @@ __all__ = [
     "IdempotencyConflict",
     "InvalidMutation",
     "InvalidPrescription",
+    "MoveExerciseCommand",
     "MoveTrainingDayCommand",
+    "NATIVE_EDITOR_COMMANDS",
     "MutationContext",
     "PlanMutationError",
     "PlanEditRevision",
