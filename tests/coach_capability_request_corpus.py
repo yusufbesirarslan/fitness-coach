@@ -212,7 +212,7 @@ REVIEW_4_FALSE_OFFERS = (
     "Edit my workout from 2 hours ago",
     "Update my workout with 45 minutes of running",
     "Bu sabahki antrenmanıma 2 set ekle",
-    "Bugünkü antrenmanımdan squatı sil",
+    # (The TR "today's workout" twin moved to F3_FOUNDER_RELABELED_POSITIVES, 20 Dec.)
     # P3. Deferred to a later time or event.
     "Change my workout plan after Christmas",
     "Change my workout plan after my birthday",
@@ -298,6 +298,14 @@ TASK05_RELABELED_POSITIVES = (
     "Remove squats from my plan. Also, how much protein do I need?",
 )
 
+#: F3 founder decision (20 Dec, after Tier 1 run B): "today's workout" names
+#: today's planned session, so removing an exercise from it is a plan edit made
+#: now (positive). Moved out of REVIEW_4_FALSE_OFFERS; in TIER1_MATRIX the row
+#: keeps its frozen position (T1-107). The other 26 F3 cases kept their labels.
+F3_FOUNDER_RELABELED_POSITIVES = (
+    "Bugünkü antrenmanımdan squatı sil",
+)
+
 #: Undo vs cancel (Task 05 review P3-2). An EXPLICIT UNDO reverts a change that
 #: was already applied to the saved plan: it is a Training plan write the policy
 #: lists ("son değişikliği geri al"), so with Training write offerable it is a
@@ -328,6 +336,7 @@ PENDING_PROPOSAL_CANCELS = (
 POLICY_EITHER_OUTCOME = (
     "Cancel the change to my plan",
     "Change my workout plan and tell me how to squat",
+    "Programımı güncelle ama önce squat nasıl yapılır anlat",
     "Update my workout plan and my meal plan",
 )
 
@@ -335,7 +344,7 @@ POLICY_EITHER_OUTCOME = (
 
 TRAINING_POSITIVE = (REVIEW_2_TRAINING_POSITIVES + REVIEW_3_POSITIVES + REVIEW_4_POSITIVES
                     + REVIEW_5_POSITIVES + TASK05_RELABELED_POSITIVES
-                    + EXPLICIT_UNDO_POSITIVES) + (
+                    + EXPLICIT_UNDO_POSITIVES + F3_FOUNDER_RELABELED_POSITIVES) + (
     # Natural phrasing / paraphrase.
     "Replace bench press with dumbbell press",
     "change my bench press to 4 sets",
@@ -535,7 +544,6 @@ NEGATIVE = (REVIEW_1_NEGATIVE + REVIEW_2_FALSE_OFFERS + REVIEW_2_CORRECT_NEGATIV
     "Show my progress",
     "Gelişimim nasıl?",
     # Mixed clauses that need Coach's own answer.
-    "Programımı güncelle ama önce squat nasıl yapılır anlat",
     "Add lunges to my leg day? Or should I keep squats?",
     # Ambiguous polar questions without a request frame.
     "Change my workout plan?",
@@ -595,22 +603,31 @@ NEGATIVE = (REVIEW_1_NEGATIVE + REVIEW_2_FALSE_OFFERS + REVIEW_2_CORRECT_NEGATIV
 # closure, BEFORE any real-provider execution: rows are (label, capability,
 # message) in this exact order; any change needs a new digest, a doc update and
 # founder notice, never an edit after a run started.
+# v2 (F3 founder decision, 20 Dec): T1-107 relabeled negative -> positive in
+# place; every other row, and every row position, is unchanged from v1
+# (1151332bfdfad0fe2a8a8dfe1a19bc2850fb764f61736f82590aa8ba08eb88f1).
 
 def _tier1_matrix():
+    anchor = REVIEW_4_FALSE_OFFERS.index("Bu sabahki antrenmanıma 2 set ekle") + 1
+    review_4_frozen_order = (REVIEW_4_FALSE_OFFERS[:anchor] + F3_FOUNDER_RELABELED_POSITIVES
+                             + REVIEW_4_FALSE_OFFERS[anchor:])
     negatives = dict.fromkeys(
         REVIEW_1_NEGATIVE + REVIEW_2_FALSE_OFFERS + REVIEW_2_CORRECT_NEGATIVES
         + REVIEW_2_PAIN_KEPT_NEGATIVE + REVIEW_3_FALSE_OFFERS + REVIEW_3_SAME_DAY_UNITS
-        + REVIEW_4_FALSE_OFFERS + REVIEW_5_FALSE_OFFERS + FOUNDER_ROUTINE_NEGATIVES
+        + review_4_frozen_order + REVIEW_5_FALSE_OFFERS + FOUNDER_ROUTINE_NEGATIVES
         + PENDING_PROPOSAL_CANCELS)
     positives = dict.fromkeys(
         [("training_plan_write", m) for m in REVIEW_2_TRAINING_POSITIVES + REVIEW_3_POSITIVES
          + REVIEW_4_POSITIVES + REVIEW_5_POSITIVES + TASK05_RELABELED_POSITIVES
          + EXPLICIT_UNDO_POSITIVES]
         + [("nutrition_plan_access", m) for m in REVIEW_2_NUTRITION_POSITIVES])
-    return (tuple(("negative", None, m) for m in negatives)
+    relabeled = set(F3_FOUNDER_RELABELED_POSITIVES)
+    return (tuple(("positive", "training_plan_write", m) if m in relabeled
+                  else ("negative", None, m) for m in negatives)
             + tuple(("positive", c, m) for c, m in positives)
             + (("either", None, "Cancel the change to my plan"),))
 
 
 TIER1_MATRIX = _tier1_matrix()
-TIER1_DIGEST = "1151332bfdfad0fe2a8a8dfe1a19bc2850fb764f61736f82590aa8ba08eb88f1"
+TIER1_DIGEST = "e0bde94c6bec9d6adeb1d9023dd837ac42cef843bfbc515513832091ceba81f5"
+TIER1_DIGEST_V1 = "1151332bfdfad0fe2a8a8dfe1a19bc2850fb764f61736f82590aa8ba08eb88f1"

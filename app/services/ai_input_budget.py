@@ -63,6 +63,7 @@ FEATURES = (
     "nutrition",       # food/macro/serving estimates, meal review
     "menu_extract",    # menu text -> categorized items
     "menu_ocr",        # menu image / scanned-PDF page OCR
+    "vision_goal",     # single-photo Pump Check with the saved goal (FD-4)
     "vision",          # image validation and single-photo Pump Check
     "vision_comparison",
     "summary",         # conversation summaries
@@ -116,6 +117,7 @@ _INPUT_DEFAULTS = {
     "nutrition": 16000,
     "menu_extract": 64000,
     "menu_ocr": 56000,     # one high-detail image (48,169) + prompt
+    "vision_goal": 12000,
     "vision_comparison": 12000,
     "vision": 12000,       # up to two images (3,200) + prompt
     "summary": 16000,
@@ -146,6 +148,7 @@ _OUTPUT_DEFAULTS = {
     "nutrition": 4000,
     "menu_extract": 5000,
     "menu_ocr": 4000,
+    "vision_goal": 600,
     "vision_comparison": 1200,
     "vision": 1200,
     "summary": 500,
@@ -154,7 +157,7 @@ _OUTPUT_DEFAULTS = {
 }
 
 # Images per provider call. Anything else carrying an image is refused.
-_IMAGE_LIMITS = {"vision": 2, "vision_comparison": 2, "menu_ocr": 1}
+_IMAGE_LIMITS = {"vision": 2, "vision_goal": 1, "vision_comparison": 2, "menu_ocr": 1}
 
 INPUT_BUDGETS = {
     f: _env_positive(f"AI_INPUT_BUDGET_{f.upper()}", d) for f, d in _INPUT_DEFAULTS.items()

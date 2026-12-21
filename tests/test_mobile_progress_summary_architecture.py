@@ -291,4 +291,6 @@ def test_exactly_one_progress_surface_on_the_mobile_namespace(app):
         PATH,
         "/api/v1/progress/check-ins",
         "/api/v1/progress/check-ins/<int:check_in_id>/evaluation",
+        # #642 weight chart ranges (own transport module, not a summary).
+        "/api/v1/progress/weight-history",
     }

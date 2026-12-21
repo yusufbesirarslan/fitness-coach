@@ -306,9 +306,16 @@ def test_turn_effects_report_a_change_and_a_pending_proposal(
         {"day": "Pazartesi", "exercise": "Shoulder Press"})
     from app.services.plan_confirmation import get_pending
 
+    pending_id = get_pending(planned_user.id).public_id
+    # S29: the pending change also carries its exact before/after card.
     assert coach_plan_tools.turn_plan_effects(planned_user.id) == {
         "changed": True, "pending_confirmation": True,
-        "proposal_id": get_pending(planned_user.id).public_id}
+        "proposal_id": pending_id,
+        "proposal": {"proposal_id": pending_id, "changes": [{
+            "kind": "remove", "day": "Pazartesi",
+            "before": {"exercise": "Shoulder Press", "exercise_id": None,
+                       "sets": 4, "reps": "10-12"},
+            "after": None}]}}
 
 
 def test_turn_effects_report_unknown_rather_than_nothing_on_a_fault(

@@ -19,6 +19,7 @@ import re
 from types import SimpleNamespace
 
 import pytest
+from tests.capability_request_support import offer_args
 
 from app.prompts import system
 from app.services import ai_coach, ai_consent, coach_capabilities as caps
@@ -136,8 +137,13 @@ def test_unknown_or_empty_requests_add_nothing():
 def test_the_entries_carry_the_exact_tool_argument_and_scope():
     training_entry = system.CAPABILITY_REQUEST_ENTRIES[TRAINING]
     nutrition_entry = system.CAPABILITY_REQUEST_ENTRIES[NUTRITION]
-    assert '{"capability": "training_plan_write"}' in training_entry
-    assert '{"capability": "nutrition_plan_access"}' in nutrition_entry
+    assert 'capability: "training_plan_write"' in training_entry
+    assert 'capability: "nutrition_plan_access"' in nutrition_entry
+    # Tier 1 F1: the entries name the required slots; the rules say which offer.
+    for entry in (training_entry, nutrition_entry):
+        assert "(whose_plan, target, when, request)" in entry
+    assert "own + saved_plan + now + explicit_request" in system.CAPABILITY_REQUEST_RULES
+    assert "`not_requested`" in system.CAPABILITY_REQUEST_RULES
     assert "nutrition_plan_access" not in training_entry
     assert "training_plan_write" not in nutrition_entry
     # Explicit requests only; advice and ambiguity never call the tool.
@@ -431,7 +437,7 @@ def _partial_add_turn(app, make_user, monkeypatch, *, request, capability=TRAINI
         ai_coach._begin_coach_turn(PARTIAL_ADD_EN, history=[], user_id=user.id)
         with ai_consent.operation_scope(ai_consent.OperationAuthority(user.id, "coach", 5, R2)):
             if request:
-                assert request_tool.execute(user.id, {"capability": capability})["outcome"] == "review_offered"
+                assert request_tool.execute(user.id, offer_args(capability))["outcome"] == "review_offered"
             reply, verdict = coach_confirmation.ground_provider_reply(user.id, "en", INSTRUCTED_EN)
             return reply, verdict, clar_mod.load(user.id)
 
@@ -479,7 +485,7 @@ def _requested_turn(coach_turn, monkeypatch, capability, language, text, message
         message = CHANGE_TR if capability != NUTRITION else "Beslenme planımı göster"
     with coach_turn(message=message):
         if capability is not None:
-            assert request_tool.execute(OWNER, {"capability": capability})["outcome"] == "review_offered"
+            assert request_tool.execute(OWNER, offer_args(capability))["outcome"] == "review_offered"
         return coach_confirmation.ground_provider_reply(OWNER, language, text)
 
 
@@ -507,8 +513,9 @@ def test_without_a_request_rejections_keep_their_copy(app, flag_on, coach_turn, 
     assert request_tool.requested_this_turn(OWNER) is None
     assert verdict == coach_confirmation.REPLY_REJECTED
     assert "capability_request" not in str(reply)
-    assert str(reply) in {coach_confirmation.t(key, locale="en") for key in (
-        "coach.confirm.no_plan_change", "coach.confirm.no_plan_proposal")}
+    # Tier 1 (12-20): Training write is not authorized here, so the copy must
+    # not ask for edit details the owner cannot apply.
+    assert str(reply) == coach_confirmation.t("coach.confirm.nothing_changed", locale="en")
 
 
 @pytest.mark.parametrize("text, verdict", [
@@ -532,9 +539,8 @@ def test_task05_unrouted_explicit_request_offers_nothing_and_is_grounded_normall
     assert got == verdict
     if verdict == coach_confirmation.REPLY_MODEL:
         assert str(reply) == text
-    else:  # the ordinary guard copy, never the capability-request copy
-        assert str(reply) in {coach_confirmation.t(key, locale="en") for key in (
-            "coach.confirm.no_plan_change", "coach.confirm.no_plan_proposal")}
+    else:  # the neutral guard copy (no edit possible), never the request copy
+        assert str(reply) == coach_confirmation.t("coach.confirm.nothing_changed", locale="en")
 
 
 def test_a_nutrition_request_restates_only_nutrition_claims(
@@ -546,7 +552,7 @@ def test_a_nutrition_request_restates_only_nutrition_claims(
     reply, verdict = _requested_turn(
         coach_turn, monkeypatch, NUTRITION, "en", "Your training plan was changed.")
     assert verdict == coach_confirmation.REPLY_REJECTED
-    assert str(reply) == coach_confirmation.t("coach.confirm.no_plan_change", locale="en")
+    assert str(reply) == coach_confirmation.t("coach.confirm.nothing_changed", locale="en")
 
 
 def test_the_request_copy_exists_in_every_shipped_locale():

@@ -33,6 +33,10 @@ def ready(app, make_user, monkeypatch):
     premium_row(owner)
     monkeypatch.setattr(ai_consent, 'begin_operation', lambda uid, f, *route:
         ai_consent.OperationAuthority(uid, f, 1, 'synthetic'))
+    # FD-4: Pump Check captures through the grant-selecting seam once WS-A's
+    # selector exists; here it resolves to the legacy feature.
+    monkeypatch.setattr(ai_consent, 'begin_selected_operation', lambda uid, f, *route:
+        ai_consent.OperationAuthority(uid, f, 1, 'synthetic'), raising=False)
     monkeypatch.setattr(ai_consent, 'authorize_operation', lambda authority: authority)
     monkeypatch.setattr(ai_consent, 'fence', lambda *args: None)
     return owner
