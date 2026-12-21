@@ -221,7 +221,8 @@ While a proposal is pending, `training_plan` may also carry `proposal`:
 
   The pending fact and `proposal_id` are never lost to a card fault. A client without a card keeps its text notice and Confirm/Cancel.
 - **Wire projection.** `mobile_coach._training_proposal_card` passes only the exact closed shape for the actionable id: 1..12 changes, exact keys and the per-kind null rules. Anything else drops the whole card.
-- **Size.** On this line the list has one item. V12-05 batch proposals will carry every command in apply order.
+- **Size.** A single-command proposal has one item.
+- **V12-05 multi-change (`batch_plan_change`).** One item per operation, in the order Confirm applies them (`BATCH_ORDER`: move → replace → update → add → remove), so 1..12 items. Each item is diffed against the document the previous operations produced, which is the state Confirm validates that operation against: an item after a `move_day` names the post-move day and shows the moved content. An operation that changes nothing on its own is not shown. The progressive result must equal what Confirm writes (`apply_command` of the whole batch), and if ANY operation cannot be stated exactly the WHOLE card is absent (never a partial before/after of an atomic proposal). Same wire shape; no new key.
 - **Effect.** The card never changes what Confirm sends (`proposal_id` only).
 - **Cost.** One `get_active_plan` read per turn, only while pending.
 - **Live clients.** Build 101127's parser reads only `changed`, `pending_confirmation` and `proposal_id`, and ignores other keys.

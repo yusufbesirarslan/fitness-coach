@@ -22,6 +22,7 @@ from app.services.plan_mutation.document import (
     apply_command,
     parse_plan_document,
     remove_target_slots,
+    serialize_plan_document,
 )
 from app.services.plan_mutation.fingerprint import (
     BATCH_COMMAND_TYPE,
@@ -313,6 +314,9 @@ PROPOSAL_CARD_KINDS = {
     "update_exercise_prescription": "update_prescription",
     "move_training_day": "move_day",
 }
+#: The wire card carries 1..12 changes (``mobile_coach._training_proposal_card``),
+#: which is also ``MAX_BATCH_OPERATIONS``.
+PROPOSAL_CARD_MAX_CHANGES = 12
 _SLOT_NAME_MAX = 120
 _SLOT_SETS_MAX = 50
 _SLOT_REPS_MAX = 32
@@ -328,34 +332,63 @@ def proposal_card(row, plan):
     day move neither. ``None`` whenever that cannot be stated exactly: an undo,
     a plan that no longer matches the proposal's binding (stale), a no-op, a
     diff that is not exactly one slot, or any evaluation fault.
+
+    V12-05 batch: one change per operation, in the order Confirm applies them,
+    each diffed against the document the previous operations produced (the
+    state that operation is validated against). An operation that changes
+    nothing on its own is not shown; the progressive result must equal what
+    Confirm writes, and any operation that cannot be stated exactly drops the
+    WHOLE card (never a partial before/after of an atomic proposal).
     """
-    kind = PROPOSAL_CARD_KINDS.get(getattr(row, "command_type", None))
-    if kind is None or not binding_matches(row, plan):
+    command_type_name = getattr(row, "command_type", None)
+    batch = command_type_name == BATCH_COMMAND_TYPE
+    if (not batch and PROPOSAL_CARD_KINDS.get(command_type_name) is None) \
+            or not binding_matches(row, plan):
         return None
     try:
-        command = decode_command(row.command_type, row.command_payload)
-        document, program = parse_plan_document(plan.plan_data)
-        after_document, changed = apply_command(document, command, coach=True)
-        if not changed:
+        command = decode_command(command_type_name, row.command_payload)
+        document, _program = parse_plan_document(plan.plan_data)
+        operations = command.operations if batch else (command,)
+        working, changes = document, []
+        for operation in operations:
+            kind = PROPOSAL_CARD_KINDS[COMMAND_TYPES[type(operation)]]
+            after_document, changed = apply_command(working, operation, coach=True)
+            if changed:
+                changes.append(_card_change(
+                    kind, operation, _program_of(working), _program_of(after_document)))
+            working = after_document
+        if not changes or len(changes) > PROPOSAL_CARD_MAX_CHANGES:
             return None
-        if kind == "move_day":
-            change = {"kind": kind, "day": command.day,
-                      "target_day": command.target_day,
-                      "before": None, "after": None}
-        else:
-            before, after = _one_slot_diff(
-                _day_slots(program, command.day),
-                _day_slots(_program_of(after_document), command.day), kind)
-            change = {"kind": kind, "day": command.day,
-                      "before": before, "after": after}
+        if batch:
+            confirmed, changed = apply_command(document, command, coach=True)
+            if not changed or (serialize_plan_document(confirmed)
+                               != serialize_plan_document(working)):
+                return None
     except Exception:
         return None
+    if any(change is None for change in changes):
+        return None
+    return {"proposal_id": row.public_id, "changes": changes}
+
+
+def _card_change(kind, command, program_before, program_after):
+    """One exact change, or ``None`` when it cannot be stated exactly."""
+    if kind == "move_day":
+        change = {"kind": kind, "day": command.day,
+                  "target_day": command.target_day,
+                  "before": None, "after": None}
+    else:
+        before, after = _one_slot_diff(
+            _day_slots(program_before, command.day),
+            _day_slots(program_after, command.day), kind)
+        change = {"kind": kind, "day": command.day,
+                  "before": before, "after": after}
     if not _day_token(change["day"]) or (
             kind == "move_day" and not _day_token(change["target_day"])):
         return None
     if kind != "move_day" and change["before"] is None and change["after"] is None:
         return None
-    return {"proposal_id": row.public_id, "changes": [change]}
+    return change
 
 
 def _day_token(value):
