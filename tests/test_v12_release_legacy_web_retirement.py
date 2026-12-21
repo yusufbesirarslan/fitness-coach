@@ -5,6 +5,7 @@ web route answers 404 (``/`` redirects to the marketing site), while the
 native API under ``/api/v1``, ``/health`` and ``/static`` are unchanged.
 """
 import pytest
+from flask.testing import FlaskClient
 
 from app.services import legacy_web_retirement as retirement
 
@@ -35,10 +36,15 @@ RETIRED = [
 
 
 @pytest.mark.parametrize("method,path", RETIRED)
-def test_every_web_route_is_absent(client, method, path):
-    response = getattr(client, method)(path)
+def test_every_web_route_is_absent(app, method, path):
+    # A plain browser-like client: the suite's AutoOriginClient seeds a CSRF
+    # token into the session itself, which would put its own cookie on the
+    # response. The retirement answer must set none.
+    browser = FlaskClient(app, use_cookies=False)
+    response = getattr(browser, method)(path, headers={"Origin": "https://api.axisaiapp.com"})
     assert response.status_code == 404, (path, response.status_code)
-    assert response.headers["Cache-Control"] == "no-store"
+    # A retired blueprint's own after_request may harden it to "private, no-store".
+    assert "no-store" in response.headers["Cache-Control"]
     assert "noindex" in response.headers["X-Robots-Tag"]
     assert "set-cookie" not in {k.lower() for k in response.headers.keys()}
     if path.startswith("/api/"):

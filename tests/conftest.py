@@ -109,7 +109,7 @@ def approved_launch_policy(app, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def legacy_web_reopened(request, monkeypatch):
+def legacy_web_reopened(request):
     """TEST-ONLY: the legacy web suites run with the retired web app reopened.
 
     Release 1.2.0 (B4) retires every browser route on the API host
@@ -119,9 +119,19 @@ def legacy_web_reopened(request, monkeypatch):
     test EXCEPT those marked ``legacy_web_retired``, which prove the shipped
     default (``tests/test_v12_release_legacy_web_retirement.py``).
     """
-    if request.node.get_closest_marker("legacy_web_retired") is None:
-        from app.services import legacy_web_retirement
-        monkeypatch.setattr(legacy_web_retirement, "LEGACY_WEB_AVAILABLE", True)
+    # Not the ``monkeypatch`` fixture: an autouse fixture that requested it would
+    # be torn down after ``app``, so a test's own monkeypatch of ``db.session``
+    # would still be live during ``app`` teardown (test_plan_confirmation).
+    if request.node.get_closest_marker("legacy_web_retired") is not None:
+        yield
+        return
+    from app.services import legacy_web_retirement
+    previous = legacy_web_retirement.LEGACY_WEB_AVAILABLE
+    legacy_web_retirement.LEGACY_WEB_AVAILABLE = True
+    try:
+        yield
+    finally:
+        legacy_web_retirement.LEGACY_WEB_AVAILABLE = previous
 
 
 @pytest.fixture
