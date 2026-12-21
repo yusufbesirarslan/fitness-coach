@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from app.services.coach_plan_policy import UNDO_LAST_CHANGE
 from app.services.plan_mutation import (
     AddExerciseCommand,
+    BatchPlanCommand,
     MoveTrainingDayCommand,
     RemoveExerciseCommand,
     ReplaceExerciseCommand,
@@ -23,6 +24,7 @@ from app.services.plan_mutation.document import (
     remove_target_slots,
 )
 from app.services.plan_mutation.fingerprint import (
+    BATCH_COMMAND_TYPE,
     COMMAND_TYPES,
     UNDO_COMMAND_TYPE,
     command_type,
@@ -81,6 +83,14 @@ def encode_command(command):
         return kind, {
             "day": command.day, "target_day": command.target_day,
         }, semantic_fingerprint(command)
+    if isinstance(command, BatchPlanCommand):
+        # V12-05: the ordered single-command payloads, each in its own stored
+        # shape; the batch fingerprint binds their order.
+        operations = []
+        for operation in command.operations:
+            op_kind, op_payload, _ = encode_command(operation)
+            operations.append({"type": op_kind, "payload": op_payload})
+        return kind, {"operations": operations}, semantic_fingerprint(command)
     raise TypeError("unsupported mutation command")
 
 
@@ -121,6 +131,14 @@ def decode_command(command_type_name, payload):
     if command_type_name == "move_training_day":
         return MoveTrainingDayCommand(
             day=payload["day"], target_day=payload["target_day"])
+    if command_type_name == BATCH_COMMAND_TYPE:
+        operations = payload["operations"]
+        if not isinstance(operations, list) or any(
+                not isinstance(op, dict) or op.get("type") in (BATCH_COMMAND_TYPE, UNDO_COMMAND_TYPE)
+                for op in operations):
+            raise TypeError("unsupported stored batch")
+        return BatchPlanCommand(operations=tuple(
+            decode_command(op["type"], op["payload"]) for op in operations))
     raise TypeError("unsupported stored command type")
 
 

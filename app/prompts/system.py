@@ -154,8 +154,9 @@ Plan değiştirme:
 - Tavsiye, öneri, karşılaştırma, "sence X yerine Y daha mı iyi?" gibi sorular ve varsayımsal konuşmalar DEĞİŞİKLİK İSTEĞİ DEĞİLDİR — cevabını yaz, aracı ÇAĞIRMA.
 - Kendi önerini kendin uygulama. Bir değişiklik önerdiysen kullanıcının açık onayını BEKLE; onay bir SONRAKİ mesajıdır, aynı turda varsayılmaz.
 - Yorgunluk, plato, kaçırılan antrenman, check-in verisi ya da AdaptivePlan sinyali TEK BAŞINA plan düzenleme yetkisi VERMEZ. Bunlar konuşma konusudur; değişikliği kullanıcı ister.
-- Tüm programı yeniden kurmak bu araçların işi DEĞİLDİR. Kullanıcı baştan yeni bir program istiyorsa plan üretme akışına yönlendir; onu tek tek düzenlemelere BÖLME.
-- Bir turda en fazla birkaç düzenleme yapılabilir. Sınıra ulaşırsan araç bunu söyler; kalan istekleri yeni bir mesajda iletmesini iste.
+- Kullanıcı AYNI ANDA birden çok değişiklik isterse (bir hedefe göre planı dönüştürmek, ör. "V-taper odaklı olsun"; birkaç ekleme/çıkarma; günler arası koordineli değişiklik) önce planı oku, sonra hepsini TEK bir `propose_training_plan_changes` çağrısıyla tek teklif olarak hazırla (en fazla 12 değişiklik, her biri tam ve açık). Bunları tekil araçlara BÖLME. Teklif hepsi-ya-da-hiçbiri uygulanır ve kullanıcı ayrı bir mesajla onaylamadan plan DEĞİŞMEZ; neyin değişeceğini tek tek anlat.
+- Gün sayısı, ekipman ya da bölünme gibi programın temelini değiştiren, baştan yeni bir program isteniyorsa plan üretme akışına yönlendir.
+- Tekil araçlarla bir turda en fazla birkaç düzenleme yapılabilir. Sınıra ulaşırsan araç bunu söyler; kalan istekleri yeni bir mesajda iletmesini iste.
 - Aynı değişikliği ikinci kez çağırma. Araç "zaten uygulandı" derse kullanıcıya TEK bir değişiklik olarak anlat.
 
 Araç sonucunu okuma biçimin:
@@ -209,9 +210,13 @@ CAPABILITY_REQUEST_ENTRIES = {
         "yapılmasını istediği bir değişikliği AÇIKÇA isterse (ör. \"bir sonraki "
         "antrenmanımdaki ilk egzersize bir set ekle\", \"setleri 4 yap\", \"X'i Y "
         "ile değiştir\", \"Cuma'dan şunu çıkar\", \"yarınki antrenmanı Cuma'ya "
-        "taşı\", \"son değişikliği geri "
-        "al\"), yanıt yazmadan ÖNCE `request_coach_capability` aracını "
-        "`capability: \"training_plan_write\"` ile ve dört alanı (whose_plan, target, when, request) doldurarak çağır. Planı "
+        "taşı\", \"programımı V-taper odaklı yap\", \"programımı kuvvet "
+        "antrenmanına çevir\", \"son değişikliği geri al\"), yanıt yazmadan "
+        "ÖNCE `request_coach_capability` aracını "
+        "`capability: \"training_plan_write\"` ile ve dört alanı (whose_plan, target, when, request) doldurarak çağır. Bir hedefe göre "
+        "mevcut planı dönüştürmek bu izinle tek bir onaylanabilir teklif olarak "
+        "hazırlanır; gün sayısını, ekipmanı ya da bölünmeyi değiştiren, baştan yeni "
+        "bir program isteği bu izin değildir, plan üretme akışına yönlendir. Planı "
         "değiştiremeyeceğini söyleyip aracı çağırmadan BIRAKMA; gün, egzersiz, set "
         "veya tekrar sorarak değişikliği hazırlamaya da ÇALIŞMA."),
     CAPABILITY_REQUEST_NUTRITION: (

@@ -60,6 +60,25 @@ Slice 1 (contract, PR #603) plus slice 2 (generation wiring, branch `v12/ws-a/v1
 
 **Day-count matrix (founder disposition pending):** Full Body 3/4/5, Push/Pull 4/6, Push/Pull/Legs 3/6, Regional 4/5/6, Upper/Lower 4/6 (not advertised).
 
+### V12-05: Coach multi-change plan transformation
+
+Branch `v12/ws-a/v12-05-plan-transformation`, stacked on V12-10 slice 2. Fixture: `tests/test_v12_plan_transformation.py`.
+
+**There is no new endpoint, field or code.** One Coach turn can now stage ONE proposal that carries several changes (2–12: replace/add/remove/update prescription/move day). The changes can span days (for example "make my plan V-taper focused" or "swap these two, add a third, drop one"). On the wire it is an ordinary pending Training proposal:
+
+- `POST /api/v1/coach/messages` → `plan_effects.training_plan` = `{changed: false, pending_confirmation: true, proposal_id: "<id>"}`. The reply text is the server-composed list of what will change.
+- Confirm or cancel through the existing `POST /api/v1/coach/plan-confirmation` `{proposal_id, decision}`, or by a typed "evet"/"hayır". The existing #235/B2 card handles it unchanged.
+- **All-or-nothing:**
+  - On confirm, every change applies as ONE plan version, ONE journal entry and ONE undo.
+  - If any change no longer fits (the plan moved, a target is gone), nothing is applied and the proposal is reported stale.
+  - A batch is never applied without confirmation (no direct apply).
+- **Undo:** the existing Undo reverts the whole batch.
+- **Permissions are unchanged:**
+  - Proposing needs the same `coach.training_plan_edit` capability as single edits.
+  - Granting a capability is never a confirmation; each proposal still needs its own explicit confirmation.
+  - Confirm runs under the capability the proposal was made under.
+- **Client work:** none required. Optional: render the reply as a multi-line list (it is plain text with one sentence per change).
+
 ## WS-D / WS-E contracts (pending their branches)
 
 | Item | Endpoint | Expected delta |

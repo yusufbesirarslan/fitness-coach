@@ -63,6 +63,7 @@ from .executor import training_plan_changed_this_turn
 from .plan_read import READ_PLAN_TOOL, READ_PLAN_TOOL_DEF
 from .schemas import (
     CANCEL_PENDING_TOOL,
+    BATCH_CHANGES_TOOL,
     CONFIRM_TOOL,
     CONFIRMATION_TOOL_DEFS,
     CONFIRMATION_TOOL_NAMES,
@@ -73,6 +74,7 @@ from .schemas import (
 
 __all__ = [
     "CANCEL_PENDING_TOOL",
+    "BATCH_CHANGES_TOOL",
     "CONFIRM_TOOL",
     "CONFIRMATION_TOOL_DEFS",
     "CONFIRMATION_TOOL_NAMES",

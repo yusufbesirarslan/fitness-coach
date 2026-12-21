@@ -173,6 +173,21 @@ def test_the_published_schema_and_the_parser_agree_field_for_field():
             assert properties == set()
             assert name not in parser.TOOL_ARGUMENTS
             continue
+        if name == schemas.BATCH_CHANGES_TOOL:
+            # V12-05: one typed list per single-change tool; each item is that
+            # tool's own field set, every declared-required field (grounded or
+            # not) required, because nothing in a batch is grounded.
+            from app.services.coach_plan_tools import batch
+            assert name not in parser.TOOL_ARGUMENTS
+            assert required == set()
+            assert properties == set(batch.BATCH_FIELDS)
+            for field, tool in batch.BATCH_ORDER:
+                item = definition["parameters"]["properties"][field]["items"]
+                declared_required, declared_optional = parser.TOOL_ARGUMENTS[tool]
+                assert set(item["properties"]) == set(declared_required) | set(declared_optional), field
+                assert set(item["required"]) == set(declared_required), field
+                assert item["additionalProperties"] is False, field
+            continue
         declared_required, declared_optional = parser.TOOL_ARGUMENTS[name]
         groundable = parser.GROUNDABLE[name]
         assert set(declared_required) - groundable == required, name
@@ -191,7 +206,9 @@ def test_nothing_the_server_grounds_is_published_as_required():
     """
     for definition in schemas.PLAN_MUTATION_TOOL_DEFS:
         name = definition["name"]
-        if name == schemas.UNDO_TOOL:
+        if name in (schemas.UNDO_TOOL, schemas.BATCH_CHANGES_TOOL):
+            # The batch grounds nothing (no continuation): its items require
+            # every field on purpose; see the schema/parser test above.
             continue
         required = set(definition["parameters"].get("required", []))
         assert not (required & schemas.SERVER_GROUNDABLE[name]), name
@@ -224,14 +241,19 @@ def test_the_tool_names_do_not_collide_with_the_existing_coach_tools():
 def test_every_typed_command_has_exactly_one_tool():
     """No command reachable two ways, and none reachable through a tool that
     builds it dynamically."""
-    built = {
-        node.func.id
-        for node in ast.walk(_tree(PACKAGE_ROOT / "parser.py"))
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-        and node.func.id.endswith("Command")
-    }
+    def built(module):
+        return {
+            node.func.id
+            for node in ast.walk(_tree(PACKAGE_ROOT / module))
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+            and node.func.id.endswith("Command")
+        }
 
-    assert built == {command.__name__ for command in PLAN_MUTATION_COMMANDS}
+    singles = {command.__name__ for command in PLAN_MUTATION_COMMANDS} - {"BatchPlanCommand"}
+    assert built("parser.py") == singles
+    # V12-05: the batch tool builds ONLY the wrapper; its items come from the
+    # parser's single-change branches (``parser.build_command``).
+    assert built("batch.py") == {"BatchPlanCommand"}
 
 
 def test_commands_are_never_built_by_splatting_model_arguments():
@@ -484,5 +506,8 @@ def test_the_result_shape_is_a_closed_set_of_keys():
     # selectors — which of two same-name slots the user chose.
     command_fields = {"day", "target_day", "exercise", "replacement",
                       "sets", "reps", "match_sets", "match_reps"}
+    # V12-05: a batch's change is the ordered list of its single changes, each
+    # projected with the same command fields plus its closed operation token.
+    command_fields |= {"operations"}
     assert literal_keys <= allowed | command_fields, sorted(
         literal_keys - allowed - command_fields)
