@@ -485,6 +485,9 @@ def test_the_mobile_surface_publishes_no_history_menu_plan_or_water(
         "/api/v1/training/exercise-history-capabilities",
         "/api/v1/training/exercises/<exercise_id>/performance-history",
     }
+    # #642: requested, read-only weight history for the Progress chart
+    # ranges (health-consent gated). Admitted by exact path only.
+    approved |= {"/api/v1/progress/weight-history"}
     paths = {rule[0] for rule in api_v1_rules} - approved
     for absent in ("history", "menu", "nutrition-plan", "water", "draft",
                    "diary/builder"):
