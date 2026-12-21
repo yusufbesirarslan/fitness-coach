@@ -18,8 +18,8 @@ POINTER = system.PLAN_EDIT_SETTINGS_POINTER
 
 
 def test_the_pointer_names_the_shipped_settings_path_in_both_languages():
-    assert "Ayarlar → Yapay zekâ paylaşım izinleri → Koç plan düzenleme" in POINTER
-    assert "Settings → AI sharing permissions → Coach plan editing" in POINTER
+    assert "Ayarlar → Gizlilik ve veriler → Yapay zekâ paylaşım izinleri → Koç plan düzenleme" in POINTER
+    assert "Settings → Privacy & data → AI sharing permissions → Coach plan editing" in POINTER
 
 
 def test_the_composition_is_unchanged_without_the_pointer():
