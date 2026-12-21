@@ -353,6 +353,7 @@ def analysis_request_from_scan(scan):
     headings = scan.get("headings") or []
     menu_text = "\n".join([title, *headings, scan.get("body_text") or ""])
     return {
+        **({"source_items": scan["items"]} if "items" in scan else {}),
         "raw_text": menu_text.strip(),
         "fw_state": scan.get("framework_state"),
         "menu_source": scan.get("menu_source") or "web_scraper",
@@ -373,24 +374,28 @@ def require_analysis_profile(user_id):
 
 
 def analyze_menu_text(user_id, raw_text, fw_state=None, menu_source="web_scraper",
-                      headings=None):
+                      headings=None, *, source_items=None):
     from app.services.ai_allowances import execution as meter
     if not meter.enabled():
-        return _analyze_menu_text(user_id, raw_text, fw_state, menu_source, headings)
+        return _analyze_menu_text(user_id, raw_text, fw_state, menu_source, headings,
+                                  source_items=source_items)
     if not raw_text or len(raw_text.replace(" ", "").replace("\n", "")) < 15:
         raise MenuAnalysisError("EMPTY_MENU_TEXT")
     require_analysis_profile(user_id)
     command = {"text": raw_text, "state": fw_state, "source": menu_source, "headings": headings}
+    if source_items is not None:
+        command["items"] = source_items
     outer = meter.current_action() is None
     with meter.logical_action(user_id, "qr_menu", command) as action:
-        result = _analyze_menu_text(user_id, raw_text, fw_state, menu_source, headings)
+        result = _analyze_menu_text(user_id, raw_text, fw_state, menu_source, headings,
+                                    source_items=source_items)
         if outer:
             action.success()
         return result
 
 
 def _analyze_menu_text(user_id, raw_text, fw_state=None, menu_source="web_scraper",
-                       headings=None):
+                       headings=None, *, source_items=None):
     """Categorize, estimate and score one menu text for `user_id`.
 
     Returns a dict: `menu_source` (raw token), `categories` (ordered
@@ -431,7 +436,11 @@ def _analyze_menu_text(user_id, raw_text, fw_state=None, menu_source="web_scrape
 
     extract_cache_key = _menu_extract_cache_key(raw_text, fw_state, headings_hint, menu_source)
     categorized = None
-    if redis_client:
+    if source_items is not None:
+        categorized = {}
+        for item in source_items:
+            categorized.setdefault(item["category"], []).append(item["name"])
+    if source_items is None and redis_client:
         try:
             cached_extract = redis_client.get(extract_cache_key)
         except Exception as e:
@@ -447,7 +456,7 @@ def _analyze_menu_text(user_id, raw_text, fw_state=None, menu_source="web_scrape
                 categorized = None
                 current_app.logger.warning("[EXTRACT CACHE] corrupt entry — ignoring")
 
-    if not categorized:
+    if source_items is None and not categorized:
         try:
             categorized = _extract_categorized_items(raw_text, fw_state, headings=headings_hint, menu_source=menu_source)
         except Exception as e:
@@ -508,7 +517,8 @@ def _analyze_menu_text(user_id, raw_text, fw_state=None, menu_source="web_scrape
     # porsiyonu denetiminde otorite ipucu. Çoğu öğede None (gramaj belirtilmemiş).
     stated_grams_map = {n: nutrition_pipeline.parse_stated_grams(n) for n in item_names}
 
-    cached_hits, uncached_names = fatsecret_boundary.cached_estimates(item_names)
+    complete_menu = {"complete_menu": True} if source_items is not None else {}
+    cached_hits, uncached_names = fatsecret_boundary.cached_estimates(item_names, **complete_menu)
     if cached_hits:
         current_app.logger.info(f"[MACRO ENGINE] Cache hit: {len(cached_hits)}/{len(item_names)} items from cache")
 
@@ -565,7 +575,7 @@ def _analyze_menu_text(user_id, raw_text, fw_state=None, menu_source="web_scrape
             # Kategori bağlamı LLM'e de geçer: 'Margarita'@Pizzalar kokteyl değil
             # tek kişilik pizza olarak tahmin edilsin (tür referanslı prompt).
             with app.app_context():
-                return _estimate_macros_llm(missing, category_map)
+                return _estimate_macros_llm(missing, category_map, **complete_menu)
 
         with ThreadPoolExecutor(max_workers=2) as ex:
             weights_fut = ex.submit(_weights_job)
@@ -576,7 +586,7 @@ def _analyze_menu_text(user_id, raw_text, fw_state=None, menu_source="web_scrape
         serving_weights, weight_fallbacks = _estimate_serving_weights_llm(
             list(per_100g_items.keys()), fallback_weights=fallback_g, return_fallbacks=True)
     elif missing:
-        llm_macros = _estimate_macros_llm(missing, category_map)
+        llm_macros = _estimate_macros_llm(missing, category_map, **complete_menu)
 
     for name, base_macros in per_100g_items.items():
         grams = serving_weights.get(name, fallback_g.get(name, 150.0))
@@ -611,7 +621,8 @@ def _analyze_menu_text(user_id, raw_text, fw_state=None, menu_source="web_scrape
     if reestimate:
         current_app.logger.info(f"[MACRO ENGINE] Re-estimating {len(reestimate)} stated-gram low/zero items")
         grams_hint = {n: stated_grams_map[n] for n in reestimate}
-        re_macros = _estimate_macros_llm(reestimate, category_map, grams_hint=grams_hint)
+        re_macros = _estimate_macros_llm(reestimate, category_map, grams_hint=grams_hint,
+                                        **complete_menu)
         for n, m in re_macros.items():
             # Yeni değer yalnızca gerçekten daha makulse (pozitif VE artık düşük-yoğunluk
             # değil) uygulanır; aksi halde özgün değer korunur (asla kötüleştirme).
@@ -621,13 +632,15 @@ def _analyze_menu_text(user_id, raw_text, fw_state=None, menu_source="web_scrape
                 source_map[n] = "llm_stated_grams"
 
     fatsecret_boundary.cache_estimates({n: m for n, m in macro_map.items()
-        if source_map.get(n) in ("llm", "llm_stated_grams")})
+        if source_map.get(n) in ("llm", "llm_stated_grams")}, **complete_menu)
 
     final_resolved = sum(1 for n in item_names if n in macro_map and macro_map[n].get("calories", 0) > 0)
     final_zero = len(item_names) - final_resolved
     current_app.logger.info(f"[MACRO ENGINE] Final pipeline result: {final_resolved}/{len(item_names)} items have non-zero macros"
           + (f" — WARNING: {final_zero} items still at 0" if final_zero else ""))
 
+    source_metadata = ({(i["category"], i["name"]): i for i in source_items}
+                       if source_items is not None else {})
     categories_result = {}
     all_scored = []
 
@@ -655,7 +668,11 @@ def _analyze_menu_text(user_id, raw_text, fw_state=None, menu_source="web_scrape
                 reasons = ["menu_calories_implausibly_low"]
             if not valid:
                 current_app.logger.info("[MACRO ENGINE] DISCARDED implausible item: 1 item")
-                continue
+                if source_items is None:
+                    continue
+                # The menu item is sourced; discard the invalid estimate only.
+                macros = None
+                has_macros, macro_source, confidence = False, "none", 0.0
 
             # Porsiyon bandi — ZORLAYICI (yalniz ust yonde): tur kesinse ve deger
             # bant USTUYSE tum makrolar oransal olarak bant ustune kirpilir
@@ -664,14 +681,15 @@ def _analyze_menu_text(user_id, raw_text, fw_state=None, menu_source="web_scrape
             # loglanir: 300 kcal cocuk burgeri mesru olabilir, kaynak-tarafi
             # kapilar (gate_per_serving) sistematik dusukleri zaten ceviriyor.
             dish_type = _primary_dish_type(name, cat)
-            clamped, changed = nutrition_pipeline.clamp_to_band(macros, dish_type)
+            clamped, changed = (nutrition_pipeline.clamp_to_band(macros, dish_type)
+                                if has_macros else (None, False))
             if changed:
                 current_app.logger.info("[MACRO ENGINE] PORTION BAND CLAMP: 1 item")
                 macros = clamped
                 # Kaynak değeri bant-üstüydü ve kırpıldı → kaynağın güveni artık
                 # geçerli değil; kırpılmış tahmin düşük-güvenli raporlanır.
                 confidence = min(confidence, 0.5)
-            elif nutrition_pipeline.check_portion_band(macros.get("calories", 0), dish_type) == "low":
+            elif has_macros and nutrition_pipeline.check_portion_band(macros.get("calories", 0), dish_type) == "low":
                 current_app.logger.info("[MACRO ENGINE] PORTION BAND LOW: 1 item")
 
         if not has_macros:
@@ -691,13 +709,14 @@ def _analyze_menu_text(user_id, raw_text, fw_state=None, menu_source="web_scrape
         else:
             # Unknown nutrition stays the existing truth. With advice withheld
             # there is no personal score at all (null), never a fabricated 0.
-            score = 0 if advisory_available else None
+            score = 0 if advisory_available and source_items is None else None
             warnings, reason = [], t("route.macros_unavailable")
             fit_flags, fit_warnings = [], []
 
         item_obj = {
             "name": name,
-            "macros": {k: int(round(v)) for k, v in macros.items()},
+            "macros": ({k: int(round(v)) for k, v in macros.items()}
+                       if has_macros or source_items is None else dict.fromkeys(macros)),
             "score": score,
             "warnings": warnings,
             "reason": reason,
@@ -713,6 +732,9 @@ def _analyze_menu_text(user_id, raw_text, fw_state=None, menu_source="web_scrape
             "fit_warnings": fit_warnings,
         }
 
+        if source_items is not None:
+            metadata = source_metadata.get((cat, name), {})
+            item_obj.update(price=metadata.get("price"), description=metadata.get("description"))
         if cat not in categories_result:
             categories_result[cat] = []
         categories_result[cat].append(item_obj)
@@ -721,7 +743,8 @@ def _analyze_menu_text(user_id, raw_text, fw_state=None, menu_source="web_scrape
 
     if advisory_available:
         for cat in categories_result:
-            categories_result[cat].sort(key=lambda x: (-x["score"], x["name"]))
+            categories_result[cat].sort(key=lambda x: (
+                x["score"] is None, -(x["score"] or 0), x["name"]))
 
     all_scored.sort(key=lambda x: (-x["score"], x["name"]))
 
