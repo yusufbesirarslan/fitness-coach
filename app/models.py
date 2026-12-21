@@ -708,6 +708,8 @@ class TrainingPlanGenerationOperation(db.Model):
     provider_attempt_possible = db.Column(db.Boolean, nullable=True)
     candidate_plan_data = db.Column(db.Text)
     candidate_score = db.Column(db.Float)
+    # V12-10: the request's fixed split, carried to the (PD2: later) commit.
+    split_preference = db.Column(db.String(32), nullable=True)
     # Soft references intentionally survive legacy plan replacement semantics.
     training_plan_id = db.Column(db.Integer)
     plan_lineage_id = db.Column(db.String(64))
@@ -815,6 +817,10 @@ class TrainingPlan(db.Model):
         db.String(64), nullable=False, default=_new_plan_lineage_id)
     mutation_version = db.Column(
         db.Integer, nullable=False, default=0, server_default="0")
+    # V12-10: the fixed workout split this plan was generated with (``NULL`` =
+    # otomatik/unknown: every pre-V1.2 row and every non-generator plan).
+    # Provenance of the generation request, not a promise about later edits.
+    split_preference = db.Column(db.String(32), nullable=True)
 
     __table_args__ = (
         # A unique INDEX rather than a table constraint (the convention
