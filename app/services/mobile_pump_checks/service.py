@@ -10,12 +10,17 @@ from sqlalchemy.exc import IntegrityError
 
 import s3_helper
 from app.extensions import db
+from app.services import ai_consent, health_consent
 from app.services.ai_allowances import execution as meter
+from app.services.mobile_pump_checks import profile_goal
 from app.services.ai_spend_guard import AISpendLimitExceeded
 from app.i18n import DEFAULT_LOCALE
 from app.models import PumpCheck
 from app.services.mobile_pump_checks.analysis import (
     ANALYSIS_VERSION,
+    COACHING_FIELD,
+    CONTEXT_USED_FIELD,
+    PERSONALIZED_VERSION,
     InvalidAnalysis,
     analyze_image,
 )
@@ -257,19 +262,23 @@ def _run_pump_analysis(row_id, user_id, command, created, language):
             db.session.commit()
         if not _owns_attempt(row_id, user_id, attempt):
             return db.session.get(PumpCheck, row_id), created
+        context = {
+            "body_region": command.body_region,
+            "environment": command.environment,
+            "description": command.description,
+        }
+        goal = profile_goal.load(user_id)
+        if goal is not None:
+            context["goal"] = goal
         analysis = analyze_image(
-            command.image_bytes,
-            command.media_type,
-            {
-                "body_region": command.body_region,
-                "environment": command.environment,
-                "description": command.description,
-            },
-            language=language,
-        )
+            command.image_bytes, command.media_type, context, language=language)
         if _finalize_success(row_id, user_id, attempt, analysis):
             meter.canonical_success()
         return db.session.get(PumpCheck, row_id), created
+    except (ai_consent.ConsentDenied, health_consent.HealthConsentDenied):
+        db.session.rollback()
+        _finalize_failure(row_id, user_id, attempt, "authorization")
+        raise
     except PersistenceFinalizationUncertain as exc:
         db.session.rollback()
         raise PumpCheckPersistenceUnavailable(
@@ -278,6 +287,10 @@ def _run_pump_analysis(row_id, user_id, command, created, language):
         db.session.rollback()
         kind = _failure_kind(exc)
         if isinstance(exc, InvalidAnalysis):
+            # Rule and field names only: never the provider's text or the photo.
+            current_app.logger.warning(
+                "mobile_pump_check event=analysis_invalid field=%s rule=%s",
+                exc.field or "-", exc)
             meter.failure("invalid_output")
         elif isinstance(exc, TimeoutError):
             meter.failure("provider_timeout")
@@ -432,12 +445,19 @@ def _iso(value):
     return value.replace(tzinfo=timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def serialize_pump_check(row, user_id, secret):
+def serialize_pump_check(row, user_id, secret, *, personalized=False):
+    """The canonical Pump Check object.
+
+    Without ``personalized`` the members are exactly the ones build 101127
+    parses with exactKeys (pump_check and analysis). Stored V1.2 coaching is
+    published only to a client that opted in, as a separate versioned member.
+    """
     image_url = None
     if row.image_key and s3_helper.is_enabled():
         image_url = s3_helper.generate_presigned_url(
             row.image_key, expires_in=3600, expected_user_id=user_id)
-    return {
+    analysis = row.analysis
+    payload = {
         "id": row.public_id,
         "captured_at": _iso(row.captured_at),
         "created_at": _iso(row.created_at),
@@ -447,5 +467,19 @@ def serialize_pump_check(row, user_id, secret):
         "image_url": image_url,
         "analysis_status": row.analysis_status or "unavailable",
         "analysis_version": row.analysis_version,
-        "analysis": row.analysis,
+        "analysis": analysis,
     }
+    if isinstance(analysis, dict):
+        payload["analysis"] = {
+            field: value for field, value in analysis.items()
+            if field not in (COACHING_FIELD, CONTEXT_USED_FIELD)
+        }
+        if personalized and COACHING_FIELD in analysis:
+            payload["personalized_analysis"] = {
+                "version": PERSONALIZED_VERSION,
+                COACHING_FIELD: analysis[COACHING_FIELD],
+            }
+            if analysis.get(CONTEXT_USED_FIELD):
+                payload["personalized_analysis"][CONTEXT_USED_FIELD] = list(
+                    analysis[CONTEXT_USED_FIELD])
+    return payload

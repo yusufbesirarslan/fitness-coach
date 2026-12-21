@@ -8,16 +8,17 @@ from .fingerprint import _canonical_number
 
 
 def parse_menu_confirmation(data, secret, user_id):
+    # #628: ``slot`` is optional; omitted = logged to the day without a meal.
     if (not isinstance(data, dict)
-            or set(data) != {"confirmation_token", "quantity", "slot", "confirmed"}
+            or set(data) - {"slot"} != {"confirmation_token", "quantity", "confirmed"}
             or data["confirmed"] is not True
             or isinstance(data["quantity"], bool)
             or not isinstance(data["quantity"], (int, float))
-            or not isinstance(data["slot"], str)):
+            or ("slot" in data and not isinstance(data["slot"], str))):
         raise InvalidLogFoodCommand()
     quantity = parse_provider_quantity(data["quantity"])
-    slot = data["slot"].strip().lower()
-    if slot not in {"kahvalti", "ogle", "aksam", "ara_ogun"}:
+    slot = data["slot"].strip().lower() if "slot" in data else None
+    if slot is not None and slot not in {"kahvalti", "ogle", "aksam", "ara_ogun"}:
         raise InvalidLogFoodCommand()
     proof = mobile_menu.read_item_proof(
         secret, user_id, data["confirmation_token"], enforce_expiry=False)

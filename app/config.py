@@ -434,7 +434,11 @@ def configure_app(app):
     app.config["AI_ALLOWANCE_POLICY"] = installed_policy()
     # D-3 decided by founder D15 (12-12): a replacement spends the Training
     # generation allowance (one shared weekly bucket), never a free unit.
-    app.config["AI_ALLOWANCE_APPROVED_EXTENSIONS"] = {"training_replacement": "training_generation"}
+    # D-2 decided by the founder (12-18): a Pump Check comparison spends the
+    # Pump Check allowance (one shared bucket). It opens nothing: disclosure
+    # (FD-1) and the endpoint stay closed until their own approval.
+    app.config["AI_ALLOWANCE_APPROVED_EXTENSIONS"] = {
+        "training_replacement": "training_generation", "pump_comparison": "pump_check"}
     if _gunicorn_logger.handlers:
         app.logger.handlers = _gunicorn_logger.handlers
         # app.logger now writes through gunicorn's own handler. Propagating as

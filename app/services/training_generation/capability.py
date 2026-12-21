@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from app.services.training_generation import split_preference
 from app.services.training_generation.models import TrainingPreferences
 from app.services.training_generation.preference_contract import (
     CARDIO_DAYS,
@@ -134,6 +135,11 @@ def evaluate_capability(
     if not sessions and preferences.gun_sayisi + cardio_days > 7:
         return CapabilityResult(
             STATUS_CONFLICTING, "WEEK_ALLOCATION_EXCEEDS_SEVEN_DAYS")
+    # V12-10: a fixed split must be expressible with the requested day count.
+    if not split_preference.supports(
+            getattr(preferences, "bolunme", split_preference.DEFAULT_SPLIT),
+            preferences.gun_sayisi):
+        return CapabilityResult(STATUS_UNSUPPORTED, "SPLIT_DAY_COUNT_UNSUPPORTED")
     return CapabilityResult(STATUS_SUPPORTED, "SUPPORTED")
 
 
