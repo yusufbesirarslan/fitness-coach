@@ -58,6 +58,8 @@ _SETUP_TOKEN_FIELDS = frozenset({
 
 def _setup_rejection(rejection):
     """The browser's existing i18n sentence for a domain rejection."""
+    if rejection.reason == account_profile.REASON_TARGET_DIRECTION:
+        return t("route.target_weight_direction")
     if rejection.field == account_profile.GOAL:
         return t("route.invalid_goal")
     if rejection.field in _SETUP_TOKEN_FIELDS:
@@ -114,7 +116,11 @@ def setup():
     except account_profile.ProfileRejected as rejection:
         return jsonify({"error": _setup_rejection(rejection)}), 400
 
-    result = account_profile.complete_onboarding(current_user, profile)
+    try:
+        result = account_profile.complete_onboarding(current_user, profile)
+    except account_profile.ProfileRejected as rejection:
+        # MF-06 (and the TR 13-17 branch): a semantic refusal, nothing saved.
+        return jsonify({"error": _setup_rejection(rejection)}), 400
 
     return jsonify({
         "message": t("route.profile_saved"),
@@ -180,6 +186,10 @@ def edit_profile():
     if full_name_error:
         return jsonify({"error": full_name_error}), 400
 
+    direction_error = _target_direction_error(data, new_goal)
+    if direction_error:
+        return jsonify({"error": direction_error}), 400
+
     old_avatar_key = current_user.profile_picture_key
     uploaded_avatar_key = old_avatar_key
     if "profile_picture" in data:
@@ -224,6 +234,27 @@ def edit_profile():
     if "profile_picture" in data:
         release_unreferenced_avatar(current_user, old_avatar_key)
     return jsonify({"message": t("route.profile_updated")})
+
+
+def _target_direction_error(data, new_goal):
+    """MF-06: `account_profile.require_edit_target_direction` (the canonical
+    rule, newly configured pairs only), checked before any side effect. The
+    form keeps its own parsing: an unparsable target is ignored, as before.
+    Returns the localized message or None."""
+    raw = data.get("target_weight")
+    submitted = None
+    if raw:
+        try:
+            submitted = float(raw)
+        except (ValueError, TypeError):
+            submitted = None
+    try:
+        account_profile.require_edit_target_direction(
+            current_user, stored_goal=new_goal or current_user.goal,
+            submitted_target=submitted, cleared=raw is not None and not raw)
+    except account_profile.ProfileRejected:
+        return t("route.target_weight_direction")
+    return None
 
 
 @bp.route("/pump-check-gallery")

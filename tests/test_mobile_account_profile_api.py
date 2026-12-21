@@ -60,7 +60,10 @@ def _put(client, headers, body=BODY, **kwargs):
 def _error(response):
     body = response.get_json()
     assert set(body) == {"error"}
-    assert set(body["error"]) == ENVELOPE_KEYS
+    # MF-06: a 422 adds the bounded wire `field` + closed `reason` pair.
+    assert set(body["error"]) in (ENVELOPE_KEYS, ENVELOPE_KEYS | {"field", "reason"})
+    if "field" in body["error"]:
+        assert response.status_code == 422
     assert body["error"]["request_id"]
     return body["error"]
 

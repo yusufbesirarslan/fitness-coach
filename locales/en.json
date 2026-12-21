@@ -1103,6 +1103,7 @@
   "route.body_numeric": "Weight, height and age must be numeric",
   "route.invalid_goal": "Invalid goal selection.",
   "route.username_taken": "This username is already taken.",
+  "route.target_weight_direction": "Your target weight doesn't match your goal: to lose weight pick a target below your current weight; to build muscle pick one not below it.",
   "route.username_immutable": "Your username is your sign-in identity and can't be changed.",
   "route.profile_updated": "Profile updated successfully!",
   "route.invalid_value": "Invalid value.",

@@ -115,7 +115,11 @@ def test_success_persists_one_session_row(client, auth_user):
     ("kas kazanma", "gain", 3059),
 ])
 def test_goal_drives_goal_type_and_target(client, auth_user, goal, goal_type, target):
-    response = client.post("/setup", json={**PAYLOAD, "goal": goal})
+    # MF-06: a gain target may not sit below the weight; gain targets do not
+    # change the calories, so the pinned numbers are the pre-MF-06 answers.
+    target_weight = "75" if goal == "kilo verme" else "85"
+    response = client.post("/setup", json={**PAYLOAD, "goal": goal,
+                                           "target_weight": target_weight})
     assert response.get_json()["target_calories"] == target
     assert _user(auth_user.id).goal_type == goal_type
 

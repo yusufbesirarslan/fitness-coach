@@ -103,8 +103,9 @@ def test_b_repeat_submission_updates_the_one_canonical_session(client, auth_user
     first = client.post("/setup", json=PAYLOAD)
     [session] = _sessions(auth_user.id)
     same = client.post("/setup", json=PAYLOAD)
+    # MF-06: a goal change re-checks the target direction (gain: not below 78).
     revised = client.post("/setup", json={**PAYLOAD, "weight": 78,
-                                          "goal": "kas kazanma"})
+                                          "goal": "kas kazanma", "target_weight": "85"})
 
     assert first.get_json() == same.get_json()
     assert revised.status_code == 200
