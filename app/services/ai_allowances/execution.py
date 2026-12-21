@@ -50,7 +50,7 @@ COACH_NESTED_NUTRITION_EDIT = "nutrition_plan"
 
 def physical_allowed(family, feature, owner):
     """Whether a logical ``family`` action may fund this physical ``feature``."""
-    if family == "pump_check" and feature == "vision_goal":
+    if family == "pump_check" and feature in {"vision_goal", "vision_comparison"}:
         authority = ai_consent.current_operation()
         return (isinstance(authority, ai_consent.OperationAuthority)
                 and authority.owner == owner and authority.feature == feature)

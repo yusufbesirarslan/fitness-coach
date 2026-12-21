@@ -20,6 +20,14 @@ def _enum(value):
     return value.strip().lower() if isinstance(value, str) else ""
 
 
+def _slot(data):
+    """#628: an OMITTED slot logs to the day (``None``). A present slot keeps
+    the pre-#628 rule, so JSON ``null`` or any other value is still refused."""
+    if "slot" not in data:
+        return None
+    return _enum(data["slot"])
+
+
 def parse_provider_identity(value, maximum=PROVIDER_IDENTITY_MAX_LENGTH):
     """Normalize and bound one provider identity: the ONLY identity policy.
 
@@ -79,7 +87,7 @@ def _provider(data):
             food_id=parse_provider_identity(data.get("food_id")),
             serving_id=parse_provider_identity(data.get("serving_id")),
             quantity=_decimal(data.get("quantity", 1)),
-            slot=_enum(data.get("slot")),
+            slot=_slot(data),
             discovery_source=_enum(data.get("discovery_source", "search")),
         )
     except ValueError as error:
@@ -112,7 +120,7 @@ def parse_manual_nutrition(nutrition):
 
 
 def _manual(data):
-    if set(data) != {"kind", "description", "slot", "nutrition"}:
+    if set(data) - {"slot"} != {"kind", "description", "nutrition"}:
         raise InvalidLogFoodCommand("mixed, unknown, or missing manual fields")
     description = data.get("description")
     if not isinstance(description, str):
@@ -124,7 +132,7 @@ def _manual(data):
     try:
         return ManualLogFoodCommand(
             description=description,
-            slot=_enum(data.get("slot")),
+            slot=_slot(data),
             nutrition=snapshot,
             amounts_entered=_enum(data.get("kind")) == "manual_entered",
         )

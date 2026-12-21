@@ -20,6 +20,9 @@ class TrainingPreferences:
     antrenman_tarzi: str = "genel"
     odak_hedef: str = "genel"
     injuries: str = ""
+    # V12-10: workout split; "otomatik" = pre-V1.2 behaviour. Kept LAST and
+    # dropped from request identity while default (native contract).
+    bolunme: str = "otomatik"
 
 
 @dataclass(frozen=True)
