@@ -1103,6 +1103,7 @@
   "route.body_numeric": "Kilo, boy ve yaş sayısal olmalıdır",
   "route.invalid_goal": "Geçersiz hedef seçimi.",
   "route.username_taken": "Bu kullanıcı adı zaten alınmış.",
+  "route.target_weight_direction": "Hedef kilo hedefinle uyumlu değil: kilo vermek için mevcut kilondan düşük, kas kazanmak için mevcut kilondan düşük olmayan bir hedef seç.",
   "route.username_immutable": "Kullanıcı adı giriş kimliğindir ve değiştirilemez.",
   "route.profile_updated": "Profil başarıyla güncellendi!",
   "route.invalid_value": "Geçersiz değer.",

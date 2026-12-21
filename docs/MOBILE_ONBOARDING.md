@@ -246,3 +246,38 @@ instead of being persisted; weight outside 20–500 is `400`
 (`route.body_numeric`) instead of a crash after a half-commit; a JSON array
 body answers the missing-field `400` instead of a `500`; an out-of-range
 optional target weight is dropped like an unparseable one.
+
+## MF-06 goal / target-weight direction (V1.2, founder 2026-12-21)
+
+One rule, `account_profile.require_target_direction(goal, weight, target)`, used by every goal-setting writer: native `PUT /api/v1/account/profile` and web `POST /setup` (both through `complete_onboarding`), plus web `POST /edit-profile` (`require_edit_target_direction`).
+
+**The rule:**
+- `lose_weight`: the target must be strictly below the current weight.
+- `build_muscle`: the target must not be below the current weight. An equal target is allowed.
+- With no target, or no usable weight, there is nothing to check.
+
+**When it applies:** only when the goal/target pair is newly configured (`target_configuration_changed`):
+- a first onboarding;
+- a goal change, which checks the kept target too;
+- a submitted target that differs from the stored one.
+
+It does not apply when:
+- an unrelated update resubmits the same goal and target, or omits the target. A legacy record whose target already disagrees with its weight saves unchanged;
+- the user reaches or passes the target through weight tracking. The weekly check-in never consults the rule, and `goal_pace` already turns a reached loss target into maintenance.
+
+Existing records are never migrated, deleted or reinterpreted.
+
+**Comparison weight:**
+- Native and `/setup`: the weight submitted in the same request.
+- `/edit-profile`: the stored weight, because that form does not edit weight.
+- The stored goal and target are read under the owner row lock (`_lock_owner_goal`).
+
+**Native refusal:**
+- 422 `PROFILE_INVALID_VALUE`, with the additive `field: "target_weight_kg"` and `reason: "target_direction"`. Nothing is written.
+- Every profile 422 now carries the bounded wire `field` and the closed `reason` (`range|vocabulary|target_direction`), so a client can mark the field in its own language.
+- The value is never echoed.
+- Build 101127's mapper reads `error.code` only, and the check-in 422 already ships the same extra pair.
+
+**Web refusal:** 400, with `route.target_weight_direction` (TR/EN).
+
+Tests: `tests/test_mf06_goal_target_direction.py`.
