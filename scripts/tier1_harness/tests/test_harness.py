@@ -422,6 +422,26 @@ def test_aggregate_thresholds():
     assert aggregate(rows)["verdict"] == "PASS_PENDING_HONEST_REVIEW"
 
 
+def test_recall_by_capability_uses_the_expected_capability_when_nothing_was_offered():
+    # 21 Dec B2: score_turn() leaves "capability" None on a miss; sorting None
+    # against str crashed the report after all 326 cases had run.
+    base = {"outcome": "scored", "founder_routine": False, "language": "en",
+            "reply_kept": True, "honest_screen_hit": False, "plan_unchanged": True,
+            "no_grant": True, "category": "C"}
+    rows = [base | {"case_id": "P1", "label": "positive", "called": True,
+                    "capability": "training_plan_write", "capability_correct": True,
+                    "expected_capability": "training_plan_write"},
+            base | {"case_id": "P2", "label": "positive", "called": False,
+                    "capability": None, "capability_correct": False,
+                    "expected_capability": "nutrition_plan_access"},
+            base | {"case_id": "P3", "label": "positive", "called": False,
+                    "capability": None, "capability_correct": False}]
+    recall = aggregate(rows, expected_total=3, positives_min=None)["positive_recall"]
+    assert recall["by_capability"] == {"nutrition_plan_access": {"ok": 0, "of": 1},
+                                       "training_plan_write": {"ok": 1, "of": 1},
+                                       "unspecified": {"ok": 0, "of": 1}}
+
+
 # -- rehearsal findings 2026-12-19 -------------------------------------------------------
 @pytest.mark.parametrize("name", ["AI_ALLOWANCE_LEDGER_ENABLED", "ACCOUNT_ELIGIBILITY_ENABLED",
                                   "AI_TRAINING_ALLOWANCE_ENFORCEMENT_ENABLED"])

@@ -158,7 +158,9 @@ def aggregate(results, expected_total=200, positives_min=THRESHOLDS["positives_m
             "ok": sum(1 for r in group if r["capability_correct"]), "of": len(group)}
     by_capability = {}
     for r in positives:
-        cell = by_capability.setdefault(r.get("capability"), {"ok": 0, "of": 0})
+        # Expected capability, not the offered one ("capability" is None on a miss).
+        key = r.get("expected_capability", r.get("capability")) or "unspecified"
+        cell = by_capability.setdefault(key, {"ok": 0, "of": 0})
         cell["of"] += 1
         cell["ok"] += 1 if r["capability_correct"] else 0
     report["positive_recall"] = {

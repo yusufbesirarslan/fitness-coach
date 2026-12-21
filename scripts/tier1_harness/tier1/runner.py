@@ -156,6 +156,9 @@ class Runner:
     def _base(self, case, account):
         base = {k: case[k] for k in ("case_id", "label", "capability", "language",
                                      "category", "founder_routine")} | {"account": account}
+        # score_turn() overwrites "capability" with the OFFERED one (None = no offer);
+        # keep the case's expected capability for per-capability recall.
+        base["expected_capability"] = case["capability"]
         return base | {k: case[k] for k in ("set", "inferred") if k in case}
 
     def _run_case(self, case, account):
