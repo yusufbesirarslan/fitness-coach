@@ -109,8 +109,10 @@ def project_plan_effects(plan_effects, pending_elsewhere=_ABSENT):
 
     v1 clients ignore unknown keys. Bounded booleans/null plus, only while a
     change is pending, that proposal's opaque owner-scoped id (B2: the handle
-    the Confirm/Cancel button sends back). Never plan content, a lineage or a
-    version. See docs/MOBILE_COACH.md §Plan effects.
+    the Confirm/Cancel button sends back). S29: while pending, also the
+    change's exact before/after slots (`proposal`, closed shape, see
+    `_training_proposal_card`). Never a whole plan, a lineage or a version.
+    See docs/MOBILE_COACH.md §Plan effects.
     """
     pending = plan_effects.get("pending_confirmation")
     pending = None if pending is None else pending is True
@@ -124,6 +126,9 @@ def project_plan_effects(plan_effects, pending_elsewhere=_ABSENT):
             "proposal_id": proposal_id,
         },
     }
+    card = _training_proposal_card(plan_effects.get("proposal"), proposal_id)
+    if card is not None:
+        projected["training_plan"]["proposal"] = card
     nutrition = plan_effects.get("nutrition_plan")
     if isinstance(nutrition, dict):
         # C2: additive and present only while the Nutrition boundary is
@@ -144,6 +149,87 @@ def project_plan_effects(plan_effects, pending_elsewhere=_ABSENT):
     if pending_elsewhere is not _ABSENT:
         projected["pending_elsewhere"] = pending_elsewhere
     return projected
+
+
+_CARD_KINDS = frozenset({"replace", "add", "remove", "update_prescription",
+                         "move_day"})
+_CARD_SLOT_KEYS = frozenset({"exercise", "exercise_id", "sets", "reps"})
+
+
+def _training_proposal_card(value, proposal_id):
+    """S29: exactly ``{"proposal_id", "changes": [change, ...]}`` or None.
+
+    Only for the actionable pending proposal (same id). Each change is
+    ``{"kind", "day", "before", "after"}`` (+ ``target_day`` for ``move_day``);
+    a slot is exactly ``{"exercise", "exercise_id", "sets", "reps"}``.
+    Anything else drops the whole card (the client keeps its text notice).
+    """
+    if (proposal_id is None or not isinstance(value, dict)
+            or set(value) != {"proposal_id", "changes"}
+            or value["proposal_id"] != proposal_id):
+        return None
+    changes = value["changes"]
+    if not isinstance(changes, list) or not 1 <= len(changes) <= 12:
+        return None
+    projected = []
+    for change in changes:
+        item = _card_change(change)
+        if item is None:
+            return None
+        projected.append(item)
+    return {"proposal_id": proposal_id, "changes": projected}
+
+
+def _card_change(change):
+    if not isinstance(change, dict):
+        return None
+    kind = change.get("kind")
+    keys = {"kind", "day", "before", "after"} | (
+        {"target_day"} if kind == "move_day" else set())
+    if kind not in _CARD_KINDS or set(change) != keys:
+        return None
+    days = [change["day"]] + ([change["target_day"]] if kind == "move_day" else [])
+    if not all(isinstance(d, str) and 0 < len(d) <= 32 for d in days):
+        return None
+    before, after = change["before"], change["after"]
+    shape = {"replace": (True, True), "update_prescription": (True, True),
+             "add": (False, True), "remove": (True, False),
+             "move_day": (False, False)}[kind]
+    slots = []
+    for wanted, slot in zip(shape, (before, after)):
+        if not wanted:
+            if slot is not None:
+                return None
+            slots.append(None)
+            continue
+        slot = _card_slot(slot)
+        if slot is None:
+            return None
+        slots.append(slot)
+    item = {"kind": kind, "day": change["day"],
+            "before": slots[0], "after": slots[1]}
+    if kind == "move_day":
+        item["target_day"] = change["target_day"]
+    return item
+
+
+def _card_slot(slot):
+    if not isinstance(slot, dict) or set(slot) != _CARD_SLOT_KEYS:
+        return None
+    name, exercise_id = slot["exercise"], slot["exercise_id"]
+    sets, reps = slot["sets"], slot["reps"]
+    if not isinstance(name, str) or not 0 < len(name) <= 120:
+        return None
+    if exercise_id is not None and not (isinstance(exercise_id, str)
+                                        and 0 < len(exercise_id) <= 64):
+        return None
+    if sets is not None and (isinstance(sets, bool) or not isinstance(sets, int)
+                             or not 1 <= sets <= 50):
+        return None
+    if reps is not None and not (isinstance(reps, str) and 0 < len(reps) <= 32):
+        return None
+    return {"exercise": name, "exercise_id": exercise_id,
+            "sets": sets, "reps": reps}
 
 
 def _capability_request(value):

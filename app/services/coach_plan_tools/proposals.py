@@ -284,3 +284,124 @@ def session_impact_facts(user_id, command):
 def is_training_proposal(row):
     """Keep shared proposal storage separate from Training transport/actions."""
     return row is not None and row.command_type in (*COMMAND_TYPES.values(), UNDO_COMMAND_TYPE)
+
+
+# S29 (#631): what the pending change does, as the plan it is BOUND to shows it.
+#: Stored command type -> card kind (an undo proposal has no card).
+PROPOSAL_CARD_KINDS = {
+    "replace_exercise": "replace",
+    "add_exercise": "add",
+    "remove_exercise": "remove",
+    "update_exercise_prescription": "update_prescription",
+    "move_training_day": "move_day",
+}
+_SLOT_NAME_MAX = 120
+_SLOT_SETS_MAX = 50
+_SLOT_REPS_MAX = 32
+
+
+def proposal_card(row, plan):
+    """``{"proposal_id", "changes": [...]}`` or ``None`` (no card).
+
+    Read-only. ``before``/``after`` are the target day's slots in the bound
+    plan's stored bytes and in the document the domain's own ``apply_command``
+    (the call Confirm makes) produces from them, so nothing is guessed: replace
+    and update carry both, add has ``before: None``, remove ``after: None``, a
+    day move neither. ``None`` whenever that cannot be stated exactly: an undo,
+    a plan that no longer matches the proposal's binding (stale), a no-op, a
+    diff that is not exactly one slot, or any evaluation fault.
+    """
+    kind = PROPOSAL_CARD_KINDS.get(getattr(row, "command_type", None))
+    if kind is None or not binding_matches(row, plan):
+        return None
+    try:
+        command = decode_command(row.command_type, row.command_payload)
+        document, program = parse_plan_document(plan.plan_data)
+        after_document, changed = apply_command(document, command, coach=True)
+        if not changed:
+            return None
+        if kind == "move_day":
+            change = {"kind": kind, "day": command.day,
+                      "target_day": command.target_day,
+                      "before": None, "after": None}
+        else:
+            before, after = _one_slot_diff(
+                _day_slots(program, command.day),
+                _day_slots(_program_of(after_document), command.day), kind)
+            change = {"kind": kind, "day": command.day,
+                      "before": before, "after": after}
+    except Exception:
+        return None
+    if not _day_token(change["day"]) or (
+            kind == "move_day" and not _day_token(change["target_day"])):
+        return None
+    if kind != "move_day" and change["before"] is None and change["after"] is None:
+        return None
+    return {"proposal_id": row.public_id, "changes": [change]}
+
+
+def _day_token(value):
+    return isinstance(value, str) and 0 < len(value) <= 32
+
+
+def _day_slots(program, day_name):
+    from app.services.plan_mutation.document import FIELD_DAY, FIELD_EXERCISES
+    matches = [day for day in program if isinstance(day, dict)
+               and day.get(FIELD_DAY) == day_name]
+    if len(matches) != 1:
+        raise ValueError("day")
+    slots = matches[0].get(FIELD_EXERCISES) or []
+    if not isinstance(slots, list):
+        raise ValueError("slots")
+    return slots
+
+
+def _one_slot_diff(before, after, kind):
+    """``(before_slot, after_slot)`` projected, or ``(None, None)`` when the
+    two lists do not differ by exactly the one slot ``kind`` implies."""
+    if kind in ("replace", "update_prescription"):
+        if len(before) != len(after):
+            return None, None
+        changed = [i for i, (a, b) in enumerate(zip(before, after)) if a != b]
+        if len(changed) != 1:
+            return None, None
+        i = changed[0]
+        return _slot(before[i]), _slot(after[i])
+    longer, shorter = (before, after) if kind == "remove" else (after, before)
+    if len(longer) != len(shorter) + 1:
+        return None, None
+    i = next((i for i, (a, b) in enumerate(zip(longer, shorter)) if a != b),
+             len(shorter))
+    if longer[:i] + longer[i + 1:] != shorter:
+        return None, None
+    slot = _slot(longer[i])
+    return (slot, None) if kind == "remove" else (None, slot)
+
+
+def _slot(entry):
+    """``{"exercise", "exercise_id", "sets", "reps"}``; the catalog's
+    canonical name when the stored ID resolves (the name the native plan read
+    shows), else the stored name. Unusable name -> ``ValueError``."""
+    from app.services.exercise_catalog import resolve_exercise
+    from app.services.plan_mutation.document import (
+        FIELD_EXERCISE_ID, FIELD_NAME, FIELD_REPS, FIELD_SETS)
+    if not isinstance(entry, dict):
+        raise ValueError("slot")
+    exercise_id = entry.get(FIELD_EXERCISE_ID)
+    exercise_id = exercise_id if isinstance(exercise_id, str) and exercise_id else None
+    name = entry.get(FIELD_NAME)
+    if exercise_id is not None:
+        try:
+            name = resolve_exercise(exercise_id=exercise_id).canonical_name
+        except Exception:
+            pass
+    if not isinstance(name, str) or not name.strip() or len(name) > _SLOT_NAME_MAX:
+        raise ValueError("slot name")
+    sets = entry.get(FIELD_SETS)
+    if isinstance(sets, bool) or not isinstance(sets, int) or not 1 <= sets <= _SLOT_SETS_MAX:
+        sets = None
+    reps = entry.get(FIELD_REPS)
+    if not isinstance(reps, str) or not reps.strip() or len(reps) > _SLOT_REPS_MAX:
+        reps = None
+    return {"exercise": name.strip(), "exercise_id": exercise_id,
+            "sets": sets, "reps": reps}
