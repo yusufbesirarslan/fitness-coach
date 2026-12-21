@@ -18,7 +18,8 @@ from app.services.mobile_pump_check_comparisons.analysis import (
 )
 
 from tests.test_mobile_pump_check_comparison_api import (  # noqa: F401  (fixtures)
-    PATH, _analysis, _command, auth_headers, dependencies, mobile_user, pair)
+    PATH, _analysis, _command, auth_headers, dependencies, mobile_user, pair,
+    synthetic_comparison_layer)
 
 MODEL_TEXT = "SECRET-MODEL-TEXT"
 CORE_KEYS = {
@@ -62,7 +63,8 @@ def test_unknown_members_are_still_refused():
 
 def test_a_not_comparable_pair_shows_no_direction():
     _, result = parse_analysis(
-        _reply("not_comparable", **{DIRECTION_FIELD: ["improved", "declined"]}),
+        _reply("not_comparable", observed_changes=[], stable_areas=[],
+               **{DIRECTION_FIELD: ["improved", "declined"]}),
         "sufficient")
 
     assert result[DIRECTION_FIELD] == ["neutral", "neutral"]
@@ -135,7 +137,7 @@ def directed(monkeypatch, dependencies):
     return dependencies
 
 
-@pytest.mark.usefixtures("synthetic_ai_layer")
+@pytest.mark.usefixtures("synthetic_comparison_layer")
 def test_default_responses_keep_the_101127_analysis_keys(
         client, auth_headers, pair, directed):
     created = client.post(PATH, json=_command(), headers=auth_headers)
@@ -147,7 +149,7 @@ def test_default_responses_keep_the_101127_analysis_keys(
     assert fetched.get_json()["pump_check_comparison"] == comparison
 
 
-@pytest.mark.usefixtures("synthetic_ai_layer")
+@pytest.mark.usefixtures("synthetic_comparison_layer")
 def test_opt_in_publishes_directions_on_create_and_get(
         client, auth_headers, pair, directed):
     created = client.post(
@@ -163,7 +165,7 @@ def test_opt_in_publishes_directions_on_create_and_get(
     assert directed["bedrock"] == 1
 
 
-@pytest.mark.usefixtures("synthetic_ai_layer")
+@pytest.mark.usefixtures("synthetic_comparison_layer")
 def test_opt_in_on_a_comparison_without_directions_is_null(
         client, auth_headers, pair, dependencies):
     created = client.post(PATH, json=_command(), headers=auth_headers)
@@ -177,7 +179,7 @@ def test_opt_in_on_a_comparison_without_directions_is_null(
         DIRECTION_FIELD] is None
 
 
-@pytest.mark.usefixtures("synthetic_ai_layer")
+@pytest.mark.usefixtures("synthetic_comparison_layer")
 def test_opt_in_replay_does_not_run_a_second_analysis(
         client, auth_headers, pair, directed):
     first = client.post(PATH, json=_command(), headers=auth_headers)
@@ -194,7 +196,7 @@ def test_opt_in_replay_does_not_run_a_second_analysis(
     "include_direction=0", "include_direction=true", "include_direction=",
     "include_direction=1&include_direction=1",
 ])
-@pytest.mark.usefixtures("synthetic_ai_layer")
+@pytest.mark.usefixtures("synthetic_comparison_layer")
 def test_a_malformed_opt_in_is_refused_before_any_work(
         client, auth_headers, pair, directed, query):
     created = client.post(f"{PATH}?{query}", json=_command(), headers=auth_headers)
