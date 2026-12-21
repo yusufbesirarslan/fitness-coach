@@ -20,6 +20,9 @@ VOLATILE_KEYS = frozenset({
     "expires_at", "issued_at", "granted_at", "recorded_at", "request_id", "server_time",
     "plan_id", "proposal_id", "access_expires_at", "refresh_expires_at",
     "workout_ref", "plan_lineage",  # per-account identifiers of identical plans
+    # 21 Dec: on a training day the current plan names today's workout by an
+    # owner-bound ref; 20 Dec was a rest day (null), so it never differed.
+    "current_workout_ref",
 })
 
 

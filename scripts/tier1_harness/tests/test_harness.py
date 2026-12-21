@@ -760,3 +760,11 @@ def test_usage_window_advances_so_a_long_run_stays_under_the_listing_cap(monkeyp
     now[0] = 20_000.0
     assert source.collect() is None
     assert source.since == 10_480  # a failed read never moves the window
+
+
+def test_todays_workout_ref_is_per_account_not_a_state_difference():
+    from tier1.http_transport import fingerprint
+    a = {"plan": {"current_workout_ref": "ref-a", "days": [1, 2]}}
+    b = {"plan": {"current_workout_ref": "ref-b", "days": [1, 2]}}
+    assert fingerprint(a) == fingerprint(b)
+    assert fingerprint(a) != fingerprint({"plan": {"current_workout_ref": "ref-a", "days": [1, 3]}})
