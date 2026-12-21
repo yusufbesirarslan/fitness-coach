@@ -13,10 +13,13 @@ from app.services.mobile_pump_checks.analysis import resolve_content_language
 from app.services.validators import validate_uploaded_pump_check_image
 
 
-def _response(row, status=200):
+def _response(row, status=200, comparison=None):
     payload = service.serialize_pump_check(
         row, g.mobile_user.id, current_app.config["SECRET_KEY"])
-    response = jsonify({"pump_check": payload})
+    document = {"pump_check": payload}
+    if comparison is not None:
+        document["comparison"] = comparison
+    response = jsonify(document)
     response.status_code = status
     return response
 
@@ -68,10 +71,13 @@ def create_pump_check():
             request.form.get("description"),
             request.form.get("captured_at"),
         )
+        baseline = request.form.get("compare_with") or None
+        owner = g.mobile_user.id
+        language = resolve_content_language(g.mobile_user.language)
         row, created = service.create_or_replay(
-            g.mobile_user.id, key, command,
-            language=resolve_content_language(g.mobile_user.language))
-        return _response(row, 201 if created else 200)
+            owner, key, command, language=language)
+        comparison = None if baseline is None else _comparison_selection(row.public_id, baseline)
+        return _response(row, 201 if created else 200, comparison)
     except service.InvalidCommand:
         return mobile_error(
             "INVALID_PUMP_CHECK", "Invalid Pump Check input.", 400, False)
@@ -99,6 +105,24 @@ def create_pump_check():
             code = "PUMP_CHECK_PROVIDER_UNAVAILABLE"
         return mobile_error(
             code, "Pump Check is temporarily unavailable.", 503, True)
+
+
+
+def _comparison_selection(current_token, baseline):
+    from app.blueprints.mobile_pump_check_comparisons import comparison_registered
+
+    if not comparison_registered():
+        return {"status": "unavailable", "code": "AI_CONSENT_DISCLOSURE_UNAVAILABLE"}
+    if not service.is_valid_pump_check_id(baseline) or baseline == current_token:
+        return {"status": "unavailable", "code": "INVALID_PUMP_CHECK_COMPARISON"}
+    # This echoes a syntactically usable pair. Source ownership and availability
+    # are checked only by the separately authorized comparison operation.
+    # The single-photo response remains fenced by its original authority.
+    return {
+        "status": "selection_received",
+        "baseline_pump_check_id": baseline,
+        "current_pump_check_id": current_token,
+    }
 
 
 @bp.get("/pump-checks")

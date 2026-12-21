@@ -537,6 +537,8 @@ jobs:
           tests/test_coach_capability_authority_pg.py
           tests/test_coach_capability_request_pg.py
           tests/test_launch_usable_result_pg.py
+          tests/test_v12_comparison_consent_pg.py
+          tests/test_v12_comparison_erasure_pg.py
           tests/test_lp21_d1_operation_fencing_pg.py
           tests/test_tr_minor_training_ai_pg.py
           tests/test_ai_consent_cohort_grant_pg.py
