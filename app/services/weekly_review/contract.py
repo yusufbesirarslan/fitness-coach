@@ -10,7 +10,7 @@ INSTRUCTIONS = (
     "what matters most for the upcoming week. Changes is an array of zero to three distinct "
     "keys from evidence.changes. Include only meaningful changes. Next_week_actions is an "
     "array of one or two distinct keys from suggested_actions, in priority order. Prioritize "
-    "concrete, sustainable habits relevant to the current evidence. Use only supplied keys. "
+    "concrete, sustainable habits relevant to the current evidence and longitudinal trends. Use only supplied keys. "
     "No explanatory prose, additional keys, plans or diagnoses."
 )
 
@@ -50,6 +50,26 @@ _ACTIONS = {
     "weigh_in_routine": ("If you track weight again, use similar conditions and look at the longer trend.",
                          "Tekrar tartılırsan benzer koşulları seç ve uzun vadeli değişime bak."),
 }
+_ACTIONS.update({
+    "sleep_wind_down": ("Set a reminder to start winding down before your planned bedtime.",
+                        "Planladığın uyku saatinden önce gevşemeye başlamak için hatırlatıcı kur."),
+    "repeat_working_load": ("Repeat the load on one lift and record whether you can match the reps.",
+                            "Bir harekette aynı ağırlığı kullan ve tekrar sayısını koruyup koruyamadığını kaydet."),
+    "plan_backup_meal": ("Pick one backup meal for the day when your routine is hardest to follow.",
+                         "Düzenine uymanın en zor olduğu gün için bir yedek öğün seç."),
+})
+
+_ACTION_METRICS = {
+    "bedtime": ("sleep_quality",),
+    "sleep_wind_down": ("sleep_quality",),
+    "recovery": ("fatigue", "training_intensity"),
+    "training_log": ("progressive_overload", "training_intensity"),
+    "repeat_working_load": ("progressive_overload",),
+    "nutrition_routine": ("nutrition_adherence",),
+    "plan_backup_meal": ("nutrition_adherence",),
+    "weigh_in_routine": ("weight_kg",),
+}
+
 
 
 class InvalidReview(ValueError):
@@ -65,7 +85,56 @@ def suggested_actions(evidence):
         actions["nutrition_routine"] = _ACTIONS["nutrition_routine"][0]
     if "weight_kg" in recorded:
         actions["weigh_in_routine"] = _ACTIONS["weigh_in_routine"][0]
+    if "longitudinal" not in evidence:
+        return actions
+    trajectories = evidence["longitudinal"]["trends"]
+    if recorded.get("sleep_quality", 5) <= 2 or _direction(trajectories, "sleep_quality") == "decreasing":
+        actions["sleep_wind_down"] = _ACTIONS["sleep_wind_down"][0]
+    if recorded.get("progressive_overload") in ("no", "partial"):
+        actions["repeat_working_load"] = _ACTIONS["repeat_working_load"][0]
+    adherence = recorded.get("nutrition_adherence", {}).get("value")
+    if adherence in ("no", "partly", 1, 2):
+        actions["plan_backup_meal"] = _ACTIONS["plan_backup_meal"][0]
     return actions
+
+
+def provider_evidence(evidence):
+    """The evidence the provider sees: trajectories as directions only.
+
+    The model selects keys; it never renders a trajectory point, so it gets
+    each series' scale, direction and point count. The full points stay in
+    ``evidence`` for ``validate``, which renders the stored ``longitudinal``
+    member deterministically. Sending every point pushed a full 12-week
+    window past the ``coach_weekly_review`` input budget, so the review was
+    refused before dispatch.
+    """
+    if "longitudinal" not in evidence:
+        return evidence
+    longitudinal = evidence["longitudinal"]
+    return {**evidence, "longitudinal": {
+        "window_weeks": longitudinal["window_weeks"],
+        "previous_check_in_day": longitudinal["previous_check_in_day"],
+        "trends": {
+            metric: [{"scale": item["scale"], "direction": item["direction"],
+                      "count": len(item["points"])} for item in series]
+            for metric, series in longitudinal["trends"].items()
+        },
+    }}
+
+
+LONGITUDINAL_FIELD = "longitudinal"
+
+
+def legacy_projection(value):
+    """The evaluation exactly as build 101127 parses it (``_hasKeys``)."""
+    if not isinstance(value, dict) or LONGITUDINAL_FIELD not in value:
+        return value
+    return {key: item for key, item in value.items() if key != LONGITUDINAL_FIELD}
+
+
+def _direction(trajectories, metric):
+    series = trajectories.get(metric)
+    return series[0]["direction"] if series else None
 
 
 def _object(pairs):
@@ -138,9 +207,25 @@ def validate(raw, language, evidence):
     changes = _selection(value["changes"], evidence["changes"], 0, 3)
     actions = _selection(value["next_week_actions"], suggested_actions(evidence), 1, 2)
     translation = 1 if language == "tr" else 0
-    return {
+    result = {
         "language": language,
         "summary": ". ".join(_observed(language, evidence, metric) for metric in summary) + ".",
         "changes": [_change(language, evidence, metric) for metric in changes],
         "next_week_actions": [_ACTIONS[action][translation] for action in actions],
     }
+
+    if "longitudinal" in evidence:
+        longitudinal = evidence["longitudinal"]
+        result["longitudinal"] = {
+            "version": 1,
+            **longitudinal,
+            "recommendations": [
+                {"action": action, "text": _ACTIONS[action][translation],
+                 "metrics": [metric for metric in _ACTION_METRICS[action]
+                             if metric in longitudinal["trends"] and metric in evidence["recorded"]]}
+                for action in actions
+                if any(metric in longitudinal["trends"] and metric in evidence["recorded"]
+                       for metric in _ACTION_METRICS[action])
+            ],
+        }
+    return result
