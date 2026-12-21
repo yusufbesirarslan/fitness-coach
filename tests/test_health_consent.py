@@ -29,7 +29,7 @@ def test_source_candidate_publishes_exact_f01_separate_from_d1():
     assert len(disclosure.TEXTS) == 2
     assert disclosure.PURPOSE not in {purpose for purpose, _ in ai_consent.BINDINGS.values()}
     assert {p.purpose for p in ai_consent.POLICIES.values()} == {"training.plan", "coach.conversation", "nutrition.plan", "pump_check.analysis", "qr_menu.analysis",
-                                                                    "coach.weekly_checkin_review"}
+                                                                    "coach.weekly_checkin_review", "pump_check.comparison"}
 
 
 @pytest.mark.parametrize("locale", ["en", "tr"])
@@ -167,10 +167,10 @@ def test_health_grant_does_not_publish_or_grant_any_d1_purpose(client, make_user
     client.post(PATH, headers=headers, json=command())
     assert AIConsentState.query.count() == AIConsentEvent.query.count() == 0
     assert {p.purpose for p in ai_consent.POLICIES.values()} == {"training.plan", "coach.conversation", "nutrition.plan", "pump_check.analysis", "qr_menu.analysis",
-                                                                    "coach.weekly_checkin_review"}
+                                                                    "coach.weekly_checkin_review", "pump_check.comparison"}
     assert {purpose for purpose, _ in ai_consent.BINDINGS.values()} == {
         "coach.conversation", "training.plan", "nutrition.plan", "pump_check.analysis", "qr_menu.analysis",
-        "coach.weekly_checkin_review"}
+        "coach.weekly_checkin_review", "pump_check.comparison"}
     response = client.post("/api/v1/coach/messages", headers=headers, json={"message": "synthetic"})
     assert response.json["error"]["code"] == "AI_CONSENT_DISCLOSURE_UNAVAILABLE"
 

@@ -138,6 +138,8 @@ YEAR_END_ACTIVATED = {
 EXPANDED_REGISTERED = {
     "v12-pump-check-analysis-v2": "pump_check.analysis",
     "d1-pd6-weekly-checkin-review-v2": "coach.weekly_checkin_review",
+    # V12-08 W8-1: a separate, unlaunched purpose (FD-1 gates it).
+    "v12-pump-check-comparison-v1": "pump_check.comparison",
 }
 
 
@@ -152,7 +154,7 @@ def test_the_five_core_d1_contracts_are_byte_identical():
         assert dict(ai_consent.POLICIES[version].texts)[locale] == digest
     bound = {purpose for purpose, _ in ai_consent.BINDINGS.values()}
     # No capability purpose is ever bound; PD6 is a dispatch purpose.
-    assert bound == set(CORE_FIVE.values()) | {"coach.weekly_checkin_review"}
+    assert bound == set(CORE_FIVE.values()) | {"coach.weekly_checkin_review", "pump_check.comparison"}
     assert not bound & caps.CAPABILITY_PURPOSES
 
 
