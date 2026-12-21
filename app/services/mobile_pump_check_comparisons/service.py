@@ -35,6 +35,7 @@ from app.services.mobile_pump_checks.analysis import (
     ANALYSIS_VERSION as SOURCE_ANALYSIS_VERSION,
     InvalidAnalysis,
     parse_analysis as parse_source_analysis,
+    provider_members,
 )
 from app.services.mobile_pump_checks.identity import is_valid_pump_check_id
 from app.timeutil import app_date_of
@@ -138,10 +139,12 @@ def _owned_source(user_id, token):
 def _source_quality(row):
     """Re-validate the stored PR1 analysis instead of trusting the column."""
     try:
-        # V12-07 stores optional coaching beside the v1 members; the gate
-        # still validates every v1 member and refuses anything else.
-        analysis = parse_source_analysis(json.dumps(row.analysis), allow_coaching=True)
-    except (InvalidAnalysis, AttributeError, TypeError, ValueError) as exc:
+        # V12-07 stores optional coaching beside the v1 members, and FD-4 a
+        # server-written context marker; the gate still validates every
+        # provider member and refuses anything else.
+        analysis = parse_source_analysis(
+            json.dumps(provider_members(row.analysis)), allow_coaching=True)
+    except (InvalidAnalysis, TypeError, ValueError) as exc:
         raise ChecksNotComparable("source analysis is not usable") from exc
     return analysis.get("quality")
 
