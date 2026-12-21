@@ -169,7 +169,7 @@ def build_training_prompt(
         example_note = "RPE 7, move with control, don't rush"
     else:
         example_note = "RPE 7, hareketi acele etmeden kontrollü yap"
-    return f"""
+    base = f"""
 PROGRAM GENERATION CONTRACT
 - LLM sınıflandırma yapmayacak; sınıflandırma deterministik olarak önceden yapıldı.
 - Final classified level: {classification.level}
@@ -222,3 +222,9 @@ PROGRAM RULES
 JSON FORMAT
 {{"program":[{{"gun":"Pazartesi","tip":"antrenman","odak":"Full Body","sure_dk":45,"tahmini_kalori":320,"egzersizler":[{{"exercise_id":"{example_id}","set":3,"tekrar":"8-12","dinlenme":"90 sn","not":"{example_note}"}}]}}],"haftalik_ozet":{{"toplam_antrenman_gun":{preferences.gun_sayisi},"toplam_tahmini_kalori":1400,"yogunluk_skoru":7,"denge_skoru":8,"uygunluk_skoru":8}}}}
 """.strip()
+    # V12-10: a fixed split adds its role directive; otomatik is byte-identical.
+    from app.services.training_generation.split_generation import prompt_block
+    split_text = prompt_block(exercise_choices, preferences)
+    if not split_text:
+        return base
+    return f"{base}\n\n{split_text.strip()}"

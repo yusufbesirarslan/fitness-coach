@@ -34,13 +34,31 @@ The status gains `disclosure_groups`:
 
 No wire change. `plan_effects.capability_request = {capability, purpose}` appears only when the model calls the `request_coach_capability` tool (Task 05; the earlier server fallback that read the user's text was removed). Without that call the turn is a normal Coach reply with no card. The existing card (#235) handles it.
 
-### V12-10: `POST /api/v1/training/plans` (AI generation)
+### V12-10: workout split (`bolunme`)
 
-- **Request:** optional `bolunme`, one of `otomatik` (default when absent), `tum_vucut`, `itis_cekis`, `itis_cekis_bacak`, `ust_alt`, `bolgesel`.
-- **Fingerprint:** absent and `otomatik` give an identical request fingerprint (101127 bodies are unchanged).
-- **Refusal:** an unsupported split/day-count combination returns the existing 422 `TRAINING_PLAN_UNSUPPORTED_CONFIGURATION`.
-- **Day-count rules:** see `training_generation/split_preference.py` `SPLIT_DAY_COUNTS`.
-- **`GET /api/v1/training/preferences`:** follows when the generation wiring lands. Until then the client keeps the last chosen value locally.
+Slice 1 (contract, PR #603) plus slice 2 (generation wiring, branch `v12/ws-a/v12-10-generation`). Fixtures: `tests/test_v12_split_generation.py`, `tests/test_v12_split_preference_contract.py`.
+
+**Request: `POST /api/v1/training/plans`** (also `?preview=1`)
+- Optional `bolunme`: `otomatik` (default when absent), `tum_vucut`, `itis_cekis`, `itis_cekis_bacak`, `bolgesel`. The request contract also still accepts `ust_alt`, but it is not advertised (founder disposition pending): do not offer it.
+- Absent and `otomatik` give an identical request fingerprint (101127 bodies unchanged). A fixed split is part of the fingerprint: changing it needs a new `Idempotency-Key`.
+- Refusals (before any AI call or allowance hold):
+  - unsupported split/day-count, or a split the equipment cannot satisfy (Regional at `ev`): 422 `TRAINING_PLAN_UNSUPPORTED_CONFIGURATION`;
+  - an unknown token: 422 `TRAINING_PLAN_INVALID_REQUEST`.
+- A generated plan that breaks the split fails as the existing `TRAINING_PLAN_GENERATION_SEMANTICALLY_INVALID` (no new code).
+
+**Options: `GET /api/v1/training/preferences?include_split=1`** (opt-in; without it the response is byte-identical for 101127, whose DTO uses exact keys and exactly eleven fields)
+- `fields.bolunme = {"type": "token", "default": "otomatik", "choices": ["bolgesel", "itis_cekis", "itis_cekis_bacak", "otomatik", "tum_vucut"]}`.
+- `capability_constraints` gains, after the existing ones:
+  - `SPLIT_DAY_COUNT_UNSUPPORTED`: `when_any` = `[{"bolunme": ["bolgesel"], "gun_sayisi": [3]}, {"bolunme": ["itis_cekis"], "gun_sayisi": [3, 5]}, {"bolunme": ["itis_cekis_bacak"], "gun_sayisi": [4, 5]}, {"bolunme": ["tum_vucut"], "gun_sayisi": [6]}]`;
+  - `SPLIT_EQUIPMENT_UNSUPPORTED`: `when_any` = `[{"bolunme": ["bolgesel"], "ekipman": ["ev"]}]`.
+  - Evaluate them exactly like the existing constraints (every listed member matches → disabled combination).
+- Any `include_split` value other than `1` → 400 `TRAINING_READ_INVALID_REQUEST`.
+
+**Readback: `GET /api/v1/training/plans/current?include_split=1`** (opt-in)
+- `plan.split` = `{"bolunme": "<token>"}` when the plan was generated with a fixed split, else `null` (`otomatik`, pre-V1.2, general/manual or Coach-replaced plans).
+- It records the generation choice; later edits may depart from it. Use it to pre-fill the next generation, not as a guarantee.
+
+**Day-count matrix (founder disposition pending):** Full Body 3/4/5, Push/Pull 4/6, Push/Pull/Legs 3/6, Regional 4/5/6, Upper/Lower 4/6 (not advertised).
 
 ## WS-D / WS-E contracts (pending their branches)
 

@@ -59,6 +59,7 @@ from app.services.training_generation.response_validator import (
     validate_plan_structure,
 )
 from app.services.training_generation.semantic_validator import validate_plan_semantics
+from app.services.training_generation import split_generation
 from app.services.training_generation import youth_safety
 
 
@@ -292,6 +293,9 @@ def generate_training_plan_candidate(
     # PR B: ONE closed choice set per request. The prompt offers exactly these
     # IDs and canonicalization below enforces membership in this same object.
     exercise_choices = compatible_exercise_choices(exercise_context)
+    # V12-10: a fixed split narrows the SAME closed set (prompt and
+    # canonicalization stay one object); otomatik returns it unchanged.
+    exercise_choices = split_generation.split_choices(exercise_choices, preferences)
     prompt = build_training_prompt(
         features, preferences, classification, context, language=language,
         exercise_choices=exercise_choices, sessions=sessions)
@@ -388,6 +392,14 @@ def generate_training_plan_candidate(
             cardio_type=exercise_context.cardio_type,
             completion_count=len(budget.calls),
         )
+        raise
+    # V12-10: catalog-owned identity first, then the split's role rules. A
+    # violation is the candidate contradicting the command (semantic, never
+    # repaired, public code unchanged). otomatik never reaches a check.
+    try:
+        split_generation.validate_generated_plan_split(plan, preferences)
+    except SemanticInvalidError:
+        _log(logger, "split_invalid", split=preferences.bolunme, calls=len(budget.calls))
         raise
     injury_warnings = annotate_injuries(plan, preferences.injuries)
 

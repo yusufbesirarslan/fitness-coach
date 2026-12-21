@@ -33,6 +33,8 @@ def _assert_shape(connection, *, dispatch_marker=False):
         expected.remove("allowance_metered")
     if not dispatch_marker:  # ...and BE-03B-A1's physical-attempt evidence.
         expected.remove("provider_attempt_possible")
+    if not dispatch_marker:  # ...and V12-10's split preference (8cd4850fe042).
+        expected.remove("split_preference")
     assert columns == expected
 
     uniques = {
