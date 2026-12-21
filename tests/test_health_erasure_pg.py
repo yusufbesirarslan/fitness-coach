@@ -350,3 +350,75 @@ def test_without_the_cleanup_legacy_clap_keeps_workout_erasure_pending(clap_worl
     assert db.session.get(Activity, own) is not None
     assert claps() == before
     assert HealthErasure.query.filter_by(owner_id=1).one().completed_at is None
+
+
+def _replacement_op(owner, key, status, now):
+    from app.models import TrainingPlanReplacementGenerationOperation as Op
+    content = {
+        'IN_PROGRESS': dict(generation_context='{"features": "health"}', lease_token='lease-' + key,
+                            lease_expires_at=now + timedelta(minutes=5)),
+        'SUCCEEDED': dict(review_data='{"review": "health"}', proposal_public_id='prop-' + key,
+                          proposal_expires_at=now + timedelta(days=1), completed_at=now),
+        'FAILED': dict(error_code='TRAINING_PLAN_STALE_CURRENT_PLAN', error_http_status=409,
+                       completed_at=now),
+    }[status]
+    row = Op(user_id=owner, key_digest=key.ljust(64, '0'), intent_fingerprint='f' * 64,
+             base_lineage_id='lineage', base_mutation_version=0, base_snapshot_digest='d' * 64,
+             status=status, attempt_count=1, quota_reserved=True, quota_week='2026-W51', **content)
+    db.session.add(row)
+    return row
+
+
+def test_completed_plan_replacement_no_longer_blocks_health_erasure(world):
+    """Staging 12-20: a SUCCEEDED replacement generation made every erasure fail
+    at stage=local (ck_replacement_generation_result, 23514) after storage was
+    already released, leaving the erasure pending forever."""
+    from app.models import TrainingPlanReplacementGenerationOperation as Op
+    app, s3, a, b, ak, bk = world
+    now = datetime(2026, 12, 20, 8, 0)
+    rows = {status: _replacement_op(1, status.lower(), status, now)
+            for status in ('SUCCEEDED', 'IN_PROGRESS', 'FAILED')}
+    other = _replacement_op(2, 'other', 'SUCCEEDED', now)
+    db.session.commit()
+    ids = {status: row.id for status, row in rows.items()}
+    other_id = other.id
+    stop()
+    assert health_erasure.run(1) == 'completed'
+    assert HealthErasure.query.filter_by(owner_id=1).one().completed_at is not None
+    db.session.expire_all()
+    for status in ('SUCCEEDED', 'IN_PROGRESS'):
+        row = db.session.get(Op, ids[status])
+        assert (row.status, row.error_code, row.error_http_status) == (
+            'FAILED', 'TRAINING_PLAN_GENERATION_SUPERSEDED', 409)
+        assert row.generation_context is None and row.review_data is None
+        assert row.lease_token is None and row.lease_expires_at is None
+        assert row.proposal_public_id is None and row.proposal_expires_at is None
+        assert row.completed_at is not None
+        # Ledger kept: key, attempt and spent quota stay for idempotency/accounting.
+        assert (row.attempt_count, row.quota_reserved, row.quota_week) == (1, True, '2026-W51')
+    assert db.session.get(Op, ids['SUCCEEDED']).completed_at == now
+    failed = db.session.get(Op, ids['FAILED'])
+    assert (failed.status, failed.error_code) == ('FAILED', 'TRAINING_PLAN_STALE_CURRENT_PLAN')
+    untouched = db.session.get(Op, other_id)
+    assert (untouched.status, untouched.review_data) == ('SUCCEEDED', '{"review": "health"}')
+    assert health_erasure.run(1) == 'none'
+
+
+def test_account_deletion_purges_completed_plan_replacement(world):
+    """Account deletion does not share the erasure path: _purge_user deletes
+    the replacement ledger rows, so the result CHECK never applies."""
+    from app.cli import _purge_user
+    app = world[0]
+    app.config['SECRET_KEY'] = 'synthetic-pg-secret'
+    from app.models import TrainingPlanReplacementGenerationOperation as Op
+    now = datetime(2026, 12, 20, 8, 0)
+    _replacement_op(1, 'succeeded', 'SUCCEEDED', now)
+    _replacement_op(1, 'in_progress', 'IN_PROGRESS', now)
+    _replacement_op(2, 'other', 'SUCCEEDED', now)
+    db.session.commit()
+    user = db.session.query(User).filter(User.id == 1).with_for_update().one()
+    counts = _purge_user(user)
+    db.session.commit()
+    assert counts[Op.__tablename__] == 2
+    assert Op.query.filter_by(user_id=1).count() == 0
+    assert Op.query.filter_by(user_id=2).count() == 1
