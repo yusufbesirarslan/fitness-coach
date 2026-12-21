@@ -317,7 +317,8 @@ def test_a_completion_claim_without_a_mutation_cannot_escape(
             plan_user.id, "en", provider_text)
 
     assert reply != provider_text
-    assert "not changed" in reply.lower()
+    # Tier 1 (12-20): neutral copy when no edit tool is open ("Nothing was changed …").
+    assert "not changed" in reply.lower() or "nothing was changed" in reply.lower()
 
 
 def test_the_guard_sits_on_the_boundary_both_providers_pass_through():

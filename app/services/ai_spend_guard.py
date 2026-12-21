@@ -122,7 +122,7 @@ COACH_TURN_RESERVE = _env_turn_reserve("AI_SPEND_COACH_TURN_RESERVE", 3)
 # at most 20/hour and 60/day even if the legacy 200/day env override remains.
 # Two accounts therefore leave at least 60% of each shared window available.
 _MIN_GLOBAL_SHARES = 5
-_EXPENSIVE_FEATURES = frozenset({"training_plan", "nutrition_plan", "menu_extract", "vision"})
+_EXPENSIVE_FEATURES = frozenset({"training_plan", "nutrition_plan", "menu_extract", "vision", "vision_comparison"})
 
 
 class AISpendLimitExceeded(BlockingConcurrencyLimit):
@@ -323,6 +323,8 @@ def _planned_keys(cls, subject, now, feature=None):
         key = f"{_KEY_PREFIX}:{owner}:{cls}:{window}:{_bucket(now, window)}"
         ttl = _WINDOW_SECONDS[window] + _KEY_TTL_GRACE_SECONDS
         planned.append((key, limit, ttl, scope))
+    if feature == "vision_goal":
+        feature = "vision"
     if cls == "heavy" and subject is not None and feature in _EXPENSIVE_FEATURES:
         daily = next((limit for key, limit, _ttl, scope in planned
                       if scope == "user" and ":heavy:d:" in key), None)

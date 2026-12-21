@@ -78,6 +78,7 @@ from app.services.training_generation.plan_schema import (
 from .commands import (
     AddExerciseCommand,
     BatchPlanCommand,
+    MoveExerciseCommand,
     MoveTrainingDayCommand,
     RemoveExerciseCommand,
     ReplaceExerciseCommand,
@@ -638,6 +639,8 @@ def apply_command(document, command, *, native_editor=False, private_definitions
         return _apply_batch(document, command, native_editor=native_editor, coach=coach)
     if not native_editor and getattr(command, "position", None) is not None:
         raise InvalidMutation("exercise position requires a bound editor revision")
+    if not native_editor and isinstance(command, MoveExerciseCommand):
+        raise InvalidMutation("exercise move requires a bound editor revision")
     working = copy.deepcopy(document)
     program = _program_of(working)
     # Resolved once, before any branch: the context decides how EVERY command
@@ -671,6 +674,8 @@ def apply_command(document, command, *, native_editor=False, private_definitions
         changed = _apply_update(program, command, authority)
     elif isinstance(command, MoveTrainingDayCommand):
         changed = _apply_move(program, command)
+    elif isinstance(command, MoveExerciseCommand):
+        changed = _apply_move_exercise(program, command, authority)
     else:  # pragma: no cover - the service refuses unknown types earlier
         raise InvalidMutation("unsupported command")
 
@@ -826,6 +831,36 @@ def _apply_update(program, command, authority):
         return False
     entry.update(updates)
     _require_native_cardio_placement(day, authority, before)
+    _finish_session(day, command)
+    return True
+
+
+def _apply_move_exercise(program, command, authority):
+    """Reorder one occurrence inside its own list (#627).
+
+    The source occurrence is verified exactly like every other native edit
+    (revision-bound position + expected ``exercise_id``). The entry object is
+    moved as-is — identity, prescription, rest, notes and unknown keys keep
+    their bytes — and no other entry is touched. Membership is unchanged, so
+    the placement backstop is not re-run: a reorder can neither add nor drop
+    misplaced cardio, and a legacy mixed day stays reorderable (G4 ruling).
+    """
+    if authority is None or not authority.by_id:
+        raise InvalidMutation("exercise move needs a canonical native plan")
+    day = _find_day(program, command.day)
+    exercises, _placement = _target_list(day, command, authority)
+    index = _find_exercise_index(
+        exercises, command.exercise, authority, position=command.position)
+    to_position = command.to_position
+    if type(to_position) is not int or not 0 <= to_position < len(exercises):
+        raise InvalidMutation("move destination is not in the day")
+    reordered = list(exercises)
+    reordered.insert(to_position, reordered.pop(index))
+    if reordered == exercises:
+        # Same slot, or a move across identical occurrences: the plan bytes
+        # would not change, so no version is burned (same rule as a day move).
+        return False
+    exercises[:] = reordered
     _finish_session(day, command)
     return True
 

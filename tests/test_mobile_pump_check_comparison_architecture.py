@@ -103,8 +103,7 @@ def test_provider_boundary_is_bedrock_only_and_bounded():
 def test_stored_source_narratives_are_never_forwarded_to_the_provider():
     runner = inspect.getsource(service._run_or_reuse_analysis)
 
-    # Only the body region travels with the two normalized images.
-    assert '{"body_region": media.body_region}' in runner
+    assert "media.context" in runner
     for forbidden in ("summary", "observations", "next_check_guidance"):
         assert forbidden not in runner
 

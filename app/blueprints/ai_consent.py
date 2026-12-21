@@ -3,7 +3,7 @@ from flask import Blueprint, g, jsonify, request
 from flask_login import current_user
 from app.auth_middleware import require_auth
 from app.mobile_auth_middleware import require_mobile_auth
-from app.services import ai_consent as consent
+from app.services import ai_consent as consent, ai_launch
 from app.observability import current_request_id
 
 bp = Blueprint('ai_consent', __name__)
@@ -84,11 +84,14 @@ def install(app):
             if ceiling is not None and request.content_length is not None and request.content_length > ceiling:
                 raise RequestEntityTooLarge()
             def deny():
-                from app.services.ai_launch import NATIVE_ENDPOINTS, admit_endpoint
-                feature = NATIVE_ENDPOINTS.get(request.endpoint)
+                feature = ai_launch.NATIVE_ENDPOINTS.get(request.endpoint)
                 if feature is not None:
                     try:
-                        admit_endpoint(g.mobile_user.id, feature)
+                        owner = g.mobile_user.id
+                        select = getattr(ai_launch, "select_operation_feature", None)
+                        if feature == "vision" and select is not None:
+                            feature = select(owner, feature)
+                        ai_launch.admit_endpoint(owner, feature)
                     except consent.ConsentDenied as error:
                         return consent_error_response(error)
                     return None

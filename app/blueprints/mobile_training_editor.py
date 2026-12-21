@@ -29,6 +29,7 @@ from app.services.plan_mutation import (
     IdempotencyConflict,
     InvalidMutation,
     InvalidPrescription,
+    MoveExerciseCommand,
     MutationContext,
     PlanEditRevision,
     PlanMutationError,
@@ -70,6 +71,8 @@ _OPERATIONS = {
                 _PRESCRIPTION_FIELDS | {_SESSION_FIELD}),
     "prescription": (UpdateExercisePrescriptionCommand, _TARGET_FIELDS,
                      _PRESCRIPTION_FIELDS | {_SESSION_FIELD}),
+    # #627: reorder one occurrence within the same list (drag and drop).
+    "move": (MoveExerciseCommand, _TARGET_FIELDS | {"to_position"}, {_SESSION_FIELD}),
 }
 _ERRORS = {
     ActiveWorkoutConflict: ("TRAINING_EDITOR_ACTIVE_WORKOUT", 409),
@@ -127,6 +130,11 @@ def _parse_mutation(operation, body):
         if type(position) is not int or not 0 <= position < NATIVE_MAX_EXERCISES_PER_DAY:
             raise InvalidMutation("invalid exercise position")
         fields["position"] = position
+    if "to_position" in body:
+        destination = body["to_position"]
+        if type(destination) is not int or not 0 <= destination < NATIVE_MAX_EXERCISES_PER_DAY:
+            raise InvalidMutation("invalid move destination")
+        fields["to_position"] = destination
     if "replacement_id" in body:
         fields["replacement"] = _exercise_id(body["replacement_id"])
     if "sets" in body:
@@ -223,7 +231,7 @@ def training_exercise_families():
     return jsonify(payload)
 
 
-@bp.post("/training/editor/<any(add,remove,replace,prescription,undo):operation>")
+@bp.post("/training/editor/<any(add,remove,replace,prescription,move,undo):operation>")
 @require_mobile_auth
 def mutate_training_editor_plan(operation):
     try:

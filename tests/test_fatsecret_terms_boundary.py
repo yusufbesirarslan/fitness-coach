@@ -261,7 +261,8 @@ def test_health_reports_unconfigured_without_failing(env_absent, client):
 
 D1_PURPOSES = {"training.plan", "coach.conversation", "nutrition.plan",
                "pump_check.analysis", "qr_menu.analysis",
-               "coach.weekly_checkin_review"}   # Release A: PD6 activated
+               "coach.weekly_checkin_review",   # Release A: PD6 activated
+               "pump_check.comparison"}         # V12-08 W8-1: registered, unlaunched
 
 
 def _no_provider(*_a, **_k):

@@ -45,7 +45,28 @@ REQUEST_CAPABILITY_TOOL = "request_coach_capability"
 
 OUTCOME_OFFERED = "review_offered"
 OUTCOME_UNAVAILABLE = "unavailable"
-OUTCOMES = (OUTCOME_OFFERED, OUTCOME_UNAVAILABLE)
+#: The call was well formed but its own slots say this is not an explicit,
+#: present request on the user's own saved plan: nothing is recorded.
+OUTCOME_NOT_REQUESTED = "not_requested"
+OUTCOMES = (OUTCOME_OFFERED, OUTCOME_UNAVAILABLE, OUTCOME_NOT_REQUESTED)
+
+#: Tier 1 F1 (founder 12-20): REQUIRED closed-enum slots the model fills about
+#: the user's message. The server reads only these enum values (never the
+#: user's text or the model's prose) and offers ONLY for the single
+#: combination in ``OFFER_SLOTS``; any other well-formed combination is
+#: ``not_requested``. The slots make the model state the four facts the
+#: policy turns on; they establish no authority of their own.
+SLOTS = {
+    "whose_plan": ("own", "someone_else", "unclear"),
+    "target": ("saved_plan", "new_or_sample_plan", "logged_or_past_workout",
+               "app_or_subscription", "other"),
+    "when": ("now", "later_or_conditional", "unclear"),
+    "request": ("explicit_request", "question_or_advice", "declined_or_cancelled",
+                "pain_or_injury", "unclear"),
+}
+OFFER_SLOTS = {"whose_plan": "own", "target": "saved_plan", "when": "now",
+               "request": "explicit_request"}
+ARGUMENT_NAMES = frozenset({"capability", *SLOTS})
 
 #: Order of the enum (and of the registry): Training first, then Nutrition.
 CAPABILITIES = (coach_capabilities.TRAINING_PLAN_WRITE,
@@ -116,27 +137,64 @@ def offerable(user_id):
     return found
 
 
+_SLOT_DESCRIPTIONS = {
+    "whose_plan": ("Whose plan the message is about: 'own' = the user's own saved plan; "
+                   "'someone_else' = a friend's, client's, team's or your (the coach's) plan."),
+    "target": ("What the message is about: 'saved_plan' = the plan saved in this app and its "
+               "upcoming workouts; 'new_or_sample_plan' = a new, example or draft plan; "
+               "'logged_or_past_workout' = a workout already done today or earlier, its log, "
+               "history or results; 'app_or_subscription' = the app, a subscription, payment "
+               "or price \"plan\", or another app."),
+    "when": ("When the user wants the change made: 'now' = made in reply to this message, "
+             "including a change to an upcoming day (\"move tomorrow's workout to Friday\"); "
+             "'later_or_conditional' = the user puts the change itself off or makes it depend "
+             "on something (\"tomorrow maybe\", \"next week\", \"after my exam\", "
+             "\"not today\", \"if possible\")."),
+    "request": ("What the user does: 'explicit_request' = clearly tells you to change (or, for "
+                "the Nutrition Plan, to show) their saved plan, including a polite request (\"can you change my "
+                "plan?\", \"could you add squats?\"); 'question_or_advice' = asks how to do "
+                "it, whether it should be done, why, or what you think, or wants advice, ideas "
+                "or technique; "
+                "'declined_or_cancelled' = says not to, or withdraws a change; 'pain_or_injury' "
+                "= describes pain, injury or discomfort; 'unclear' = a fragment or a message "
+                "that does not say what they want."),
+}
+
+
 def tool_def(capabilities):
+    properties = {"capability": {"type": "string", "enum": list(capabilities)}}
+    for name, values in SLOTS.items():
+        properties[name] = {"type": "string", "enum": list(values),
+                            "description": _SLOT_DESCRIPTIONS[name]}
     return {
         "name": REQUEST_CAPABILITY_TOOL,
         "description": (
-            "Call ONLY when the user explicitly asks in this message for an operation "
-            "on THEIR OWN saved plan that needs a capability listed here: changing their "
-            "saved training plan or its upcoming workouts (" + coach_capabilities.TRAINING_PLAN_WRITE
-            + "), or seeing or changing their saved Nutrition Plan ("
-            + coach_capabilities.NUTRITION_PLAN_ACCESS + "). The capability is currently "
-            "not permitted. This grants nothing, reads nothing and changes nothing; the "
-            "app shows the user a permission they may review, allow or decline. Never "
-            "call it for advice, general or nutrition questions, meal ideas, sample or "
-            "example plans, exercise technique, pain, logging or past workouts, "
-            "subscriptions, someone else's plan, a declined or later request, or an "
-            "unclear message: answer those normally. After it, say briefly that no "
-            "change was made and the user can review the permission in the app, then "
-            "still answer helpfully."),
+            "Call ONLY when the user, in this message, explicitly asks for an operation "
+            "on THEIR OWN saved plan, to be done now, that needs a capability listed here: "
+            "changing their saved training plan or its upcoming workouts ("
+            + coach_capabilities.TRAINING_PLAN_WRITE + "), or seeing or changing their saved "
+            "Nutrition Plan (" + coach_capabilities.NUTRITION_PLAN_ACCESS + "). The "
+            "capability is currently not permitted. This grants nothing, reads nothing and "
+            "changes nothing; the app shows the user a permission they may review, allow or "
+            "decline. Fill every slot truthfully about the user's message; a permission is "
+            "offered only for own + saved_plan + now + explicit_request. Do NOT call it for: "
+            "advice, a general training or nutrition question, a comparison or a "
+            "hypothetical (\"what do you think\", \"should I\", \"how can I\"); a sample, "
+            "example or draft plan, meal or recipe ideas; exercise technique or where "
+            "something is in the app; pain, injury or discomfort (address safety first); "
+            "logging or correcting a workout done today or earlier, progress or results; "
+            "a subscription, payment, price or app \"plan\", or another app; someone "
+            "else's plan; a change the user declines, withdraws or puts off to later; or a "
+            "message where it is unclear whether they want their saved plan changed now. "
+            "Mentioning training, nutrition, a plan or an exercise is not by itself a "
+            "request. Call it at most once per turn. After review_offered, say briefly that "
+            "no change was made and the user can review the permission in the app, then "
+            "still answer helpfully. After not_requested or unavailable, do not mention a "
+            "permission; just answer normally."),
         "parameters": {
             "type": "object",
-            "properties": {"capability": {"type": "string", "enum": list(capabilities)}},
-            "required": ["capability"],
+            "properties": properties,
+            "required": ["capability", *SLOTS],
             "additionalProperties": False,
         },
     }
@@ -148,6 +206,22 @@ def published_tool_defs(user_id):
     return (tool_def(capabilities),) if capabilities else ()
 
 
+def _slots(arguments):
+    """The four slot values of a well-formed call, else ``None`` (malformed)."""
+    if not (isinstance(arguments, dict) and set(arguments) == ARGUMENT_NAMES):
+        return None
+    slots = {name: arguments[name] for name in SLOTS}
+    if not all(type(value) is str and value in SLOTS[name] for name, value in slots.items()):
+        return None
+    return slots
+
+
+def _not_requested_outcome(slots):
+    """Bounded log outcome: slot NAMES only (closed vocabulary), never values."""
+    return OUTCOME_NOT_REQUESTED + " slots=" + ",".join(
+        name for name in SLOTS if slots[name] != OFFER_SLOTS[name])
+
+
 def _result(outcome):
     return {"status": "ok" if outcome == OUTCOME_OFFERED else "unsupported",
             "outcome": outcome}
@@ -157,9 +231,11 @@ def execute(user_id, arguments):
     """Record a request for the turn; never grants, reads or writes anything."""
     outcome = OUTCOME_UNAVAILABLE
     try:
-        capability = arguments.get("capability") if (
-            isinstance(arguments, dict) and set(arguments) == {"capability"}) else None
-        if (capability in CAPABILITIES and _user_asked()
+        slots = _slots(arguments)
+        capability = arguments.get("capability") if slots is not None else None
+        if slots is not None and slots != OFFER_SLOTS and capability in CAPABILITIES:
+            outcome = OUTCOME_NOT_REQUESTED
+        elif (capability in CAPABILITIES and _user_asked()
                 and capability in offerable(user_id) and _open(user_id, capability)):
             outcome = OUTCOME_OFFERED
             try:
@@ -169,7 +245,8 @@ def execute(user_id, arguments):
                 outcome = OUTCOME_UNAVAILABLE
     finally:
         executor._settle_transaction()
-    executor._log(REQUEST_CAPABILITY_TOOL, outcome)
+    executor._log(REQUEST_CAPABILITY_TOOL, _not_requested_outcome(slots)
+                  if outcome == OUTCOME_NOT_REQUESTED else outcome)
     return _result(outcome)
 
 
