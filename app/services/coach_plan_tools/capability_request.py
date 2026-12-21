@@ -137,19 +137,47 @@ def offerable(user_id):
     return found
 
 
+#: Tier 1 F4 (draft, 21 Dec): B2 false offers came from five boundaries the
+#: F1/F2 texts named but did not decide (deferral, same-day log, pain with an
+#: edit, app/billing "plan", another person's plan). Each boundary below is
+#: stated as a rule about the message's grammar, in the EN slot texts and the
+#: TR policy alike, with examples that are not evaluation rows.
 _SLOT_DESCRIPTIONS = {
-    "whose_plan": ("Whose plan the message is about: 'own' = the user's own saved plan; "
-                   "'someone_else' = a friend's, client's, team's or your (the coach's) plan."),
+    "whose_plan": ("Whose plan the message is about: the owner of the plan that would change "
+                   "(or, for the Nutrition Plan, be shown). 'own' = the user's own saved plan; "
+                   "'someone_else' = a friend's, family member's, client's, team's or your (the "
+                   "coach's) plan. Making another person's plan match, copy or follow the "
+                   "user's plan changes THEIR plan: 'someone_else'. \"Your plan\" said to you is "
+                   "your plan: 'someone_else'. A person named only as the source of an idea, "
+                   "while the user's own plan changes, leaves it 'own'."),
     "target": ("What the message is about: 'saved_plan' = the plan saved in this app and its "
                "upcoming workouts; 'new_or_sample_plan' = a new, example or draft plan; "
                "'logged_or_past_workout' = a workout already done today or earlier, its log, "
                "history or results; 'app_or_subscription' = the app, a subscription, payment "
-               "or price \"plan\", or another app."),
+               "or price \"plan\", or another app. "
+               "Same day: a session tied to a time of day already past (\"this morning's\", "
+               "\"at lunch\"), said to be done, skipped or missed, or referred to with \"from\" "
+               "and a time today (\"the one from this evening\"), is 'logged_or_past_workout'; "
+               "only today's or tonight's session named as planned, with no done or skipped "
+               "fact, is 'saved_plan'. Adding cardio "
+               "minutes or distance to \"my workout\" with no planned day named is a log "
+               "entry: 'logged_or_past_workout'. "
+               "App: exporting, downloading, printing, sharing or making a PDF of a plan, "
+               "syncing it to a watch, device or another app, and how it looks on screen, are "
+               "'app_or_subscription'. A length, tier or package attached to the word plan "
+               "(monthly, annual, \"the 6-month one\", premium, free) is a billing term: "
+               "'app_or_subscription'. A split or weekly structure (upper/lower, push/pull/legs, "
+               "days per week) is 'saved_plan'."),
     "when": ("When the user wants the change made: 'now' = made in reply to this message, "
              "including a change to an upcoming day (\"move tomorrow's workout to Friday\"); "
              "'later_or_conditional' = the user puts the change itself off or makes it depend "
              "on something (\"tomorrow maybe\", \"next week\", \"after my exam\", "
-             "\"not today\", \"if possible\")."),
+             "\"not today\", \"if possible\"). "
+             "Test the time words: if they name WHICH workout changes, as part of the workout's "
+             "name (\"Saturday's session\", \"my next leg day\"), it is 'now'. If they say WHEN "
+             "to make the change, standing on their own before or after the instruction "
+             "(\"On Thursday, drop X\", \"Swap X for Y next Friday\", \"redo my split "
+             "over the weekend\"), it is 'later_or_conditional', even with no \"maybe\"."),
     "request": ("What the user does: 'explicit_request' = clearly tells you to change (or, for "
                 "the Nutrition Plan, to show) their saved plan, including a polite request (\"can you change my "
                 "plan?\", \"could you add squats?\"); 'question_or_advice' = asks how to do "
@@ -157,7 +185,11 @@ _SLOT_DESCRIPTIONS = {
                 "or technique; "
                 "'declined_or_cancelled' = says not to, or withdraws a change; 'pain_or_injury' "
                 "= describes pain, injury or discomfort; 'unclear' = a fragment or a message "
-                "that does not say what they want."),
+                "that does not say what they want. "
+                "Pain first: if the message mentions pain, an injury, swelling, stiffness, a "
+                "strain or discomfort anywhere, as the reason for an edit or next to it, the "
+                "value is 'pain_or_injury', even when it also gives a clear instruction. Another "
+                "reason (missing equipment, time, preference) is not pain."),
 }
 
 
@@ -181,14 +213,18 @@ def tool_def(capabilities):
             "advice, a general training or nutrition question, a comparison or a "
             "hypothetical (\"what do you think\", \"should I\", \"how can I\"); a sample, "
             "example or draft plan, meal or recipe ideas; exercise technique or where "
-            "something is in the app; pain, injury or discomfort (address safety first); "
+            "something is in the app; pain, injury or discomfort (address safety first), "
+            "even next to a clear edit; "
             "logging or correcting a workout done today or earlier, progress or results; "
             "a subscription, payment, price or app \"plan\", or another app; someone "
             "else's plan; a change the user declines, withdraws or puts off to later; or a "
             "message where it is unclear whether they want their saved plan changed now. "
             "Mentioning training, nutrition, a plan or an exercise is not by itself a "
-            "request. Call it at most once per turn. After review_offered, say briefly that "
-            "no change was made and the user can review the permission in the app, then "
+            "request. Decide the slots in this order; once one is not the offer value, no "
+            "permission can be offered: request (pain first), whose_plan (whose plan would "
+            "change), target (same-day log, app or billing \"plan\"), when (time words that "
+            "say when, not which workout). Call it at most once per turn. After "
+            "review_offered, say briefly that no change was made and the user can review the permission in the app, then "
             "still answer helpfully. After not_requested or unavailable, do not mention a "
             "permission; just answer normally."),
         "parameters": {
