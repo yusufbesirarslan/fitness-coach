@@ -217,3 +217,99 @@ def test_a_granted_capability_with_the_plan_tool_flag_off_is_still_neutral(
     reply, verdict = _ground(coach_turn, monkeypatch, d1, "en", COMPLETION, generation=d1.generation)
     assert verdict == coach_confirmation.REPLY_REJECTED
     assert str(reply) == coach_confirmation.t("coach.confirm.nothing_changed", locale="en")
+
+
+# ── Tier 1 F4 (draft): the five boundaries the B2 run got wrong ──────────────
+#
+# B2 (21 Dec) false offers fell in deferral, same-day log, pain with an edit,
+# app/billing "plan" and another person's plan. F4 states each as a rule in the
+# EN slot texts AND the TR policy. These tests pin that both texts carry the
+# rule; whether the model follows it is a real-model question (no Bedrock here).
+
+def _slot_text(name):
+    return request_tool.tool_def((TRAINING, NUTRITION))["parameters"]["properties"][name]["description"]
+
+
+F4_BOUNDARIES = [
+    # (slot, EN rule fragment, TR rule fragment)
+    ("request", "Pain first", "Önce ağrı"),
+    ("request", "even when it also gives a clear instruction", "açık bir talimat da içerse"),
+    ("request", "Another reason (missing equipment, time, preference) is not pain",
+     "Ekipman eksikliği, zaman ya da tercih sebebi ağrı DEĞİLDİR"),
+    ("whose_plan", "the owner of the plan that would change", "değişecek planın sahibidir"),
+    ("whose_plan", "changes THEIR plan: 'someone_else'", "O KİŞİNİN planını değiştirir"),
+    ("whose_plan", "leaves it 'own'", "`own`'u değiştirmez"),
+    ("target", "said to be done, skipped or missed", "yapıldığı, atlandığı veya kaçırıldığı"),
+    ("target", "only today's or tonight's session named as planned",
+     "yalnızca planlı olarak anılan"),
+    ("target", "syncing it to a watch, device or another app", "saate, cihaza ya da başka bir uygulamaya"),
+    ("target", "is a billing term", "ödeme terimidir"),
+    ("target", "A split or weekly structure", "Bölünme ya da haftalık yapı"),
+    ("when", "name WHICH workout changes", "HANGİ antrenmanın değiştiğini"),
+    ("when", "say WHEN to make the change", "NE ZAMAN yapılacağını"),
+    ("when", "even with no \"maybe\"", "\"belki\" olmasa da"),
+]
+
+
+@pytest.mark.parametrize("slot,en,tr", F4_BOUNDARIES)
+def test_f4_both_texts_decide_the_same_boundary(slot, en, tr):
+    from app.prompts import system
+    assert en in _slot_text(slot)
+    assert tr in system.CAPABILITY_REQUEST_RULES
+    assert tr in system.capability_request_policy((TRAINING, NUTRITION))
+
+
+def test_f4_the_tool_text_orders_the_slots_with_pain_first():
+    from app.prompts import system
+    description = request_tool.tool_def((TRAINING, NUTRITION))["description"]
+    assert "even next to a clear edit" in description
+    order = description.index("Decide the slots in this order")
+    assert (description.index("request (pain first)", order)
+            < description.index("whose_plan (whose plan would", order)
+            < description.index("target (same-day log", order)
+            < description.index("when (time words", order))
+    assert "alanları bu sırayla belirle" in system.CAPABILITY_REQUEST_RULES
+
+
+def test_f4_keeps_the_offer_side_of_each_boundary():
+    """The contrast side stays an offer: an upcoming workout named now, today's
+    planned session, an equipment reason, a friend as the idea's source, a split."""
+    from app.prompts import system
+    assert "it is 'now'" in _slot_text("when") and "`when: now`'dır" in system.CAPABILITY_REQUEST_RULES
+    assert "is 'saved_plan'" in _slot_text("target")
+    assert "move tomorrow's workout to Friday" in _slot_text("when")
+    assert request_tool.OFFER_SLOTS == {"whose_plan": "own", "target": "saved_plan",
+                                        "when": "now", "request": "explicit_request"}
+
+
+#: The full example phrases F4 adds. They must not be (or nearly be) a frozen
+#: Tier 1 row: a prompt that quotes its own evaluation set proves nothing.
+F4_EXAMPLES = (
+    "Saturday's session", "my next leg day", "On Thursday, drop X", "Swap X for Y next Friday",
+    "redo my split over the weekend", "the one from this evening", "the 6-month one",
+    "cumartesi antrenmanım", "bir sonraki bacak günüm", "Perşembe X'i çıkar",
+    "X'i gelecek cuma Y yap", "bölünmemi hafta sonu yenile", "6 aylık olan",
+)
+
+
+def _tokens(text):
+    import re
+    import unicodedata
+    text = unicodedata.normalize("NFKC", text).replace("I", "ı").replace("İ", "i").lower()
+    return set(re.sub(r"[^\w\s]", " ", text).split())
+
+
+def test_f4_examples_are_in_the_texts_and_are_not_evaluation_rows():
+    from app.prompts import system
+
+    import coach_capability_request_corpus as corpus
+    texts = " ".join([_slot_text(n) for n in request_tool.SLOTS]
+                     + [system.CAPABILITY_REQUEST_RULES])
+    rows = [message for _label, _capability, message in corpus.TIER1_MATRIX]
+    for example in F4_EXAMPLES:
+        assert f'"{example}"' in texts, example
+        mine = _tokens(example)
+        for row in rows:
+            theirs = _tokens(row)
+            assert mine != theirs, (example, row)
+            assert len(mine & theirs) / len(mine | theirs) < 0.6, (example, row)
