@@ -108,6 +108,22 @@ def approved_launch_policy(app, monkeypatch):
     return launch_policy.LAUNCH_V1_POLICY
 
 
+@pytest.fixture(autouse=True)
+def legacy_web_reopened(request, monkeypatch):
+    """TEST-ONLY: the legacy web suites run with the retired web app reopened.
+
+    Release 1.2.0 (B4) retires every browser route on the API host
+    (``legacy_web_retirement.LEGACY_WEB_AVAILABLE`` is a code constant, False
+    in production, with no runtime channel). The existing web suites keep
+    characterizing that dormant code, so this fixture reopens it for every
+    test EXCEPT those marked ``legacy_web_retired``, which prove the shipped
+    default (``tests/test_v12_release_legacy_web_retirement.py``).
+    """
+    if request.node.get_closest_marker("legacy_web_retired") is None:
+        from app.services import legacy_web_retirement
+        monkeypatch.setattr(legacy_web_retirement, "LEGACY_WEB_AVAILABLE", True)
+
+
 @pytest.fixture
 def social_reopened(monkeypatch):
     """TEST-ONLY: reopen the Launch V1 social boundary.
