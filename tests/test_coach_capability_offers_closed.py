@@ -141,3 +141,31 @@ def test_an_explicit_set_rep_change_stages_a_pending_proposal(
     assert TOOL not in names and "update_training_plan_prescription" in names
     assert staged["status"] == "confirmation_required", staged
     assert _proposal(alice) is not None
+
+
+# -- S29 (#645): the pending proposal carries its before/after card -----------
+
+def test_the_explicit_change_shows_the_s29_card_and_no_offer(
+        app, alice, tools_on, fences, authority, synthetic_capability_authority):
+    from app.services import mobile_coach
+
+    _seed(alice)
+    with app.test_request_context("/ask", method="POST"):
+        assign_request_id()
+        ai_coach._begin_coach_turn()
+        coach_plan_tools.begin_turn("change squat to 4x6")
+        with ai_consent.operation_scope(authority):
+            staged = coach_plan_tools.execute_plan_tool(
+                alice.id, "update_training_plan_prescription",
+                {"day": "Cuma", "exercise": "Squat", "sets": 4, "reps": "6"})
+    assert staged["status"] == "confirmation_required", staged
+    with app.test_request_context("/ask"):
+        effects = coach_plan_tools.turn_plan_effects(alice.id)
+    assert "capability_request" not in effects
+    card = effects["proposal"]
+    assert card["proposal_id"] == _proposal(alice).public_id
+    (change,) = card["changes"]
+    assert (change["kind"], change["day"]) == ("update_prescription", "Cuma")
+    assert (change["before"]["sets"], change["before"]["reps"]) == (5, "5")
+    assert (change["after"]["sets"], change["after"]["reps"]) == (4, "6")
+    assert mobile_coach.project_plan_effects(effects)["training_plan"]["proposal"] == card
