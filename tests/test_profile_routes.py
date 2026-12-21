@@ -67,8 +67,16 @@ def test_setup_invalid_target_weight_ignored(client, auth_user):
 
 
 def test_setup_gain_goal_sets_goal_type(client, auth_user):
-    client.post("/setup", json={**SETUP_PAYLOAD, "goal": "kas kazanma"})
+    # MF-06: a gain target may not sit below the current weight (80 kg).
+    client.post("/setup", json={**SETUP_PAYLOAD, "goal": "kas kazanma", "target_weight": "85"})
     assert _fresh_user(auth_user.id).goal_type == "gain"
+
+
+def test_setup_refuses_a_contradictory_goal_target_pair(client, auth_user):
+    response = client.post("/setup", json={**SETUP_PAYLOAD, "goal": "kas kazanma"})
+    assert response.status_code == 400
+    assert response.get_json()["error"]
+    assert _fresh_user(auth_user.id).profile_complete is not True
 
 
 # ---------------------------------------------------------------------------

@@ -280,7 +280,14 @@ def test_goal_change_with_a_gain_pace(raw_client, owner):
 
 
 def test_unsuitable_pace_is_stored_but_targets_maintenance(raw_client, owner):
-    _onboard(raw_client, owner, goal_pace="lose_slower", target_weight_kg=85)
+    # MF-06: a NEW loss target at/above the weight is refused, so this reaches
+    # maintenance the way a real account does: a stored target the user has
+    # reached (legacy record here), kept by an unrelated full-profile write.
+    _onboard(raw_client, owner, goal_pace="lose_slower", target_weight_kg=75)
+    user = _user(owner.id)
+    user.target_weight = 85.0
+    db.session.commit()
+    _onboard(raw_client, owner, goal_pace="lose_slower")
     view = _view(raw_client, owner.headers)
     assert (view["basis"], view["reason"], view["daily_kcal"]) == (
         "maintenance", "target_weight_reached", 2760)
