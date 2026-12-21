@@ -313,3 +313,140 @@ def test_storage_and_invalid_analysis_have_distinct_stable_errors(
     invalid = client.post(PATH, data=_command(), headers=headers)
     assert invalid.status_code == 503
     assert invalid.get_json()["error"]["code"] == "PUMP_CHECK_ANALYSIS_INVALID"
+
+
+@pytest.mark.usefixtures("synthetic_ai_layer")
+def test_personalized_analysis_adds_a_separate_versioned_member(
+        client, headers, dependencies, monkeypatch):
+    feedback = ["Keep the elbow angle consistent for the next check at home."]
+    monkeypatch.setattr(
+        service, "analyze_image", lambda *args, **kwargs: {**_analysis(), "coaching_feedback": feedback})
+
+    response = client.post(f"{PATH}?include_personalized=1", data=_command(), headers=headers)
+    assert response.status_code == 201
+    check = response.get_json()["pump_check"]
+    assert check["analysis_version"] == "pump-check-analysis/v1"
+    assert check["analysis"] == _analysis()
+    assert check["personalized_analysis"] == {
+        "version": "pump-check-analysis/v2", "coaching_feedback": feedback,
+    }
+    assert client.get(
+        f'{PATH}/{check["id"]}?include_personalized=1', headers=headers,
+    ).get_json() == response.get_json()
+
+
+# Build 101127 (frozen 57df5628) parses these objects with exactKeys:
+# lib/features/pump_check/data/pump_check_api_dto.dart. Any other member on
+# either object is a FormatException there, so create, detail and replay fail.
+LEGACY_PUMP_CHECK_KEYS = {
+    "id", "captured_at", "created_at", "body_region", "environment",
+    "description", "image_url", "analysis_status", "analysis_version", "analysis",
+}
+LEGACY_ANALYSIS_KEYS = {
+    "summary", "observations", "strengths", "focus_areas", "limitations",
+    "next_check_guidance", "quality",
+}
+COACHING = ["Keep the elbow angle consistent for the next check at home."]
+
+
+def _assert_legacy_shape(body):
+    assert set(body) == {"pump_check"}
+    assert set(body["pump_check"]) == LEGACY_PUMP_CHECK_KEYS
+    assert set(body["pump_check"]["analysis"]) == LEGACY_ANALYSIS_KEYS
+    assert body["pump_check"]["analysis_version"] == "pump-check-analysis/v1"
+
+
+@pytest.fixture
+def coached(monkeypatch, dependencies):
+    def analyze(*args, **kwargs):
+        dependencies["analysis"] += 1
+        return {**_analysis(), "coaching_feedback": COACHING}
+
+    monkeypatch.setattr(service, "analyze_image", analyze)
+    return dependencies
+
+
+@pytest.mark.usefixtures("synthetic_ai_layer")
+def test_101127_create_detail_and_replay_keep_the_exact_legacy_members(
+        client, headers, coached):
+    """Regression: V12-07 published personalized_analysis to every client."""
+    created = client.post(PATH, data=_command(), headers=headers)
+    assert created.status_code == 201
+    _assert_legacy_shape(created.get_json())
+    assert created.get_json()["pump_check"]["analysis"] == _analysis()
+
+    check_id = created.get_json()["pump_check"]["id"]
+    detail = client.get(f"{PATH}/{check_id}", headers=headers)
+    assert detail.status_code == 200
+    _assert_legacy_shape(detail.get_json())
+
+    replay = client.post(PATH, data=_command(), headers=headers)
+    assert replay.status_code == 200
+    _assert_legacy_shape(replay.get_json())
+
+    history = client.get(PATH, headers=headers)
+    assert history.status_code == 200
+    assert "personalized_analysis" not in history.get_data(as_text=True)
+    assert "coaching_feedback" not in history.get_data(as_text=True)
+    assert coached["analysis"] == 1
+
+
+@pytest.mark.usefixtures("synthetic_ai_layer")
+def test_v12_opt_in_adds_personalized_analysis_on_create_detail_and_replay(
+        client, headers, coached):
+    personalized = {"version": "pump-check-analysis/v2", "coaching_feedback": COACHING}
+    created = client.post(f"{PATH}?include_personalized=1", data=_command(), headers=headers)
+    assert created.status_code == 201
+    check = created.get_json()["pump_check"]
+    assert set(check) == LEGACY_PUMP_CHECK_KEYS | {"personalized_analysis"}
+    assert check["analysis"] == _analysis()
+    assert check["analysis_version"] == "pump-check-analysis/v1"
+    assert check["personalized_analysis"] == personalized
+
+    detail = client.get(f'{PATH}/{check["id"]}?include_personalized=1', headers=headers)
+    assert detail.get_json() == created.get_json()
+    replay = client.post(f"{PATH}?include_personalized=1", data=_command(), headers=headers)
+    assert replay.status_code == 200
+    assert replay.get_json() == created.get_json()
+    # The opt-in is a read projection, never part of the command identity.
+    legacy_replay = client.post(PATH, data=_command(), headers=headers)
+    assert legacy_replay.status_code == 200
+    _assert_legacy_shape(legacy_replay.get_json())
+    assert coached["analysis"] == 1
+
+
+@pytest.mark.usefixtures("synthetic_ai_layer")
+def test_v12_opt_in_without_stored_coaching_adds_no_member(client, headers, dependencies):
+    created = client.post(f"{PATH}?include_personalized=1", data=_command(), headers=headers)
+    assert created.status_code == 201
+    _assert_legacy_shape(created.get_json())
+
+
+@pytest.mark.parametrize("query", [
+    "include_personalized=0", "include_personalized=true", "include_personalized=",
+    "include_personalized=1&include_personalized=1",
+])
+@pytest.mark.usefixtures("synthetic_ai_layer")
+def test_malformed_personalized_opt_in_is_refused_before_any_work(
+        client, headers, coached, query):
+    created = client.post(f"{PATH}?{query}", data=_command(), headers=headers)
+    assert created.status_code == 400
+    assert created.get_json()["error"]["code"] == "INVALID_PUMP_CHECK_REQUEST"
+    assert coached["upload"] == 0 and coached["analysis"] == 0
+    assert PumpCheck.query.count() == 0
+
+    check_id = client.post(PATH, data=_command(), headers=headers).get_json()["pump_check"]["id"]
+    detail = client.get(f"{PATH}/{check_id}?{query}", headers=headers)
+    assert detail.status_code == 400
+    assert detail.get_json()["error"]["code"] == "INVALID_PUMP_CHECK_REQUEST"
+
+
+def test_stored_coaching_keeps_a_source_check_comparable():
+    """Regression: the comparison gate re-validated stored analysis with the
+    strict v1 parser, so every check analysed by V12-07 became not comparable."""
+    from app.services.mobile_pump_check_comparisons import service as comparisons
+
+    row = SimpleNamespace(analysis={**_analysis(), "coaching_feedback": COACHING})
+    assert comparisons._source_quality(row) == "sufficient"
+    with pytest.raises(comparisons.ChecksNotComparable):
+        comparisons._source_quality(SimpleNamespace(analysis={**_analysis(), "extra": 1}))

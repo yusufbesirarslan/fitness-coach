@@ -1,5 +1,6 @@
 """Strict analysis contract for comparing two canonical Pump Check images."""
 import json
+import logging
 import re
 from functools import partial
 
@@ -23,6 +24,15 @@ ANALYSIS_VERSION = "pump-check-comparison-analysis/v1"
 # context only; the goal itself is never stored or returned (WS-C 42, G-5).
 CONTEXT_USED_FIELD = "context_used"
 CONTEXT_GOAL = "goal"
+
+logger = logging.getLogger(__name__)
+
+# V1.2 (#630): one visible direction per focus_areas item, same order. Stored
+# inside the analysis and published only on opt-in (?include_direction=1):
+# build 101127 parses the analysis with exactKeys.
+DIRECTION_FIELD = "focus_area_directions"
+DIRECTION_VALUES = frozenset({"improved", "declined", "neutral"})
+NEUTRAL = "neutral"
 COMPARABILITY_VALUES = frozenset({
     "comparable", "limited", "not_comparable",
 })
@@ -100,7 +110,7 @@ class InvalidComparisonAnalysis(ValueError):
     """Provider output does not satisfy the comparison contract."""
 
 
-def _load_exact_json(raw, required_fields, maximum):
+def _load_exact_json(raw, required_fields, maximum, optional_fields=frozenset()):
     if not isinstance(raw, str) or len(raw) > maximum:
         raise InvalidComparisonAnalysis("comparison response is invalid")
     try:
@@ -108,7 +118,8 @@ def _load_exact_json(raw, required_fields, maximum):
     except (TypeError, ValueError) as exc:
         raise InvalidComparisonAnalysis(
             "comparison response is not JSON") from exc
-    if not isinstance(value, dict) or set(value) != required_fields:
+    if not isinstance(value, dict) or not (
+            required_fields <= set(value) <= required_fields | optional_fields):
         raise InvalidComparisonAnalysis(
             "comparison fields do not match the contract")
     return value
@@ -148,14 +159,34 @@ def _text_list(value, maximum_count, item_maximum):
     return [_plain_text(item, item_maximum) for item in value]
 
 
+def _directions(value, focus_count, comparability):
+    """Directions are an optional extra: unusable ones are dropped, never fatal.
+
+    Each item is one closed token for the focus area at the same position.
+    A not_comparable pair shows no direction, whatever the model said: an
+    arrow there would claim a change the pair cannot show.
+    """
+    if not isinstance(value, list):
+        raise InvalidComparisonAnalysis("directions are not a list")
+    if len(value) != focus_count:
+        raise InvalidComparisonAnalysis("directions do not match focus areas")
+    if any(not isinstance(item, str) or item not in DIRECTION_VALUES
+           for item in value):
+        raise InvalidComparisonAnalysis("direction is invalid")
+    if comparability == "not_comparable":
+        return [NEUTRAL] * focus_count
+    return list(value)
+
+
 def parse_analysis(raw, source_quality_cap):
-    value = _load_exact_json(raw, REQUIRED_FIELDS, maximum=12_000)
+    value = _load_exact_json(raw, REQUIRED_FIELDS, maximum=12_000,
+                             optional_fields=frozenset({DIRECTION_FIELD}))
     comparability = _comparability(value.pop("comparability"))
     if source_quality_cap == "limited" and comparability == "comparable":
         raise InvalidComparisonAnalysis("source quality caps comparability")
     if comparability == "not_comparable" and (value["observed_changes"] or value["stable_areas"]):
         raise InvalidComparisonAnalysis("unusable pair cannot support visual changes")
-    return comparability, {
+    analysis = {
         "summary": _plain_text(value["summary"], 400),
         "observed_changes": _text_list(value["observed_changes"], 5, 240),
         "stable_areas": _text_list(value["stable_areas"], 4, 240),
@@ -166,6 +197,15 @@ def parse_analysis(raw, source_quality_cap):
         "next_check_guidance": _plain_text(
             value["next_check_guidance"], 300),
     }
+    if DIRECTION_FIELD in value:
+        try:
+            analysis[DIRECTION_FIELD] = _directions(
+                value[DIRECTION_FIELD], len(analysis["focus_areas"]),
+                comparability)
+        except InvalidComparisonAnalysis as exc:
+            # Fixed rule strings only: no model text reaches the log.
+            logger.warning("[PUMP CHECK COMPARISON] directions dropped rule=%s", exc)
+    return comparability, analysis
 
 
 def _names_goal(text):
@@ -216,14 +256,20 @@ def build_prompt(context, *, language=DEFAULT_LOCALE, include_goal=False):
         "there is no reliable overlap. For not_comparable, leave observed_changes "
         "and stable_areas empty and explain the obstacle. "
         "Return one JSON object with exactly these keys: summary, "
-        "observed_changes, stable_areas, focus_areas, limitations, "
-        "comparability_reasons, next_check_guidance, comparability. "
+        "observed_changes, stable_areas, focus_areas, focus_area_directions, "
+        "limitations, comparability_reasons, next_check_guidance, comparability. "
         "Summary must be non-empty plain text of at most 400 characters. "
         "Next_check_guidance must be non-empty plain text of at most 300 "
         "characters. Observed_changes and comparability_reasons may each contain "
         "at most five plain text items. Stable_areas, focus_areas, and limitations "
         "may each contain at most four plain text items. Arrays may be empty; "
-        "every list item must be at most 240 characters. Comparability must be "
+        "every list item must be at most 240 characters. Focus_area_directions "
+        "is a JSON list with exactly one value per focus_areas item, in the same "
+        "order: improved if that area is more clearly visible or defined in Image "
+        "B than in Image A, declined if it is less clearly visible or defined, "
+        "neutral if there is no clear visible difference or you cannot tell. "
+        "Use neutral whenever lighting, pose, angle or framing could explain the "
+        "difference. Comparability must be "
         "exactly comparable, limited, or not_comparable. Never make medical "
         "claims or inference, body composition claims, numeric estimates or "
         "deltas, progress scores, or causal claims. Write no digits, dates or "

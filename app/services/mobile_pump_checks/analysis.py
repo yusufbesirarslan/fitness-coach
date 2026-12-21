@@ -1,5 +1,6 @@
 """Strict canonical schema and Bedrock adapter for Pump Check analysis."""
 import json
+import logging
 import re
 import unicodedata
 
@@ -7,7 +8,12 @@ from app.i18n import AVAILABLE_LOCALES, DEFAULT_LOCALE
 from app.services.vision_images import prepare_image_for_vision
 
 
+logger = logging.getLogger(__name__)
+
+
 ANALYSIS_VERSION = "pump-check-analysis/v1"
+PERSONALIZED_VERSION = "pump-check-analysis/v2"
+COACHING_FIELD = "coaching_feedback"
 QUALITY_VALUES = frozenset({"sufficient", "limited", "insufficient"})
 REQUIRED_FIELDS = frozenset({
     "summary",
@@ -402,7 +408,13 @@ def _tr_folded(value):
 
 
 class InvalidAnalysis(ValueError):
-    """Provider output does not satisfy the public Pump Check contract."""
+    """Provider output does not satisfy the public Pump Check contract.
+
+    The message is always a fixed, server-written rule name and ``field`` a
+    schema field name, so both are safe to log: neither carries model text.
+    """
+
+    field = None
 
 
 def _plain_text(value, maximum, field):
@@ -467,31 +479,48 @@ def _text_list(value, maximum_count, field):
     return [_single_image_text(item, ITEM_MAX, field) for item in value]
 
 
-def parse_analysis(raw):
+def parse_analysis(raw, *, allow_coaching=False):
     if not isinstance(raw, str) or len(raw) > 12_000:
         raise InvalidAnalysis("analysis response is invalid")
     try:
         value = json.loads(raw)
     except (TypeError, ValueError) as exc:
         raise InvalidAnalysis("analysis response is not JSON") from exc
-    if not isinstance(value, dict) or set(value) != REQUIRED_FIELDS:
+    supported_fields = (REQUIRED_FIELDS | {COACHING_FIELD}, REQUIRED_FIELDS) if allow_coaching else (REQUIRED_FIELDS,)
+    if not isinstance(value, dict) or set(value) not in supported_fields:
         raise InvalidAnalysis("analysis fields do not match the contract")
     quality = value["quality"]
     if not isinstance(quality, str) or quality not in QUALITY_VALUES:
         raise InvalidAnalysis("analysis quality is invalid")
-    return {
-        "summary": _single_image_text(value["summary"], SUMMARY_MAX, "summary"),
-        "observations": _text_list(
-            value["observations"], OBSERVATIONS_MAX, "observations"),
-        "strengths": _text_list(value["strengths"], LIST_MAX, "strengths"),
-        "focus_areas": _text_list(
-            value["focus_areas"], LIST_MAX, "focus_areas"),
-        "limitations": _text_list(
-            value["limitations"], LIST_MAX, "limitations"),
-        "next_check_guidance": _single_image_text(
-            value["next_check_guidance"], GUIDANCE_MAX, "next_check_guidance"),
-        "quality": quality,
-    }
+    result = {}
+    for field, check in (
+            ("summary", lambda v: _single_image_text(v, SUMMARY_MAX, "summary")),
+            ("observations", lambda v: _text_list(v, OBSERVATIONS_MAX, "observations")),
+            ("strengths", lambda v: _text_list(v, LIST_MAX, "strengths")),
+            ("focus_areas", lambda v: _text_list(v, LIST_MAX, "focus_areas")),
+            ("limitations", lambda v: _text_list(v, LIST_MAX, "limitations")),
+            ("next_check_guidance",
+             lambda v: _single_image_text(v, GUIDANCE_MAX, "next_check_guidance"))):
+        try:
+            result[field] = check(value[field])
+        except InvalidAnalysis as exc:
+            exc.field = field
+            raise
+    result["quality"] = quality
+
+    if COACHING_FIELD in value:
+        # V1.2 coaching is an optional extra published only on opt-in (101127
+        # never sees it). An empty, oversized or policy-violating coaching
+        # list is dropped, never shown, and never fails the core analysis.
+        try:
+            feedback = value[COACHING_FIELD]
+            if not isinstance(feedback, list) or len(feedback) > 2:
+                raise InvalidAnalysis("coaching feedback is outside bounds")
+            if feedback:
+                result[COACHING_FIELD] = _text_list(feedback, 2, COACHING_FIELD)
+        except InvalidAnalysis as exc:
+            logger.warning("[PUMP CHECK] coaching dropped rule=%s", exc)
+    return result
 
 
 def resolve_content_language(language):
@@ -529,7 +558,7 @@ PROMPT_BODY = (
     "visible in it, specific to this photo, not generic advice. Focus on the "
     "body_region in the context JSON; if that region is not visible, say so. "
     "Return one JSON object with exactly these keys: summary, observations, "
-    "strengths, focus_areas, limitations, next_check_guidance, quality. "
+    "strengths, focus_areas, limitations, next_check_guidance, quality, coaching_feedback. "
     "Use plain text only.\n"
     "Decide quality from what is visible:\n"
     "- sufficient: the region is clearly visible. Describe it directly, keep "
@@ -561,6 +590,14 @@ PROMPT_BODY = (
     "- next_check_guidance: one concrete instruction for the next photo: when "
     "quality is sufficient, keep the same angle and lighting for a consistent "
     "comparison; otherwise, the single change that would help most.\n"
+    "- coaching_feedback: give one or two concrete coaching actions. Tie each "
+    "action to a visible detail or a limitation and, when relevant, to the "
+    "setting or a goal the user actually wrote in the description. Treat all "
+    "description claims as self-report, not confirmed evidence. Use the "
+    "setting to choose suggestions the user could actually apply there. "
+    "For an insufficient image, give a practical setup change instead of "
+    "body or training advice. Do not infer training history, effort, or "
+    "physiological state; do not repeat next_check_guidance.\n"
     "Use at most 3 observations and 2 items in each other list, each one short "
     "sentence of at most 100 characters; summary and next check guidance one "
     "sentence each. Keep the whole JSON answer under 900 characters in any "
@@ -611,4 +648,4 @@ def analyze_image(image_bytes, media_type, context, provider=None, *,
         build_prompt(context, language=language),
         max_tokens=600,
     )
-    return parse_analysis(raw)
+    return parse_analysis(raw, allow_coaching=True)

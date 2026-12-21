@@ -13,9 +13,36 @@ from app.services.mobile_pump_checks.analysis import resolve_content_language
 from app.services.validators import validate_uploaded_pump_check_image
 
 
-def _response(row, status=200, comparison=None):
+PERSONALIZED_OPT_IN = "include_personalized"
+
+
+class _InvalidOptIn(ValueError):
+    pass
+
+
+def _personalized_requested():
+    """V1.2 opt-in for ``personalized_analysis``: absent, or exactly one ``1``.
+
+    Build 101127 never sends it and must keep receiving exactly the members it
+    parses with exactKeys; a malformed value is refused rather than guessed.
+    """
+    values = request.args.getlist(PERSONALIZED_OPT_IN)
+    if not values:
+        return False
+    if values == ["1"]:
+        return True
+    raise _InvalidOptIn()
+
+
+def _invalid_request():
+    return mobile_error(
+        "INVALID_PUMP_CHECK_REQUEST", "Invalid Pump Check request.", 400, False)
+
+
+def _response(row, status=200, *, personalized=False, comparison=None):
     payload = service.serialize_pump_check(
-        row, g.mobile_user.id, current_app.config["SECRET_KEY"])
+        row, g.mobile_user.id, current_app.config["SECRET_KEY"],
+        personalized=personalized)
     document = {"pump_check": payload}
     if comparison is not None:
         document["comparison"] = comparison
@@ -52,6 +79,10 @@ def _read_unavailable(error, event):
 @mobile_ai_concurrency_gate(
     "PUMP_CHECK_PROVIDER_BUSY", "Pump Check analysis is busy.")
 def create_pump_check():
+    try:
+        personalized = _personalized_requested()
+    except _InvalidOptIn:
+        return _invalid_request()
     key = meal_idempotency.read_idempotency_key()
     if key is None:
         return mobile_error(
@@ -77,7 +108,8 @@ def create_pump_check():
         row, created = service.create_or_replay(
             owner, key, command, language=language)
         comparison = None if baseline is None else _comparison_selection(row.public_id, baseline)
-        return _response(row, 201 if created else 200, comparison)
+        return _response(row, 201 if created else 200,
+                         personalized=personalized, comparison=comparison)
     except service.InvalidCommand:
         return mobile_error(
             "INVALID_PUMP_CHECK", "Invalid Pump Check input.", 400, False)
@@ -159,12 +191,16 @@ def list_pump_checks():
 @require_mobile_auth
 def get_pump_check(pump_check_token):
     try:
+        personalized = _personalized_requested()
+    except _InvalidOptIn:
+        return _invalid_request()
+    try:
         row = service.get_owned(
             g.mobile_user.id,
             pump_check_token,
             current_app.config["SECRET_KEY"],
         )
-        return _response(row)
+        return _response(row, personalized=personalized)
     except service.PumpCheckNotFound:
         return mobile_error(
             "PUMP_CHECK_NOT_FOUND", "Pump Check was not found.", 404, False)
