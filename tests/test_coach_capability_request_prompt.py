@@ -437,6 +437,7 @@ def _partial_add_turn(app, make_user, monkeypatch, *, request, capability=TRAINI
 
 
 def test_a_training_request_turn_skips_partial_add_recovery(app, make_user, flag_on, monkeypatch):
+    monkeypatch.setattr(request_tool, "CAPABILITY_OFFERS_OPEN", True)  # qualifies the offer path
     reply, verdict, clarification = _partial_add_turn(app, make_user, monkeypatch, request=True)
     assert (reply, verdict) == (INSTRUCTED_EN, coach_confirmation.REPLY_MODEL)
     assert clarification is None  # a later "4" has nothing to complete

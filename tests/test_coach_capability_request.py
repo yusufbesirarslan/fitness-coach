@@ -81,11 +81,15 @@ def _open(capability, owner=OWNER, **operation):
 
 @pytest.fixture
 def training(monkeypatch):
+    # These suites qualify the offer itself; this release keeps it closed
+    # (tests/test_coach_capability_offers_closed.py).
+    monkeypatch.setattr(request_tool, "CAPABILITY_OFFERS_OPEN", True)
     _register(monkeypatch, TRAINING, CAP_VERSION)
 
 
 @pytest.fixture
 def nutrition_cap(monkeypatch):
+    monkeypatch.setattr(request_tool, "CAPABILITY_OFFERS_OPEN", True)
     _register(monkeypatch, NUTRITION, NCAP_VERSION)
     monkeypatch.setattr(nutrition, "APPROVED_NUTRITION_READ_DISCLOSURES",
                         frozenset({(R2, NUTRITION_PLAN)}))

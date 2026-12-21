@@ -324,12 +324,12 @@ def ground_provider_reply(user_id, language, text):
     # structured request the reply is grounded like any other turn.
     # P1-WSB-1201 review P2-1, IR_PATH_A_01 P2-2: after any capability request
     # recovery would replace the permission reply next to the card. While the
-    # Training write capability is still missing (offerable), the plan tools
-    # are not published, so no clarification may be stored for an edit that
-    # cannot follow: server state decides, the model's reply stands.
+    # Training write capability is still missing (``missing``, offered or not),
+    # the plan tools are not published, so no clarification may be stored for
+    # an edit that cannot follow: server state decides, the model's reply stands.
     if (not coach_plan_tools.plan_tool_attempted_this_turn() and requested is None
             and coach_capabilities.TRAINING_PLAN_WRITE
-            not in coach_plan_tools.capability_request.offerable(user_id)):
+            not in coach_plan_tools.capability_request.missing(user_id)):
         try:
             recovered = recover_no_tool_partial_add(user_id)
         except clar_mod.ClarificationAuthorityUnavailable:

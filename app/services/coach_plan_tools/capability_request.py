@@ -64,8 +64,22 @@ def reset_turn():
             return
 
 
-def _applicable(user_id, capability):
-    """Would the owner's own grants open a Coach tool of this family now?"""
+#: Release policy (founder, 2026-12-21): Coach does not offer a permission
+#: in chat. While False the request tool is never published, a call is never
+#: recorded and no ``capability_request`` effect is sent, whatever the
+#: rollout flag says. The plan tools, proposals and their cards are not
+#: affected: an owner grants Coach plan editing in Settings. ``missing`` still
+#: reports what is missing, for the reply guard.
+CAPABILITY_OFFERS_OPEN = False
+
+
+def _applicable(user_id, capability, *, offer=True):
+    """Would the owner's own grants open a Coach tool of this family now?
+
+    ``offer`` (every offer path) also requires offers to be open.
+    """
+    if offer and not CAPABILITY_OFFERS_OPEN:
+        return False
     if not executor.plan_mutation_tools_enabled():
         return False
     if capability == coach_capabilities.TRAINING_PLAN_WRITE:
@@ -84,33 +98,51 @@ def _user_asked():
     return executor.current_confirmation_intent() not in (executor.CONFIRM, executor.CANCEL)
 
 
-def _open(user_id, capability):
+def _open(user_id, capability, *, offer=True):
     operation = ai_consent.current_operation()
     if (operation is None or operation.feature != "coach" or type(user_id) is not int
             or operation.owner != user_id):
         return False
     try:
-        return bool(_applicable(user_id, capability)
+        return bool(_applicable(user_id, capability, offer=offer)
                     and ai_consent.capability_request_open(user_id, capability))
     except Exception:
         return False
 
 
 def offerable(user_id):
-    """Actionable capabilities for this turn, cached per (owner, generation)."""
+    """Actionable capabilities for this turn, cached per (owner, generation).
+
+    Empty while ``CAPABILITY_OFFERS_OPEN`` is False.
+    """
+    return _actionable(user_id, offer=True)
+
+
+def missing(user_id):
+    """What ``offerable`` would hold with offers open; never offered.
+
+    The reply guard reads it: while the Training write capability is missing
+    the plan tools are not published, so no partial-ADD clarification may be
+    stored for an edit that cannot follow, whether or not offers are open.
+    """
+    return _actionable(user_id, offer=False)
+
+
+def _actionable(user_id, *, offer):
     operation = ai_consent.current_operation()
     if operation is None or not _user_asked():
         return ()
-    key = (user_id, operation.generation)
+    key = (user_id, operation.generation, offer)
     try:
         cached = getattr(g, _OFFERABLE_ATTR, None)
     except RuntimeError:
         return ()
-    if cached is not None and cached[0] == key:
-        return cached[1]
-    found = tuple(capability for capability in CAPABILITIES if _open(user_id, capability))
+    if isinstance(cached, dict) and key in cached:
+        return cached[key]
+    found = tuple(capability for capability in CAPABILITIES
+                  if _open(user_id, capability, offer=offer))
     try:
-        setattr(g, _OFFERABLE_ATTR, (key, found))
+        setattr(g, _OFFERABLE_ATTR, {**(cached if isinstance(cached, dict) else {}), key: found})
     except RuntimeError:
         pass
     return found
