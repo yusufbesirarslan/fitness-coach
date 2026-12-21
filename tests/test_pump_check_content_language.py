@@ -35,6 +35,14 @@ def test_physical_provider_requests_differ_only_in_fixed_prose_language(
 
     monkeypatch.setattr(ai, "bedrock_client", SimpleNamespace(
         messages=SimpleNamespace(create=create)))
+    if kind == "comparison":
+        from app.services import ai_consent, health_consent
+
+        # Exercise the real SDK formatting under the dedicated purpose.
+        authority = ai_consent.OperationAuthority(1, comparison.FEATURE, 1, "synthetic")
+        monkeypatch.setitem(ai_consent.BINDINGS, comparison.FEATURE, ("pump_check.comparison", ()))
+        monkeypatch.setattr(ai_consent, "current_operation", lambda: authority)
+        monkeypatch.setattr(health_consent, "current_generation", lambda: 1)
     outputs = []
     context = {"body_region": "upper_body", "environment": "gym"}
     for language in ("en", "tr"):

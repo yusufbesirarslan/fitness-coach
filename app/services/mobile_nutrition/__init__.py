@@ -30,7 +30,7 @@ from .revision import (
     matches_diary_entry_revision,
     revision_state_from_entry,
 )
-from .serialization import diary_day_payload
+from .serialization import diary_day_list_payload, diary_day_payload
 
 
 __all__ = [
@@ -43,12 +43,13 @@ __all__ = [
 ]
 
 
-def build_diary_day(user_id, secret, day=None):
+def build_diary_day(user_id, secret, day=None, *, day_list=False):
     """Build the canonical mobile diary day for one authenticated user.
 
     `day` exists for tests that need a fixed date; production passes nothing and
     gets the server's Istanbul day, because the day boundary is the server's to
-    own and no client input reaches it.
+    own and no client input reaches it. ``day_list`` selects the #628
+    meal-free projection (one list, newest first) over the same reads.
     """
     resolved_day = day or app_today()
     entries, withheld = fetch_published_ledger(user_id, resolved_day.isoformat())
@@ -57,7 +58,8 @@ def build_diary_day(user_id, secret, day=None):
     retained = provider_retention.add_totals(
         withheld, provider_retention.retained_for_day(
             user_id, resolved_day.isoformat()))
-    return diary_day_payload(
+    project = diary_day_list_payload if day_list else diary_day_payload
+    return project(
         resolved_day, entries, target,
         lambda entry_id: diary_entry_id(secret, user_id, entry_id),
         lambda entry: diary_entry_revision(

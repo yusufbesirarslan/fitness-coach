@@ -32,7 +32,12 @@ def pg_app(monkeypatch):
                       SQLALCHEMY_TRACK_MODIFICATIONS=False)
     db.init_app(app)
     policies = {}
+    # One synthetic contract per LAUNCHED binding; the FD-4/FD-5 expanded
+    # bindings are admitted only via EXPANSIONS (test_v12_expanded_consent_pg).
+    expanded = {e.feature for e in consent.EXPANSIONS.values()}
     for feature, (purpose, categories) in consent.BINDINGS.items():
+        if feature in expanded:
+            continue
         version = 'synthetic-' + feature
         policies[version] = consent.Disclosure(version, purpose, categories,
             (('bedrock', app_config.BEDROCK_MODEL), ('openai', ai.OPENAI_MODEL)), (('en', 'a' * 64),))
@@ -654,7 +659,11 @@ def test_phase2_purposes_are_independent_and_original_generation_is_fenced(pg_ap
                 continue
             with pytest.raises(consent.ConsentDenied) as denied:
                 consent.begin_operation(1, other, 'openai', ai.OPENAI_MODEL)
-            assert denied.value.code == 'AI_CONSENT_REQUIRED'
+            # Another purpose has no grant; another binding of the SAME purpose
+            # (FD-4/FD-5 expanded feature) is refused on scope (42 V-1).
+            same_purpose = consent.BINDINGS[other][0] == consent.BINDINGS[feature][0]
+            assert denied.value.code == ('AI_CONSENT_RECIPIENT_OR_SCOPE_UNAVAILABLE'
+                                         if same_purpose else 'AI_CONSENT_REQUIRED')
         with ai_spend_guard.subject_scope(2):
             with pytest.raises(consent.ConsentDenied):
                 consent.authorize_operation(authority)

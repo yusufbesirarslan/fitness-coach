@@ -37,10 +37,19 @@ def nutrition_diary_today():
     The user comes from the verified Bearer credential (`g.mobile_user`) and
     from nowhere else — there is no account parameter to tamper with, so there
     is no cross-user read to defend against downstream.
+
+    #628: ``?view=day_list`` opts into the meal-free day (one list, newest
+    first). Without it the body is the pre-#628 grouped contract byte for byte;
+    every other query parameter is still ignored.
     """
+    views = request.args.getlist("view")
+    if views and views != ["day_list"]:
+        return mobile_error(
+            "INVALID_DIARY_VIEW", "Invalid diary view.", 400, False)
     try:
         payload = mobile_nutrition.build_diary_day(
-            g.mobile_user.id, current_app.config["SECRET_KEY"])
+            g.mobile_user.id, current_app.config["SECRET_KEY"],
+            day_list=bool(views))
     except Exception as error:
         # Fail closed with a nutrition-shaped error instead of falling through
         # to the blueprint's auth-flavoured handler: a storage fault here is not

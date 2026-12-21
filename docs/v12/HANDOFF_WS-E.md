@@ -31,6 +31,8 @@ Read `BOUNDARY.md` first. Your files are listed under WS-E in `IMPLEMENTATION_MA
 
 **Real-model check:** use the existing out-of-repo A/B harness pattern, staging only.
 
+**101127 wire (WS-A compat fix on `v12/ws-a/v12-07-legacy-compat`).** Build 101127 parses `pump_check` and `pump_check.analysis` with `exactKeys`, so `personalized_analysis` is published only to a client that sends `?include_personalized=1` on `POST /api/v1/pump-checks` or `GET /api/v1/pump-checks/<id>`. The value must be exactly one `1`; anything else is `400 INVALID_PUMP_CHECK_REQUEST` before any upload, analysis or row. The opt-in is a read projection and is not part of the idempotency fingerprint. `analysis` never carries `coaching_feedback`, and the history list never carries either member. Stored coaching does not make a check non-comparable: the comparison source gate parses with `allow_coaching=True`. Tests: `tests/test_mobile_pump_check_api.py` (`LEGACY_PUMP_CHECK_KEYS`).
+
 ## V12-08 Pump Check historical comparison
 
 **Escalation before implementation.** `mobile_api.create_pump_check_comparison` is in `_CLOSED_ENDPOINTS` (`app/blueprints/ai_consent.py`) and absent from `ai_launch.NATIVE_ENDPOINTS`, so comparisons are refused today. Opening the endpoint under the `vision` binding (`pump_check.analysis`) sends two of the user's photos in one call. The founder/WS-C must confirm that the published `pump_check.analysis` text covers this. If it does not, a new disclosure version is needed (BOUNDARY §4).

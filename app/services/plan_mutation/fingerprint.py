@@ -32,6 +32,7 @@ import json
 
 from .commands import (
     AddExerciseCommand,
+    MoveExerciseCommand,
     MoveTrainingDayCommand,
     RemoveExerciseCommand,
     ReplaceExerciseCommand,
@@ -64,6 +65,12 @@ COMMAND_TYPES = {
     MoveTrainingDayCommand: "move_training_day",
 }
 
+#: Native-editor-only commands (#627). Separate from ``COMMAND_TYPES``, which
+#: names the Coach's proposal-capable command set.
+NATIVE_EDITOR_COMMAND_TYPES = {
+    MoveExerciseCommand: "move_exercise",
+}
+
 #: The compensating operation is fingerprinted too, so that reusing a mutation's
 #: key for an undo is a deterministic conflict rather than an accidental replay.
 UNDO_COMMAND_TYPE = "undo_last_change"
@@ -72,7 +79,7 @@ UNDO_COMMAND_TYPE = "undo_last_change"
 def command_type(command) -> str:
     """The stable persisted identity of a typed command."""
     try:
-        return COMMAND_TYPES[type(command)]
+        return COMMAND_TYPES.get(type(command)) or NATIVE_EDITOR_COMMAND_TYPES[type(command)]
     except KeyError:
         raise TypeError("unsupported mutation command") from None
 
@@ -141,6 +148,13 @@ def _semantic_payload(command):
         body = {
             "day": _label(command.day),
             "target_day": _label(command.target_day),
+        }
+    elif isinstance(command, MoveExerciseCommand):
+        # ``position`` joins from the bound editor revision below.
+        body = {
+            "day": _label(command.day),
+            "exercise": _target(command.exercise),
+            "to_position": _sets(command.to_position),
         }
     else:  # pragma: no cover - command_type already refused it
         raise TypeError("unsupported mutation command")

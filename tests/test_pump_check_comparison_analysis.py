@@ -141,7 +141,7 @@ def test_list_item_character_limit_accepts_240_and_rejects_241(field):
     ],
 )
 def test_list_count_limits_accept_boundary_and_reject_overflow(field, maximum):
-    values = [f"item {index}" for index in range(maximum)]
+    values = [f"item {chr(97 + index)}" for index in range(maximum)]
     _, payload = parse_analysis(
         json.dumps(_valid(**{field: values})), "comparable"
     )
@@ -221,7 +221,8 @@ def test_limited_source_rejects_provider_comparable_claim():
 @pytest.mark.parametrize("comparability", ["limited", "not_comparable"])
 def test_limited_source_accepts_provider_claim_at_or_below_cap(comparability):
     actual, payload = parse_analysis(
-        json.dumps(_valid(comparability)), "limited"
+        json.dumps({**_valid(comparability), **({"observed_changes": [], "stable_areas": []}
+                    if comparability == "not_comparable" else {})}), "limited"
     )
     assert actual == comparability
     assert payload["summary"] == _valid()["summary"]
@@ -390,3 +391,17 @@ def test_parser_allows_non_causal_coaching_uses_of_matcher_words(ordinary):
         json.dumps(_valid(summary=ordinary)), "comparable"
     )
     assert payload["summary"] == ordinary
+
+
+def test_prompt_forbids_the_digits_the_validator_refuses():
+    assert "Write no digits, dates or times" in build_prompt({"body_region": "upper_body"})
+
+
+def test_capture_date_is_the_istanbul_day():
+    from datetime import datetime
+    from types import SimpleNamespace
+    from app.services.mobile_pump_check_comparisons import service
+
+    row = SimpleNamespace(location_type="gym", description=None,
+                          captured_at=datetime(2026, 12, 16, 22, 30))
+    assert service._photo_context(row)["capture_date"] == "2026-12-17"
