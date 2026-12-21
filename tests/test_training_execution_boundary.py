@@ -161,7 +161,12 @@ def training_page(client):
                                        headers={k: v for k, v in request.headers.items()
                                                 if k.lower() in {'content-type', 'origin', 'x-csrftoken', 'if-match', 'idempotency-key'}})
                 traffic.append((url.path, request.post_data, response.status_code))
-                route.fulfill(status=response.status_code, body=response.get_data(),
+                body = response.get_data()
+                # Close as a WSGI server does. An unclosed response holds its health
+                # authority until GC, whose COMMIT lands on the ONE shared SQLite
+                # connection and can erase another request's savepoint.
+                response.close()
+                route.fulfill(status=response.status_code, body=body,
                               headers={k: v for k, v in response.headers.items()
                                        if k.lower() not in {'content-length', 'set-cookie'}})
                 return response.status_code
