@@ -37,6 +37,7 @@ from app.services import provider_failure
 from app.services.ai import _bedrock_validate_image, _heavy_chat, anthropic as _anthropic
 from app.services import ai_input_budget, ai_model_policy, ai_provider_call, ai_usage
 from app.services import ai_spend_guard
+from app.services import coach_capabilities
 from app.services.ai_spend_guard import AISpendLimitExceeded
 from app.services.ai_nutrition import _food_search_llm, _is_relevant_food, _normalize_food_query_en
 # The ONLY route from the Coach to the training-plan mutation boundary. This
@@ -1105,6 +1106,29 @@ def _coach_prompt_tool_state(user_id=None):
     return training, tuple(coach_plan_tools.capability_request.offerable(user_id))
 
 
+def _plan_edit_settings_pointer(user_id=None):
+    """Release 1.2.0: point an explicit edit request at Settings (offers closed).
+
+    True only while in-chat offers are closed, the plan tools are on, this
+    owner's Training write capability is missing yet grantable this turn
+    (``capability_request.missing``) and this is not a confirm/cancel turn.
+    Any fault answers False: the prompt is then the unchanged composition.
+    """
+    if user_id is None or not coach_plan_tools.plan_mutation_tools_enabled():
+        return False
+    request_tool = coach_plan_tools.capability_request
+    if getattr(request_tool, "CAPABILITY_OFFERS_OPEN", True):
+        return False
+    executor = coach_plan_tools.executor
+    try:
+        if executor.current_confirmation_intent() in (executor.CONFIRM, executor.CANCEL):
+            return False
+        return (coach_capabilities.TRAINING_PLAN_WRITE in request_tool.missing(user_id)
+                and not executor.training_write_authorized(user_id))
+    except Exception:
+        return False
+
+
 def _openai_tools_for_call(user_id=None):
     """COACH_TOOLS'un çağrı-zamanı karşılığı (bayrak KAPALIYKEN aynı içerik).
 
@@ -1454,7 +1478,8 @@ def _run_coach_conversation_openai(user_id, question, context, history,
         language, context, history, question,
         adaptive_plan_context=_adaptive_plan_context_enabled(),
         plan_mutation_tools=plan_tools,
-        capability_requests=capability_requests)
+        capability_requests=capability_requests,
+        plan_edit_settings_pointer=_plan_edit_settings_pointer(user_id))
     # Server-owned turn facts right after the static prompt (F-RB-01/04).
     messages.insert(1, {"role": "system", "content": _coach_server_section(language)})
 
@@ -1588,7 +1613,8 @@ def _build_bedrock_system(context, language="tr", user_id=None):
         context, language, prompt_cache=BEDROCK_PROMPT_CACHE,
         adaptive_plan_context=_adaptive_plan_context_enabled(),
         plan_mutation_tools=plan_tools,
-        capability_requests=capability_requests)
+        capability_requests=capability_requests,
+        plan_edit_settings_pointer=_plan_edit_settings_pointer(user_id))
     return _with_server_section(system, language)
 
 

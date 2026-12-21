@@ -248,6 +248,19 @@ CAPABILITY_REQUEST_ADAPTIVE = (
     "listelenen bir işlem için açık istekte yukarıdaki kuralı uygula.")
 
 
+#: Release 1.2.0 (founder 2026-12-21): in-chat permission offers are closed
+#: (``capability_request.CAPABILITY_OFFERS_OPEN``), so an owner who has not
+#: granted Coach plan editing is told where to grant it, and only when they
+#: explicitly ask for a change to their saved plan. It names the Settings path
+#: the shipped app shows (EN/TR ARB ``aiSharingTitle`` /
+#: ``aiSharingCoachTrainingEdit``); it never offers, grants or proposes.
+PLAN_EDIT_SETTINGS_POINTER = """═══ KAYITLI PLANI DEĞİŞTİRME İZNİ ═══
+- Bu hesapta "Koç plan düzenleme" izni şu an KAPALI. Bu yüzden bu turda plan araçların yok: kullanıcının kayıtlı antrenman planını okuyamaz ve değiştiremezsin.
+- Kullanıcı BU mesajda KENDİ kayıtlı antrenman planında şimdi bir değişiklik AÇIKÇA isterse (ör. "setleri 4 yap", "X'i Y ile değiştir", "Cuma'dan şunu çıkar"), kısa ve dürüst yaz: hiçbir şey değişmedi; Koç'un planı değiştirebilmesi için uygulamada Ayarlar → Yapay zekâ paylaşım izinleri → Koç plan düzenleme iznini açması gerekiyor (İngilizce uygulamada: Settings → AI sharing permissions → Coach plan editing); izni açtıktan sonra isteğini yeniden göndermesi yeterli. Ardından yararlı genel yanıtını ver.
+- Açık bir değişiklik isteği yoksa (tavsiye, soru, örnek plan, teknik, ağrı, kayıt) bu izinden SÖZ ETME.
+- Bir değişikliği hazırladığını, uyguladığını ya da onay beklediğini ASLA söyleme; izni kendin verilmiş sayma."""
+
+
 def capability_request_policy(capabilities, adaptive_plan_context=False):
     """The fixed routing block for the published request tool's enum ('' if none)."""
     listed = [c for c in CAPABILITY_REQUEST_ORDER if c in tuple(capabilities or ())]
@@ -281,7 +294,8 @@ def coach_lang(language):
 
 
 def build_coach_system(language="tr", *, adaptive_plan_context=False,
-                       plan_mutation_tools=False, capability_requests=()):
+                       plan_mutation_tools=False, capability_requests=(),
+                       plan_edit_settings_pointer=False):
     """Koç sistem promptu + dile özgü çıktı direktifi (TR/EN).
 
     ``plan_mutation_tools`` plan düzenleme politikasını ekler. İki bayrak
@@ -295,7 +309,9 @@ def build_coach_system(language="tr", *, adaptive_plan_context=False,
     P1-WSB-1201): the policy promises tools and a mandatory
     ``get_current_training_plan`` read. ``capability_requests`` is the enum of
     the published ``request_coach_capability`` tool (empty → no block); with
-    both empty the composition is byte-identical to the flag-off prompt."""
+    both empty the composition is byte-identical to the flag-off prompt.
+    ``plan_edit_settings_pointer`` (release 1.2.0, offers closed) adds the
+    Settings pointer only when neither plan tools nor a request enum apply."""
     prompt = ADAPTIVE_COACH_SYSTEM_PROMPT if adaptive_plan_context else COACH_SYSTEM_PROMPT
     if adaptive_plan_context:
         prompt += "\n\n" + COACH_PUBLIC_RESPONSE_POLICY
@@ -307,4 +323,6 @@ def build_coach_system(language="tr", *, adaptive_plan_context=False,
         capability_requests, adaptive_plan_context=adaptive_plan_context)
     if request_policy:
         prompt += "\n\n" + request_policy
+    elif plan_edit_settings_pointer and not plan_mutation_tools:
+        prompt += "\n\n" + PLAN_EDIT_SETTINGS_POINTER
     return prompt + "\n\n" + COACH_LANG_DIRECTIVE[coach_lang(language)]
