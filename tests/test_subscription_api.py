@@ -29,7 +29,7 @@ def enabled(app, monkeypatch):
 
 
 @pytest.mark.parametrize("suffix,method", [("purchase-context", "get"), ("entitlement", "get"), ("verify", "post")])
-def test_authentication_required(client, suffix, method):
+def test_authentication_required(client, enabled, suffix, method):
     response = getattr(client, method)(PATH + suffix)
     assert response.status_code == 401
 
@@ -41,8 +41,9 @@ def test_flag_off_does_not_call_apple(app, client, principal, monkeypatch, suffi
     monkeypatch.setattr(s, "AppleAdapter", forbidden)
     monkeypatch.setattr(s, "blocking_concurrency_slot", forbidden)
     response = getattr(client, method)(PATH + suffix, headers={"Authorization": "Bearer fixture"})
-    assert response.status_code == 503
-    assert response.json["error"]["code"] == "SUBSCRIPTIONS_DISABLED"
+    # Release 1.2.0 (B5): switched off, the route does not exist (404 before auth).
+    assert response.status_code == 404
+    assert getattr(client, method)(PATH + suffix).status_code == 404
     with app.app_context():
         assert db.session.get(User, principal).is_premium is True
         assert AppleSubscription.query.count() == 0

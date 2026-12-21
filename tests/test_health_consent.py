@@ -303,7 +303,9 @@ def test_ordinary_controls_do_not_require_a_health_grant(
     response = getattr(client, method)(path, headers=principal(owner), json=body)
     assert response.status_code != 405, (path, response.status_code)
     if response.status_code == 404:
-        assert path == "/api/v1/ai/allowances"  # existing default-dark release gate
+        # Default-dark release gates: the allowance read, and (release 1.2.0, B5)
+        # the subscription routes, absent while APPLE_SUBSCRIPTIONS_ENABLED is off.
+        assert path == "/api/v1/ai/allowances" or path.startswith("/api/v1/subscription/")
     value = response.get_json(silent=True) or {}
     assert not str(value.get("error", {}).get("code", "")).startswith("HEALTH_CONSENT_")
     assert HealthConsentState.query.count() == HealthConsentEvent.query.count() == 0

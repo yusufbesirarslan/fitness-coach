@@ -18,6 +18,26 @@ def _failure(error):
                         retry_after=30 if error.status == 503 else None)
 
 
+def _subscriptions_off():
+    return current_app.config.get("APPLE_SUBSCRIPTIONS_ENABLED") is not True
+
+
+def _absent_while_off(view):
+    """Release 1.2.0 (B5): switched off, the purchase routes do not exist.
+
+    Applied OUTSIDE ``require_mobile_auth``: 404 before authentication, the
+    limiter's own-window count (``exempt_when``) or any work, exactly like the
+    notification intake below. Switched on, ``_ready`` and the views are
+    unchanged.
+    """
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if _subscriptions_off():
+            abort(404)
+        return view(*args, **kwargs)
+    return wrapped
+
+
 def _ready(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
@@ -31,6 +51,7 @@ def _ready(view):
 
 
 @bp.get("/subscription/purchase-context")
+@_absent_while_off
 @require_mobile_auth
 @_ready
 def subscription_purchase_context():
@@ -38,10 +59,11 @@ def subscription_purchase_context():
 
 
 @bp.post("/subscription/verify")
+@_absent_while_off
 @require_mobile_auth
 @_ready
 @limiter.limit("5 per minute; 30 per hour", key_func=lambda: str(g.mobile_user.id),
-               error_message="SUBSCRIPTION_RATE_LIMITED")
+               exempt_when=_subscriptions_off, error_message="SUBSCRIPTION_RATE_LIMITED")
 def subscription_verify():
     request.max_content_length = 1024
     try:
@@ -59,6 +81,7 @@ def subscription_verify():
 
 
 @bp.get("/subscription/entitlement")
+@_absent_while_off
 @require_mobile_auth
 @_ready
 def subscription_entitlement():
