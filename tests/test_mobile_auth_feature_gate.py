@@ -95,6 +95,7 @@ def test_disabled_mobile_routes_are_unavailable(monkeypatch):
         ("post", "/api/v1/nutrition/menu/analyze"),
         ("post", "/api/v1/nutrition/menu/log"),
         ("get", "/api/v1/progress/summary"),
+        ("get", "/api/v1/progress/weight-history?range=3m"),
         ("post", "/api/v1/progress/check-ins"),
         ("get", "/api/v1/progress/check-ins"),
         ("get", "/api/v1/progress/check-ins/42/evaluation?contract_version=1"),
@@ -253,6 +254,7 @@ def test_enabled_startup_exposes_only_approved_mobile_routes(monkeypatch):
             # this blueprint so it shares its gate, envelope, no-store and 429
             # handler; the same read model the web Progress page serves.
             ("/api/v1/progress/summary", ("GET",)),
+            ("/api/v1/progress/weight-history", ("GET",)),
             # LP16-B native weekly check-in write + bounded history over the
             # LP16-A canonical service. Bearer-only, same gate/envelope/no-store.
             ("/api/v1/progress/check-ins", ("POST",)),
