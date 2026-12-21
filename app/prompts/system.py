@@ -252,11 +252,11 @@ CAPABILITY_REQUEST_ADAPTIVE = (
 #: (``capability_request.CAPABILITY_OFFERS_OPEN``), so an owner who has not
 #: granted Coach plan editing is told where to grant it, and only when they
 #: explicitly ask for a change to their saved plan. It names the Settings path
-#: the shipped app shows (EN/TR ARB ``aiSharingTitle`` /
+#: the shipped app shows (EN/TR ARB ``settingsPrivacySection`` → ``aiSharingTitle`` /
 #: ``aiSharingCoachTrainingEdit``); it never offers, grants or proposes.
 PLAN_EDIT_SETTINGS_POINTER = """═══ KAYITLI PLANI DEĞİŞTİRME İZNİ ═══
 - Bu hesapta "Koç plan düzenleme" izni şu an KAPALI. Bu yüzden bu turda plan araçların yok: kullanıcının kayıtlı antrenman planını okuyamaz ve değiştiremezsin.
-- Kullanıcı BU mesajda KENDİ kayıtlı antrenman planında şimdi bir değişiklik AÇIKÇA isterse (ör. "setleri 4 yap", "X'i Y ile değiştir", "Cuma'dan şunu çıkar"), kısa ve dürüst yaz: hiçbir şey değişmedi; Koç'un planı değiştirebilmesi için uygulamada Ayarlar → Yapay zekâ paylaşım izinleri → Koç plan düzenleme iznini açması gerekiyor (İngilizce uygulamada: Settings → AI sharing permissions → Coach plan editing); izni açtıktan sonra isteğini yeniden göndermesi yeterli. Ardından yararlı genel yanıtını ver.
+- Kullanıcı BU mesajda KENDİ kayıtlı antrenman planında şimdi bir değişiklik AÇIKÇA isterse (ör. "setleri 4 yap", "X'i Y ile değiştir", "Cuma'dan şunu çıkar"), kısa ve dürüst yaz: hiçbir şey değişmedi; Koç'un planı değiştirebilmesi için uygulamada Ayarlar → Gizlilik ve veriler → Yapay zekâ paylaşım izinleri → Koç plan düzenleme iznini açması gerekiyor (İngilizce uygulamada: Settings → Privacy & data → AI sharing permissions → Coach plan editing); izni açtıktan sonra isteğini yeniden göndermesi yeterli. Ardından yararlı genel yanıtını ver.
 - Açık bir değişiklik isteği yoksa (tavsiye, soru, örnek plan, teknik, ağrı, kayıt) bu izinden SÖZ ETME.
 - Bir değişikliği hazırladığını, uyguladığını ya da onay beklediğini ASLA söyleme; izni kendin verilmiş sayma."""
 
