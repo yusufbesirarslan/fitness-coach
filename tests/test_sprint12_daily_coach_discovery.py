@@ -190,6 +190,8 @@ def test_mobile_api_publishes_only_approved_domain_contracts(
         # LP15-C native menu analysis: a transport over the web menu
         # authorities (menu_analysis), read-only, no Daily-Coach aggregate.
         "/api/v1/nutrition/menu/analyze",
+        # V1.2 Nutrition contract discovery: no aggregate, no account state.
+        "/api/v1/nutrition/capabilities",
         # LP15-D explicit signed confirmation through canonical native LogFood.
         "/api/v1/nutrition/menu/log",
         "/api/v1/pump-checks",
