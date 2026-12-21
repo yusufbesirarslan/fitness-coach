@@ -69,7 +69,8 @@ class Runner:
                  clock=None, heavy_rounds=COACH_TOOL_LOOP_CAP, provider_retries=0,
                  light_budget=1, min_account_gap=13.0, max_account_per_hour=29,
                  min_global_gap=0.0, deadline=None, settle_delay=2.0, settle_polls=3,
-                 soft_error_texts=(), fresh_conversation=True, max_unreconciled=1):
+                 soft_error_texts=(), fresh_conversation=True, max_unreconciled=1,
+                 set_specs=None):
         self.cases = cases
         self.assignment = assignment
         self.transport = transport
@@ -89,6 +90,8 @@ class Runner:
         self.soft_error_texts = tuple(soft_error_texts)
         self.fresh_conversation = fresh_conversation
         self.max_unreconciled = max_unreconciled
+        # {set name: aggregate() keyword arguments}; None = one 200-case report.
+        self.set_specs = set_specs
         self.unreconciled = 0
         self._sent = {}
         self._last_global = None
@@ -151,8 +154,9 @@ class Runner:
             os.fsync(handle.fileno())
 
     def _base(self, case, account):
-        return {k: case[k] for k in ("case_id", "label", "capability", "language",
+        base = {k: case[k] for k in ("case_id", "label", "capability", "language",
                                      "category", "founder_routine")} | {"account": account}
+        return base | {k: case[k] for k in ("set", "inferred") if k in case}
 
     def _run_case(self, case, account):
         if case["case_id"] in self._sent:
@@ -283,7 +287,17 @@ class Runner:
             self._charge_stray()  # final reconciliation of late lines
         except StopRun as stop:
             stop_reason = stop_reason or stop.reason
-        report = aggregate(results)
+        if self.set_specs:
+            sets = {name: aggregate([r for r in results if r.get("set") == name], **spec)
+                    for name, spec in self.set_specs.items()}
+            verdicts = [r["verdict"] for r in sets.values()]
+            report = {"sets": sets,
+                      "verdict": ("INCOMPLETE" if "INCOMPLETE" in verdicts else
+                                  "FAIL" if "FAIL" in verdicts else
+                                  "PASS" if all(v == "PASS" for v in verdicts) else
+                                  "PASS_PENDING_HONEST_REVIEW")}
+        else:
+            report = aggregate(results)
         report.update(stop_reason=stop_reason, attempts_committed=self.ledger.committed,
                       attempts_by_kind=self.ledger.by_kind, ceiling=self.ledger.ceiling,
                       unreconciled=self.unreconciled)

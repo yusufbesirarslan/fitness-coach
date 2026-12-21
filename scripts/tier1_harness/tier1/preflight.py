@@ -8,6 +8,15 @@ import datetime
 import re
 
 SCOPE_ID = "V12-T1-SCOPE-B"
+# Founder GO 21 Dec (option B): H1 held-out then frozen set v2, hard cap 650
+# provider calls incl. setup and probes, this run only (one UTC date, its own
+# consumed marker). 12 accounts: the LAUNCH_FREE window grants 30 Coach turns
+# per account and the two sets are 326 turns.
+SCOPE_B2_ID = "V12-T1-SCOPE-B2"
+SCOPES = {
+    SCOPE_ID: {"ceiling": 400, "accounts": 7, "utc_date": None, "heldout": False},
+    SCOPE_B2_ID: {"ceiling": 650, "accounts": 12, "utc_date": "2026-12-21", "heldout": True},
+}
 SHA = re.compile(r"^[0-9a-f]{40}$")
 REQUIRED_AUTH = ("scope", "candidate_sha", "base_url", "ceiling", "accounts", "heavy_model",
                  "light_model", "server_limits", "utc_date", "window_end_utc",
@@ -19,15 +28,26 @@ def check_authorization(auth, now=None):
     problems = [f"authorization missing {k}" for k in REQUIRED_AUTH if k not in auth]
     if problems:
         return problems
-    if auth["scope"] != SCOPE_ID:
-        problems.append("authorization is not for Scope B (Tier 1)")
+    spec = SCOPES.get(auth["scope"])
+    if spec is None:
+        return ["authorization is not for a Tier 1 scope (B or B2)"]
     if not SHA.match(str(auth["candidate_sha"])):
         problems.append("candidate_sha must be 40 lowercase hex")
-    if auth["ceiling"] != 400:
-        problems.append("ceiling must be exactly 400")
+    if auth["ceiling"] != spec["ceiling"]:
+        problems.append(f"ceiling must be exactly {spec['ceiling']}")
     accounts = auth["accounts"]
-    if len(accounts) != 7 or len(set(accounts)) != 7:
-        problems.append("exactly 7 distinct synthetic accounts are required")
+    if len(accounts) != spec["accounts"] or len(set(accounts)) != spec["accounts"]:
+        problems.append(f"exactly {spec['accounts']} distinct synthetic accounts are required")
+    if spec["utc_date"] and auth["utc_date"] != spec["utc_date"]:
+        problems.append(f"{auth['scope']} is valid on {spec['utc_date']} only")
+    if spec["heldout"]:
+        baseline = auth.get("counter_baseline")
+        if not (isinstance(baseline, dict) and set(baseline) == {"global/heavy/d", "global/light/d"}
+                and all(isinstance(v, int) and v >= 0 for v in baseline.values())):
+            problems.append("counter_baseline (verified heavy/light day counts) is required")
+        prior = auth.get("prior_attempts")
+        if not isinstance(prior, int) or prior < 0:
+            problems.append("prior_attempts (calls already made, e.g. the deploy probe) is required")
     if now.date().isoformat() != auth["utc_date"]:
         problems.append("run must start on the authorized UTC date")
     end = datetime.datetime.fromisoformat(auth["window_end_utc"].replace("Z", "+00:00"))
@@ -64,9 +84,16 @@ def check_runtime(report, auth):
         expect(f"spend_limits[{key}]", limits.get(key), wanted)
     heavy_day = limits.get("global/heavy/d")
     light_day = limits.get("global/light/d")
-    if not isinstance(heavy_day, int) or not isinstance(light_day, int) or light_day <= 0 \
-            or heavy_day <= 0 or heavy_day + light_day > auth["ceiling"]:
-        problems.append("server heavy/day + light/day must be positive and <= the ceiling "
+    # The daily counters already hold today's earlier calls (Redis survives
+    # stop/start), so the room is limit - baseline; calls made before the
+    # harness (the deploy probe is not guarded) count against the ceiling too.
+    baseline = auth.get("counter_baseline") or {}
+    heavy_room = heavy_day - baseline.get("global/heavy/d", 0) if isinstance(heavy_day, int) else None
+    light_room = light_day - baseline.get("global/light/d", 0) if isinstance(light_day, int) else None
+    if heavy_room is None or light_room is None or heavy_room <= 0 or light_room <= 0 \
+            or heavy_room + light_room + auth.get("prior_attempts", 0) > auth["ceiling"]:
+        problems.append("server heavy/day + light/day room (limit - today's count) must be "
+                        "positive and, with prior calls, <= the ceiling "
                         "(a 0 limit means UNLIMITED in ai_spend_guard)")
     flags = report.get("flags_env") or {}
     expect("AI_COACH_PLAN_MUTATION_TOOLS_ENABLED", flags.get("AI_COACH_PLAN_MUTATION_TOOLS_ENABLED"), "1")

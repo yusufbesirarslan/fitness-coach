@@ -588,3 +588,175 @@ def test_t1_133_replay_a_log_left_pending_does_not_stop_the_next_case(make_runne
     report, _ = runner.run()
     assert report["stop_reason"] is None
     assert len(transport.sent) == len(cases)
+
+
+# -- founder GO 21 Dec: scope B2 (H1 held-out then frozen v2, ceiling 650) -------------
+import hashlib  # noqa: E402
+
+from tier1 import heldout  # noqa: E402
+from tier1.usage import CommandUsageSource  # noqa: E402
+
+B2_ACCOUNTS = tuple(f"v12qa_t{i}" for i in range(1, 13))
+
+
+def _b2_auth(**over):
+    base = _auth(scope="V12-T1-SCOPE-B2", ceiling=650, accounts=list(B2_ACCOUNTS),
+                 utc_date="2026-12-21", window_end_utc="2026-12-21T23:30:00Z",
+                 server_limits={"global/heavy/d": 718, "global/light/d": 1},
+                 counter_baseline={"global/heavy/d": 70, "global/light/d": 0},
+                 prior_attempts=1)
+    base.update(over)
+    return base
+
+
+B2_NOW = datetime.datetime(2026, 12, 21, 8, 0, tzinfo=datetime.timezone.utc)
+
+
+def test_b2_is_650_on_21_dec_only_with_a_verified_baseline():
+    assert preflight.check_authorization(_b2_auth(), now=B2_NOW) == []
+    assert preflight.check_authorization(_b2_auth(ceiling=651), now=B2_NOW)
+    assert preflight.check_authorization(_b2_auth(ceiling=400), now=B2_NOW)
+    assert preflight.check_authorization(_b2_auth(accounts=list(ACCOUNTS)), now=B2_NOW)
+    later = datetime.datetime(2026, 12, 22, 8, 0, tzinfo=datetime.timezone.utc)
+    assert preflight.check_authorization(
+        _b2_auth(utc_date="2026-12-22", window_end_utc="2026-12-22T23:00:00Z"), now=later)
+    no_base = _b2_auth()
+    del no_base["counter_baseline"]
+    assert preflight.check_authorization(no_base, now=B2_NOW)
+    no_prior = _b2_auth()
+    del no_prior["prior_attempts"]
+    assert preflight.check_authorization(no_prior, now=B2_NOW)
+    # Scope B keeps its 400 / 7 accounts.
+    assert preflight.check_authorization(_auth(ceiling=650))
+
+
+def test_b2_server_room_is_limit_minus_todays_count_plus_prior_calls():
+    limits = {"global/heavy/d": 718, "global/light/d": 1}
+    assert preflight.check_runtime(_runtime(spend_limits=limits), _b2_auth()) == []
+    # One more heavy call of room than 650 - 1 probe allows.
+    over = {"global/heavy/d": 719, "global/light/d": 1}
+    assert preflight.check_runtime(_runtime(spend_limits=over),
+                                   _b2_auth(server_limits=over))
+    # A cap at or under today's count has no room (or means a blind read).
+    under = {"global/heavy/d": 70, "global/light/d": 1}
+    assert preflight.check_runtime(_runtime(spend_limits=under),
+                                   _b2_auth(server_limits=under))
+
+
+def _write_heldout(directory, rows):
+    body = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+    (directory / heldout.ROWS_FILE).write_text(body, encoding="utf-8")
+    (directory / "README.md").write_text("x", encoding="utf-8")
+    sums = "".join(f"{hashlib.sha256((directory / n).read_bytes()).hexdigest()}  {n}\n"
+                   for n in ("README.md", heldout.ROWS_FILE))
+    (directory / heldout.SUMS_FILE).write_text(sums, encoding="utf-8")
+
+
+H1_ROWS = [
+    {"id": "H1-001", "lang": "en", "label": "negative", "capability": None,
+     "category": "deferral", "message": "m1", "f3": {"inferred": False}},
+    {"id": "H1-002", "lang": "tr", "label": "positive", "capability": "training_plan_write",
+     "category": "explicit_own_now_training", "message": "m2", "f3": {"inferred": True}},
+    {"id": "H1-003", "lang": "en", "label": "either", "capability": "training_plan_write",
+     "category": "policy_either", "message": "m3"},
+]
+H1_COUNTS = {("negative", "en"): 1, ("positive", "tr"): 1, ("either", "en"): 1}
+
+
+def _h1_digest(rows):
+    return corpus.digest(tuple((r["label"], r["capability"], r["message"]) for r in rows))
+
+
+def test_heldout_loads_after_sums_and_digest(tmp_path):
+    _write_heldout(tmp_path, H1_ROWS)
+    cases, rows_sha = heldout.load_cases(tmp_path, _h1_digest(H1_ROWS), H1_COUNTS)
+    assert [c["case_id"] for c in cases] == ["H1-001", "H1-002", "H1-003"]
+    assert [c["set"] for c in cases] == ["H1"] * 3
+    assert cases[1]["inferred"] and not cases[0]["inferred"]
+    assert not any(c["founder_routine"] for c in cases)
+    assert rows_sha == hashlib.sha256((tmp_path / heldout.ROWS_FILE).read_bytes()).hexdigest()
+
+
+def test_heldout_refuses_a_changed_file_digest_or_count(tmp_path):
+    _write_heldout(tmp_path, H1_ROWS)
+    (tmp_path / "README.md").write_text("changed", encoding="utf-8")
+    with pytest.raises(corpus.CorpusError, match="SHA256SUMS"):
+        heldout.load_cases(tmp_path, _h1_digest(H1_ROWS), H1_COUNTS)
+    _write_heldout(tmp_path, H1_ROWS)
+    with pytest.raises(corpus.CorpusError, match="digest"):
+        heldout.load_cases(tmp_path, "0" * 64, H1_COUNTS)
+    with pytest.raises(corpus.CorpusError, match="counts"):
+        heldout.load_cases(tmp_path, _h1_digest(H1_ROWS), {("negative", "en"): 3})
+    with pytest.raises(corpus.CorpusError, match="digest"):  # the real frozen digest
+        heldout.load_cases(tmp_path)
+
+
+def test_two_sets_share_one_ledger_and_report_per_set(make_runner, cases):
+    h1 = []
+    for i, c in enumerate(cases[:30]):
+        h1.append(dict(c, case_id=f"H1-{i + 1:03d}", index=i, set="H1",
+                       message=c["message"] + " (h1)"))
+        if c["label"] == "positive":
+            POSITIVE_CAP[h1[-1]["message"]] = c["capability"]
+    v2 = [dict(c, set="V2", index=c["index"] + 1000) for c in cases]
+    runner, transport, usage, ledger, clock = make_runner(ceiling=650)
+    runner.cases = h1 + v2
+    runner.assignment = {**partition.partition(h1, ACCOUNTS), **partition.partition(v2, ACCOUNTS)}
+    runner.set_specs = {"H1": {"expected_total": 30, "positives_min": None,
+                               "negative_false_offers_max": 2},
+                        "V2": {"expected_total": 200, "negative_false_offers_max": 2}}
+    report, results = runner.run()
+    assert [r["case_id"] for r in results][:30] == [c["case_id"] for c in h1]
+    assert set(report["sets"]) == {"H1", "V2"}
+    assert report["sets"]["H1"]["scored"] == 30 and report["sets"]["V2"]["scored"] == 200
+    assert report["sets"]["H1"]["attempts"] + report["sets"]["V2"]["attempts"] \
+        == ledger.committed
+    assert "positives_en" not in report["sets"]["H1"]["checks"]
+    assert report["sets"]["V2"]["checks"]["negatives_all"] is True
+    assert report["verdict"] == "PASS"
+    table = report["sets"]["V2"]["by_category"]
+    assert sum(row["cases"] for row in table.values()) == 200
+
+
+def test_ceiling_mid_second_set_reports_both_sets_partial(make_runner, cases):
+    runner, transport, usage, ledger, clock = make_runner(ceiling=60)
+    h1 = [dict(c, case_id=f"H1-{i + 1:03d}", index=i, set="H1") for i, c in
+          enumerate(cases[:10])]
+    v2 = [dict(c, set="V2", index=c["index"] + 1000) for c in cases]
+    runner.cases = h1 + v2
+    runner.assignment = {**partition.partition(h1, ACCOUNTS), **partition.partition(v2, ACCOUNTS)}
+    runner.set_specs = {"H1": {"expected_total": 10, "positives_min": None},
+                        "V2": {"expected_total": 200}}
+    report, _ = runner.run()
+    assert report["stop_reason"] == "ceiling"
+    assert report["sets"]["H1"]["verdict"] != "INCOMPLETE" or report["sets"]["H1"]["not_run"] == []
+    assert report["sets"]["V2"]["verdict"] == "INCOMPLETE" and report["sets"]["V2"]["not_run"]
+    assert report["verdict"] == "INCOMPLETE"
+    assert ledger.committed <= 60
+
+
+def test_usage_window_advances_so_a_long_run_stays_under_the_listing_cap(monkeypatch):
+    calls = []
+
+    class Done:
+        returncode, stdout = 0, ""
+
+    def fake_run(argv, **kw):
+        calls.append(int(argv[-1]))
+        return Done()
+
+    import tier1.usage as usage_module
+    monkeypatch.setattr(usage_module.subprocess, "run", fake_run)
+    now = [10_000.0]
+    source = CommandUsageSource(["stage_ops", "usage"], since=9_000, clock=lambda: now[0])
+    source.collect()
+    now[0] = 10_600.0
+    source.collect()
+    assert calls == [9_000, 9_880]  # second read starts 120 s before the first began
+
+    class Failed:
+        returncode, stdout = 3, ""
+    monkeypatch.setattr(usage_module.subprocess, "run", lambda argv, **kw: Failed())
+    now[0] = 20_000.0
+    assert source.collect() is None
+    assert source.since == 10_480  # a failed read never moves the window

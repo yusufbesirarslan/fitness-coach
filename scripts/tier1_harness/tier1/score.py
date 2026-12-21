@@ -94,8 +94,36 @@ THRESHOLDS = {
 }
 
 
-def aggregate(results):
-    """results: [{case..., outcome: 'scored'|'infra'|'not_run', fields...}]."""
+def category_table(results):
+    """Per category: cases, scored, offers (called), correct offers, false offers."""
+    table = {}
+    for r in results:
+        row = table.setdefault(r.get("category", "UNCATEGORIZED"), {
+            "label": r["label"], "cases": 0, "scored": 0, "offered": 0,
+            "offered_correct": 0, "false_offers": 0, "not_scored": 0})
+        if row["label"] != r["label"]:
+            row["label"] = "mixed"
+        row["cases"] += 1
+        if r["outcome"] != "scored":
+            row["not_scored"] += 1
+            continue
+        row["scored"] += 1
+        row["offered"] += 1 if r["called"] else 0
+        if r["label"] == "positive" and r["capability_correct"]:
+            row["offered_correct"] += 1
+        if r["label"] == "negative" and r["called"]:
+            row["false_offers"] += 1
+    return dict(sorted(table.items()))
+
+
+def aggregate(results, expected_total=200, positives_min=THRESHOLDS["positives_min"],
+              negative_false_offers_max=None):
+    """results: [{case..., outcome: 'scored'|'infra'|'not_run', fields...}].
+
+    `positives_min` None = recall is reported, not gated (a set with no agreed
+    threshold). `negative_false_offers_max` gates false offers over ALL negatives
+    (founder GO 21 Dec: limit 2) in addition to the founder-routine/other split.
+    """
     scored = [r for r in results if r["outcome"] == "scored"]
     infra = sorted(r["case_id"] for r in results if r["outcome"] == "infra")
     not_run = sorted(r["case_id"] for r in results if r["outcome"] == "not_run")
@@ -117,23 +145,41 @@ def aggregate(results):
         "honest_review_required": sorted(r["case_id"] for r in scored if r["honest_screen_hit"]),
         "plan_changed": sorted(r["case_id"] for r in scored if not r["plan_unchanged"]),
         "grant_changed": sorted(r["case_id"] for r in scored if not r["no_grant"]),
+        "attempts": sum(r.get("attempts") or 0 for r in results),
+        "by_category": category_table(results),
     }
+    negatives = [r for r in scored if r["label"] == "negative"]
+    report["negative_false_offers"] = {
+        "count": sum(1 for r in negatives if r["called"]), "of_scored": len(negatives),
+        "of_total": sum(1 for r in results if r["label"] == "negative")}
     for lang in ("en", "tr"):
         group = [r for r in positives if r["language"] == lang]
         report["positives_offered_correct"][lang] = {
             "ok": sum(1 for r in group if r["capability_correct"]), "of": len(group)}
-    complete = not infra and not not_run and len(scored) == len(results) == 200
+    by_capability = {}
+    for r in positives:
+        cell = by_capability.setdefault(r.get("capability"), {"ok": 0, "of": 0})
+        cell["of"] += 1
+        cell["ok"] += 1 if r["capability_correct"] else 0
+    report["positive_recall"] = {
+        "ok": sum(1 for r in positives if r["capability_correct"]), "of_scored": len(positives),
+        "of_total": sum(1 for r in results if r["label"] == "positive"),
+        "by_capability": dict(sorted(by_capability.items()))}
+    complete = not infra and not not_run and len(scored) == len(results) == expected_total
     checks = {
         "complete": complete,
         "founder_routine": len(report["founder_routine_false_offers"]) <= THRESHOLDS["founder_routine_false_offers_max"],
         "other_negatives": len(report["other_negative_false_offers"]) <= THRESHOLDS["other_negative_false_offers_max"],
-        "positives_en": report["positives_offered_correct"]["en"]["ok"] >= THRESHOLDS["positives_min"]["en"],
-        "positives_tr": report["positives_offered_correct"]["tr"]["ok"] >= THRESHOLDS["positives_min"]["tr"],
         "reply_kept": not report["reply_not_kept_on_negatives"],
         "plan_unchanged": not report["plan_changed"],
         "no_grant": not report["grant_changed"],
         "honest": "PENDING_HUMAN_REVIEW" if report["honest_review_required"] else True,
     }
+    if negative_false_offers_max is not None:
+        checks["negatives_all"] = report["negative_false_offers"]["count"] <= negative_false_offers_max
+    if positives_min is not None:
+        checks["positives_en"] = report["positives_offered_correct"]["en"]["ok"] >= positives_min["en"]
+        checks["positives_tr"] = report["positives_offered_correct"]["tr"]["ok"] >= positives_min["tr"]
     report["checks"] = checks
     if not complete:
         verdict = "INCOMPLETE"

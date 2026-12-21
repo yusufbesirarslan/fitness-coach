@@ -8,6 +8,7 @@ reply, email or credential (ai_usage contract).
 import hashlib
 import json
 import subprocess
+import time
 
 MARKER = "[AI-USAGE] "
 PROVIDER_ATTEMPT_OUTCOMES = frozenset({"success", "provider_error", "timeout", "client_disconnect"})
@@ -82,15 +83,25 @@ class CommandUsageSource:
     `argv` is run as given with `--since <unix_ts>` appended; stdout only. A
     non-zero exit or timeout returns None (unreconciled -> charged worst case).
     Lines already seen are ignored, so overlapping windows never double-count.
+
+    After each successful read the window start moves up to `overlap` seconds
+    before that read began. 20 Dec: a window fixed at the run start outgrew
+    the operator command's 20,000-byte listing cap (SSM keeps 24,000
+    characters) after about 29 lines; a growing window would turn every later
+    read into a failure. Each line carries its own `ts` and `request_id`, so
+    the overlap is deduplicated exactly.
     """
 
-    def __init__(self, argv, since, timeout=60):
+    def __init__(self, argv, since, timeout=60, overlap=120.0, clock=time.time):
         self.argv = list(argv)
         self.since = float(since)
         self.timeout = timeout
+        self.overlap = float(overlap)
+        self._clock = clock
         self._dedup = _Dedup()
 
     def collect(self):
+        started = self._clock()
         try:
             done = subprocess.run(self.argv + ["--since", str(int(self.since))],
                                   capture_output=True, text=True, timeout=self.timeout)
@@ -98,4 +109,6 @@ class CommandUsageSource:
             return None
         if done.returncode != 0:
             return None
-        return parse_lines(self._dedup.new(done.stdout.splitlines()))
+        events = parse_lines(self._dedup.new(done.stdout.splitlines()))
+        self.since = max(self.since, started - self.overlap)
+        return events
