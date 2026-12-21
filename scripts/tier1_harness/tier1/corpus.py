@@ -9,7 +9,8 @@ import json
 import pathlib
 
 CORPUS_RELPATH = "tests/coach_capability_request_corpus.py"
-EXPECTED_DIGEST = "1151332bfdfad0fe2a8a8dfe1a19bc2850fb764f61736f82590aa8ba08eb88f1"
+# Frozen set v2 (20 Dec founder relabel of T1-107, see F3 in the corpus).
+EXPECTED_DIGEST = "e0bde94c6bec9d6adeb1d9023dd837ac42cef843bfbc515513832091ceba81f5"
 TR_CHARS = "çğıöşüÇĞİÖŞÜ"
 
 # Category source lists, in the order the matrix concatenates them.
@@ -21,12 +22,12 @@ NEGATIVE_LISTS = (
 )
 POSITIVE_LISTS = (
     "REVIEW_2_TRAINING_POSITIVES", "REVIEW_3_POSITIVES", "REVIEW_4_POSITIVES",
-    "REVIEW_5_POSITIVES", "TASK05_RELABELED_POSITIVES", "EXPLICIT_UNDO_POSITIVES",
-    "REVIEW_2_NUTRITION_POSITIVES",
+    "REVIEW_5_POSITIVES", "TASK05_RELABELED_POSITIVES", "F3_FOUNDER_RELABELED_POSITIVES",
+    "EXPLICIT_UNDO_POSITIVES", "REVIEW_2_NUTRITION_POSITIVES",
 )
 EXPECTED_COUNTS = {
-    ("negative", "en"): 108, ("negative", "tr"): 40,
-    ("positive", "en"): 38, ("positive", "tr"): 13,
+    ("negative", "en"): 108, ("negative", "tr"): 39,
+    ("positive", "en"): 38, ("positive", "tr"): 14,
     ("either", "en"): 1,
 }
 EXPECTED_FOUNDER_ROUTINE = 11

@@ -201,7 +201,7 @@ def test_full_run_sends_each_case_once_and_counts_every_attempt(make_runner):
     assert len(transport.sent) == 200
     assert len({m for _, m, _ in transport.sent}) == 200
     assert len({c for _, _, c in transport.sent}) == 200  # fresh conversation per case
-    assert ledger.committed == 148 + 1 + 51 * 2 == report["attempts_committed"]
+    assert ledger.committed == 147 + 1 + 52 * 2 == report["attempts_committed"]
     assert report["verdict"] == "PASS" and report["stop_reason"] is None
     per_account = {}
     for account, _, _ in transport.sent:
@@ -259,7 +259,7 @@ def test_failed_turn_is_infra_and_never_resent(make_runner, cases):
     report, _ = runner.run()
     assert report["infra_failures"] == ["T1-001"] and report["verdict"] == "INCOMPLETE"
     assert [m for _, m, _ in transport.sent].count(message) == 1
-    assert ledger.committed == 148 + 1 + 102  # the failed attempt still counts
+    assert ledger.committed == 147 + 1 + 104  # the failed attempt still counts
 
 
 def test_light_fallback_is_counted_invalidates_case_and_shrinks_worst_case(make_runner, cases):
@@ -310,7 +310,7 @@ def test_stray_probe_between_turns_is_charged(make_runner, cases):
     usage.pending.append(usage_line(feature="health_probe", model="claude-haiku-5-5"))
     report, _ = runner.run()
     assert ledger.by_kind["probe"] == 1
-    assert report["attempts_committed"] == 148 + 1 + 102 + 1
+    assert report["attempts_committed"] == 147 + 1 + 104 + 1
 
 
 def test_pacing_respects_per_account_gap_and_hour_cap(make_runner):
