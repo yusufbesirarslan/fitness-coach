@@ -27,8 +27,8 @@
 # - FITX_COACH_CONVERSATIONS_ENABLED is this revision's Coach conversations
 #   state (1.2.0 founder GO), a literal on the slot web and the main worker so
 #   both always load the same value (coach_conversation_scope.enforced() is
-#   read by both). .env never changes it; rollback is the previous revision,
-#   whose own Compose file does not carry it.
+#   read by both). .env never changes it while this literal is present:
+#   turning it OFF needs a revision without the literal AND .env at 0.
 # - The memory ceiling and stop grace are literals the runtime helper's
 #   admission maths mirror; they are not .env-tunable.
 # Apple files are separately opt-in via deploy/compose/web-slot-apple-files.yml;

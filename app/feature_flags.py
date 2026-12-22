@@ -796,7 +796,8 @@ ROLLOUT_FLAGS = (
             "open conversation keeps working for every client. No schema or "
             "data change; conversations stay stored. Production (1.2.0): the "
             "value is a Compose literal on the slot web and main worker, so "
-            "rollback there is the previous revision, not .env."),
+            "turning it OFF there needs a revision without the literal and "
+            ".env at 0."),
         lifecycle=LIFECYCLE_SHIPPED_DARK,
         review_by="2027-01-15",
         decision=DECISION_ENABLE,

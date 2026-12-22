@@ -61,7 +61,8 @@ CONVERSATIONS = "FITX_COACH_CONVERSATIONS_ENABLED"
 
 def test_slot_web_and_worker_compose_carry_the_conversations_literal():
     """1.2.0 Option A: both actors that read coach_conversation_scope load the
-    same Compose literal; .env never decides it and Coach Memory stays off."""
+    same Compose literal; .env never decides it. The literal does not carry
+    AI_COACH_CONVERSATION_CONTEXT, which stays .env-controlled."""
     slot_env = _compose("docker-compose.web-slot.yml")["services"]["web"]["environment"]
     worker_env = _compose("docker-compose.yml")["services"]["worker"]["environment"]
     assert slot_env[CONVERSATIONS] == worker_env[CONVERSATIONS] == "1"

@@ -523,9 +523,10 @@ changes (zero model calls).
 1.2.0 (founder GO, Option A): production loads it ON as a Compose literal on
 the slot web (`docker-compose.web-slot.yml`) and the main worker
 (`docker-compose.yml`), like the Coach plan-tools profile, so web and worker
-always agree and `.env` cannot change it. Production rollback is the previous
-revision (its Compose file has no literal, so `.env`'s OFF applies again).
-`AI_COACH_CONVERSATION_CONTEXT` stays OFF.
+always agree and `.env` cannot change it. Turning it OFF in production needs
+a revision without the literal and `.env` at 0 (a revision without the literal
+loads whatever `.env` holds). This change does not touch
+`AI_COACH_CONVERSATION_CONTEXT`, which stays `.env`-controlled.
 
 `AI_COACH_CONVERSATION_CONTEXT` defaults OFF (lifecycle `blocked`): when ON,
 the turn's own conversation is replayed to the provider within the bounded,

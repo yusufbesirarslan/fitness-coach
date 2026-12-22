@@ -445,6 +445,7 @@ the defaults. Source-only and synthetic-qualified (#547 c7303802308).
 1.2.0 (founder GO, Option A): the slot web and main worker Compose files carry
 `FITX_COACH_CONVERSATIONS_ENABLED: '1'` as a literal, so a 1.2.0 production
 deploy turns it ON (subject to staging device qualification and a separate
-production GO). Rollback = the previous revision (no schema, conversations stay
-stored); outside production, set back to 0. `AI_COACH_CONVERSATION_CONTEXT`
-stays 0. See docs/COACH_CONVERSATIONS_PHASE1_CONTRACT.md.
+production GO). Turning it OFF in production = a revision without the literal
+and `.env` at 0 (no schema, conversations stay stored); outside production, set
+it to 0. `AI_COACH_CONVERSATION_CONTEXT` is not changed by the literal and stays
+`.env`-controlled. See docs/COACH_CONVERSATIONS_PHASE1_CONTRACT.md.
