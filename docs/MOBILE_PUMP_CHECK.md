@@ -190,8 +190,13 @@ creates neither a comparison nor a ledger row:
 6. Both carry a private S3 key owned by the authenticated user.
 7. Neither source analysis has `quality=insufficient`.
 
-If either source is `quality=limited` the pair proceeds but the result is
-CAPPED at `limited`; provider output claiming `comparable` is invalid output.
+A `quality=limited` source proceeds and no longer caps the pair (V1.2.0): the
+provider sees each photo's stored rating (`sufficient` or `limited`) and judges
+the overlap itself, so a limited source never turns a usable reply into
+invalid output. Lighting, clothing, background and small pose differences go
+in `limitations`; `limited` means a main area can be judged in only one photo
+or the pose differs too much to match most areas. Directions stay `neutral`
+wherever lighting, pose, angle or framing could explain a difference.
 
 ## Read
 

@@ -216,8 +216,12 @@ def _media_of(sources):
         current_key=sources.current.image_key,
         context={
             "body_region": sources.baseline.body_region,
-            "baseline": _photo_context(sources.baseline),
-            "current": _photo_context(sources.current),
+            # The stored rating was re-validated by resolve_eligible_sources:
+            # a closed value, never user text.
+            "baseline": {**_photo_context(sources.baseline),
+                         "quality": _source_quality(sources.baseline)},
+            "current": {**_photo_context(sources.current),
+                        "quality": _source_quality(sources.current)},
         },
         source_quality_cap=sources.source_quality_cap,
     )

@@ -36,6 +36,9 @@ NEUTRAL = "neutral"
 COMPARABILITY_VALUES = frozenset({
     "comparable", "limited", "not_comparable",
 })
+# Stored single-photo ratings an eligible source can carry (insufficient
+# sources are refused before any call); forwarded to the prompt as-is.
+PHOTO_QUALITY_VALUES = frozenset({"sufficient", "limited"})
 REQUIRED_FIELDS = frozenset({
     "summary", "observed_changes", "stable_areas", "focus_areas",
     "limitations", "comparability_reasons", "next_check_guidance",
@@ -179,11 +182,18 @@ def _directions(value, focus_count, comparability):
 
 
 def parse_analysis(raw, source_quality_cap):
+    """Validate one comparison reply.
+
+    A limited source no longer caps the pair: the model sees each photo's
+    stored rating and judges the overlap itself, so a limited photo can never
+    turn a usable reply into invalid output (a 503). The cap is only logged.
+    """
     value = _load_exact_json(raw, REQUIRED_FIELDS, maximum=12_000,
                              optional_fields=frozenset({DIRECTION_FIELD}))
     comparability = _comparability(value.pop("comparability"))
     if source_quality_cap == "limited" and comparability == "comparable":
-        raise InvalidComparisonAnalysis("source quality caps comparability")
+        # Fixed rule string only: no model text reaches the log.
+        logger.info("[PUMP CHECK COMPARISON] comparable with limited source")
     if comparability == "not_comparable" and (value["observed_changes"] or value["stable_areas"]):
         raise InvalidComparisonAnalysis("unusable pair cannot support visual changes")
     analysis = {
@@ -233,6 +243,9 @@ def build_prompt(context, *, language=DEFAULT_LOCALE, include_goal=False):
                 key: str(context[photo].get(key, ""))[:limit]
                 for key, limit in (("setting", 50), ("description", 200), ("capture_date", 10))
             }
+            # A closed server value, never user text.
+            if context[photo].get("quality") in PHOTO_QUALITY_VALUES:
+                safe_context[photo]["quality"] = context[photo]["quality"]
     goal = _usable_goal(context, include_goal)
     goal_instruction = ""
     if goal is not None:
@@ -252,8 +265,15 @@ def build_prompt(context, *, language=DEFAULT_LOCALE, include_goal=False):
         "apparent fullness only where both images support it. Distinguish visual "
         "appearance from physiological change. Treat descriptions as self-report. "
         "Check pose, camera angle, crop, lighting and clothing before comparing. "
-        "Call the pair limited if only some areas match and not_comparable if "
-        "there is no reliable overlap. For not_comparable, leave observed_changes "
+        "Each photo's quality in the context is its single-photo rating; limited "
+        "means a main part of the region could not be judged in that photo. "
+        "Call the pair comparable when the main areas are visible in both photos "
+        "from a broadly similar angle; differences in lighting, clothing, "
+        "background or small pose changes go in limitations and do not make the "
+        "pair limited on their own. Call the pair limited only when a main area "
+        "can be judged in just one photo, or the pose or angle differs too much "
+        "to match most areas, and not_comparable if there is no reliable "
+        "overlap. For not_comparable, leave observed_changes "
         "and stable_areas empty and explain the obstacle. "
         "Return one JSON object with exactly these keys: summary, "
         "observed_changes, stable_areas, focus_areas, focus_area_directions, "

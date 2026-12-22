@@ -293,7 +293,9 @@ def test_goal_is_the_only_profile_value_sent_and_is_never_stored(compared, caplo
     assert set(context) == {"body_region", "baseline", "current"} | ({"goal"} if token else set())
     assert context.get("goal") == token
     for photo in ("baseline", "current"):
-        assert set(context[photo]) == {"setting", "description", "capture_date"}
+        # V1.2.0: plus the stored single-photo rating, a closed server value.
+        assert set(context[photo]) == {"setting", "description", "capture_date", "quality"}
+        assert context[photo]["quality"] in {"sufficient", "limited"}
     sent = json.dumps(payload, default=str)
     for field, value in PRIVATE_PROFILE.items():
         assert f'"{field}"' not in prompt

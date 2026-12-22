@@ -464,6 +464,21 @@ def test_prompt_defines_three_distinct_quality_states_from_visibility():
             "insufficient by itself while contours stay visible") in prompt
 
 
+def test_prompt_keeps_normal_gym_and_mirror_selfies_out_of_limited():
+    # V1.2.0: ordinary conditions alone are not limited; limited needs a main
+    # part of the region that cannot be judged. Insufficient is unchanged.
+    prompt = _prompt()
+    assert ("A normal gym or mirror selfie is sufficient when the main "
+            "contours are visible, even with ordinary gym lighting, a slight "
+            "angle, or clothing or the phone covering a small part") in prompt
+    assert ("- limited: a main part of the region cannot be judged because "
+            "lighting, angle, crop, blur or clothing hides it") in prompt
+    assert "hides some detail" not in prompt
+    assert ("- insufficient: no physique detail can be judged (body out of "
+            "frame, too dark or blurred to see any contour, fully covered, no "
+            "person, or more than one person)") in prompt
+
+
 def test_prompt_gives_each_field_one_role_so_advice_is_not_repeated():
     prompt = _prompt()
     for field in ("summary", "observations", "strengths", "focus_areas",

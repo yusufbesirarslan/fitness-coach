@@ -1,5 +1,6 @@
 """Idempotent convergence, analysis leases, and out-of-transaction I/O."""
 from datetime import datetime, timedelta
+import json
 
 import pytest
 
@@ -365,6 +366,34 @@ def test_limited_source_cap_reaches_the_provider(
 
     assert seen["cap"] == "limited"
     assert seen["context"]["body_region"] == "upper_body"
+    assert seen["context"]["baseline"]["quality"] == "limited"
+    assert seen["context"]["current"]["quality"] == "sufficient"
+
+
+def test_comparable_reply_for_a_limited_source_completes_without_503(
+        monkeypatch, owner, pair, counts):
+    # A stored limited rating (also one written before V1.2.0) must not make
+    # a usable reply invalid output.
+    baseline, _current = pair
+    baseline.analysis = _source_analysis("limited")
+    db.session.commit()
+    real_analyze = service.analyze_images
+    reply = json.dumps({**_analysis(), "comparability": "comparable"})
+
+    def analyze(baseline_image, current_image, context, source_quality_cap,
+                provider=None, *, language="tr"):
+        assert source_quality_cap == "limited"
+        # The real adapter and parser, with only the provider faked.
+        return real_analyze(
+            baseline_image, current_image, context, source_quality_cap,
+            provider=lambda *args, **kwargs: reply, language=language)
+
+    monkeypatch.setattr(service, "analyze_images", analyze)
+
+    row, _ = service.create_or_replay(owner.id, KEY, _command())
+
+    assert row.status == "completed"
+    assert row.comparability == "comparable"
 
 
 def test_provider_receives_only_normalized_images_not_stored_narratives(
@@ -386,7 +415,9 @@ def test_provider_receives_only_normalized_images_not_stored_narratives(
     assert seen["current"] == (b"private-image-bytes", "image/jpeg")
     assert set(seen["context"]) == {"body_region", "baseline", "current"}
     for photo in ("baseline", "current"):
-        assert set(seen["context"][photo]) == {"setting", "description", "capture_date"}
+        assert set(seen["context"][photo]) == {
+            "setting", "description", "capture_date", "quality"}
+        assert seen["context"][photo]["quality"] in {"sufficient", "limited"}
 
 
 def test_comparison_reads_originals_without_upload_or_replacement(
