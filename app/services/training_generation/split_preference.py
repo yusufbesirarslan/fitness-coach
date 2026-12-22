@@ -25,12 +25,12 @@ REGIONAL = "bolgesel"
 
 SPLIT_VALUES = frozenset({AUTO, FULL_BODY, PUSH_PULL, PUSH_PULL_LEGS, UPPER_LOWER, REGIONAL})
 DEFAULT_SPLIT = AUTO
-#: What the opted-in preference contract ADVERTISES (V12 founder kickoff:
-#: Full Body, Push/Pull, Push/Pull/Legs, Regional). ``otomatik`` is listed
-#: only because it is the default an omitted field already means; ``ust_alt``
-#: stays accepted by the request contract but is NOT advertised until the
-#: founder disposes of it. Product disposition of both is pending.
-PUBLISHED_SPLITS = frozenset({AUTO, FULL_BODY, PUSH_PULL, PUSH_PULL_LEGS, REGIONAL})
+#: What the opted-in preference contract ADVERTISES: Full Body, Push/Pull,
+#: Push/Pull/Legs, Upper/Lower and Regional (V12 founder kickoff + founder
+#: decision 2026-12-22 "Upper/Lower must ship in 1.2.0"). ``otomatik`` is
+#: listed because it is the default an omitted field already means. Every
+#: accepted value is now advertised (SPLIT_VALUES == PUBLISHED_SPLITS).
+PUBLISHED_SPLITS = frozenset({AUTO, FULL_BODY, PUSH_PULL, PUSH_PULL_LEGS, UPPER_LOWER, REGIONAL})
 
 #: Training-day counts each split can express faithfully (DAY_COUNTS is 3..6).
 #: Anything else is ``SPLIT_DAY_COUNT_UNSUPPORTED``, never a silent rotation.

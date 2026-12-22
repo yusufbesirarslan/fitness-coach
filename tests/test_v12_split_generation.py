@@ -97,7 +97,7 @@ def test_public_split_constraints_match_the_capability_predicates():
     assert set(constraints) == {"SPLIT_DAY_COUNT_UNSUPPORTED", "SPLIT_EQUIPMENT_UNSUPPORTED"}
     day_rules = constraints["SPLIT_DAY_COUNT_UNSUPPORTED"]["when_any"]
     assert {"bolunme": [PPL], "gun_sayisi": [4, 5]} in day_rules
-    assert all(rule["bolunme"][0] != "ust_alt" for rule in day_rules)   # not advertised
+    assert {"bolunme": ["ust_alt"], "gun_sayisi": [3, 5]} in day_rules    # published 12-22
     assert constraints["SPLIT_EQUIPMENT_UNSUPPORTED"]["when_any"] == [
         {"bolunme": ["bolgesel"], "ekipman": ["ev"]}]
     for rule in constraints["SPLIT_EQUIPMENT_UNSUPPORTED"]["when_any"]:
@@ -207,6 +207,64 @@ def test_cardio_days_and_rest_days_are_outside_the_role_pattern(make_user):
         "antrenman", "antrenman", "antrenman", "dinlenme", "kardiyo"]
 
 
+# ── Upper/Lower (founder 12-22: must ship in 1.2.0) ──────────────────────
+UL = "ust_alt"
+UPPER = PUSH + PULL
+LOWER = LEGS
+
+
+def test_every_accepted_split_is_published():
+    assert split_preference.PUBLISHED_SPLITS == split_preference.SPLIT_VALUES
+    assert split_preference.SPLIT_DAY_COUNTS[UL] == {4, 6}
+
+
+@pytest.mark.parametrize("equipment", ["ev", "minimal", "spor_salonu"])
+@pytest.mark.parametrize("days", [4, 6])
+def test_upper_lower_is_supported_at_every_equipment_for_4_and_6_days(equipment, days):
+    preferences = _preferences(gun_sayisi=days, ekipman=equipment, bolunme=UL)
+    assert evaluate_capability(preferences).reason == "SUPPORTED"
+
+
+@pytest.mark.parametrize("days", [3, 5])
+def test_upper_lower_odd_day_counts_are_refused_not_rotated(days):
+    preferences = _preferences(gun_sayisi=days, bolunme=UL)
+    assert evaluate_capability(preferences).reason == "SPLIT_DAY_COUNT_UNSUPPORTED"
+
+
+@pytest.mark.parametrize("days", [4, 6])
+def test_upper_lower_plan_is_generated_with_alternating_roles(make_user, days):
+    user = make_user(f"v12-split-ul-{days}")
+    week = [UPPER, LOWER] * (days // 2)
+    provider = _Provider(_program(week))
+    candidate = generate_training_plan_candidate(
+        user, _session(user), _preferences(gun_sayisi=days, bolunme=UL), chat_fn=provider)
+    prompt = provider.prompts[0]
+    assert "bolunme=ust_alt" in prompt
+    assert "1. antrenman günü: Üst vücut" in prompt and "2. antrenman günü: Alt vücut" in prompt
+    trained = [d["egzersizler"] for d in candidate.document["program"] if d["tip"] == "antrenman"]
+    assert [[e["exercise_id"] for e in day] for day in trained] == week
+
+
+def test_upper_lower_plan_with_lower_work_on_an_upper_day_is_semantically_invalid(make_user):
+    # Half or more of the upper day is leg work: refused, never repaired.
+    user = make_user("v12-split-ul-invalid")
+    provider = _Provider(_program([PUSH[:1] + LEGS, LOWER, UPPER, LOWER]))
+    with pytest.raises(SemanticInvalidError):
+        generate_training_plan_candidate(
+            user, _session(user), _preferences(gun_sayisi=4, bolunme=UL), chat_fn=provider)
+    assert len(provider.prompts) == 1
+
+
+def test_upper_lower_minority_off_role_work_is_dropped_like_every_split(make_user):
+    # The existing split correction: a minority of off-role lifts is removed.
+    user = make_user("v12-split-ul-minority")
+    provider = _Provider(_program([UPPER + LEGS[:1], LOWER, UPPER, LOWER]))
+    candidate = generate_training_plan_candidate(
+        user, _session(user), _preferences(gun_sayisi=4, bolunme=UL), chat_fn=provider)
+    trained = [d["egzersizler"] for d in candidate.document["program"] if d["tip"] == "antrenman"]
+    assert [[e["exercise_id"] for e in day] for day in trained] == [UPPER, LOWER, UPPER, LOWER]
+
+
 # ── Persistence and readback over the native routes ──────────────────────
 
 def _plan_row(user_id):
@@ -313,7 +371,8 @@ def test_preferences_contract_is_unchanged_without_opt_in_and_adds_bolunme_with_
     opted = client.get(PREFERENCES_PATH + "?include_split=1", headers=as_mobile(mobile_user)).json
     assert opted["fields"]["bolunme"] == {
         "type": "token", "default": "otomatik",
-        "choices": ["bolgesel", "itis_cekis", "itis_cekis_bacak", "otomatik", "tum_vucut"]}
+        "choices": ["bolgesel", "itis_cekis", "itis_cekis_bacak", "otomatik", "tum_vucut",
+                    "ust_alt"]}
     assert {k: v for k, v in opted["fields"].items() if k != "bolunme"} == legacy["fields"]
     assert opted["capability_constraints"][:len(legacy["capability_constraints"])] == \
         legacy["capability_constraints"]
@@ -394,7 +453,8 @@ WS_B_SPLIT_CONSTRAINTS = [
         {"bolunme": ["bolgesel"], "gun_sayisi": [3]},
         {"bolunme": ["itis_cekis"], "gun_sayisi": [3, 5]},
         {"bolunme": ["itis_cekis_bacak"], "gun_sayisi": [4, 5]},
-        {"bolunme": ["tum_vucut"], "gun_sayisi": [6]}]},
+        {"bolunme": ["tum_vucut"], "gun_sayisi": [6]},
+        {"bolunme": ["ust_alt"], "gun_sayisi": [3, 5]}]},
     {"status": "unsupported", "reason": "SPLIT_EQUIPMENT_UNSUPPORTED", "when_any": [
         {"bolunme": ["bolgesel"], "ekipman": ["ev"]}]},
 ]
