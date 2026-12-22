@@ -374,8 +374,13 @@ def advance_checkpoint(
     key: str,
     now: datetime,
     execution_context_json: Optional[str] = None,
+    *, commit: bool = True,
 ) -> int:
     """Durably advance progress by exactly one revision (PR5).
+
+    ``commit=False`` is used only by a direct Complete Workout, whose
+    completion authority commits the session, its logged sets and the
+    completion together.
 
     Base, bound execution context and request replay identity move in ONE atomic
     conditional UPDATE. It matches the
@@ -414,7 +419,8 @@ def advance_checkpoint(
             last_activity_at=now,
         )
     )
-    db.session.commit()
+    if commit:
+        db.session.commit()
     return result.rowcount
 
 

@@ -355,6 +355,13 @@ def _no_photo_completion():
     }
 
 
+#: Lean workout logging (founder 12-22): ``exercises`` is optional.
+_FINISH_BODIES = (
+    {"workout_ref", "workout_date"},
+    {"workout_ref", "workout_date", "exercises"},
+)
+
+
 @bp.post("/training/workout-sessions/finish")
 @require_mobile_auth
 @_flag_gated
@@ -362,13 +369,15 @@ def _no_photo_completion():
 def finish_workout_without_photo():
     """Finish by workout identity and date, with no prior start or AI work."""
     body = request.get_json(silent=True)
-    if not isinstance(body, dict) or set(body) != {"workout_ref", "workout_date"}:
+    if not isinstance(body, dict) or set(body) not in _FINISH_BODIES:
         return _failure(sessions.InvalidSessionRequest())
     try:
-        sessions.parse_idempotency_key(request.headers.get("Idempotency-Key"))
+        key = sessions.parse_idempotency_key(request.headers.get("Idempotency-Key"))
         result = sessions.finish_workout(
             g.mobile_user.id, current_app.config["SECRET_KEY"],
-            body["workout_ref"], body["workout_date"], **_no_photo_completion(),
+            body["workout_ref"], body["workout_date"],
+            exercises=body.get("exercises", sessions.NO_LOGGED_SETS),
+            idempotency_key=key, **_no_photo_completion(),
         )
     except sessions.SessionCommandError as error:
         return _failure(error)

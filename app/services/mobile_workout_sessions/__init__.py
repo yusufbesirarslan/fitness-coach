@@ -57,6 +57,7 @@ from app.services.workout_session import (
 
 from .projection import project_session
 from .service import (
+    NO_LOGGED_SETS,
     SessionCommandResult,
     abandon,
     checkpoint,
@@ -74,6 +75,7 @@ __all__ = [
     "start",
     "current",
     "finish_workout",
+    "NO_LOGGED_SETS",
     "read",
     "resume",
     "checkpoint",
