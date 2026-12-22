@@ -77,6 +77,7 @@ from app.services.training_generation.plan_schema import (
 
 from .commands import (
     AddExerciseCommand,
+    BatchPlanCommand,
     MoveExerciseCommand,
     MoveTrainingDayCommand,
     RemoveExerciseCommand,
@@ -605,6 +606,24 @@ def _finish_session(day, command):
         raise InvalidPrescription("a cardio session entry is one round of minutes") from exc
 
 
+def _apply_batch(document, command, *, native_editor, coach):
+    """V12-05: every operation in order on one working copy, or none at all.
+
+    Each operation is validated by its own branch against the state the
+    previous operations produced; any failure raises before anything is
+    returned, so the caller's document is untouched. ``changed`` is decided on
+    the serialized result (an add then a remove of the same slot is a no-op).
+    """
+    if native_editor:
+        raise InvalidMutation("a batch is a Coach proposal, never a native edit")
+    working = document
+    for operation in command.operations:
+        working, _changed = apply_command(working, operation, coach=coach)
+    if serialize_plan_document(working) == serialize_plan_document(document):
+        return document, False
+    return working, True
+
+
 def apply_command(document, command, *, native_editor=False, private_definitions=None, coach=False):
     """Apply ``command`` to a copy of ``document``.
 
@@ -616,6 +635,8 @@ def apply_command(document, command, *, native_editor=False, private_definitions
     command that fails half-way leaves the caller's document untouched and there
     is no partially-mutated state to roll back.
     """
+    if isinstance(command, BatchPlanCommand):
+        return _apply_batch(document, command, native_editor=native_editor, coach=coach)
     if not native_editor and getattr(command, "position", None) is not None:
         raise InvalidMutation("exercise position requires a bound editor revision")
     if not native_editor and isinstance(command, MoveExerciseCommand):

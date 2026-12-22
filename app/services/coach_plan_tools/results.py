@@ -19,6 +19,7 @@ the pre-mutation context block, which is stale by the time this runs (§33).
 """
 from app.services.plan_mutation import (
     AddExerciseCommand,
+    BatchPlanCommand,
     AmbiguousExerciseTarget,
     DayNotFound,
     ExerciseAlreadyPresent,
@@ -37,6 +38,7 @@ from app.services.plan_mutation import (
     UpdateExercisePrescriptionCommand,
 )
 from app.services.plan_mutation.fingerprint import (
+    COMMAND_TYPES,
     UNDO_COMMAND_TYPE,
     command_type,
 )
@@ -197,6 +199,10 @@ _STALE_CONTEXT_NOTE = (
     "İÇERMEZ; planın güncel hâli için o bloğu değil bu sonucu esas al.")
 
 
+#: V12-05: the closed operation tokens a batch change list may carry.
+BATCH_ITEM_OPERATIONS = tuple(
+    kind for command, kind in COMMAND_TYPES.items() if command is not BatchPlanCommand)
+
 def error_code_for(exception):
     """The bounded code for a domain exception, or ``INTERNAL_ERROR``.
 
@@ -271,6 +277,10 @@ def _change_of(command):
     if isinstance(command, MoveTrainingDayCommand):
         return {"day": _clip(command.day),
                 "target_day": _clip(command.target_day)}
+    if isinstance(command, BatchPlanCommand):
+        # V12-05: the ordered changes, each as its own command echoes it.
+        return {"operations": [
+            {"operation": command_type(op), **_change_of(op)} for op in command.operations]}
     return {}
 
 
@@ -335,6 +345,10 @@ def _summary_of(command, applied):
             return "Gün içeriği zaten istenen yerdeydi; plan değişmedi."
         return (f"{command.day} gününün içeriği {command.target_day} ile "
                 f"yer değiştirdi.")
+    if isinstance(command, BatchPlanCommand):
+        if not applied:
+            return "İstenen değişiklikler planda zaten geçerliydi; plan değişmedi."
+        return " ".join(_summary_of(op, True) for op in command.operations)
     return "Plan güncellendi."
 
 
@@ -489,6 +503,10 @@ def _pending_summary_of(command):
     if isinstance(command, MoveTrainingDayCommand):
         return (f"{command.day} gününün içeriği {command.target_day} ile "
                 f"yer değiştirecek.")
+    if isinstance(command, BatchPlanCommand):
+        return (f"{len(command.operations)} değişiklik birlikte uygulanacak "
+                "(hepsi ya da hiçbiri): "
+                + " ".join(_pending_summary_of(op) for op in command.operations))
     return "Plan değişikliği onay bekliyor."
 
 

@@ -100,6 +100,7 @@ from .proposals import (
     session_impact_facts,
 )
 from .schemas import (
+    BATCH_CHANGES_TOOL,
     CANCEL_PENDING_TOOL,
     CONFIRM_TOOL,
     CONFIRMATION_TOOL_DEFS,
@@ -772,6 +773,8 @@ def _execute_authorized(user_id, name, arguments):
             return _reuse_or_block_pending(pending, name, arguments)
         if name == UNDO_TOOL:
             return _execute_undo(user_id, arguments)
+        if name == BATCH_CHANGES_TOOL:
+            return _execute_batch(user_id, arguments)
         return _execute_mutation(user_id, name, arguments)
     except TurnIdentityUnavailable:
         return results.error_result(results.ERROR_TURN_IDENTITY_UNAVAILABLE)
@@ -817,6 +820,36 @@ def _context(operation_key):
     """
     return MutationContext(
         idempotency_key=operation_key, actor=ACTOR_AI_COACH, reason=None)
+
+
+def _execute_batch(user_id, arguments):
+    """V12-05: stage several explicit changes as ONE confirmed proposal.
+
+    Same authority, pending-proposal and session-transition rules as a single
+    change; never a direct apply (the impact decision always requires
+    confirmation), never a stored clarification.
+    """
+    from .batch import build_batch_command
+    command = build_batch_command(arguments)
+    original_plan = get_active_plan(user_id)
+    if original_plan is None:
+        raise PlanNotFound("no active training plan")
+    binding = plan_binding(original_plan)
+    lock_plan_session_transition(user_id)
+    pending = get_pending(user_id)
+    if pending is not None:
+        return _reuse_or_block_pending(pending, BATCH_CHANGES_TOOL, arguments)
+    db.session.expire(original_plan)
+    plan, _preview, changed = preview_command(user_id, command)
+    if binding != plan_binding(plan):
+        raise PlanStateConflict("the plan changed while the changes were prepared")
+    if not changed:
+        return _apply_typed(user_id, command, binding)
+    facts = session_impact_facts(user_id, command)
+    decision = decide_plan_mutation_impact(command, facts)
+    if decision.verdict != REQUIRE_CONFIRMATION:
+        return results.error_result(results.ERROR_UNSUPPORTED_IMPACT)
+    return _stage_proposal(user_id, binding, command, decision)
 
 
 def _execute_mutation(user_id, name, arguments):
@@ -930,6 +963,9 @@ def _reuse_or_block_pending(pending, name, arguments):
     if name == UNDO_TOOL:
         build_undo_arguments(arguments)
         command = UNDO_LAST_CHANGE
+    elif name == BATCH_CHANGES_TOOL:
+        from .batch import build_batch_command
+        command = build_batch_command(arguments)
     else:
         command = build_command(name, arguments)
     _kind, _payload, fingerprint = encode_command(command)
