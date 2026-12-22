@@ -388,10 +388,10 @@ def test_in_progress_session_matches_the_existing_today_endpoint(
     headers = as_mobile(owner)
     body = get(client, headers).get_json()
     today = get(client, headers, path=TODAY_PATH).get_json()["today"]
-    assert body["training"]["status"] == today["status"] == "in_progress"
+    # Founder 12-22: a legacy ACTIVE session is never surfaced as in progress.
+    assert body["training"]["status"] == today["status"] != "in_progress"
     assert body["training"]["workout"] == today["workout"]
-    assert body["training"]["guidance"] == {"state": "in_progress", "kind": "resume_workout"}
-    assert body["action_priority"]["primary"] is None
+    assert body["training"]["guidance"]["kind"] != "resume_workout"
 
 
 @pytest.mark.parametrize("seeded", [True, False])

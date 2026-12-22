@@ -92,6 +92,8 @@ from .queries import (
 )
 from .service import (
     abandon_session,
+    reconcile_retired_session,
+    RETIRED_LIFECYCLE_REASON,
     build_session_view,
     checkpoint_session,
     complete_session,
@@ -170,6 +172,8 @@ __all__ = [
     "resume_session",
     "checkpoint_session",
     "abandon_session",
+    "reconcile_retired_session",
+    "RETIRED_LIFECYCLE_REASON",
     "complete_session",
     "resolve_for_completion",
     "build_session_view",

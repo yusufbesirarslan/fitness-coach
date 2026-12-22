@@ -101,17 +101,22 @@ def test_foreign_reference_and_late_replay_cannot_claim_a_day(
     assert WorkoutSession.query.filter_by(user_id=stranger.id).count() == 0
 
 
-def test_direct_finish_leaves_active_checkpoint_for_the_session_contract(
+def test_direct_finish_completes_a_same_day_legacy_session_keeping_its_sets(
         client, owner, as_mobile, workout_ref):
+    # Founder 12-22: no Resume UI exists; Complete Workout resolves the legacy
+    # ACTIVE session itself, at its synced revision, so its sets are history.
     headers = as_mobile(owner)
     session_ref = _start(client, headers, workout_ref).json["session"]["session_ref"]
     assert _checkpoint(client, headers, session_ref, 0, "pd3-checkpoint-01").status_code == 200
+    before = WorkoutSession.query.filter_by(user_id=owner.id).one().checkpoint_data
+    db.session.remove()
     result = finish(client, headers, workout_ref)
-    assert result.status_code == 409
-    assert result.json["error"]["code"] == "TRAINING_SESSION_ALREADY_ACTIVE"
+    assert result.status_code == 200, result.json
+    assert result.json["outcome"] == "created"
     session = WorkoutSession.query.filter_by(user_id=owner.id).one()
-    assert (session.status, session.checkpoint_revision) == ("active", 1)
-    assert WorkoutCompletionDay.query.filter_by(user_id=owner.id).count() == 0
+    assert (session.status, session.checkpoint_revision) == ("completed", 1)
+    assert session.checkpoint_data == before
+    assert WorkoutCompletionDay.query.filter_by(user_id=owner.id).count() == 1
 
 
 def test_failed_canonical_commit_leaves_no_session_to_start_or_resume(

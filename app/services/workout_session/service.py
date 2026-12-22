@@ -70,6 +70,8 @@ __all__ = [
     "checkpoint_session",
     "abandon_session",
     "complete_session",
+    "reconcile_retired_session",
+    "RETIRED_LIFECYCLE_REASON",
     "resolve_for_completion",
     "build_session_view",
     "read_session_for_state",
@@ -473,6 +475,42 @@ def complete_session(
     )
     _log("completed" if completion.created else "already_completed")
     return SessionResult(outcome, session=view, completion=completion)
+
+
+#: Founder 12-22 (workout lifecycle correction): the product has no Start,
+#: Active or Resume Workout flow. A session an older client or the retired web
+#: left ACTIVE is closed with this reason; its row and checkpoint data are kept.
+RETIRED_LIFECYCLE_REASON = "retired_lifecycle"
+
+
+def reconcile_retired_session(
+    user_id: int, public_id: str, *, today: date, workout_ref: Optional[str],
+    **completion_kwargs,
+) -> Optional[SessionResult]:
+    """Resolve a legacy ACTIVE session so it never blocks Complete Workout.
+
+    * Same day, same native workout: complete THAT session through the
+      canonical authority at its last synced checkpoint revision, so the sets it
+      already holds become this workout's history (nothing is re-sent).
+    * Anything else (an earlier day, another workout, or a browser session with
+      no native reference): abandon it as ``retired_lifecycle``. Abandonment
+      preserves the row, its checkpoint data and every WorkoutLog/PumpCheck;
+      nothing is deleted. The caller then finishes today's workout once.
+
+    Returns the completion result, or ``None`` when the caller should retry
+    its direct finish.
+    """
+    session = get_owned_session(user_id, public_id)
+    if session is None or session.status != WORKOUT_SESSION_ACTIVE:
+        return None
+    if session.workout_date == today.isoformat() and session.workout_ref == workout_ref:
+        return complete_session(
+            user_id, session.public_id, today=today,
+            expected_checkpoint_revision=session.checkpoint_revision,
+            **completion_kwargs,
+        )
+    abandon_session(user_id, session.public_id, reason=RETIRED_LIFECYCLE_REASON)
+    return None
 
 
 def _log(event: str) -> None:

@@ -44,6 +44,7 @@ from app.services.workout_session import (
     owned_session,
     planned_exercise_identities,
     prepare_completion,
+    reconcile_retired_session,
     record_checkpoint,
     reject_terminal,
     require_revision,
@@ -212,15 +213,19 @@ def finish_workout(user_id, secret, workout_ref, workout_date, **completion_kwar
     workout = resolve_startable_workout(user_id, secret, workout_ref, today)
     if workout["kind"] not in FINISHABLE_KINDS:
         raise WorkoutNotStartable("that workout cannot be finished with this command")
-    result = start_session(
-        user_id, today=today,
-        native=NativeWorkoutIdentity(
-            workout_ref=workout["workout_ref"],
-            plan_lineage_id=workout["plan_lineage"],
-            plan_mutation_version=workout["mutation_version"],
-        ),
-        finish_without_photo=completion_kwargs,
+    native = NativeWorkoutIdentity(
+        workout_ref=workout["workout_ref"],
+        plan_lineage_id=workout["plan_lineage"],
+        plan_mutation_version=workout["mutation_version"],
     )
+    result = start_session(user_id, today=today, native=native,
+                           finish_without_photo=completion_kwargs)
+    if result.outcome is SessionOutcome.CONFLICT and result.session is not None:
+        reconciled = reconcile_retired_session(
+            user_id, result.session.public_id, today=today,
+            workout_ref=workout["workout_ref"], **completion_kwargs)
+        result = reconciled if reconciled is not None else start_session(
+            user_id, today=today, native=native, finish_without_photo=completion_kwargs)
     if result.outcome is SessionOutcome.CONFLICT:
         raise ActiveSessionExists("the active session must be resolved")
     if result.outcome not in {SessionOutcome.COMPLETED, SessionOutcome.ALREADY_COMPLETED}:

@@ -78,31 +78,23 @@ def test_enrich_never_mutates_the_v1_base():
     assert base.contract_version == m.CONTRACT_VERSION
 
 
-def test_active_resumable_yields_resume_in_progress():
-    v2 = enrich_with_session(_base(), _facts(resumable=True, relationship=sm.REL_MATCHES_CURRENT_PLAN))
-    assert v2.session_state == m.SESSION_STATE_ACTIVE_RESUMABLE
-    assert v2.action == m.ACTION_RESUME
-    assert v2.execution_state == m.EXEC_IN_PROGRESS
-    assert v2.primary_state == m.PRIMARY_IN_PROGRESS
-    assert v2.session["public_id"] == "pub_abc"
-
-
-def test_active_blocked_never_startable_or_resumable():
-    v2 = enrich_with_session(_base(), _facts(resumable=False, relationship=sm.REL_PLAN_MISSING,
-                                             stale_reason=sm.STALE_PLAN_MISSING))
-    assert v2.session_state == m.SESSION_STATE_ACTIVE_BLOCKED
-    assert v2.action == m.ACTION_BLOCKED           # never start, never resume
-    assert v2.primary_state == m.PRIMARY_NEEDS_ATTENTION
-
-
-def test_start_never_emitted_when_active_session_exists():
-    # Base would offer START (scheduled, nothing done); a resumable ACTIVE session
-    # overrides it with RESUME — a conflicting active session blocks a fresh start.
-    base = _base()  # scheduled_not_started → action start
-    assert base.action == m.ACTION_START
-    v2 = enrich_with_session(base, _facts(resumable=True))
-    assert v2.action == m.ACTION_RESUME
-    assert v2.action != m.ACTION_START
+# Founder 12-22 workout lifecycle correction: no Start/Active/Resume flow. A
+# legacy ACTIVE session (resumable or not) never overrides the base action or
+# state and is not reported; Complete Workout resolves it server-side.
+@pytest.mark.parametrize("facts", [
+    dict(resumable=True, relationship=sm.REL_MATCHES_CURRENT_PLAN),
+    dict(resumable=False, relationship=sm.REL_PLAN_MISSING, stale_reason=sm.STALE_PLAN_MISSING),
+])
+def test_legacy_active_session_never_overrides_the_base(facts):
+    base = _base()  # scheduled_not_started
+    v2 = enrich_with_session(base, _facts(**facts))
+    assert v2.contract_version == m.CONTRACT_VERSION_SESSIONS
+    assert v2.session_state == m.SESSION_STATE_NONE
+    assert (v2.action, v2.execution_state, v2.primary_state) == (
+        base.action, base.execution_state, base.primary_state)
+    assert v2.action not in {m.ACTION_RESUME, m.ACTION_BLOCKED}
+    assert v2.primary_state not in {m.PRIMARY_IN_PROGRESS, m.PRIMARY_NEEDS_ATTENTION}
+    assert v2.session is None
 
 
 def test_completed_session_status():
@@ -196,18 +188,17 @@ def test_flag_on_no_session_is_v2_with_none(sessions_on, make_user):
     assert d["action"] == m.ACTION_START
 
 
-def test_flag_on_active_resumable_emits_resume(sessions_on, make_user):
+def test_flag_on_legacy_active_session_leaves_today_on_the_base(sessions_on, make_user):
     u = make_user("on2")
     _seed_scheduled(u)
-    started = start_session(u.id)
+    start_session(u.id)
     d = resolve_workout_state(u.id, today=app_today()).to_dict()
     assert d["contract_version"] == 2
-    assert d["session_state"] == m.SESSION_STATE_ACTIVE_RESUMABLE
-    assert d["action"] == m.ACTION_RESUME
-    assert d["execution_state"] == m.EXEC_IN_PROGRESS
-    assert d["primary_state"] == m.PRIMARY_IN_PROGRESS
-    assert d["session"]["public_id"] == started.session.public_id
-    assert d["session"]["resumable"] is True
+    assert d["session_state"] == m.SESSION_STATE_NONE
+    assert d["action"] == m.ACTION_START
+    assert d["execution_state"] != m.EXEC_IN_PROGRESS
+    assert d["primary_state"] != m.PRIMARY_IN_PROGRESS
+    assert d["session"] is None
 
 
 def test_flag_on_completed_session_is_reported(sessions_on, make_user):

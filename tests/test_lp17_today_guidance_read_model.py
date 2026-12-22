@@ -70,9 +70,10 @@ def test_real_in_progress_session_reuses_authority(app, owner):
         start_session(owner_id)
         canonical = mobile_today.build_today(owner_id)["today"]
         result = service.build_today_guidance(owner_id)
-    assert result["training"]["status"] == "in_progress"
+    # Founder 12-22: a legacy ACTIVE session is never surfaced as in progress.
+    assert result["training"]["status"] == canonical["status"] != "in_progress"
     assert result["training"]["workout"] == canonical["workout"]
-    assert result["training"]["guidance"]["kind"] == "resume_workout"
+    assert result["training"]["guidance"]["kind"] != "resume_workout"
 
 
 def test_secondary_total_failure_is_unknown(app, owner, monkeypatch):

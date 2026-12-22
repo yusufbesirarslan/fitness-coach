@@ -1788,11 +1788,12 @@ def test_today_observes_the_session_lifecycle_through_the_canonical_authority(
         SESSIONS_PATH, headers=headers,
         json={"workout_ref": workout_ref}).json["session"]["session_ref"]
     started = _today()
-    # The session Today reports is THE session the native write created.
-    assert started["state"]["session"]["public_id"] == reference
-    assert started["state"]["session_state"] == "active_resumable"
-    assert started["state"]["session"]["resumable"] is True
-    assert started["state"]["action"] == "resume"
+    # Founder 12-22: no Resume flow. A legacy ACTIVE session never overrides
+    # Today's base action/state and is not reported to the client.
+    assert started["status"] == before["status"]
+    assert started["state"]["session"] is None
+    assert started["state"]["session_state"] == "none"
+    assert started["state"]["action"] == before["state"]["action"]
 
     client.put(
         f"{SESSIONS_PATH}/{reference}/checkpoint",
@@ -1802,7 +1803,7 @@ def test_today_observes_the_session_lifecycle_through_the_canonical_authority(
     # Durable progress is session state, not completion: Today must NOT move.
     assert saved["status"] == started["status"]
     assert saved["state"]["completed_today"] is False
-    assert saved["state"]["session"]["public_id"] == reference
+    assert saved["state"]["session"] is None
 
     client.post(
         f"{SESSIONS_PATH}/{reference}/complete",
