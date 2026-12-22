@@ -19,6 +19,7 @@ from tests.test_mobile_workout_sessions_api import (
 from tests.test_priv_k6_no_photo_completion import (
     _completed_photo_free, _rows, forbidden, pinned_completion_clock,
 )
+from rewards_release import reward  # noqa: E402  (founder 12-22: release config)
 
 FINISH = f"{SESSIONS_PATH}/finish"
 
@@ -160,4 +161,4 @@ def test_finish_only_answers_strength_on_a_g4_day(raw_client, make_user, as_owne
     assert result.status_code == 200
     assert result.json["state"] == {"complete": "completed", "skip": "skipped"}[answer]
     assert WorkoutCompletionDay.query.filter_by(user_id=user_id).count() == 1
-    assert db.session.get(User, user_id).rank_points == xp == 10
+    assert db.session.get(User, user_id).rank_points == xp == reward(10)

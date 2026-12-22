@@ -69,7 +69,8 @@ def test_each_new_purpose_is_independent_granted_and_revocable(candidate, monkey
         owner = db.session.query(User).one().id
     status = call(client, 'get', '/api/v1/ai-consent', headers=headers)
     assert {d['purpose'] for d in status['available_disclosures']} == {
-        'training.plan', *FOUR.values(), 'coach.weekly_checkin_review'}   # Release A: + PD6
+        'training.plan', *FOUR.values(), 'coach.weekly_checkin_review',   # Release A: + PD6
+        'pump_check.comparison'}   # V12-08 FD-1 (founder 12-22): comparison as its own purpose
 
     for feature in FOUR:
         assert _admits(app, owner, feature) == 'AI_CONSENT_REQUIRED'

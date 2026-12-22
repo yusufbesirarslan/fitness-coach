@@ -61,6 +61,7 @@ from tests.test_mobile_workout_sessions_api import (  # noqa: F401 - fixtures
     sessions_enabled,
     workout_ref,
 )
+from rewards_release import reward  # noqa: E402  (founder 12-22: release config)
 
 
 # -- real image bytes -----------------------------------------------------------
@@ -484,7 +485,7 @@ def test_a_verified_proof_completes_exactly_once(
     assert armed_store == [declared]  # sink mock sees ingress MIME; real S3 helper derives output MIME
     effects = _side_effects(owner)
     assert effects["pump_checks"] == 1 and effects["markers"] == 1
-    assert effects["xp"] > 0 and effects["completed_today"] is True
+    assert (effects["xp"] > 0) is bool(reward(1)) and effects["completed_today"] is True
     check = PumpCheck.query.filter_by(user_id=owner.id).one()
     assert (check.valid, check.fallback) == (True, False)
 
@@ -655,7 +656,7 @@ def test_a_retry_after_a_transient_failure_completes_exactly_once(
     assert effects["markers"] == 1
     assert effects["completed_today"] is True
     xp = effects["xp"]
-    assert xp > 0
+    assert (xp > 0) is bool(reward(1))
     assert _side_effects(owner)["xp"] == xp
     assert PumpCheck.query.filter_by(user_id=owner.id).one().fallback is False
 

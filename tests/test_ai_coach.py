@@ -28,6 +28,7 @@ from app.services.ai_coach import (
     generate_checkin_feedback,
     generate_coach_reply,
 )
+from rewards_release import reward  # noqa: E402  (founder 12-22: release config)
 
 CHICKEN_100G = {"calories": 165.0, "protein": 31.0, "carbs": 0.0, "fat": 3.6}
 
@@ -158,7 +159,7 @@ def test_commit_meal_moves_staged_to_permanent_log(auth_user, monkeypatch):
     assert entry.ogun == "AI Koç"
     assert PendingAction.query.count() == 0              # staged satır silindi
     db.session.expire_all()
-    assert db.session.get(User, auth_user.id).rank_points == 10
+    assert db.session.get(User, auth_user.id).rank_points == reward(10)
 
 
 def test_commit_meal_without_pending_is_safe(auth_user):

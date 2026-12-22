@@ -159,31 +159,74 @@ def _isolate_ai_spend_guard_local_counters():
 
 #: Founder 12-22 retired-feature cleanup: ``gamification.REWARDS_AVAILABLE``
 #: is False, so no XP, quest, challenge-progress or activity row is written
-#: (pinned by tests/test_v12_rewards_retired.py). These modules characterize
-#: the dormant reward machinery itself, so they run with it switched on. A
-#: module listed here must never be the only proof of live behaviour.
-REWARDS_CHARACTERIZATION_MODULES = frozenset({
-    "test_ai_coach", "test_auth", "test_challenges", "test_coach_capability_request",
-    "test_concurrency_staleness", "test_gamification", "test_leaderboard_redis",
-    "test_lp13_completion_proof_fail_closed", "test_lp16a_web_checkin_characterization",
-    "test_mobile_workout_sessions_api", "test_nutrition_routes",
-    "test_nutrition_vnext_pr7_native_supplements", "test_pd3_workout_finish",
-    "test_priv_k6_no_photo_completion", "test_progress_pump_check_completion_proof",
-    "test_referral", "test_remaining_work", "test_social_routes",
-    "test_sprint13_nutrition_write_convergence", "test_supplements_routes",
-    "test_training_routes", "test_ux3_pr5_supplements_placement",
-    "test_workout_completion", "test_workout_session", "test_hooks",
-    "test_mobile_registration_api", "test_launch_v1_social_boundary",
+#: (pinned by tests/test_v12_rewards_retired.py). Every test runs in that
+#: release configuration, including the completion, session and fence tests,
+#: whose reward expectations follow it through tests/rewards_release.py.
+#: Only these exact tests switch the dormant reward machinery back on,
+#: because the machinery itself is their subject (quest/challenge/XP/
+#: leaderboard bookkeeping; R6 dual revision uses an XP award as its sample
+#: serving-revision write). The list is exactly the set that fails in the
+#: release configuration (2026-12-22 audit); none of them is the only proof
+#: of live behaviour.
+REWARDS_CHARACTERIZATION_NODEIDS = frozenset({
+    "tests/test_auth.py::test_login_returns_quest_awarded_when_login_quest_exists",
+    "tests/test_challenges.py::test_challenge_complete_notifies_each_week",
+    "tests/test_challenges.py::test_complete_quest_for_user_commits_challenge_progress_after_daily_claim",
+    "tests/test_challenges.py::test_complete_quest_for_user_commits_challenge_progress_without_daily_quest",
+    "tests/test_challenges.py::test_quest_event_funnels_to_challenge",
+    "tests/test_challenges.py::test_record_event_completes_exactly_once",
+    "tests/test_challenges.py::test_record_event_increments_and_accumulates",
+    "tests/test_challenges.py::test_weekly_meals_challenge_completes_after_ten_meals_in_one_day",
+    "tests/test_concurrency_staleness.py::test_award_xp_reads_fresh_points_under_lock",
+    "tests/test_gamification.py::test_award_xp_emits_level_up_on_boundary_cross",
+    "tests/test_gamification.py::test_award_xp_unknown_user_returns_none",
+    "tests/test_gamification.py::test_award_xp_updates_both_counters",
+    "tests/test_gamification.py::test_complete_quest_awards_once_per_day",
+    "tests/test_gamification.py::test_weekly_rollover_awards_top3_and_resets",
+    "tests/test_gamification.py::test_weekly_rollover_is_idempotent",
+    "tests/test_hooks.py::test_streak_milestone_awards_xp_and_activity",
+    "tests/test_leaderboard_redis.py::test_after_commit_sync_does_not_query_expired_user",
+    "tests/test_leaderboard_redis.py::test_award_xp_syncs_redis_after_commit",
+    "tests/test_lp16a_web_checkin_characterization.py::test_keyed_full_checkin_commits_once_with_quest_and_snapshot",
+    "tests/test_lp16a_web_checkin_characterization.py::test_unkeyed_quest_award_is_a_separate_second_commit",
+    "tests/test_lp18_b0_pg.py::test_completion_quest_and_challenge_xp_paths_do_not_cycle[False]",
+    "tests/test_lp18_b0_pg.py::test_completion_quest_and_challenge_xp_paths_do_not_cycle[True]",
+    "tests/test_lp18_b0_pg.py::test_e_completion_holds_xp_user_start_pending_no_cycle",
+    "tests/test_nutrition_routes.py::test_meal_log_counts_every_meal_toward_weekly_meals_challenge",
+    "tests/test_nutrition_routes.py::test_meal_log_override_macros_awards_meal_logged_quest",
+    "tests/test_priv_k6_no_photo_completion.py::test_k6a_photo_free_completion_preserves_first_party_quest_progress",
+    "tests/test_quest_challenge_commit_pg.py::test_every_meal_is_committed_to_the_weekly_challenge_not_only_the_first",
+    "tests/test_quest_challenge_commit_pg.py::test_quest_claim_and_award_are_one_transaction_and_roll_back_together",
+    "tests/test_quest_challenge_commit_pg.py::test_weekly_meals_challenge_completes_within_one_day_and_pays_out_once",
+    "tests/test_r6_dual_revision_pg.py::test_read_only_candidate_coexists_with_the_serving_revision",
+    "tests/test_social_routes.py::test_friend_accept_awards_xp_both_sides",
+    "tests/test_supplements_routes.py::test_first_supplement_awards_xp_and_quest",
+    "tests/test_training_routes.py::test_water_challenge_counts_days_not_posts",
+    "tests/test_training_routes.py::test_water_challenge_survives_zero_toggle_replay",
+    "tests/test_training_routes.py::test_water_funnel_fires_on_a_genuinely_new_day",
+    "tests/test_training_routes.py::test_water_quest_claim_and_award_commit_together",
+    "tests/test_training_routes.py::test_water_zero_post_never_fires_the_funnel",
+    "tests/test_ux3_pr5_supplements_placement.py::test_first_supplement_bonus_is_still_serialized_to_exactly_one_award",
+    "tests/test_workout_completion.py::test_completion_awards_quest_once",
 })
 
 
 @pytest.fixture(autouse=True)
-def _rewards_characterization(request, monkeypatch):
-    module = request.module.__name__.rsplit(".", 1)[-1]
-    if module in REWARDS_CHARACTERIZATION_MODULES:
-        from app.services import gamification
-        monkeypatch.setattr(gamification, "REWARDS_AVAILABLE", True)
-    yield
+def _rewards_characterization(request):
+    # A private MonkeyPatch, not the ``monkeypatch`` fixture: an autouse request
+    # for it would set it up before every test's own fixtures and so undo the
+    # test's patches only after those fixtures' teardown (test_plan_confirmation
+    # patches db.session, which its app fixture teardown then calls).
+    if request.node.nodeid not in REWARDS_CHARACTERIZATION_NODEIDS:
+        yield
+        return
+    from app.services import gamification
+    patch = pytest.MonkeyPatch()
+    patch.setattr(gamification, "REWARDS_AVAILABLE", True)
+    try:
+        yield
+    finally:
+        patch.undo()
 
 
 #: Founder 12-22 workout lifecycle correction: there is no Start, Active or

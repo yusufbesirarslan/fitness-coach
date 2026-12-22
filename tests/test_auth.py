@@ -224,6 +224,7 @@ from app.blueprints import auth as auth_bp
 from app.services import cognito_service
 from app.services.cognito_service import CognitoServiceError
 from app.services import cognito_jwt, session_store  # noqa: E402
+from rewards_release import reward  # noqa: E402  (founder 12-22: release config)
 
 
 @pytest.fixture
@@ -352,8 +353,8 @@ def test_cognito_referral_reward_waits_for_verification(client, cognito_native, 
     invited = User.query.filter_by(username="cognitoinvited").one()
     referrer = User.query.filter_by(username="cognitoref").one()
     assert invited.referred_by_id == referrer.id
-    assert invited.rank_points == REFERRAL_REWARD_XP
-    assert referrer.rank_points == REFERRAL_REWARD_XP
+    assert invited.rank_points == reward(REFERRAL_REWARD_XP)
+    assert referrer.rank_points == reward(REFERRAL_REWARD_XP)
     assert "pending_referral_code" not in (invited.user_metadata or {})
 
     # Idempotency: a repeated successful confirmation cannot award XP again.
@@ -363,8 +364,8 @@ def test_cognito_referral_reward_waits_for_verification(client, cognito_native, 
     assert confirmed_again.status_code == 200
     assert confirmed_again.get_json()["referred"] is False
     db.session.expire_all()
-    assert User.query.filter_by(username="cognitoinvited").one().rank_points == REFERRAL_REWARD_XP
-    assert User.query.filter_by(username="cognitoref").one().rank_points == REFERRAL_REWARD_XP
+    assert User.query.filter_by(username="cognitoinvited").one().rank_points == reward(REFERRAL_REWARD_XP)
+    assert User.query.filter_by(username="cognitoref").one().rank_points == reward(REFERRAL_REWARD_XP)
 
 
 def test_cognito_verify_resend(client, cognito_native, monkeypatch):

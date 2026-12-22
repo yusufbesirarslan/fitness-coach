@@ -73,6 +73,18 @@ def _register(monkeypatch):
     assert ai_consent.POLICIES[version].categories == profile_goal.BINDING[1]
 
 
+def _close(monkeypatch):
+    """The pre-FD-1 source: comparison neither launched nor routed.
+
+    Founder FD-1 GO 12-22 opened both in the release source; the W8-2
+    invariant (an analysis grant never opens comparison) is still checked
+    against every intermediate state, starting from this closed one.
+    """
+    monkeypatch.setattr(disclosures, "LAUNCH_VERSIONS", MappingProxyType({
+        k: v for k, v in disclosures.LAUNCH_VERSIONS.items() if k != analysis.PURPOSE}))
+    monkeypatch.delitem(ai_launch.NATIVE_ENDPOINTS, ENDPOINT, raising=False)
+
+
 def _map_endpoint(monkeypatch):
     monkeypatch.setitem(ai_launch.NATIVE_ENDPOINTS, ENDPOINT, analysis.FEATURE)
 
@@ -103,7 +115,7 @@ def _refused(result):
 # ── W8-2: an analysis grant never opens comparison ─────────────────────────
 
 @pytest.mark.parametrize("state,expected", [
-    ("as_shipped", "AI_CONSENT_DISCLOSURE_UNAVAILABLE"),
+    ("closed", "AI_CONSENT_DISCLOSURE_UNAVAILABLE"),
     ("registered", "AI_CONSENT_DISCLOSURE_UNAVAILABLE"),
     ("endpoint_mapped", "AI_CONSENT_DISCLOSURE_UNAVAILABLE"),
     ("fully_launched", "AI_CONSENT_REQUIRED"),
@@ -111,6 +123,7 @@ def _refused(result):
 def test_analysis_grant_never_reaches_comparison_service_or_provider(
         candidate, monkeypatch, state, expected):  # noqa: F811
     app, client, sdk = candidate
+    _close(monkeypatch)
     if state == "registered":
         _register(monkeypatch)
     elif state == "endpoint_mapped":
@@ -430,7 +443,8 @@ def test_exhausted_pump_check_allowance_refuses_a_comparison_before_the_provider
         execution.ledger.reserve(metered.owner, "pump_check", "d2-plain-pump-check")
     _leave_units(metered, 1)  # 19 used + the plain Pump Check hold = 20
     status, body = _post(metered.client, metered.headers, "d2-exhausted-0001")
-    assert (status, body["error"]["code"]) == (402, "AI_ALLOWANCE_EXHAUSTED")
+    # Free-limit refusals are HTTP 429 (founder 12-22 cleanup); the code is unchanged.
+    assert (status, body["error"]["code"]) == (429, "AI_ALLOWANCE_EXHAUSTED")
     assert body["error"]["details"]["feature"] == "pump_check"
     assert metered.payloads == []
     assert _ledger(metered) == ([(19, 1)], [("pump_check", "RESERVED", None)])
@@ -458,6 +472,6 @@ def test_comparison_and_pump_check_never_overspend_the_last_unit(metered):
         return "held"
     results = race(metered.app, contender, [("comparison",), ("pump_check",)])
     assert results.count("held") + results.count(201) == 1, results
-    assert {402, "AI_ALLOWANCE_EXHAUSTED"} & set(results), results
+    assert {429, "AI_ALLOWANCE_EXHAUSTED"} & set(results), results
     [(used, reserved)] = _ledger(metered)[0]
     assert used + reserved == 20

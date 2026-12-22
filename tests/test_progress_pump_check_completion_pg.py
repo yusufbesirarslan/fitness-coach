@@ -33,6 +33,7 @@ import threading
 from datetime import datetime
 
 import pytest
+from rewards_release import reward  # noqa: E402  (founder 12-22: release config)
 
 pytestmark = pytest.mark.pg_concurrency
 
@@ -223,7 +224,7 @@ def test_standalone_creation_racing_completion_never_suppresses_it(pg_app):
         assert completion == ("ok", CompletionOutcome.CREATED), (round_no, completion)
         assert _persisted(pg_app, user_id) == {
             "standalone": 1, "proofs": 1, "markers": 1,
-            "xp": BASE_XP + PHOTO_BONUS, "completed": True, "state_completed": True,
+            "xp": reward(BASE_XP + PHOTO_BONUS), "completed": True, "state_completed": True,
         }, round_no
 
 
@@ -240,7 +241,7 @@ def test_standalone_committed_first_then_completion_is_created(pg_app):
     assert _complete(pg_app, user_id, app_today()) == CompletionOutcome.CREATED
     assert _persisted(pg_app, user_id) == {
         "standalone": 1, "proofs": 1, "markers": 1,
-        "xp": BASE_XP + PHOTO_BONUS, "completed": True, "state_completed": True,
+        "xp": reward(BASE_XP + PHOTO_BONUS), "completed": True, "state_completed": True,
     }
 
 
@@ -262,7 +263,7 @@ def test_canonical_completion_race_stays_single_winner_beside_standalone(pg_app)
     assert values.count(CompletionOutcome.ALREADY_COMPLETED) == 1, values
     assert _persisted(pg_app, user_id) == {
         "standalone": 1, "proofs": 1, "markers": 1,
-        "xp": BASE_XP + PHOTO_BONUS, "completed": True, "state_completed": True,
+        "xp": reward(BASE_XP + PHOTO_BONUS), "completed": True, "state_completed": True,
     }
 
 

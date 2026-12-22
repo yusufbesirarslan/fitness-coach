@@ -23,6 +23,7 @@ from tests.test_mobile_training_allowance_pg import (  # noqa: F401
 from tests.test_mobile_workout_sessions_pg import (
     _ENABLED, _PG_URL, _SKIP_REASON, _make_pg_app, _race, _require_pg, _teardown,
 )
+from rewards_release import reward  # noqa: E402  (founder 12-22: release config)
 
 pytestmark = pytest.mark.pg_concurrency
 
@@ -122,8 +123,8 @@ def test_k6g_two_concurrent_no_photo_completions_produce_one_completion():
         from app.timeutil import app_today
         assert rows["claims"] == [(app_today().isoformat(), "none")]
         assert rows["pump_checks"] == 0
-        assert rows["markers"] == 1 and rows["activities"] == 1
-        assert rows["xp"] == 10
+        assert rows["markers"] == 1 and rows["activities"] == reward(1)
+        assert rows["xp"] == reward(10)
         assert rows["sessions"] == ["completed"]
     finally:
         _teardown(flask_app)
@@ -152,10 +153,10 @@ def test_k6h_mixed_mode_race_yields_one_completion_and_one_reward(attempt):
         assert len(rows["claims"]) == 1
         (_, proof), = rows["claims"]
         if proof == "photo":
-            assert rows["pump_checks"] == 1 and rows["xp"] == 35
+            assert rows["pump_checks"] == 1 and rows["xp"] == reward(35)
         else:
-            assert rows["pump_checks"] == 0 and rows["xp"] == 10
-        assert rows["markers"] == 1 and rows["activities"] == 1
+            assert rows["pump_checks"] == 0 and rows["xp"] == reward(10)
+        assert rows["markers"] == 1 and rows["activities"] == reward(1)
         # Whichever won, the linked session is never left ACTIVE.
         assert rows["sessions"] == ["completed"]
     finally:
@@ -689,8 +690,8 @@ def test_canonical_no_photo_service_uses_migration_created_sequence_and_replays_
             assert _complete_no_photo(user_id, session_ref) == (200, True, "already_completed")
         rows = _rows(flask_app, user_id)
         assert len(rows["claims"]) == 1 and rows["claims"][0][1] == "none"
-        assert rows["pump_checks"] == 0 and rows["xp"] == 10
-        assert rows["markers"] == rows["activities"] == 1
+        assert rows["pump_checks"] == 0 and rows["xp"] == reward(10)
+        assert rows["markers"] == 1 and rows["activities"] == reward(1)
         assert rows["sessions"] == ["completed"]
     finally:
         _teardown(flask_app)

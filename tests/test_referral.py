@@ -15,6 +15,7 @@ from app.services.referral import (
     ensure_referral_code,
     generate_referral_code,
 )
+from rewards_release import reward  # noqa: E402  (founder 12-22: release config)
 
 
 def test_generate_code_uses_safe_alphabet(app):
@@ -41,8 +42,8 @@ def test_consume_referral_links_and_awards_both(app, make_user):
 
     db.session.expire_all()
     assert db.session.get(User, invited.id).referred_by_id == referrer.id
-    assert db.session.get(User, referrer.id).rank_points == REFERRAL_REWARD_XP
-    assert db.session.get(User, invited.id).rank_points == REFERRAL_REWARD_XP
+    assert db.session.get(User, referrer.id).rank_points == reward(REFERRAL_REWARD_XP)
+    assert db.session.get(User, invited.id).rank_points == reward(REFERRAL_REWARD_XP)
 
 
 def test_consume_referral_noop_cases(app, make_user):

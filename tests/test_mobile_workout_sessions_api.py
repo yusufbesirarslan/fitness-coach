@@ -24,6 +24,7 @@ from app.models import (
 )
 from app.services import mobile_auth, mobile_training
 from app.timeutil import APP_TZ, app_today, audit_clock
+from rewards_release import reward  # noqa: E402  (founder 12-22: release config)
 
 
 SESSIONS_PATH = "/api/v1/training/workout-sessions"
@@ -1354,7 +1355,7 @@ def test_complete_produces_exactly_one_set_of_canonical_side_effects(
     assert session["revision"] == 1
     completion = response.json["completion"]
     assert completion["outcome"] == "created"
-    assert completion["xp_awarded"] > 0
+    assert (completion["xp_awarded"] > 0) is bool(reward(1))
     # Canonical evidence, owned by workout_completion — exactly once.
     assert PumpCheck.query.filter_by(user_id=owner.id).count() == 1
     assert PumpCheck.query.one().date_key == FIXED_DAY

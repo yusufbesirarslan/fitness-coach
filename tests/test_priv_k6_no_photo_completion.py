@@ -50,6 +50,7 @@ from tests.test_mobile_workout_sessions_api import (  # noqa: F401 - fixtures
     FIXED_DAY, FIXED_NOW, SESSIONS_PATH, as_mobile, completion_proof, lifecycle_events,
     owner, plan, sessions_enabled, stranger, workout_ref, _checkpoint, _start,
 )
+from rewards_release import reward  # noqa: E402  (founder 12-22: release config)
 
 ROUTE_PATH = Path("app/blueprints/mobile_workout_sessions.py")
 SERVICE_PATH = Path("app/services/workout_completion/service.py")
@@ -141,8 +142,8 @@ NOTHING = {"claims": [], "pump_checks": 0, "markers": 0, "evidence_rows": 0,
 
 def _completed_photo_free(xp=10):
     return {"claims": [(FIXED_DAY, "none")], "pump_checks": 0, "markers": 1,
-            "evidence_rows": 0, "activities": ["Bugünkü antrenmanını tamamladı"],
-            "xp": xp, "messages": 0, "feed_items": 0, "sessions": ["completed"]}
+            "evidence_rows": 0, "activities": reward(["Bugünkü antrenmanını tamamladı"]),
+            "xp": reward(xp), "messages": 0, "feed_items": 0, "sessions": ["completed"]}
 
 
 # -- K6-A / K6-B: AI declined, no image, zero external work -------------------
@@ -167,8 +168,8 @@ def test_k6a_ai_declined_user_completes_without_a_photo(
     assert response.status_code == 200, response.json
     assert response.headers["Idempotency-Replayed"] == "false"
     assert response.json["completion"] == {
-        "outcome": "created", "proof": "none", "xp_awarded": 10,
-        "new_total": 10, "level": response.json["completion"]["level"],
+        "outcome": "created", "proof": "none", "xp_awarded": reward(10),
+        "new_total": reward(10), "level": response.json["completion"]["level"],
         "title": response.json["completion"]["title"]}
     assert response.json["session"]["status"] == "completed"
     assert forbidden == []
@@ -187,8 +188,9 @@ def test_k6b_no_image_means_no_challenge_photo_event_and_no_gallery_item(
 
     assert _complete_raw(client, headers, ref).status_code == 200
 
-    # First-party quest funnel still runs; the Pump Check challenge does not.
-    assert "workout_logged" in events
+    # First-party quest funnel runs only while rewards are available (retired
+    # 12-22); the Pump Check challenge never does.
+    assert ("workout_logged" in events) is bool(reward(1))
     assert "pump_check_created" not in events
     gallery = client.get("/api/v1/pump-checks", headers=headers)
     assert gallery.status_code == 200
@@ -206,9 +208,9 @@ def test_k6a_photo_free_completion_preserves_first_party_quest_progress(
 
     response = _complete_raw(client, headers, ref)
 
-    assert response.json["completion"]["xp_awarded"] == 60  # base 10 + quest 50
+    assert response.json["completion"]["xp_awarded"] == reward(60)  # base 10 + quest 50
     assert UserQuestProgress.query.filter_by(user_id=owner.id).count() == 1
-    assert _rows(owner.id)["xp"] == 60
+    assert _rows(owner.id)["xp"] == reward(60)
 
 
 # -- checkpoint preservation + the empty-checkpoint product rule ---------------
@@ -327,12 +329,12 @@ def test_k6c_genuine_photo_completion_is_unchanged(
 
     assert response.status_code == 200, response.json
     assert response.json["completion"]["proof"] == "photo"
-    assert response.json["completion"]["xp_awarded"] == 35
+    assert response.json["completion"]["xp_awarded"] == reward(35)
     assert completion_proof["validate"] == 1
     rows = _rows(owner.id)
     assert rows["claims"] == [(FIXED_DAY, "photo")]
-    assert rows["pump_checks"] == 1 and rows["xp"] == 35
-    assert rows["activities"] == ["Bugünkü antrenmanını tamamladı (foto eklendi)"]
+    assert rows["pump_checks"] == 1 and rows["xp"] == reward(35)
+    assert rows["activities"] == reward(["Bugünkü antrenmanını tamamladı (foto eklendi)"])
 
 
 # -- K6-D: ownership -----------------------------------------------------------
@@ -461,7 +463,7 @@ def test_photo_free_after_photo_completion_reconciles_without_rewards(
     assert response.json["completion"]["outcome"] == "already_completed"
     rows = _rows(owner.id)
     assert rows["claims"] == [(FIXED_DAY, "photo")]
-    assert rows["xp"] == 35 and rows["markers"] == 1
+    assert rows["xp"] == reward(35) and rows["markers"] == 1
     assert rows["sessions"] == ["completed"]
 
 
@@ -500,7 +502,7 @@ def test_k6i_standalone_pump_check_same_day_is_not_a_completion(
 
     assert response.json["completion"]["outcome"] == "created"
     rows = _rows(owner.id)
-    assert rows["claims"] == [(FIXED_DAY, "none")] and rows["xp"] == 10
+    assert rows["claims"] == [(FIXED_DAY, "none")] and rows["xp"] == reward(10)
     # The historical photo row is never mutated or re-dated.
     assert db.session.get(PumpCheck, standalone.id).date_key is None
 
@@ -540,7 +542,7 @@ def test_deleting_the_photo_of_a_photo_completion_does_not_uncomplete_the_day(
         user_id=owner.id, today=DAY, location_type="gym", base_xp=10,
         photo_bonus=25, entry_path="route"))
     assert again.outcome is CompletionOutcome.ALREADY_COMPLETED
-    assert _rows(owner.id)["xp"] == 35
+    assert _rows(owner.id)["xp"] == reward(35)
 
 
 # -- K6-J: forced failure → full rollback --------------------------------------
@@ -576,9 +578,9 @@ def test_k6k_service_writes_no_pump_check_and_reports_no_photo_identifier(app, o
 
     assert result.outcome is CompletionOutcome.CREATED
     assert result.proof == PROOF_NONE and result.pump_check_id is None
-    assert result.xp_awarded == 10
+    assert result.xp_awarded == reward(10)
     assert PumpCheck.query.count() == 0
-    assert _rows(owner.id)["activities"] == ["Bugünkü antrenmanını tamamladı"]
+    assert _rows(owner.id)["activities"] == reward(["Bugünkü antrenmanını tamamladı"])
 
 
 def test_k6k_photo_free_command_without_a_lockable_owned_session_fails_closed(app, owner, stranger):

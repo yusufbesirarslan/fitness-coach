@@ -28,6 +28,7 @@ from app.services.pump_checks import (
 from app.services.workout_completion import CompleteWorkoutCommand, complete_workout
 from app.timeutil import app_today
 from tests.test_validators import _image_data_url
+from rewards_release import reward  # noqa: E402  (founder 12-22: release config)
 
 SOCIAL_TABLES = ("friendship", "message", "feed_item", "feed_hide", "feed_report",
                  "pump_check", "notification", "activity")
@@ -251,7 +252,7 @@ def test_web_completion_without_visibility_is_private_and_messages_nobody(
     assert check.visibility == "private" and check.shared_friend_ids == []
     assert Message.query.count() == 1
     db.session.expire_all()
-    assert (db.session.get(User, world.me.id).rank_points or 0) > xp_before  # personal XP
+    assert ((db.session.get(User, world.me.id).rank_points or 0) > xp_before) is bool(reward(1))  # personal XP (retired 12-22)
 
 
 @pytest.mark.usefixtures("synthetic_ai_layer")

@@ -58,6 +58,7 @@ from app.services.workout_session import models as sm
 from app.services.workout_session import queries as wq
 from app.services.workout_session import service as wservice
 from app.timeutil import app_today
+from rewards_release import reward  # noqa: E402  (founder 12-22: release config)
 
 
 # ── Pure classification (no DB, no Flask) ────────────────────────────────────
@@ -605,7 +606,7 @@ def test_complete_session_terminalizes_via_pr2(app, make_user):
     assert r.session.status == WORKOUT_SESSION_COMPLETED
     # PR2 authority created exactly one PumpCheck; the session never creates its own.
     assert PumpCheck.query.filter_by(user_id=u.id).count() == 1
-    assert db.session.get(User, u.id).rank_points == 35
+    assert db.session.get(User, u.id).rank_points == reward(35)
 
 
 def test_duplicate_session_completion_no_duplicate_side_effects(app, make_user):
@@ -616,7 +617,7 @@ def test_duplicate_session_completion_no_duplicate_side_effects(app, make_user):
     second = complete_session(u.id, pid)
     assert second.outcome is SessionOutcome.ALREADY_COMPLETED
     assert PumpCheck.query.filter_by(user_id=u.id).count() == 1   # not doubled
-    assert db.session.get(User, u.id).rank_points == 35           # XP not doubled
+    assert db.session.get(User, u.id).rank_points == reward(35)           # XP not doubled
 
 
 def test_complete_abandoned_session_is_terminal_conflict(app, make_user):

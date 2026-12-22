@@ -35,6 +35,7 @@ import os
 import threading
 
 import pytest
+from rewards_release import reward  # noqa: E402  (founder 12-22: release config)
 
 pytestmark = pytest.mark.pg_concurrency
 
@@ -211,7 +212,7 @@ def test_complete_versus_abandon_only_one_terminal_wins_on_postgres():
             if row.status == WORKOUT_SESSION_COMPLETED:
                 # The winner's canonical completion is atomic and un-duplicated:
                 # exactly one of each artifact, and the session terminalized once.
-                assert pumps == 1 and markers == 1 and activities == 1
+                assert pumps == 1 and markers == 1 and activities == reward(1)
                 assert row.completed_at is not None and row.version == 2
             else:
                 # Abandon never creates any completion artifact.
@@ -285,6 +286,6 @@ def test_concurrent_session_completion_no_duplicate_artifacts_on_postgres():
             assert WorkoutLog.query.filter_by(
                 user_id=user_id, exercise_name=WORKOUT_COMPLETION_MARKER).count() == 1
             assert Activity.query.filter_by(
-                user_id=user_id, activity_type="workout_completed").count() == 1
+                user_id=user_id, activity_type="workout_completed").count() == reward(1)
     finally:
         _teardown(flask_app)

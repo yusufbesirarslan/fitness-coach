@@ -98,6 +98,7 @@ def _legacy_view(body):
 def test_legacy_response_is_identical_without_an_expanded_grant(candidate, monkeypatch):  # noqa: F811
     app, client, sdk = candidate
     headers = _adult(client)
+    _switch(monkeypatch)  # FD-1 opened the release source; start explicitly closed
     closed = _status(client, headers)
     assert closed["upgrade_disclosures"] == [] and closed["granted_versions"] == {}
     _switch(monkeypatch, *ai_consent.EXPANSIONS)
