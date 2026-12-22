@@ -7,7 +7,9 @@ the eight protected historical snapshots untouched.
 
 Default is READ ONLY (dry run): prints the inventory receipt and the planned
 deletions. ``--publish`` writes the receipt to the one SSM parameter the
-custody controller reads; ``--apply`` deletes eligible snapshots. Both need
+custody controller reads, but only when the run has no failing finding: any
+unknown route, overdue copy, missing protected snapshot, Support-only unknown
+route or inventory error publishes a refusal instead (fail closed); ``--apply`` deletes eligible snapshots. Both need
 the separately approved FD-12 GO and the ``axisai-prod-snapshot-pruner`` role
 (GitHub OIDC), whose policy explicitly denies the eight protected snapshots.
 
@@ -231,6 +233,27 @@ def apply_deletions(rds, eligible):
     return deleted
 
 
+REFUSAL_REASONS = ("unknown_routes", "overdue", "protected_missing", "support_unknown",
+                   "protected_support_bearing", "inventory_error")
+
+
+def refusal_reasons(findings):
+    """Every finding that makes the run fail also refuses the receipt."""
+    return [reason for reason, key in (
+        ("unknown_routes", "unknown"), ("overdue", "overdue"),
+        ("protected_missing", "protected_missing"), ("support_unknown", "support_unknown"),
+        ("protected_support_bearing", "protected_support_bearing")) if findings.get(key)]
+
+
+def _publish_refusal(session, now, reasons):
+    """Overwrite the receipt with a refusal the custody controller cannot parse
+    (its keys are not the receipt keys), so no earlier receipt keeps capture open."""
+    refusal = {"schema": 1, "refused": sorted(reasons),
+               "observed_at": _z(now.replace(tzinfo=timezone.utc))}
+    session.client("ssm").put_parameter(Name=PARAMETER, Value=json.dumps(refusal, sort_keys=True),
+                                        Type="String", Overwrite=True, Tier="Standard")
+
+
 def main(argv=None, *, session=None, now=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--capture-epoch", required=True,
@@ -261,18 +284,32 @@ def main(argv=None, *, session=None, now=None):
     rds = session.client("rds")
     backup = session.client("backup")
     now = now or datetime.utcnow()
-    regions = [r["RegionName"] for r in session.client("ec2").describe_regions()["Regions"]
-               if r["RegionName"] != REGION]
-    others = [(r, session.client("rds", region_name=r)) for r in regions]
-    receipt, findings = inventory(rds, backup, epoch=epoch, now=now, other_regions=others,
-                                  support_epoch=support_epoch)
-    deleted = apply_deletions(rds, findings["eligible"]) if args.apply else []
-    if deleted:
+    try:
+        regions = [r["RegionName"] for r in session.client("ec2").describe_regions()["Regions"]
+                   if r["RegionName"] != REGION]
+        others = [(r, session.client("rds", region_name=r)) for r in regions]
         receipt, findings = inventory(rds, backup, epoch=epoch, now=now, other_regions=others,
-                                  support_epoch=support_epoch)
+                                      support_epoch=support_epoch)
+        deleted = apply_deletions(rds, findings["eligible"]) if args.apply else []
+        if deleted:
+            receipt, findings = inventory(rds, backup, epoch=epoch, now=now, other_regions=others,
+                                          support_epoch=support_epoch)
+    except Exception:
+        # An incomplete inventory never leaves an earlier valid receipt standing.
+        if args.publish:
+            _publish_refusal(session, now, ["inventory_error"])
+        raise
     if args.publish:
-        session.client("ssm").put_parameter(Name=PARAMETER, Value=json.dumps(receipt, sort_keys=True),
-                                            Type="String", Overwrite=True, Tier="Standard")
+        reasons = refusal_reasons(findings)
+        if reasons:
+            # Founder 12-22: never publish a successful receipt when verification
+            # fails or coverage is incomplete. The refusal fails the controller's
+            # shape check, so evidence is refused at once (fail closed).
+            _publish_refusal(session, now, reasons)
+        else:
+            session.client("ssm").put_parameter(
+                Name=PARAMETER, Value=json.dumps(receipt, sort_keys=True),
+                Type="String", Overwrite=True, Tier="Standard")
     print(json.dumps({"receipt": receipt, "findings": findings, "deleted": deleted,
                       "mode": {"apply": args.apply, "publish": args.publish}},
                      sort_keys=True, indent=1))
