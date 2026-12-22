@@ -243,7 +243,7 @@ def test_allowance_exhaustion_is_distinct_from_rate_limiting(
     assert turn(app, headers, key="f-tcqa-01-exhaust-00000000000001").status_code == 200
     assert coach_providers.bedrock.calls == 1
     response = turn(app, headers, key="f-tcqa-01-exhaust-00000000000002")
-    assert response.status_code == 402
+    assert response.status_code == 429
     error = response.get_json()["error"]          # existing envelope + reset details
     assert (error["code"], error["retryable"]) == ("AI_ALLOWANCE_EXHAUSTED", False)
     assert set(error["details"]) <= {"feature", "scope", "reset", "resets_at"}

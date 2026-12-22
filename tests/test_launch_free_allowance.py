@@ -611,7 +611,7 @@ def test_refusal_envelope_carries_only_customer_metadata(app, reset, resets_at):
                                    owner=7, campaign_version="internal")
         response = current_app.handle_user_exception(error)
     body = response.get_json()["error"]
-    assert response.status_code == 402 and body["code"] == "AI_ALLOWANCE_EXHAUSTED"
+    assert response.status_code == 429 and body["code"] == "AI_ALLOWANCE_EXHAUSTED"
     assert body["retryable"] is False
     assert body["details"] == {"feature": "coach", "scope": "LAUNCH_FREE",
                                "reset": reset, "resets_at": resets_at}

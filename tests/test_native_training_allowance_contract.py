@@ -19,7 +19,7 @@ FEATURE = "training_generation"
 
 
 def _assert_refused(response, code, details):
-    assert response.status_code == 402
+    assert response.status_code == 429
     assert response.json["error"] == {
         "code": code,
         "message": "The Training plan request could not be completed.",
@@ -160,4 +160,4 @@ def test_exception_filters_non_string_feature_and_scope(code):
     error = seam._refused(code, details={"feature": [FEATURE], "scope": {"private": True},
                                         "resets_at": None, "internal": "private"})
     assert error.details == {"resets_at": None}
-    assert (error.http_status, error.retryable) == (402, False)
+    assert (error.http_status, error.retryable) == (429, False)

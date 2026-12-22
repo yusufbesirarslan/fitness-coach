@@ -106,7 +106,7 @@ def test_exhausted_pump_check_balance_refuses_the_comparison(world, scope, units
         _pump_check(world, f"plain-pump-check-{n:04d}")
     with pytest.raises(E.ExecutionRefused) as refused:
         _compare(world)
-    assert (refused.value.code, refused.value.status) == ("AI_ALLOWANCE_EXHAUSTED", 402)
+    assert (refused.value.code, refused.value.status) == ("AI_ALLOWANCE_EXHAUSTED", 429)
     assert (refused.value.details["feature"], refused.value.details["scope"]) == ("pump_check", scope)
     assert world.calls == 0
     assert _bucket() == (scope, "pump_check", units, units, 0)

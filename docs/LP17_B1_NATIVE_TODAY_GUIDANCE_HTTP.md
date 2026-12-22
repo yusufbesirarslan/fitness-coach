@@ -1,5 +1,7 @@
 # LP17-B1 native Today Guidance HTTP contract
 
+> **Retired 2026-12-22** (founder retired-feature cleanup): the route, read model, projection and flag were removed; no client ever called them. Kept as history only.
+
 Baseline: `758dd8b988c5d9de34d191c961f717d57a7739cf` (main, LP17-A #423).
 Branch: `lp17/b1-native-guidance-http`. Dedicated worktree:
 `/Users/yusuf/develop/fitness-coach-lp17-b1`.

@@ -92,7 +92,7 @@ def write_violations(source):
 _FORBIDDEN_IMPORT_PREFIXES = tuple(f"app.services.{name}" for name in (
     "training_history", "training_progression", "training_planning", "weekly_program",
     "progress_", "adaptive_plan_context", "workout_state", "today_facts", "today_presenter",
-    "mobile_today", "today_guidance_read_model", "analytics_engine", "context_builder",
+    "mobile_today", "analytics_engine", "context_builder",
     "coach_handoff", "ai", "ai_coach", "ai_pipeline", "coach_plan_tools", "coach_plan_policy",
     "plan_mutation", "plan_replacement", "plan_confirmation", "training_generation",
     "mobile_training", "mobile_training_generation", "training_intelligence",
@@ -416,7 +416,6 @@ def test_h_a8_exact_approved_consumers():
 @pytest.mark.parametrize('relative,snippet', [
     ('app/blueprints/mobile_exercise_history.py', 'from app.services.exercise_performance_history.queries import load_candidates'),
     ('app/blueprints/mobile_exercise_history.py', 'from app.services import ai_coach'),
-    ('app/blueprints/mobile_exercise_history.py', 'from app.services import today_guidance_read_model'),
     ('app/services/mobile_exercise_history.py', 'from app.services.progress_summary import build_progress_summary'),
     ('app/services/mobile_exercise_history.py', 'from app.services.exercise_performance_history import build_exercise_history as read'),
     ('app/blueprints/mobile_exercise_history.py', "__import__('app.services.exercise_performance_history')"),

@@ -262,8 +262,7 @@ def test_provider_failure_keeps_manual_logging_working(raw_client, headers, prov
 def test_barcode_stays_closed_when_released(raw_client, headers, provider, released):
     response = raw_client.get("/api/v1/nutrition/foods/barcode?code=5000159407236",
                               headers=headers)
-    assert response.status_code == 404
-    assert response.json["error"]["code"] == launch_food_search.ERROR_CODE
+    assert response.status_code == 404   # route retired (founder 12-22)
     assert provider.calls == []
 
 

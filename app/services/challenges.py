@@ -74,6 +74,10 @@ def record_event(user_id, event_type, amount=1):
     sözü gerçekten tutulur; aksi halde yutulan hata (rollback'siz) oturumu
     poison'lar ve çağıranın (ör. update_streak) çıplak commit'i
     PendingRollbackError → normal gezinmede 500 verirdi (triage 2026-07-17 #2)."""
+    from app.services.gamification import REWARDS_AVAILABLE
+    if not REWARDS_AVAILABLE:
+        return  # founder 12-22: retired gamification records nothing
+
     try:
         # Katalog/periyot okuması no_autoflush altında (notify/award_badge deseni):
         # record_event, ÇAĞIRANIN henüz commit'lenmemiş bekleyen yazılarını kendi

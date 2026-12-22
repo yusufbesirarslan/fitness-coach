@@ -45,10 +45,6 @@ _COACH_CONVERSATION_ENDPOINTS = frozenset({
 
 def needs_health():
     endpoint = request.endpoint or ""
-    if endpoint == "mobile_api.today_guidance":
-        from app.blueprints.mobile_today_guidance import _guidance_enabled
-        if not _guidance_enabled():
-            return False
     if endpoint in _TRAINING_START_ENDPOINTS:
         # PD2: flag OFF answers 404 before auth (the routes are absent).
         if not current_app.config.get("FITX_TRAINING_START_PREVIEW_ENABLED", False):

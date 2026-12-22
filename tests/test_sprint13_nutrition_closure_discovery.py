@@ -430,7 +430,6 @@ def test_mobile_nutrition_route_inventory(api_v1_rules):
         ("/api/v1/nutrition/foods/search", frozenset({"GET", "POST"})),   # F5: POST {"q"}; GET ?concept
         ("/api/v1/nutrition/foods/fatsecret/<food_id>/servings",
          frozenset({"GET"})),
-        ("/api/v1/nutrition/foods/barcode", frozenset({"GET"})),
         ("/api/v1/nutrition/logs", frozenset({"POST"})),
         ("/api/v1/nutrition/logs/<entry_token>", frozenset({"PATCH"})),
         ("/api/v1/nutrition/logs/<entry_token>", frozenset({"DELETE"})),

@@ -115,7 +115,7 @@ def claim(user_id, key, fingerprint, *, split_preference=None):
             owner = db.session.get(User, user_id)
             if owner is None:
                 raise GenerationPersistenceUnavailable()
-            if not owner.is_premium and week is None:
+            if week is None:
                 raise GenerationQuotaExceeded()
             operation.quota_reserved = week is not None
             operation.quota_week = week

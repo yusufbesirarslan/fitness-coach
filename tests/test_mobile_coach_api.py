@@ -595,14 +595,14 @@ def _exhaust_weekly_chats(user):
 
 
 @pytest.mark.usefixtures("synthetic_ai_layer")
-def test_402_when_the_shared_weekly_allowance_is_used_up(
+def test_429_when_the_shared_weekly_allowance_is_used_up(
         app, mobile, bearer, provider, alice):
     app.config["AI_CHAT_QUOTA_ENABLED"] = True
     _exhaust_weekly_chats(alice)
 
     response = send(mobile, bearer(alice))
 
-    assert response.status_code == 402
+    assert response.status_code == 429
     error = _error(response)
     assert error["code"] == "COACH_QUOTA_EXCEEDED"
     assert error["retryable"] is False
@@ -614,13 +614,14 @@ def test_402_when_the_shared_weekly_allowance_is_used_up(
 
 
 @pytest.mark.usefixtures("synthetic_ai_layer")
-def test_premium_owner_is_never_quota_limited(
+def test_legacy_premium_flag_is_quota_limited(
         app, mobile, bearer, provider, make_user):
+    # Founder 12-22: there is no Premium; a legacy flag grants no bypass.
     app.config["AI_CHAT_QUOTA_ENABLED"] = True
     vip = make_user("vip", is_premium=True)
     _exhaust_weekly_chats(vip)
 
-    assert send(mobile, bearer(vip)).status_code == 200
+    assert send(mobile, bearer(vip)).status_code == 429
 
 
 @pytest.mark.usefixtures("synthetic_ai_layer")

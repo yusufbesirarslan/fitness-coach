@@ -19,7 +19,6 @@ def forbidden(*args, **kwargs):
     ("GET", "/api/v1/nutrition/foods/search?q=synthetic"),
     ("POST", "/api/v1/nutrition/foods/search"),
     ("GET", "/api/v1/nutrition/foods/fatsecret/fixture/servings"),
-    ("GET", "/api/v1/nutrition/foods/barcode?code=5000159407236"),
     ("GET", "/api/food/search?q=synthetic"),
     ("GET", "/api/food/fixture/servings"),
     ("GET", "/api/food/servings-by-name?name=synthetic"),
@@ -27,7 +26,7 @@ def forbidden(*args, **kwargs):
     ("POST", "/api/food/barcode/add"),
 ])
 def test_closed_before_auth_cache_or_fallback(app, raw_client, monkeypatch, method, path):
-    for name in ("search", "servings", "barcode_lookup"):
+    for name in ("search", "servings"):
         monkeypatch.setattr(mobile_food_discovery, name, forbidden)
     monkeypatch.setattr(fatsecret, "_get_fs_session", forbidden)
     # Neither a release-like env setting nor config/headers/consent can reopen.
@@ -38,6 +37,14 @@ def test_closed_before_auth_cache_or_fallback(app, raw_client, monkeypatch, meth
     assert response.json["error"]["code"] == launch_food_search.ERROR_CODE
     assert response.json["error"]["retryable"] is False
     assert response.headers["Cache-Control"] == "no-store"
+
+
+def test_native_barcode_lookup_is_retired(app, raw_client, monkeypatch):
+    # Founder 12-22: the route and its service are removed, not just closed.
+    monkeypatch.setattr(fatsecret, "_get_fs_session", forbidden)
+    assert not hasattr(mobile_food_discovery, "barcode_lookup")
+    assert "mobile_api.nutrition_food_barcode" not in {r.endpoint for r in app.url_map.iter_rules()}
+    assert raw_client.get("/api/v1/nutrition/foods/barcode?code=5000159407236").status_code == 404
 
 
 def test_entire_browser_blueprint_closed(app, raw_client):
@@ -67,7 +74,6 @@ def test_provider_egress_closed_even_with_credentials_and_cached_token(app, monk
 @pytest.mark.parametrize("call", [
     lambda: mobile_food_discovery.search("synthetic"),
     lambda: mobile_food_discovery.servings("fixture"),
-    lambda: mobile_food_discovery.barcode_lookup("5000159407236"),
 ])
 def test_service_discovery_denied_before_cached_provider_data(app, monkeypatch, call):
     monkeypatch.setattr(fatsecret, "_food_search_raw", forbidden)

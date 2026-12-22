@@ -67,8 +67,10 @@ class GenerationPrerequisiteMissing(PlanGenerationCommandError):
 
 
 class GenerationQuotaExceeded(PlanGenerationCommandError):
-    public_code = "PREMIUM_REQUIRED"
-    http_status = 402
+    # Founder 12-22 retired-feature cleanup: a free usage limit, never a
+    # payment wall (no Premium; 429, not 402).
+    public_code = "TRAINING_PLAN_QUOTA_EXCEEDED"
+    http_status = 429
     retryable = False
 
 

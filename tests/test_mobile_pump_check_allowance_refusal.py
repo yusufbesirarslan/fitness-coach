@@ -128,13 +128,13 @@ def test_allowance_refusal_leaves_no_pending_row_or_history_entry(
     assert first.get_json()["pump_check"]["analysis_status"] == "completed"
 
     refused = _post(client, "pump-allowance-op-0002")
-    assert refused.status_code == 402
+    assert refused.status_code == 429
     assert refused.get_json()["error"]["code"] == "AI_ALLOWANCE_EXHAUSTED"
     assert calls == {"upload": 1, "analysis": 1}
     assert _rows(owner) == [("completed", True)]
 
     again = _post(client, "pump-allowance-op-0002")  # same key retried
-    assert again.status_code == 402
+    assert again.status_code == 429
     assert _rows(owner) == [("completed", True)]
 
     _fresh_request_globals()

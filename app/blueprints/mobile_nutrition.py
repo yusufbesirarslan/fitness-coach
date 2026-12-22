@@ -23,7 +23,6 @@ from app.observability import current_request_id
 from app.services import mobile_nutrition
 from app.services import (fatsecret_egress_policy, food_search_vocabulary,
                           mobile_food_discovery)
-from app.services.barcode import normalize_barcode
 from app.services.provider_food_snapshot import UnsupportedPortionConversion
 from app.services import meal_idempotency, mobile_log_food
 from app.services import mobile_diary_mutation
@@ -184,21 +183,6 @@ def nutrition_food_servings(food_id):
         return mobile_error("INVALID_FOOD_ID", "Invalid food identifier.", 400, False)
     try:
         food = mobile_food_discovery.servings(food_id)
-    except Exception as error:
-        return _discovery_failure(error)
-    if not food:
-        return mobile_error("FOOD_NOT_FOUND", "Food was not found.", 404, False)
-    return jsonify({"food": food})
-
-
-@bp.get("/nutrition/foods/barcode")
-@require_mobile_auth
-def nutrition_food_barcode():
-    code = request.args.get("code", "").strip()
-    if not code.isascii() or not code.isdigit() or not normalize_barcode(code):
-        return mobile_error("INVALID_BARCODE", "Invalid barcode.", 400, False)
-    try:
-        food = mobile_food_discovery.barcode_lookup(code)
     except Exception as error:
         return _discovery_failure(error)
     if not food:

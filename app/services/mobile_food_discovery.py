@@ -1,10 +1,8 @@
 """Read-only FatSecret discovery projection for the mobile nutrition API."""
 import math
 
-from app.models import BarcodeFoodCache
 from app.services import fatsecret, fatsecret_egress_policy, food_search_vocabulary, launch_food_search
 from app.services.ai_gate import blocking_concurrency_slot
-from app.services.barcode import normalize_barcode
 
 SEARCH_RESULT_LIMIT = 8
 
@@ -130,21 +128,3 @@ def servings(food_id):
     with blocking_concurrency_slot():
         raw = fatsecret._food_get_raw(food_id, strict=True)
     return project_food(food_id, raw) if raw else None
-
-
-def barcode_lookup(code):
-    launch_food_search.require_available()
-    if not isinstance(code, str) or not code.isascii() or not code.isdigit():
-        return None
-    normalized = normalize_barcode(code)
-    if not normalized:
-        return None
-    cached = BarcodeFoodCache.query.filter_by(barcode=normalized).first()
-    if cached and cached.food_id:
-        # Legacy cache payloads may contain synthetic serving identities and
-        # estimated mass. Only the provider food ID crosses the native boundary.
-        return servings(_identity(cached.food_id))
-    # Resolve the food identity first, then use the same serving pipeline.
-    with blocking_concurrency_slot():
-        food_id = fatsecret._food_find_id_by_barcode_raw(normalized, strict=True)
-    return servings(food_id) if food_id else None

@@ -157,6 +157,97 @@ def _isolate_ai_spend_guard_local_counters():
     ai_spend_guard._reset_local_for_tests()
 
 
+#: Founder 12-22 retired-feature cleanup: ``gamification.REWARDS_AVAILABLE``
+#: is False, so no XP, quest, challenge-progress or activity row is written
+#: (pinned by tests/test_v12_rewards_retired.py). These modules characterize
+#: the dormant reward machinery itself, so they run with it switched on. A
+#: module listed here must never be the only proof of live behaviour.
+REWARDS_CHARACTERIZATION_MODULES = frozenset({
+    "test_ai_coach", "test_auth", "test_challenges", "test_coach_capability_request",
+    "test_concurrency_staleness", "test_gamification", "test_leaderboard_redis",
+    "test_lp13_completion_proof_fail_closed", "test_lp16a_web_checkin_characterization",
+    "test_mobile_workout_sessions_api", "test_nutrition_routes",
+    "test_nutrition_vnext_pr7_native_supplements", "test_pd3_workout_finish",
+    "test_priv_k6_no_photo_completion", "test_progress_pump_check_completion_proof",
+    "test_referral", "test_remaining_work", "test_social_routes",
+    "test_sprint13_nutrition_write_convergence", "test_supplements_routes",
+    "test_training_routes", "test_ux3_pr5_supplements_placement",
+    "test_workout_completion", "test_workout_session", "test_hooks",
+    "test_mobile_registration_api", "test_launch_v1_social_boundary",
+})
+
+
+@pytest.fixture(autouse=True)
+def _rewards_characterization(request, monkeypatch):
+    module = request.module.__name__.rsplit(".", 1)[-1]
+    if module in REWARDS_CHARACTERIZATION_MODULES:
+        from app.services import gamification
+        monkeypatch.setattr(gamification, "REWARDS_AVAILABLE", True)
+    yield
+
+
+#: Founder 12-22 workout lifecycle correction: there is no Start, Active or
+#: Resume Workout flow. The Today/Plan resolver no longer projects a legacy
+#: ACTIVE session as resume, in_progress or blocked, and Complete Workout
+#: resolves it (tests/test_v12_retired_lifecycle_reconciliation.py). These
+#: tests characterize the retired browser session view (start, resume,
+#: stale/conflict recovery, in-session set logging). The legacy web app is
+#: itself retired on the API host (Release 1.2.0 B4, legacy_web_retirement),
+#: so none of them describes a reachable product surface. They are skipped by
+#: exact node id, not deleted; a new entry needs the same justification.
+RETIRED_WEB_LIFECYCLE_NODEIDS = frozenset({
+    "tests/test_training_execution_boundary.py::test_analytics_failure_does_not_block_set_completion",
+    "tests/test_training_execution_boundary.py::test_duplicate_complete_set_is_single_flight",
+    "tests/test_training_execution_boundary.py::test_execution_v1_closure_desktop",
+    "tests/test_training_execution_boundary.py::test_execution_v1_closure_mobile",
+    "tests/test_training_execution_boundary.py::test_failed_set_completion_keeps_the_set_open",
+    "tests/test_training_execution_boundary.py::test_one_tap_set_progression_desktop_smoke",
+    "tests/test_training_execution_boundary.py::test_one_tap_set_progression_prefills_advances_and_survives_refresh",
+    "tests/test_training_execution_boundary.py::test_plan_v2_resume_uses_shared_execution_and_hydrates_acknowledged_progress",
+    "tests/test_training_execution_boundary.py::test_plan_v2_start_refresh_checkpoint_and_complete_use_durable_contract",
+    "tests/test_training_execution_boundary.py::test_real_bootstrap_corrupt_checkpoint_fails_closed",
+    "tests/test_training_execution_boundary.py::test_real_bootstrap_fresh_first_checkpoint",
+    "tests/test_training_execution_boundary.py::test_smart_defaults_and_rest_flow_desktop",
+    "tests/test_training_execution_boundary.py::test_smart_defaults_and_rest_flow_mobile",
+    "tests/test_training_execution_boundary.py::test_workout_abandon_analytics_follow_canonical_success",
+    "tests/test_ux3_pr3_training_management_browser.py::test_a_replaced_plan_does_not_let_an_old_browser_draft_resurrect",
+    "tests/test_ux3_pr3_training_management.py::test_a_replacement_during_an_active_session_warns_before_confirming",
+    "tests/test_ux3_pr3_training_management.py::test_a_stale_session_is_never_shown_as_rest_or_completed",
+    "tests/test_ux3_pr3_training_management.py::test_replacing_the_plan_makes_a_running_session_non_resumable",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_real_tab_walk_reaches_everything_early_and_skips_rest_days[stale_session]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_session_conflict_warns_in_a_real_dialog_and_cancel_keeps_the_plan[1024]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_session_conflict_warns_in_a_real_dialog_and_cancel_keeps_the_plan[1366]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_session_conflict_warns_in_a_real_dialog_and_cancel_keeps_the_plan[320]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_session_conflict_warns_in_a_real_dialog_and_cancel_keeps_the_plan[390]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_session_conflict_warns_in_a_real_dialog_and_cancel_keeps_the_plan[768]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_stale_session_explains_itself_before_recovery_and_offers_no_resume[1024]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_stale_session_explains_itself_before_recovery_and_offers_no_resume[1366]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_stale_session_explains_itself_before_recovery_and_offers_no_resume[320]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_stale_session_explains_itself_before_recovery_and_offers_no_resume[390]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_stale_session_explains_itself_before_recovery_and_offers_no_resume[768]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_start_and_resume_are_the_one_action_above_the_fold[active_resume-plan.action.resume_workout-size0-en]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_start_and_resume_are_the_one_action_above_the_fold[active_resume-plan.action.resume_workout-size0-tr]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_start_and_resume_are_the_one_action_above_the_fold[active_resume-plan.action.resume_workout-size1-en]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_start_and_resume_are_the_one_action_above_the_fold[active_resume-plan.action.resume_workout-size1-tr]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_state_matrix_is_canonical_and_never_overflows[active_resume-en]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_state_matrix_is_canonical_and_never_overflows[active_resume-tr]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_state_matrix_is_canonical_and_never_overflows[session_conflict-en]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_state_matrix_is_canonical_and_never_overflows[session_conflict-tr]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_state_matrix_is_canonical_and_never_overflows[stale_session-en]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_state_matrix_is_canonical_and_never_overflows[stale_session-tr]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_the_conflict_proposal_keeps_nesting_at_most_two",
+    "tests/test_ux4_pr8_browser.py::test_state_matrix_keeps_every_invariant[today-in_progress]",
+})
+
+
+def pytest_collection_modifyitems(config, items):
+    marker = pytest.mark.skip(
+        reason="retired web workout lifecycle (founder 12-22; legacy web retired, B4)")
+    for item in items:
+        if item.nodeid in RETIRED_WEB_LIFECYCLE_NODEIDS:
+            item.add_marker(marker)
+
+
 def pytest_addoption(parser):
     parser.addoption(
         "--run-authoritative-linux-lock-tests",

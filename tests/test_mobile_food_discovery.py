@@ -95,36 +95,12 @@ def test_servings_route_publishes_provider_identity_and_null_mass(
     assert MealLog.query.count() == 0
 
 
-def test_barcode_is_never_logged_and_lookup_does_not_fill_cache(
-        raw_client, as_mobile, mobile_user, monkeypatch, caplog):
-    barcode = "0012345678905"
-    monkeypatch.setattr(
-        mobile_food_discovery, "barcode_lookup",
-        lambda code: mobile_food_discovery.project_food("food-1", raw_food()))
-
-    response = raw_client.get(
-        f"/api/v1/nutrition/foods/barcode?code={barcode}",
-        headers=as_mobile(mobile_user))
-
-    assert response.status_code == 200
-    assert response.json["food"]["food_id"] == "food-1"
-    assert barcode not in caplog.text
+def test_native_barcode_route_is_retired(raw_client, as_mobile, mobile_user):
+    # Founder 12-22 retired-feature cleanup.
+    response = raw_client.get("/api/v1/nutrition/foods/barcode?code=0012345678905",
+                              headers=as_mobile(mobile_user))
+    assert response.status_code == 404
     assert BarcodeFoodCache.query.count() == 0
-    assert MealLog.query.count() == 0
-
-
-def test_invalid_barcode_is_rejected_before_provider_lookup(
-        raw_client, as_mobile, mobile_user, monkeypatch):
-    monkeypatch.setattr(
-        mobile_food_discovery, "barcode_lookup",
-        lambda code: pytest.fail("invalid barcode reached provider"))
-
-    response = raw_client.get(
-        "/api/v1/nutrition/foods/barcode?code=not-a-barcode",
-        headers=as_mobile(mobile_user))
-
-    assert response.status_code == 400
-    assert response.json["error"]["code"] == "INVALID_BARCODE"
 
 
 def test_raw_search_adapter_preserves_provider_identity(app, monkeypatch):

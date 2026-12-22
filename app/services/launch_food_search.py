@@ -26,7 +26,6 @@ ERROR_CODE = "FOOD_SEARCH_UNAVAILABLE"
 DISCOVERY_ENDPOINTS = frozenset({
     "mobile_api.nutrition_food_search",
     "mobile_api.nutrition_food_servings",
-    "mobile_api.nutrition_food_barcode",
 })
 # The only request endpoints the release flag can reopen. Barcode is excluded
 # on purpose; it needs its own entitlement/scope decision.

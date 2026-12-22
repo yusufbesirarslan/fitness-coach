@@ -174,7 +174,6 @@ def test_mobile_api_publishes_only_approved_domain_contracts(
         "/api/v1/nutrition/diary/today",
         "/api/v1/nutrition/foods/search",
         "/api/v1/nutrition/foods/fatsecret/<food_id>/servings",
-        "/api/v1/nutrition/foods/barcode",
         "/api/v1/nutrition/logs",
         "/api/v1/nutrition/logs/<entry_token>",
         # NUTR-PR7 native Nutrition closure: transports over the existing
@@ -206,8 +205,6 @@ def test_mobile_api_publishes_only_approved_domain_contracts(
         # #642 server-owned weight chart ranges (read-only, Bearer owner).
         "/api/v1/progress/weight-history",
         "/api/v1/today",
-        # LP17-B1 transport of the LP17 read model (training = build_today).
-        "/api/v1/today/guidance",
         "/api/v1/training/preferences",
         # TI-01B owner × catalog notes; no Daily-Coach/diagnostic semantics.
         "/api/v1/training/exercises/<exercise_id>/note",
@@ -247,15 +244,11 @@ def test_mobile_api_publishes_only_approved_domain_contracts(
 
 # The only `/api/v1` paths allowed to carry "today". All are canonical reads:
 # the nutrition diary owns the food ledger, `/api/v1/today` projects the
-# workout-state authority. None computes a Today of its own. LP17-B1 admits,
-# by review and exact path, the transport of the LP17 Today Guidance read
-# model: its training section IS `mobile_today.build_today`, its other
-# sections are the existing day view and check-in history readers, and it has
-# no cross-domain ranking (`action_priority.state=not_established`).
+# workout-state authority. None computes a Today of its own. (The LP17-B1
+# guidance transport was retired 2026-12-22.)
 _APPROVED_TODAY_PATHS = {
     "/api/v1/nutrition/diary/today",
     "/api/v1/today",
-    "/api/v1/today/guidance",
 }
 
 # The only `/api/v1` path allowed to carry "progress". LP-04 (spec J1) exposes

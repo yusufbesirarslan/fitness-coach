@@ -222,7 +222,6 @@ def test_unavailable_provider_writes_no_diary_row_from_a_stored_payload(
 @pytest.mark.parametrize("path", [
     "/api/v1/nutrition/foods/search",   # F5: POST {"q": "tavuk"}
     f"/api/v1/nutrition/foods/fatsecret/{FOOD_ID}/servings",
-    f"/api/v1/nutrition/foods/barcode?code={CODE}",
 ])
 def test_unavailable_provider_on_native_is_typed_and_leaks_nothing(
         env_absent, stored_row, native, raw_client, path):

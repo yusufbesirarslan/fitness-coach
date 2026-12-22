@@ -11,6 +11,14 @@ from app.models import Activity, DailyQuest, User, UserQuestProgress, WeeklyRese
 from app.services.public_ranking import rankable, rankable_clause
 from app.timeutil import app_now, app_today
 
+#: Founder 12-22 retired-feature cleanup: XP, levels, quests, challenges and the
+#: activity feed belong to retired gamification/social and have no surface in
+#: the app. A code constant on purpose (like ``launch_social.SOCIAL_AVAILABLE``):
+#: no environment, config or request channel can reopen it. While False no
+#: reward, quest, challenge-progress or activity row is written; stored rows
+#: are kept untouched (account deletion still erases them).
+REWARDS_AVAILABLE = False
+
 
 def _lb_score(xp, streak):
     """XP'yi 1e5 ile çarpıp streak'i ekleyerek kompozit sıralama skoru üret."""
@@ -189,6 +197,9 @@ def _drop_lb_dirty(session, *args):
 
 
 def award_xp(user_id, amount, count_challenge_xp=True):
+    if not REWARDS_AVAILABLE:
+        # No grant: report the stored total unchanged, without a row lock.
+        return (db.session.query(User.rank_points).filter_by(id=user_id).scalar() or 0)
     # Aynı kullanıcı için eşzamanlı XP verilişleri (8 thread'lik gunicorn'da paralel
     # istekler) düz oku-değiştir-yaz ile kayıp güncellemeye → leaderboard eksik
     # sayımına yol açardı. Satırı kilitle; SQLite'ta no-op ama Postgres'te
@@ -278,6 +289,8 @@ ACTIVITY_ICONS = {
 
 
 def log_activity(user_id, activity_type, content):
+    if not REWARDS_AVAILABLE:
+        return
     act = Activity(user_id=user_id, activity_type=activity_type, content=content)
     db.session.add(act)
 
@@ -371,6 +384,8 @@ def _claim_quest(user_id, quest_type):
     """Görev ilerlemesini + XP'yi + activity'yi session'a EKLER ama COMMIT ETMEZ.
     Çağıran kendi transaction'ında commit eder (atomiklik için — C1). Görev yoksa
     veya bugün zaten alındıysa None döner (session'a hiçbir şey eklemeden)."""
+    if not REWARDS_AVAILABLE:
+        return None
     # Challenge huni: her quest olayı (login, workout_logged, meal_logged, ...) buradan
     # geçer; dedup record_event içindedir. COMMIT ETMEZ (çağıranın transaction'ı).
     # DailyQuest satırı olmasa bile challenge ilerlemesi kaydedilsin diye EN BAŞTA.

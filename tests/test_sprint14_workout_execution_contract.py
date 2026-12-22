@@ -775,7 +775,7 @@ def test_a_session_linked_web_completion_at_the_current_revision_succeeds(
     assert response.status_code == 200
     body = response.get_json()
     assert body["session_completed"] is True
-    assert body["points_awarded"] > 0
+    assert body["points_awarded"] == 0   # hidden XP retired (founder 12-22)
 
     row = row_for(auth_user.id)
     assert row.status == WORKOUT_SESSION_COMPLETED
@@ -786,8 +786,9 @@ def test_a_session_linked_web_completion_at_the_current_revision_succeeds(
     # Exactly one of each completion artifact.
     assert PumpCheck.query.filter_by(user_id=auth_user.id).count() == 1
     assert WorkoutLog.query.filter_by(user_id=auth_user.id).count() == 1
+    # Hidden XP retired (founder 12-22): no reward Activity row is written.
     assert Activity.query.filter_by(
-        user_id=auth_user.id, activity_type="workout_completed").count() == 1
+        user_id=auth_user.id, activity_type="workout_completed").count() == 0
 
 
 def test_a_session_linked_web_completion_without_a_revision_is_refused(

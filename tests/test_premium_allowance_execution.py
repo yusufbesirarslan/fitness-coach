@@ -405,7 +405,7 @@ def test_typed_refusal_recovers_swallowed_legacy_errors(app, ready):
         except Exception:
             return {'legacy_fallback': True}
     response = app.test_client().post('/synthetic/allowance-error')
-    assert response.status_code == 402
+    assert response.status_code == 429
     assert response.json['error']['code'] == 'AI_ALLOWANCE_EXHAUSTED'
     assert response.json['error']['retryable'] is False
     assert response.headers['Cache-Control'] == 'no-store'

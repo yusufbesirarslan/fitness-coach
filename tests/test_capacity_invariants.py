@@ -706,7 +706,7 @@ def test_fatsecret_food_routes_shed_load_instead_of_parking_threads(
 def test_mobile_food_discovery_provider_calls_are_gated():
     """Mobil keşif yüzeyi de PAYLAŞILAN kapasiteyi tüketir (aynı sınıf)."""
     path = os.path.join("app", "services", "mobile_food_discovery.py")
-    for name in ("search", "servings", "barcode_lookup"):
+    for name in ("search", "servings"):  # barcode_lookup retired 12-22
         node = _function_source(path, name)
         assert "blocking_concurrency_slot" in _calls_in(node), (
             f"mobile_food_discovery.{name} sağlayıcıya gider ama kapısız")

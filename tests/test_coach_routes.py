@@ -141,15 +141,15 @@ def test_chat_cooldown_returns_429_before_quota_and_model(
 
 
 @pytest.mark.usefixtures("synthetic_ai_layer")
-def test_chat_quota_exhausted_returns_402_without_model_or_session(
+def test_chat_quota_exhausted_returns_429_without_model_or_session(
         client, auth_user, monkeypatch):
     monkeypatch.setattr(coach_bp, "reserve_ai_quota",
                         lambda user, counter_key, limit: False)
     monkeypatch.setattr(coach_bp, "generate_coach_reply",
                         lambda *a, **k: pytest.fail("no quota → no model call"))
     resp = client.post("/chat", json=CHAT_PAYLOAD)
-    assert resp.status_code == 402
-    assert resp.get_json()["premium_required"] is True
+    assert resp.status_code == 429
+    assert resp.get_json()["quota_exceeded"] is True
     assert UserSession.query.filter_by(user_id=auth_user.id).count() == 0
 
 
@@ -163,7 +163,7 @@ def test_chat_consumes_shared_weekly_quota_until_blocked(
     db.session.expire_all()
     assert premium.remaining_ai_chats(auth_user) == 0
     resp = client.post("/chat", json=CHAT_PAYLOAD)
-    assert resp.status_code == 402
+    assert resp.status_code == 429
     assert UserSession.query.filter_by(user_id=auth_user.id).count() == \
         premium.FREE_WEEKLY_AI_CHATS
 
@@ -402,8 +402,8 @@ def test_ask_rejects_oversized_question(client, auth_user, monkeypatch):
 
 
 @pytest.mark.usefixtures("synthetic_ai_layer")
-def test_ask_quota_exhausted_returns_402(client, auth_user, monkeypatch):
-    # M4: haftalık AI sohbet kotası dolduğunda /ask 402 (premium_required) döner
+def test_ask_quota_exhausted_returns_429(client, auth_user, monkeypatch):
+    # M4: haftalık AI sohbet kotası dolduğunda /ask 429 (quota_exceeded) döner
     # ve pahalı koç döngüsü hiç çalışmaz.
     called = {"run": False}
     monkeypatch.setattr(coach_bp, "reserve_ai_quota",
@@ -416,8 +416,8 @@ def test_ask_quota_exhausted_returns_402(client, auth_user, monkeypatch):
         return "x"
     monkeypatch.setattr(ai_coach, "_run_coach_conversation", fake_run)
     response = client.post("/ask", json={"question": "protein?"})
-    assert response.status_code == 402
-    assert response.get_json()["premium_required"] is True
+    assert response.status_code == 429
+    assert response.get_json()["quota_exceeded"] is True
     assert called["run"] is False
 
 
@@ -558,7 +558,7 @@ def test_ask_stream_preserves_turkish_chars(client, auth_user, monkeypatch):
 
 
 @pytest.mark.usefixtures("synthetic_ai_layer")
-def test_ask_stream_quota_exhausted_returns_402(client, auth_user, monkeypatch):
+def test_ask_stream_quota_exhausted_returns_429(client, auth_user, monkeypatch):
     called = {"stream": False}
     monkeypatch.setattr(coach_bp, "reserve_ai_quota",
                         lambda user, counter_key, limit: False)
@@ -569,8 +569,8 @@ def test_ask_stream_quota_exhausted_returns_402(client, auth_user, monkeypatch):
     monkeypatch.setattr(coach_bp, "stream_answer", fake)
 
     resp = client.post("/ask/stream", json={"question": "protein?"})
-    assert resp.status_code == 402
-    assert resp.get_json()["premium_required"] is True
+    assert resp.status_code == 429
+    assert resp.get_json()["quota_exceeded"] is True
     assert called["stream"] is False  # pahalı akışa hiç girilmedi
     resp.close()
 
