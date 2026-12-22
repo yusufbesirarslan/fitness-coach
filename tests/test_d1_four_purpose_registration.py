@@ -96,7 +96,9 @@ def test_available_disclosures_publish_exactly_the_five_purposes():
     published = {d["purpose"]: d["version"] for d in copy.available_disclosures()}
     assert published == dict(copy.LAUNCH_VERSIONS)
     # Release A: the five core purposes plus the activated PD6 purpose.
-    assert len(published) == 6 and published["coach.weekly_checkin_review"] == "d1-pd6-weekly-checkin-review-v1"
+    assert len(published) == 7 and published["coach.weekly_checkin_review"] == "d1-pd6-weekly-checkin-review-v1"
+    # V12-08 FD-1 (staging qualification): comparison is offered as its own purpose.
+    assert published["pump_check.comparison"] == "v12-pump-check-comparison-v1"
 
 
 @pytest.mark.parametrize("feature", ["coach", "nutrition_plan", "vision", "training_plan"])
@@ -130,11 +132,10 @@ def test_coach_helpers_are_exactly_nutrition_and_vision_and_never_memory():
 
 @pytest.mark.parametrize("feature", sorted(consent.NATIVE_OPERATION_FEATURES))
 def test_native_families_still_need_an_admitted_operation(feature):
-    # e.g. Pump Check comparison (not a native endpoint) stays refused.
+    # Without an admitted operation every native family is refused.
     with pytest.raises(consent.ConsentDenied) as error:
         consent.admission_generation(1, feature)
     assert error.value.code == "AI_CONSENT_PATH_UNAVAILABLE"
-    assert "mobile_api.create_pump_check_comparison" not in ai_launch.NATIVE_ENDPOINTS
 
 
 def test_endpoints_cohort_and_allowances_are_unchanged():
@@ -145,6 +146,7 @@ def test_endpoints_cohort_and_allowances_are_unchanged():
         "mobile_api.nutrition_plan_generate_native": "nutrition_plan",
         "mobile_api.create_pump_check": "vision",
         "mobile_api.nutrition_menu_analyze": "menu_extract",
+        "mobile_api.create_pump_check_comparison": "vision_comparison",  # V12-08 FD-1
     }
     assert ai_launch.APPROVED_SERVICE_COHORT_VERSION == "age-screen-v1"
     assert SUPPORTED_FEATURES == ("coach", "training_generation", "nutrition_generation",

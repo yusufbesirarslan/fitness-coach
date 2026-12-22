@@ -180,10 +180,11 @@ def test_a_plain_pump_check_still_sends_exactly_one_photo(world, feature):
                 _attempt(world.owner, feature, 2)
 
 
-def test_plan_quantities_are_unchanged_and_comparison_stays_closed():
+def test_plan_quantities_are_unchanged_and_comparison_routes_to_its_own_purpose():
     assert LAUNCH_FREE_CAMPAIGN.allowances.allowances["pump_check"] == 20
     assert LAUNCH_V1_POLICY.premium.allowances["pump_check"] == 16
     assert LAUNCH_V1_POLICY.starter.allowances["pump_check"] == 1
-    # FD-1 and production activation are separate decisions.
-    assert "mobile_api.create_pump_check_comparison" not in ai_launch.NATIVE_ENDPOINTS
-    assert "pump_check.comparison" not in ai_consent_disclosures.LAUNCH_VERSIONS
+    # V12-08 FD-1 (staging qualification): no new allowance; the comparison
+    # spends Pump Check (D-2) and runs under its own launched purpose.
+    assert ai_launch.NATIVE_ENDPOINTS["mobile_api.create_pump_check_comparison"] == "vision_comparison"
+    assert ai_consent_disclosures.LAUNCH_VERSIONS["pump_check.comparison"] == "v12-pump-check-comparison-v1"

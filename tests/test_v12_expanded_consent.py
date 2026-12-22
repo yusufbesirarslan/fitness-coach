@@ -117,12 +117,14 @@ def test_goal_and_workout_categories_exist_only_in_the_expanded_contracts():
         == {"training_history"}                                           # FD-5 workouts
 
 
-def test_production_switch_is_closed_and_launch_versions_unchanged():
-    assert copy.EXPANDED_OFFERS == frozenset()
+def test_staging_switch_opens_exactly_fd4_fd5_and_launch_versions_unchanged():
+    # Founder FD-1 GO 12-22: opened in the release source; production deploy
+    # waits for the published, verified Privacy §5 / Terms (43 P-6, 42 V-5).
+    assert copy.EXPANDED_OFFERS == frozenset({"v12-pump-check-analysis-v2", "d1-pd6-weekly-checkin-review-v2"})
     assert copy.LAUNCH_VERSIONS["pump_check.analysis"] == PUMP_L
     assert copy.LAUNCH_VERSIONS["coach.weekly_checkin_review"] == WEEK_L
-    assert not any(consent.expansion_open(v) for v in consent.EXPANSIONS)
-    assert copy.upgrade_disclosures() == []
+    assert all(consent.expansion_open(v) for v in consent.EXPANSIONS)
+    assert {d["version"] for d in copy.upgrade_disclosures()} == set(consent.EXPANSIONS)
 
 
 def test_a_switch_entry_alone_cannot_open_without_its_exact_text(open_switch, monkeypatch):
@@ -212,6 +214,7 @@ def test_revoked_expanded_grant_is_not_granted_anywhere(open_switch):
 
 @pytest.mark.parametrize("legacy,expanded,legacy_feature,feature", CASES)
 def test_selection_matrix(open_switch, legacy, expanded, legacy_feature, feature):
+    open_switch()  # start explicitly closed
     select = consent.selected_feature
     assert select(_state(_record(legacy)), legacy_feature) == legacy_feature
     assert select(_state(_record(expanded)), legacy_feature) == legacy_feature   # closed: X-5
@@ -246,6 +249,7 @@ def _authorizes(state, feature):
 def test_each_grant_is_admitted_under_exactly_one_binding(open_switch, legacy, expanded,
                                                          legacy_feature, feature):
     scope = "AI_CONSENT_RECIPIENT_OR_SCOPE_UNAVAILABLE"
+    open_switch()  # start explicitly closed
     l_state, s_state = _state(_record(legacy)), _state(_record(expanded))
     # Switch closed: L -> L only; S -> L only (narrower than consented, X-5).
     assert _authorizes(l_state, legacy_feature) is True

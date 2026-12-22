@@ -905,15 +905,20 @@ LAUNCH_VERSIONS = MappingProxyType({
     "coach.weekly_checkin_review": "d1-pd6-weekly-checkin-review-v1",
     "coach.training_plan_edit": "d1-closure03-coach-training-plan-candidate-r3",
     "coach.nutrition_plan_access": "d1-closure03-coach-nutrition-plan-candidate-r2",
+    # V12-08 FD-1: offered only after the founder approves the text and the
+    # Privacy §5 comparison line is published (WS-C 41_/42_/47_).
+    "pump_check.comparison": "v12-pump-check-comparison-v1",
 })
 LOCALES = frozenset({"en", "tr"})
 #: Record 43 C-7, the per-purpose activation switch for FD-4/FD-5: the
 #: expanded versions (``ai_consent.EXPANSIONS``) whose offer, grant and binding
 #: are open. Reviewed source only, never an environment or request value, like
-#: LAUNCH_VERSIONS. EMPTY: production stays closed until WS-C confirms the
-#: Privacy §5 edit is published (43 P-6, 42 V-5). Staging/tests open one
-#: version at a time, e.g. ``frozenset({"v12-pump-check-analysis-v2"})``.
-EXPANDED_OFFERS: frozenset = frozenset()
+#: LAUNCH_VERSIONS. Founder FD-1 GO 12-22 approved the Privacy §5 / Terms
+#: text that discloses FD-4, FD-5 and Pump Check comparison. PRECONDITION
+#: (43 P-6, 42 V-5, FD-1): no production deploy of this source until the
+#: notice and Terms are published and verified live (FD-1 package §4 step 5).
+EXPANDED_OFFERS: frozenset = frozenset({
+    "v12-pump-check-analysis-v2", "d1-pd6-weekly-checkin-review-v2"})
 
 
 def localized_texts(policy):

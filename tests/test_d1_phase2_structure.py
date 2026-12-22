@@ -38,6 +38,7 @@ def test_five_independent_purposes_publish_one_exact_candidate_each():
         "pump_check.analysis": "d1-closure02-pump-check-candidate",
         "qr_menu.analysis": "d1-closure02-qr-menu-candidate",
         "coach.weekly_checkin_review": "d1-pd6-weekly-checkin-review-v1",
+        "pump_check.comparison": "v12-pump-check-comparison-v1",  # V12-08 FD-1 (staging qualification)
     }
     assert set(PUBLISHED_TEXTS) == {(v, loc) for v in consent.POLICIES for loc in ("en", "tr")}
 

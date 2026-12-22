@@ -73,6 +73,7 @@ def test_native_status_is_additive_for_older_clients(client, make_user, bearer, 
     # SQLite never claims consent authority (503); the PG read is covered by the
     # existing consent PG suites. This pins the wire shape over the real _public.
     monkeypatch.setattr(consent, "status", lambda owner: consent._public(dict(_EMPTY)))
+    monkeypatch.setattr(copy, "EXPANDED_OFFERS", frozenset())  # pin the closed wire shape
     user = make_user("v12_consent_groups_api")
     response = client.get("/api/v1/ai-consent", headers=bearer(user))
     assert response.status_code == 200

@@ -70,14 +70,14 @@ def test_the_binding_is_its_own_purpose_and_a_native_operation():
     assert consent.admitted_version(VERSION) == VERSION
 
 
-def test_it_is_registered_but_never_launched_offered_or_routed():
-    assert PURPOSE not in copy.LAUNCH_VERSIONS
-    assert VERSION not in set(copy.LAUNCH_VERSIONS.values())
-    assert PURPOSE not in {d["purpose"] for d in copy.available_disclosures()}
-    assert consent._offered_policy(PURPOSE) is None
-    # FD-1 gates both: the route stays closed and native admission is absent.
+def test_it_is_launched_offered_and_routed_only_through_its_own_purpose():
+    # V12-08 FD-1 (staging qualification): launched as a separate purpose.
+    assert copy.LAUNCH_VERSIONS[PURPOSE] == VERSION
+    assert PURPOSE in {d["purpose"] for d in copy.available_disclosures()}
+    assert consent._offered_policy(PURPOSE) is not None
+    # The route stays behind the D1 gate and admits only the comparison feature.
     assert "mobile_api.create_pump_check_comparison" in routes._CLOSED_ENDPOINTS
-    assert ai_launch.NATIVE_ENDPOINTS.get("mobile_api.create_pump_check_comparison") is None
+    assert ai_launch.NATIVE_ENDPOINTS["mobile_api.create_pump_check_comparison"] == FEATURE
 
 
 def test_the_analysis_disclosure_is_not_re_versioned():
@@ -109,10 +109,10 @@ def test_grouped_after_analysis_in_visual_progress():
     assert groups["visual_progress"] == ("pump_check.analysis", PURPOSE)
 
 
-def test_the_group_projection_shows_it_only_once_offered():
+def test_the_group_projection_shows_it_once_offered():
     offered = copy.available_disclosures()
-    assert PURPOSE not in {p for g in copy.disclosure_groups(offered) for p in g["purposes"]}
-    synthetic = offered + [{"purpose": PURPOSE}]
-    visual = [g for g in copy.disclosure_groups(synthetic) if g["id"] == "visual_progress"]
+    visual = [g for g in copy.disclosure_groups(offered) if g["id"] == "visual_progress"]
     assert visual and visual[0]["purposes"][-1] == PURPOSE
-    assert all(g["id"] != "other" for g in copy.disclosure_groups(synthetic))
+    assert all(g["id"] != "other" for g in copy.disclosure_groups(offered))
+    without = [d for d in offered if d["purpose"] != PURPOSE]
+    assert PURPOSE not in {p for g in copy.disclosure_groups(without) for p in g["purposes"]}

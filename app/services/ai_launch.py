@@ -25,6 +25,9 @@ NATIVE_ENDPOINTS = {
     "mobile_api.nutrition_plan_generate_native": "nutrition_plan",
     "mobile_api.create_pump_check": "vision",
     "mobile_api.nutrition_menu_analyze": "menu_extract",
+    # V12-08 FD-1 (founder approval required; Privacy §5 comparison line must be
+    # published first): the comparison runs under its own purpose and grant.
+    "mobile_api.create_pump_check_comparison": "vision_comparison",
 }
 
 # Founder-approved source candidate: existing adult-TR signed self-declaration,

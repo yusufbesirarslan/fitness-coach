@@ -133,6 +133,8 @@ def test_activation_is_not_authorized_and_every_effective_registry_is_closed():
 # Year-end activation A installs these beside the core five (founder D1/D3).
 YEAR_END_ACTIVATED = {
     "d1-pd6-weekly-checkin-review-v1": "coach.weekly_checkin_review",
+    # V12-08 FD-1 (staging qualification): comparison launched as its own purpose.
+    "v12-pump-check-comparison-v1": "pump_check.comparison",
 }
 # FD-4/FD-5: registered expanded versions, never in LAUNCH_VERSIONS (43 C-1).
 EXPANDED_REGISTERED = {
