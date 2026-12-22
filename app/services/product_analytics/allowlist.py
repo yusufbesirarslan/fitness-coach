@@ -99,10 +99,10 @@ def _digest(ceiling):
 
 CLIENT_CEILING = _client_ceiling()
 CLIENT_EVENT_COUNT = 7
-CLIENT_VARIANT_COUNT = 820
+CLIENT_VARIANT_COUNT = 1008
 #: Review pin of the exact admitted client set. A catalog edit that changes
 #: admission must update this pin in the same reviewed change.
-CLIENT_VARIANT_DIGEST = "73aa5d9c97c3d5559832b0c090471d1003fde419af89b1e1f03804fcaf457890"
+CLIENT_VARIANT_DIGEST = "9cfff8a1ce884887a0c48dcd2333f63a0fa881618a9dc2e9ec952f5ce2322ffc"
 if (len(CLIENT_CEILING) != CLIENT_EVENT_COUNT
         or sum(len(v) for v in CLIENT_CEILING.values()) != CLIENT_VARIANT_COUNT
         or _digest(CLIENT_CEILING) != CLIENT_VARIANT_DIGEST):
