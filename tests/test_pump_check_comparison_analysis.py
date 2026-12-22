@@ -449,3 +449,80 @@ def test_capture_date_is_the_istanbul_day():
     row = SimpleNamespace(location_type="gym", description=None,
                           captured_at=datetime(2026, 12, 16, 22, 30))
     assert service._photo_context(row)["capture_date"] == "2026-12-17"
+
+
+# ── Final qualification fixes (12-22): rule diagnostics and obstacle wording ─
+
+def _refusal(value, cap="comparable"):
+    with pytest.raises(InvalidComparisonAnalysis) as error:
+        parse_analysis(json.dumps(value), cap)
+    return error.value
+
+
+@pytest.mark.parametrize(("value", "field", "rule", "comparability"), [
+    (_valid("not_comparable", observed_changes=[], stable_areas=[],
+            comparability_reasons=["Image B differs due to the side view."]),
+     "comparability_reasons", "comparison contains a prohibited causal claim",
+     "not_comparable"),
+    (_valid("not_comparable", observed_changes=[]),
+     "stable_areas", "unusable pair cannot support visual changes", "not_comparable"),
+    (_valid("not_comparable", stable_areas=[]),
+     "observed_changes", "unusable pair cannot support visual changes", "not_comparable"),
+    (_valid("limited", summary="Photo 1 and photo 2 differ in angle."),
+     "summary", "comparison contains a prohibited number", "limited"),
+    (_valid(comparability="better"), "comparability",
+     "comparison comparability is invalid", None),
+    (_valid(focus_areas=[7]), "focus_areas", "analysis text must be a string", "comparable"),
+])
+def test_refusal_names_its_field_rule_and_comparability(value, field, rule, comparability):
+    refusal = _refusal(value)
+    assert (refusal.field, str(refusal), refusal.comparability) == (
+        field, rule, comparability)
+
+
+def test_contract_refusals_before_the_fields_carry_no_field():
+    refusal = _refusal({"summary": "only one key"})
+    assert refusal.field is None and refusal.comparability is None
+
+
+def test_diagnostics_change_no_outcome():
+    """Tagging is logging only: the same replies pass and fail as before."""
+    comparability, payload = parse_analysis(json.dumps(_valid(
+        "not_comparable", observed_changes=[], stable_areas=[],
+        comparability_reasons=["Image B is a side view.",
+                               "The photos may show different people."])),
+        "comparable")
+    assert comparability == "not_comparable"
+    assert payload["comparability_reasons"] == [
+        "Image B is a side view.", "The photos may show different people."]
+
+
+def test_goal_name_refusal_names_its_field():
+    exc = None
+    try:
+        analysis_module._refuse_goal_names(
+            {"summary": "Fine.", "focus_areas": ["Keep building muscle."]}, "limited")
+    except InvalidComparisonAnalysis as error:
+        exc = error
+    assert exc is not None
+    assert (exc.field, exc.comparability) == ("focus_areas", "limited")
+
+
+def test_prompt_states_obstacles_as_plain_facts_without_cause_words_or_numbers():
+    prompt = build_prompt({"body_region": "upper_body"})
+    assert "explain the obstacle" not in prompt
+    assert ("name the obstacle in comparability_reasons as a plain fact, for "
+            "example that Image B is a side view or that the photos may show "
+            "different people") in prompt
+    assert "say only that, without describing either body" in prompt
+    assert "Refer to the photos only as Image A and Image B, never by number" in prompt
+    for word in ("due to", "because of", "caused by", "results from", "leads to",
+                 "explains", "nedeniyle", "sebebiyle", "dolayısıyla", "kaynaklanan",
+                 "sayesinde"):
+        assert word in prompt
+    # The validator still refuses every one of the named cause words.
+    for word in ("due to", "because of", "caused by", "results from", "leads to"):
+        assert _refusal(_valid(summary=f"Image B differs {word} the angle.")).field == "summary"
+    # Existing rules stay in the prompt unchanged.
+    assert "For not_comparable, leave observed_changes and stable_areas empty" in prompt
+    assert "Write no digits, dates or times" in prompt

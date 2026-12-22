@@ -421,6 +421,12 @@ def _run_or_reuse_analysis(user_id, row_id, created, media, *,
     except Exception as exc:
         db.session.rollback()
         if isinstance(exc, InvalidComparisonAnalysis):
+            # Rule, field and closed comparability only: never the
+            # provider's text, the photos or the user (as in Pump Check).
+            current_app.logger.warning(
+                "pump_check_comparison event=analysis_invalid field=%s "
+                "rule=%s comparability=%s",
+                exc.field or "-", exc, exc.comparability or "-")
             meter.failure("invalid_output")
         elif isinstance(exc, TimeoutError):
             meter.failure("provider_timeout")

@@ -22,10 +22,14 @@ constraint here.
 """
 from __future__ import annotations
 
+import copy
+
 from app.services.exercise_catalog import load_exercise_catalog
 from app.services.training_generation import split_preference
 from app.services.training_generation.exercise_choices import CompatibleExerciseChoices
 from app.services.training_generation.output_errors import SemanticInvalidError
+from app.services.training_generation.plan_schema import MIN_TRAINING_EXERCISES
+from app.services.training_generation.preference_contract import canonical_style
 
 STRENGTH_TIP = "antrenman"
 
@@ -104,10 +108,14 @@ def prompt_block(exercise_choices: CompatibleExerciseChoices, preferences) -> st
                     if split_preference.role_allows(role, region, movement)]
             label = ", ".join(split_preference.ROLE_LABELS_TR[role] for role in fits)
         tags.append(f"- {choice.exercise_id}: {label}")
+    habit = (" Alışkanlık etiketle çelişirse etiket geçerlidir (ör. deadlift ve "
+             "Romanian deadlift Bacak gününe, dips ve close-grip bench Göğüs "
+             "gününe aittir)." if _split(preferences) == split_preference.REGIONAL else "")
     return (
         "\nBÖLÜNME (bolunme)\n" + directive + "\n"
         "Her günün rolü için en az bir ana hareket şart; core/mobilite tek başına "
-        "bir günün rolünü karşılamaz. Hangi exercise_id hangi role uyar:\n"
+        "bir günün rolünü karşılamaz. Bir hareketi yalnız etiketinde o günün rolü "
+        "yazan güne koy." + habit + " Hangi exercise_id hangi role uyar:\n"
         + "\n".join(tags) + "\n"
     )
 
@@ -120,16 +128,76 @@ def strength_days(plan):
     ]
 
 
+def drop_misplaced_exercises(plan, preferences):
+    """Remove a few strength exercises that sit on the wrong day of the split.
+
+    Returns ``(plan, dropped)``. The staging Regional misses (12-22) were one
+    whole plan refused for a habit placement the tags forbid (e.g. a deadlift
+    on back day). A day is corrected only when it stays clearly its role:
+    fewer than half of its strength exercises are misplaced, every one is a
+    known catalog ID, what is left still satisfies the role and still meets the
+    style's minimum exercise count. Nothing is added or moved, so no other
+    rule (equipment, youth, injury) can be weakened; any other day is left as
+    it is and ``validate_generated_plan_split`` refuses it exactly as before.
+    ``otomatik`` and an unsupported day count are returned unchanged.
+    """
+    split = _split(preferences)
+    if split == split_preference.AUTO:
+        return plan, 0
+    days = [day for day in plan["program"] if day.get("tip") == STRENGTH_TIP]
+    roles = split_preference.day_roles(split, len(days))
+    if roles is None:
+        return plan, 0
+    minimum = max(1, MIN_TRAINING_EXERCISES.get(
+        canonical_style(preferences.antrenman_tarzi), 1))
+    corrections = {}
+    for position, (role, day) in enumerate(zip(roles, days)):
+        exercises = day.get("egzersizler", [])
+        identities = [catalog_identity(e.get("exercise_id")) for e in exercises]
+        if not exercises or any(identity is None for identity in identities):
+            continue
+        keep = [index for index, (region, movement) in enumerate(identities)
+                if split_preference.role_allows(role, region, movement)]
+        removed = len(exercises) - len(keep)
+        if (not removed or removed * 2 >= len(exercises) or len(keep) < minimum
+                or not split_preference.role_satisfied(
+                    role, [identities[index] for index in keep])):
+            continue
+        corrections[position] = keep
+    if not corrections:
+        return plan, 0
+    corrected = copy.deepcopy(plan)
+    strength = [day for day in corrected["program"] if day.get("tip") == STRENGTH_TIP]
+    dropped = 0
+    for position, keep in corrections.items():
+        exercises = strength[position]["egzersizler"]
+        dropped += len(exercises) - len(keep)
+        strength[position]["egzersizler"] = [exercises[index] for index in keep]
+    return corrected, dropped
+
+
 def validate_generated_plan_split(plan, preferences) -> None:
-    """Raise ``SemanticInvalidError`` unless the canonical plan follows the split."""
+    """Raise ``SemanticInvalidError`` unless the canonical plan follows the split.
+
+    The error carries ``split_diagnostics``: closed contract/catalog values
+    only (reason, day index, role, offending region/movement), safe to log.
+    """
     split = _split(preferences)
     if split == split_preference.AUTO:
         return
     try:
         split_preference.validate_split(strength_days(plan), split, catalog_identity)
     except split_preference.SplitViolation as violation:
-        raise SemanticInvalidError(
-            f"bölünme uyumsuz: {violation.reason} (gün {violation.day_index})") from None
+        error = SemanticInvalidError(
+            f"bölünme uyumsuz: {violation.reason} (gün {violation.day_index})")
+        error.split_diagnostics = {
+            "reason": violation.reason,
+            "day": "-" if violation.day_index is None else violation.day_index,
+            "role": violation.role or "-",
+            "region": violation.region or "-",
+            "movement": violation.movement or "-",
+        }
+        raise error from None
 
 
 def persisted_split(preferences):

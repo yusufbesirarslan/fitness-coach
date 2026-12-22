@@ -402,3 +402,136 @@ WS_B_SPLIT_CONSTRAINTS = [
 
 def test_ws_b_fixture_is_exactly_the_published_constraints():
     assert public_split_constraints() == WS_B_SPLIT_CONSTRAINTS
+
+
+# ── Final qualification fix (12-22): a misplaced habit exercise ──────────
+# Staging Regional 5-day missed twice on the split role rule. Gym habit puts a
+# deadlift on back day or dips on arms day; the catalog tags them Bacak and
+# Göğüs. A day that is clearly its role loses only those few exercises.
+
+REGIONAL = "bolgesel"
+R_CHEST = ["ex_barbell_bench_press", "ex_incline_dumbbell_press", "ex_triceps_pushdown"]
+R_BACK = ["ex_barbell_row", "ex_lat_pulldown", "ex_dumbbell_biceps_curl"]
+R_LEGS = ["ex_barbell_back_squat", "ex_leg_press", "ex_calf_raise"]
+R_SHOULDERS = ["ex_dumbbell_shoulder_press", "ex_lateral_raise", "ex_cable_face_pull"]
+R_ARMS = ["ex_barbell_biceps_curl", "ex_overhead_dumbbell_triceps_extension", "ex_hammer_curl"]
+
+
+class _Log:
+    def __init__(self):
+        self.lines = []
+
+    def info(self, message, *args):
+        self.lines.append(message % args)
+
+
+def _strength(candidate):
+    return [[e["exercise_id"] for e in d["egzersizler"]]
+            for d in candidate.document["program"] if d["tip"] == "antrenman"]
+
+
+def test_habit_exercises_on_the_wrong_regional_day_are_dropped_not_fatal(make_user):
+    user = make_user("v12-split-habit")
+    days = [R_CHEST, R_BACK + ["ex_barbell_deadlift"], R_LEGS, R_SHOULDERS,
+            R_ARMS + ["ex_dip"]]
+    log = _Log()
+    candidate = generate_training_plan_candidate(
+        user, _session(user), _preferences(gun_sayisi=5, bolunme=REGIONAL),
+        chat_fn=_Provider(_program(days)), logger=log)
+    assert _strength(candidate) == [R_CHEST, R_BACK, R_LEGS, R_SHOULDERS, R_ARMS]
+    assert "[TRAINING] split_normalized split=bolgesel dropped=2 calls=1" in log.lines
+    assert not any("split_invalid" in line for line in log.lines)
+
+
+def test_a_clean_regional_plan_is_untouched_and_logs_no_normalization(make_user):
+    user = make_user("v12-split-clean")
+    days = [R_CHEST, R_BACK, R_LEGS, R_SHOULDERS, R_ARMS]
+    log = _Log()
+    candidate = generate_training_plan_candidate(
+        user, _session(user), _preferences(gun_sayisi=5, bolunme=REGIONAL),
+        chat_fn=_Provider(_program(days)), logger=log)
+    assert _strength(candidate) == days
+    assert not any("split_normalized" in line for line in log.lines)
+
+
+@pytest.mark.parametrize(("days", "style", "diagnostics"), [
+    # Half the day misplaced: not clearly its role, still refused.
+    ([PUSH + LEGS, PULL, LEGS], "genel",
+     "reason=SPLIT_ROLE_MISMATCH day=0 role=push region=lower_body movement=squat"),
+    # Roles in the wrong week order: every exercise misplaced.
+    ([PULL, PUSH, LEGS], "genel",
+     "reason=SPLIT_ROLE_MISMATCH day=0 role=push region=back movement=horizontal_pull"),
+    # A neutral-only day never stands in for its role.
+    ([CORE, PULL, LEGS], "genel",
+     "reason=SPLIT_ROLE_UNSATISFIED day=0 role=push region=- movement=-"),
+])
+def test_split_refusal_logs_closed_reason_day_role_and_identity(
+        make_user, days, style, diagnostics):
+    user = make_user("v12-split-diag")
+    log = _Log()
+    with pytest.raises(SemanticInvalidError):
+        generate_training_plan_candidate(
+            user, _session(user), _preferences(bolunme=PPL, antrenman_tarzi=style),
+            chat_fn=_Provider(_program(days)), logger=log)
+    assert f"[TRAINING] split_invalid split=itis_cekis_bacak calls=1 {diagnostics}" in log.lines
+    assert not any("split_normalized" in line for line in log.lines)
+    joined = "\n".join(log.lines)
+    for name in ("Push", "Bench", "Squat", "Kontrollu"):
+        assert name not in joined          # no exercise names or plan text
+
+
+def test_drop_never_takes_a_day_below_the_style_minimum(make_user):
+    user = make_user("v12-split-minimum")
+    back = ["ex_barbell_row", "ex_lat_pulldown", "ex_seated_cable_row",
+            "ex_barbell_deadlift"]          # 3 back + 1 misplaced; bodybuilding needs 4
+    days = [R_CHEST + ["ex_dumbbell_chest_fly"], back,
+            R_LEGS + ["ex_leg_extension"], R_SHOULDERS + ["ex_reverse_dumbbell_fly"],
+            R_ARMS + ["ex_dumbbell_biceps_curl"]]
+    log = _Log()
+    with pytest.raises(SemanticInvalidError):
+        generate_training_plan_candidate(
+            user, _session(user),
+            _preferences(gun_sayisi=5, bolunme=REGIONAL, antrenman_tarzi="bodybuilding"),
+            chat_fn=_Provider(_program(days)), logger=log)
+    assert ("[TRAINING] split_invalid split=bolgesel calls=1 reason=SPLIT_ROLE_MISMATCH "
+            "day=1 role=back region=lower_body movement=hinge") in log.lines
+
+
+def test_drop_is_pure_and_otomatik_is_untouched():
+    plan = _program([R_CHEST, R_BACK + ["ex_barbell_deadlift"], R_LEGS, R_SHOULDERS, R_ARMS])
+    before = json.dumps(plan, sort_keys=True)
+    corrected, dropped = split_generation.drop_misplaced_exercises(
+        plan, _preferences(gun_sayisi=5, bolunme=REGIONAL))
+    assert dropped == 1 and json.dumps(plan, sort_keys=True) == before
+    same, none = split_generation.drop_misplaced_exercises(
+        plan, _preferences(gun_sayisi=5))
+    assert same is plan and none == 0
+    # The corrected plan passes the unchanged split rule.
+    split_generation.validate_generated_plan_split(
+        corrected, _preferences(gun_sayisi=5, bolunme=REGIONAL))
+
+
+def test_split_prompt_says_tags_win_and_names_regional_habits_only_for_regional(make_user):
+    user = make_user("v12-split-habit-prompt")
+    regional = _Provider(_program([R_CHEST, R_BACK, R_LEGS, R_SHOULDERS, R_ARMS]))
+    generate_training_plan_candidate(
+        user, _session(user), _preferences(gun_sayisi=5, bolunme=REGIONAL), chat_fn=regional)
+    ppl = _Provider(_program([PUSH, PULL, LEGS]))
+    generate_training_plan_candidate(
+        user, _session(user), _preferences(bolunme=PPL), chat_fn=ppl)
+    rule = "Bir hareketi yalnız etiketinde o günün rolü yazan güne koy."
+    assert rule in regional.prompts[0] and rule in ppl.prompts[0]
+    assert "deadlift ve Romanian deadlift Bacak gününe" in regional.prompts[0]
+    assert "dips ve close-grip bench Göğüs gününe" in regional.prompts[0]
+    assert "Alışkanlık etiketle çelişirse" not in ppl.prompts[0]
+
+
+def test_generic_semantic_refusal_logs_its_server_rule(make_user):
+    user = make_user("v12-semantic-rule")
+    log = _Log()
+    with pytest.raises(SemanticInvalidError):
+        generate_training_plan_candidate(
+            user, _session(user), _preferences(bolunme=PPL),
+            chat_fn=_Provider(_program([PUSH, PULL])), logger=log)
+    assert any(line.startswith("[TRAINING] semantic_invalid calls=1 repair_eligible=0 rule=\"")
+               and "3 olmal" in line for line in log.lines)

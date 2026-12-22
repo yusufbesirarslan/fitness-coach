@@ -1,3 +1,4 @@
+import json
 from dataclasses import dataclass
 
 from flask import has_request_context
@@ -357,8 +358,11 @@ def generate_training_plan_candidate(
         except (ParseFailedError, TruncatedError, SchemaInvalidError, SemanticInvalidError):
             _log(logger, "repair_failed", calls=len(budget.calls))
             raise
-    except SemanticInvalidError:
-        _log(logger, "semantic_invalid", calls=len(budget.calls), repair_eligible=0)
+    except SemanticInvalidError as exc:
+        # The message is server-written (a fixed rule plus requested counts),
+        # never provider text; JSON-quoted so it stays one ASCII token.
+        _log(logger, "semantic_invalid", calls=len(budget.calls), repair_eligible=0,
+             rule=json.dumps(str(exc)))
         raise
 
     # Sprint 11 PR4 Task 3 / Sprint 12 PR2B / PR B: canonicalize exercise
@@ -396,10 +400,18 @@ def generate_training_plan_candidate(
     # V12-10: catalog-owned identity first, then the split's role rules. A
     # violation is the candidate contradicting the command (semantic, never
     # repaired, public code unchanged). otomatik never reaches a check.
+    # 12-22: a few habit exercises on the wrong day of an otherwise clear day
+    # are dropped first (never added or moved); the rule then runs unchanged.
+    plan, dropped = split_generation.drop_misplaced_exercises(plan, preferences)
+    if dropped:
+        _log(logger, "split_normalized", split=preferences.bolunme, dropped=dropped,
+             calls=len(budget.calls))
     try:
         split_generation.validate_generated_plan_split(plan, preferences)
-    except SemanticInvalidError:
-        _log(logger, "split_invalid", split=preferences.bolunme, calls=len(budget.calls))
+    except SemanticInvalidError as exc:
+        # Closed contract/catalog values only: never plan text or exercise names.
+        _log(logger, "split_invalid", split=preferences.bolunme, calls=len(budget.calls),
+             **getattr(exc, "split_diagnostics", {}))
         raise
     injury_warnings = annotate_injuries(plan, preferences.injuries)
 

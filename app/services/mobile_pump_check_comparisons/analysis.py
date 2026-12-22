@@ -110,7 +110,25 @@ _GOAL_NAME_RE = re.compile(
 
 
 class InvalidComparisonAnalysis(ValueError):
-    """Provider output does not satisfy the comparison contract."""
+    """Provider output does not satisfy the comparison contract.
+
+    The message is always a fixed, server-written rule name, ``field`` a
+    schema field name and ``comparability`` a closed value, so all three are
+    safe to log: none carries model text (as in single-photo Pump Check).
+    """
+
+    field = None
+    comparability = None
+
+
+def _checked(field, check, *args):
+    """Run ``check`` and tag a refusal with the schema field it came from."""
+    try:
+        return check(*args)
+    except InvalidComparisonAnalysis as exc:
+        if exc.field is None:
+            exc.field = field
+        raise
 
 
 def _load_exact_json(raw, required_fields, maximum, optional_fields=frozenset()):
@@ -181,6 +199,33 @@ def _directions(value, focus_count, comparability):
     return list(value)
 
 
+def _validated_fields(value, comparability, source_quality_cap):
+    if source_quality_cap == "limited" and comparability == "comparable":
+        # Fixed rule string only: no model text reaches the log.
+        logger.info("[PUMP CHECK COMPARISON] comparable with limited source")
+    if comparability == "not_comparable" and (value["observed_changes"] or value["stable_areas"]):
+        exc = InvalidComparisonAnalysis("unusable pair cannot support visual changes")
+        exc.field = "observed_changes" if value["observed_changes"] else "stable_areas"
+        raise exc
+    return {
+        "summary": _checked("summary", _plain_text, value["summary"], 400),
+        "observed_changes": _checked(
+            "observed_changes", _text_list, value["observed_changes"], 5, 240),
+        "stable_areas": _checked(
+            "stable_areas", _text_list, value["stable_areas"], 4, 240),
+        "focus_areas": _checked(
+            "focus_areas", _text_list, value["focus_areas"], 4, 240),
+        "limitations": _checked(
+            "limitations", _text_list, value["limitations"], 4, 240),
+        "comparability_reasons": _checked(
+            "comparability_reasons", _text_list,
+            value["comparability_reasons"], 5, 240),
+        "next_check_guidance": _checked(
+            "next_check_guidance", _plain_text,
+            value["next_check_guidance"], 300),
+    }
+
+
 def parse_analysis(raw, source_quality_cap):
     """Validate one comparison reply.
 
@@ -190,23 +235,13 @@ def parse_analysis(raw, source_quality_cap):
     """
     value = _load_exact_json(raw, REQUIRED_FIELDS, maximum=12_000,
                              optional_fields=frozenset({DIRECTION_FIELD}))
-    comparability = _comparability(value.pop("comparability"))
-    if source_quality_cap == "limited" and comparability == "comparable":
-        # Fixed rule string only: no model text reaches the log.
-        logger.info("[PUMP CHECK COMPARISON] comparable with limited source")
-    if comparability == "not_comparable" and (value["observed_changes"] or value["stable_areas"]):
-        raise InvalidComparisonAnalysis("unusable pair cannot support visual changes")
-    analysis = {
-        "summary": _plain_text(value["summary"], 400),
-        "observed_changes": _text_list(value["observed_changes"], 5, 240),
-        "stable_areas": _text_list(value["stable_areas"], 4, 240),
-        "focus_areas": _text_list(value["focus_areas"], 4, 240),
-        "limitations": _text_list(value["limitations"], 4, 240),
-        "comparability_reasons": _text_list(
-            value["comparability_reasons"], 5, 240),
-        "next_check_guidance": _plain_text(
-            value["next_check_guidance"], 300),
-    }
+    comparability = _checked(
+        "comparability", _comparability, value.pop("comparability"))
+    try:
+        analysis = _validated_fields(value, comparability, source_quality_cap)
+    except InvalidComparisonAnalysis as exc:
+        exc.comparability = comparability
+        raise
     if DIRECTION_FIELD in value:
         try:
             analysis[DIRECTION_FIELD] = _directions(
@@ -223,11 +258,13 @@ def _names_goal(text):
     return _GOAL_NAME_RE.search(folded) is not None  # covers both GOALS tokens
 
 
-def _refuse_goal_names(analysis):
-    for value in analysis.values():
+def _refuse_goal_names(analysis, comparability=None):
+    for field, value in analysis.items():
         for text in (value if isinstance(value, list) else [value]):
             if isinstance(text, str) and _names_goal(text):
-                raise InvalidComparisonAnalysis("comparison names the saved goal")
+                exc = InvalidComparisonAnalysis("comparison names the saved goal")
+                exc.field, exc.comparability = field, comparability
+                raise exc
 
 
 def _usable_goal(context, include_goal):
@@ -274,7 +311,15 @@ def build_prompt(context, *, language=DEFAULT_LOCALE, include_goal=False):
         "can be judged in just one photo, or the pose or angle differs too much "
         "to match most areas, and not_comparable if there is no reliable "
         "overlap. For not_comparable, leave observed_changes "
-        "and stable_areas empty and explain the obstacle. "
+        "and stable_areas empty and name the obstacle in "
+        "comparability_reasons as a plain fact, for example that Image B is a "
+        "side view or that the photos may show different people; when they may "
+        "show different people, say only that, without describing either "
+        "body. Refer to the photos only as Image A and Image B, never by "
+        "number. Never link a difference to a cause: do not write due to, "
+        "because of, caused by, results from, leads to or explains, or in "
+        "Turkish nedeniyle, sebebiyle, dolayısıyla, kaynaklanan or "
+        "sayesinde; state each observation and obstacle on its own. "
         "Return one JSON object with exactly these keys: summary, "
         "observed_changes, stable_areas, focus_areas, focus_area_directions, "
         "limitations, comparability_reasons, next_check_guidance, comparability. "
@@ -326,6 +371,6 @@ def analyze_images(
     goal_used = _usable_goal(context, include_goal) is not None
     comparability, analysis = parse_analysis(raw, source_quality_cap)
     if goal_used:
-        _refuse_goal_names(analysis)
+        _refuse_goal_names(analysis, comparability)
         analysis[CONTEXT_USED_FIELD] = [CONTEXT_GOAL]
     return comparability, analysis

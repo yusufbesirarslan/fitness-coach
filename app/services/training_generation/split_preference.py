@@ -196,10 +196,17 @@ def role_satisfied(role: str, identities) -> bool:
 class SplitViolation(ValueError):
     """A generated plan does not follow the selected split (closed reasons)."""
 
-    def __init__(self, reason: str, day_index: int | None = None):
+    def __init__(self, reason: str, day_index: int | None = None, *,
+                 role: str | None = None, region: str | None = None,
+                 movement: str | None = None):
         super().__init__(reason)
         self.reason = reason
         self.day_index = day_index
+        # Closed catalog/contract values only (never plan text): the day's role
+        # and, for a mismatch, the offending exercise's region and movement.
+        self.role = role
+        self.region = region
+        self.movement = movement
 
 
 def validate_split(strength_days, split: str, lookup) -> None:
@@ -220,15 +227,16 @@ def validate_split(strength_days, split: str, lookup) -> None:
         for exercise_id in exercise_ids:
             identity = lookup(exercise_id)
             if identity is None:
-                raise SplitViolation("SPLIT_EXERCISE_UNKNOWN", index)
+                raise SplitViolation("SPLIT_EXERCISE_UNKNOWN", index, role=role)
             region, movement = identity
             if not role_allows(role, region, movement):
-                raise SplitViolation("SPLIT_ROLE_MISMATCH", index)
+                raise SplitViolation("SPLIT_ROLE_MISMATCH", index, role=role,
+                                     region=region, movement=movement)
             identities.append((region, movement))
         if not role_satisfied(role, identities):
             # A day of only neutral work (e.g. core) never stands in for its role.
             raise SplitViolation("SPLIT_FULL_BODY_INCOMPLETE" if role == ROLE_FULL
-                                 else "SPLIT_ROLE_UNSATISFIED", index)
+                                 else "SPLIT_ROLE_UNSATISFIED", index, role=role)
 
 
 def prompt_directive(split: str, day_count: int) -> str:

@@ -1,6 +1,7 @@
 """Idempotent convergence, analysis leases, and out-of-transaction I/O."""
 from datetime import datetime, timedelta
 import json
+import logging
 
 import pytest
 
@@ -14,6 +15,7 @@ from app.services.mobile_pump_check_comparisons import service
 from app.services.mobile_pump_check_comparisons.analysis import (
     ANALYSIS_VERSION,
     InvalidComparisonAnalysis,
+    parse_analysis,
 )
 from app.services.mobile_pump_checks.analysis import (
     ANALYSIS_VERSION as SOURCE_ANALYSIS_VERSION,
@@ -331,6 +333,36 @@ def test_invalid_provider_output_is_retryable_and_never_stored(
     assert row.analysis_failure_kind == "invalid_output"
     assert row.analysis is None
     assert row.comparability is None
+
+
+def test_invalid_provider_output_logs_rule_field_and_comparability_only(
+        monkeypatch, owner, pair, counts, caplog):
+    model_text = "MODEL-TEXT-SENTINEL"
+    reply = json.dumps({
+        "summary": f"{model_text} The pair cannot be matched.",
+        "observed_changes": [], "stable_areas": [], "focus_areas": [],
+        "limitations": [],
+        "comparability_reasons": [f"{model_text} differs due to the side view."],
+        "next_check_guidance": "Repeat the same front pose.",
+        "comparability": "not_comparable",
+    })
+    monkeypatch.setattr(
+        service, "analyze_images",
+        lambda *args, **kwargs: parse_analysis(reply, "comparable"))
+
+    with caplog.at_level(logging.WARNING):
+        with pytest.raises(service.ComparisonUnavailable):
+            service.create_or_replay(owner.id, KEY, _command())
+
+    lines = [r.getMessage() for r in caplog.records
+             if "event=analysis_invalid" in r.getMessage()]
+    assert lines == [
+        "pump_check_comparison event=analysis_invalid "
+        "field=comparability_reasons rule=comparison contains a prohibited "
+        "causal claim comparability=not_comparable"]
+    assert model_text not in caplog.text
+    row = PumpCheckComparison.query.one()
+    assert (row.status, row.analysis_failure_kind) == ("failed", "invalid_output")
 
 
 def test_provider_not_comparable_is_a_completed_comparison(
