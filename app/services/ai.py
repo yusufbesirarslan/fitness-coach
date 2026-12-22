@@ -301,6 +301,12 @@ def _heavy_complete(messages, system_prompt=None, max_tokens=1024, temperature=0
                     feature="other"):
     """Like `_heavy_chat` but keeps finish/truncation metadata for generation."""
     _completion_tls.last = None
+    if feature == "coach_weekly_review_workouts":
+        return _completion_from_text(_claude_chat(
+            messages, system_prompt=system_prompt, max_tokens=max_tokens,
+            temperature=temperature, feature="coach_weekly_review_workouts",
+            model="eu.anthropic.claude-sonnet-5-5",
+        ))
     if feature == "coach_weekly_review":
         call = _claude_chat if heavy_primary_route()[0] == "bedrock" else _openai_chat
         return _completion_from_text(call(
