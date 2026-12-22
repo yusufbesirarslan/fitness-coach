@@ -56,6 +56,26 @@ def test_slot_web_and_worker_compose_carry_the_profile_literal():
     assert FLAG not in (_compose("docker-compose.yml")["services"]["web"].get("environment") or {})
 
 
+CONVERSATIONS = "FITX_COACH_CONVERSATIONS_ENABLED"
+
+
+def test_slot_web_and_worker_compose_carry_the_conversations_literal():
+    """1.2.0 Option A: both actors that read coach_conversation_scope load the
+    same Compose literal; .env never decides it and Coach Memory stays off."""
+    slot_env = _compose("docker-compose.web-slot.yml")["services"]["web"]["environment"]
+    worker_env = _compose("docker-compose.yml")["services"]["worker"]["environment"]
+    assert slot_env[CONVERSATIONS] == worker_env[CONVERSATIONS] == "1"
+    assert CONVERSATIONS in rt.SLOT_OWNED_ENVIRONMENT
+    assert CONVERSATIONS not in (
+        _compose("docker-compose.yml")["services"]["web"].get("environment") or {})
+    for env in (slot_env, worker_env):
+        assert "AI_COACH_CONVERSATION_CONTEXT" not in env
+    from app import feature_flags
+    for raw, expected in (("1", True), ("0", False)):
+        assert feature_flags.resolve_rollout_flags(
+            {CONVERSATIONS: raw, "MOBILE_AUTH_ENABLED": "1"})[CONVERSATIONS] is expected
+
+
 def test_registry_loads_the_compose_literal_as_the_exact_boolean():
     from app import feature_flags
 
@@ -207,14 +227,14 @@ def _docker_compose():
     return exe
 
 
-def _rendered_worker_flag(exe, directory, compose, override):
+def _rendered_worker_flag(exe, directory, compose, override, key=FLAG):
     # REDIS_PASSWORD is a required interpolation of the unrelated redis service.
     environ = {"PATH": os.environ.get("PATH", ""), "REDIS_PASSWORD": "synthetic"}
     result = subprocess.run(
         [exe, "compose", "--project-directory", str(directory), "-p", "fitness-coach",
          "-f", str(compose), "-f", str(override), "config", "--format", "json", "worker"],
         capture_output=True, text=True, check=True, env=environ)
-    return json.loads(result.stdout)["services"]["worker"]["environment"].get(FLAG)
+    return json.loads(result.stdout)["services"]["worker"]["environment"].get(key)
 
 
 def test_real_compose_binds_candidate_profile_and_keeps_previous_on_env(tmp_path):
@@ -223,7 +243,8 @@ def test_real_compose_binds_candidate_profile_and_keeps_previous_on_env(tmp_path
     exe = _docker_compose()
     if not exe:
         pytest.skip("docker compose CLI unavailable")
-    (tmp_path / ".env").write_text(f"{FLAG}=0\nSECRET_KEY=never-rendered\n", encoding="utf-8")
+    (tmp_path / ".env").write_text(f"{FLAG}=0\n{CONVERSATIONS}=0\nSECRET_KEY=never-rendered\n",
+                                   encoding="utf-8")
     candidate = tmp_path / "docker-compose.yml"
     text = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
     candidate.write_text(text, encoding="utf-8")
@@ -232,7 +253,7 @@ def test_real_compose_binds_candidate_profile_and_keeps_previous_on_env(tmp_path
     pre_profile["services"]["worker"].pop("environment")
     previous = tmp_path / "previous-compose.yml"
     previous.write_text(yaml.safe_dump(pre_profile), encoding="utf-8")
-    assert worker["environment"] == {FLAG: coach.PROFILE_ENV}
+    assert worker["environment"] == {FLAG: coach.PROFILE_ENV, CONVERSATIONS: "1"}
     ops = host(tmp_path, Recorder())
     for kind in ("candidate", "previous"):
         ops.worker_up(kind, f"{tx.IMAGE_REPO}:{CAND}", CAND, 30)
@@ -240,6 +261,10 @@ def test_real_compose_binds_candidate_profile_and_keeps_previous_on_env(tmp_path
             (ops.work / f"worker-{kind}.yml").read_text(encoding="utf-8"), encoding="utf-8")
     assert _rendered_worker_flag(exe, tmp_path, candidate, tmp_path / "worker-candidate.yml") == "1"
     assert _rendered_worker_flag(exe, tmp_path, previous, tmp_path / "worker-previous.yml") == "0"
+    for compose, override, expected in ((candidate, "worker-candidate.yml", "1"),
+                                        (previous, "worker-previous.yml", "0")):
+        assert _rendered_worker_flag(exe, tmp_path, compose, tmp_path / override,
+                                     key=CONVERSATIONS) == expected
 
 
 def test_deploy_proof_event_and_reader_carry_the_profile():

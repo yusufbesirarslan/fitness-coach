@@ -24,6 +24,11 @@
 #   profile (scripts/r6_coach_attestation.py PLAN_TOOLS_ACTIVE), a literal for
 #   the same reason: .env never changes it, and the loaded app refuses to boot
 #   or open registration if the loaded value differs from the profile.
+# - FITX_COACH_CONVERSATIONS_ENABLED is this revision's Coach conversations
+#   state (1.2.0 founder GO), a literal on the slot web and the main worker so
+#   both always load the same value (coach_conversation_scope.enforced() is
+#   read by both). .env never changes it; rollback is the previous revision,
+#   whose own Compose file does not carry it.
 # - The memory ceiling and stop grace are literals the runtime helper's
 #   admission maths mirror; they are not .env-tunable.
 # Apple files are separately opt-in via deploy/compose/web-slot-apple-files.yml;
@@ -48,6 +53,7 @@ services:
       R6_REGISTRATION_ADMISSION: closed
       FITX_WEB_WORKERS: '1'
       AI_COACH_PLAN_MUTATION_TOOLS_ENABLED: '1'
+      FITX_COACH_CONVERSATIONS_ENABLED: '1'
       APP_REVISION: ${AXISAI_WEB_SLOT_REVISION:?AXISAI_WEB_SLOT_REVISION must be the exact 40-hex revision}
     # Same rotation as the main web. The extra project label puts the slot
     # identity (axisai-web-blue/green) on every shipped line, so overlapping

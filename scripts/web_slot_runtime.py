@@ -473,7 +473,8 @@ def validate_rendered(doc, slot, revision, network, *, apple_files=False, analyt
 
 
 SLOT_OWNED_ENVIRONMENT = ("FITX_STARTUP_MODE", "APP_REVISION", "R6_REGISTRATION_ADMISSION",
-                        "FITX_WEB_WORKERS", "AI_COACH_PLAN_MUTATION_TOOLS_ENABLED")
+                        "FITX_WEB_WORKERS", "AI_COACH_PLAN_MUTATION_TOOLS_ENABLED",
+                        "FITX_COACH_CONVERSATIONS_ENABLED")
 
 
 def redact_rendered_environment(doc):

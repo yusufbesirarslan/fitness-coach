@@ -441,6 +441,10 @@ Rollback: set it to 0; routes 404 and emitters stop; tables are retained (expand
 ### Coach conversations Phase 1
 
 `FITX_COACH_CONVERSATIONS_ENABLED=0` and `AI_COACH_CONVERSATION_CONTEXT=0` are
-the defaults. Source-only and synthetic-qualified (#547 c7303802308); no
-production activation is authorized. Rollback = set back to 0 (no schema,
-conversations stay stored). See docs/COACH_CONVERSATIONS_PHASE1_CONTRACT.md.
+the defaults. Source-only and synthetic-qualified (#547 c7303802308).
+1.2.0 (founder GO, Option A): the slot web and main worker Compose files carry
+`FITX_COACH_CONVERSATIONS_ENABLED: '1'` as a literal, so a 1.2.0 production
+deploy turns it ON (subject to staging device qualification and a separate
+production GO). Rollback = the previous revision (no schema, conversations stay
+stored); outside production, set back to 0. `AI_COACH_CONVERSATION_CONTEXT`
+stays 0. See docs/COACH_CONVERSATIONS_PHASE1_CONTRACT.md.

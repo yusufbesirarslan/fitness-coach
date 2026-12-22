@@ -520,6 +520,13 @@ conversation-bound state is unavailable through the legacy paths during
 rollback. ON: conversation list/new/open/delete and conversation-bound pending
 changes (zero model calls).
 
+1.2.0 (founder GO, Option A): production loads it ON as a Compose literal on
+the slot web (`docker-compose.web-slot.yml`) and the main worker
+(`docker-compose.yml`), like the Coach plan-tools profile, so web and worker
+always agree and `.env` cannot change it. Production rollback is the previous
+revision (its Compose file has no literal, so `.env`'s OFF applies again).
+`AI_COACH_CONVERSATION_CONTEXT` stays OFF.
+
 `AI_COACH_CONVERSATION_CONTEXT` defaults OFF (lifecycle `blocked`): when ON,
 the turn's own conversation is replayed to the provider within the bounded,
 provenance- and consent-epoch-checked window (2000 estimated tokens, ≤8
