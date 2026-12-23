@@ -11,6 +11,7 @@ import re
 from datetime import timedelta
 
 import pytest
+import sqlalchemy as sa
 
 from app.extensions import db
 from app.models import MealLog, MealLogRetainedTotal, NutritionPlan
@@ -31,22 +32,36 @@ from test_nutrition_vnext_pr7_native_plan import (  # noqa: F401
 FOUNDER_QUESTION = ("Akşam arkadaşlarımla restorana gideceğim. Bugünkü beslenmeme "
                     "göre nasıl bir öğün tercih etmeliyim?")
 
+# At least one sentence per alternative of the rule.
 DIARY_QUESTIONS = (
     FOUNDER_QUESTION,
-    "Bugün kaç kalori aldım?", "Kaç kalorim kaldı?", "Bugün ne yedim?",
-    "Bugün yediklerime göre akşam ne yemeliyim?", "Bugün yediğim öğünler yeterli mi?",
-    "Bugünkü öğünlerimi görüyor musun?", "Bugünkü kalorime bak", "Kalan makrolarım ne?",
-    "Beslenme günlüğüme bakar mısın?", "Bugün ne kadar protein aldım?",
-    "Bugün tükettiklerimi değerlendir", "Dünkü öğünlerim nasıldı?",
-    "What have I eaten today?", "How many calories do I have left today?",
-    "What should I have for dinner based on today's nutrition?",
-    "What are my remaining macros?", "I’ve eaten a lot, what now?",
+    "Bugün kaç kalori aldım?", "Kaç kalorim kaldı?", "Kaç gram proteinim kaldı?",
+    "Bugün ne yedim?", "Bugün yediklerime göre akşam ne yemeliyim?",
+    "Bugün yediğim öğünler yeterli mi?", "Bugünkü öğünlerimi görüyor musun?",
+    "Bugünkü kalorime bak", "Kalan makrolarım ne?", "Beslenme günlüğüme bakar mısın?",
+    "Yemek günlüğümde ne var?", "Bugün ne kadar protein aldım?", "Bugün kaç gram yağ aldım?",
+    "Bugün tükettiklerimi değerlendir", "Bugün çok kalori tükettim", "Aldığım kaloriler fazla mı?",
+    "Dünkü öğünlerim nasıldı?", "Beslenmeme göre ne önerirsin?", "Beslenmemi değerlendir",
+    "Bugün içtiklerim çok mu kalorili?",
+    "BUGÜN NE YEDİM?", "BUGÜN KAÇ KALORİ ALDIM?", "bugun kac kalori aldim", "ogunlerime bak",
+    "What have I eaten today?", "What did I eat yesterday?",
+    "I ate two eggs, what should I have for dinner?",
+    "Based on what I ate today, what should I order?", "I consumed too much today, what now?",
+    "I’ve eaten a lot, what now?", "How many calories have I had today?",
+    "How much protein have I had today?", "How many calories did I get today?",
+    "Based on my nutrition today what should I order?",
+    "How many calories do I have left today?", "What are my remaining macros?",
+    "What should I have for dinner based on today's nutrition?", "How are my macros?",
+    "Look at the meals I logged", "I logged my lunch, is it enough?", "Check my food diary",
 )
 GENERAL_QUESTIONS = (
-    "Protein nedir?", "Nasıl beslenmeliyim?", "Nasıl beslenmem gerekiyor?",
-    "Yulaf kaç kalori?", "Beslenme planımı göster", "Bugünkü beslenme planım ne?",
-    "Show today's meal plan", "What is protein?", "Bench press setlerim nasıl?",
-    "Merhaba", "", None,
+    "Protein nedir?", "Kalorimetre nedir?", "Nasıl beslenmeliyim?", "Nasıl beslenmem gerekiyor?",
+    "Nasıl beslenmemi önerirsin?", "Yulaf kaç kalori?", "Günlük kalorim ne olmalı?",
+    "Kalorimi nasıl hesaplarım?", "Beslenme planımı göster", "Bugünkü beslenme planım ne?",
+    "Bugünkü beslenme programım ne?", "Bugünkü kalori hedefim ne?", "Bu ay 2 kilo aldım",
+    "Show my meal plan", "What's my meal plan?", "What are my macro targets?",
+    "What's my calories goal?", "Show today's meal plan", "What is protein?",
+    "I logged my workout", "Bench press setlerim nasıl?", "Merhaba", "", None,
 )
 
 
@@ -102,9 +117,19 @@ def test_a_general_question_does_not_read_the_diary(question):
     assert not coach_privacy.diary_requested(question)
 
 
+def test_diary_intent_selects_nutrition_even_when_no_topic_word_does(monkeypatch):
+    """The rule selects its own topic, so the two can never disagree again."""
+    monkeypatch.setitem(coach_privacy._CONTEXT_RULES, "nutrition", r"(?!)")
+    for question in DIARY_QUESTIONS:
+        assert "nutrition" in coach_privacy.context_operations(question)
+    assert "nutrition" not in coach_privacy.context_operations("Protein nedir?")
+
+
 @pytest.mark.parametrize("question,offsets", [
     (FOUNDER_QUESTION, [0]), ("Dünkü öğünlerim nasıldı?", [1]),
+    ("DÜNKÜ ÖĞÜNLERİM NASILDI?", [1]), ("dun ne yedim", [1]),
     ("Dünkü ve bugünkü öğünlerimi karşılaştır", [0, 1]),
+    ("Son 7 gün yediklerim", list(range(7))),
 ])
 def test_the_named_day_is_the_day_read(make_user, coach_context, question, offsets):
     user_id = make_user("p1-days").id
@@ -147,9 +172,10 @@ def test_typed_and_planned_meals_combine_and_only_the_estimate_is_labelled(
     assert sorted("estimated" in entry for entry in day["entries"]) == [False, True]
 
 
-def test_a_typed_only_day_is_not_called_an_estimate(make_user):
+def test_a_typed_only_day_is_not_called_an_estimate(make_user, coach_context):
     user_id = make_user("p1-typed").id
     typed(user_id)
+    assert "estimate" not in diary_block(coach_context(user_id, FOUNDER_QUESTION))[0]
     day = nutrition_diary(user_id, app_today())
     assert day["status"] == "available"
     assert "totals_estimated" not in day and "estimated" not in day["entries"][0]
@@ -206,7 +232,8 @@ def test_every_other_row_stays_withheld_and_removes_the_day_total(make_user, sou
     user_id = make_user("p1-other").id
     db.session.add(MealLog(
         user_id=user_id, ogun="Öğle", yemekler="X", kalori=893, protein=9, karb=9, yag=9,
-        tarih=app_today().isoformat(), source=source, provider_items=items))
+        tarih=app_today().isoformat(), source=source,
+        provider_items=sa.null() if items is None else items))
     db.session.commit()
     typed(user_id)
     day = nutrition_diary(user_id, app_today())

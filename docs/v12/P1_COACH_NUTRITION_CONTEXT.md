@@ -10,7 +10,7 @@ Source only: no migration, flag, route or response-shape change.
 
 ## Diary request
 
-`coach_privacy.diary_requested(question)` is the one rule for reading the diary. It needs a reference to what the owner has eaten or has left to eat. General nutrition questions and saved-plan requests do not match. "dünkü" and "bugünkü" resolve the day like "dün" and "bugün".
+`coach_privacy.diary_requested(question)` is the one rule for reading the diary, and it selects the nutrition topic itself, so the two cannot disagree. It needs a reference to what the owner has eaten or has left to eat. General nutrition questions, targets and saved-plan requests do not match. Text is folded first: capitals and Turkish typed without its letters behave the same. "dünkü" and "bugünkü" resolve the day like "dün" and "bugün". It is a phrase list: an unusual wording can still miss, and then Coach gets the target without the meals.
 
 ## Which rows Coach may read
 

@@ -86,8 +86,7 @@ _CONTEXT_RULES = {
     "training": r"\b(?:training|workouts?|exercis\w*|sets?|reps?|squats?|deadlifts?|bench|"
                 r"lift(?:ed|ing)?|work(?:ed|ing)? out|antrenman\w*|egzersiz\w*|çömel\w*|koşu\w*)\b",
     "nutrition": r"\b(?:nutrition|calories?|meals?|macros?|food|intake|(?:did|have) i (?:eat|eaten)|diet\w*|"
-                 r"i['’]ve eaten|protein|kalori\w*|makro\w*|beslen\w*|öğün\w*|yemek\w*|yiyeyim|"
-                 r"yedi(?:m|ğim\w*|klerim\w*)|tükett(?:im|iğim\w*|iklerim\w*))\b",
+                 r"protein|kalori\w*|beslen\w*|öğün\w*|yemek\w*|yiyeyim|yedi(?:m|ğim|klerim|klerimi)|tükettim)\b",
     "recovery": r"\b(?:recovery|sleep|fatigue|toparlan\w*|uyku\w*|yorgun\w*)\b",
     "body": r"\b(?:body weight|weight (?:loss|gain|progress|change)|my weight|body measurements?|bmr|tdee|"
             r"vücut ağırlığ\w*|kilo\s+(?:ver\w*|al\w*)|kilom\w*)\b",
@@ -97,28 +96,49 @@ _CONTEXT_RULES = {
 }
 
 
-# Does the message refer to what the OWNER has eaten (or has left to eat)?
-# Reading the diary needs that; a general nutrition question does not get it.
-# Every phrase here must also select "nutrition" above.
+# Does the message refer to what the OWNER has eaten, or has left to eat today?
+# Reading the diary needs that. A general nutrition question ("what should my
+# calories be?") or a saved-plan request does not get it. Matched on folded
+# text, so capitals and Turkish typed without its letters behave the same.
+_FOLD = str.maketrans("çğıöşü", "cgiosu", "\u0307")
+_NOT_PLAN = r"(?! (?:plan|program|hedef|target|goal)\w*)"
 _DIARY_REQUEST = re.compile(
-    r"\b(?:food (?:diary|log)|nutrition (?:diary|log)|meal log|i (?:ate|drank|eat|consumed|logged)|"
-    r"i['’]ve eaten|my (?:meals?|calories|macros|intake|food log)|what (?:did|have) i (?:eat|eaten)|"
-    r"(?:have|did) i (?:eaten|eat)|today['’]?s (?:nutrition|food|meals?|intake|calories|macros)\b(?! plan)|"
-    r"(?:calories|macros|protein) (?:do i have )?left|remaining (?:calories|macros|protein)|"
-    r"(?:yemek|beslenme) günlüğ\w*|öğünlerim\w*|(?:bugünkü|dünkü) (?:beslenme|öğün|yemek|kalori|makro)\w*\b(?! plan)|"
-    r"beslenmem(?:e|i|de|den|in)|kalorim\w*|makrolarım\w*|kalan (?:kalori|makro|protein)\w*|"
-    r"(?:kalori|makro|protein)\w* (?:aldım|kaldı)|aldığım (?:kalori|makro|protein)\w*|"
-    r"yedi(?:m|ğim\w*|klerim\w*)|tükett(?:im|iğim\w*|iklerim\w*))\b")
+    r"\b(?:"
+    # English
+    r"(?:food|nutrition) (?:diary|log)|meal log|i (?:ate|drank|consumed)|i(?:['’]ve| have) (?:eaten|consumed)|"
+    r"(?:did|have) i (?:eat|eaten|consumed?)|"
+    r"(?:calories|protein|macros|carbs|fat|food) (?:have|did) i (?:had|have|get|gotten)|"
+    r"(?:food|meals?|calories|macros) i(?:['’]ve| have)? logged|"
+    r"i(?:['’]ve| have)? logged (?:(?:my|a|some) )?(?:food|meals?|breakfast|lunch|dinner|snacks?)|"
+    rf"my (?:meals?|calories|macros|intake|food log)\b{_NOT_PLAN}|"
+    r"my (?:nutrition|food|eating) (?:today|yesterday|this week|so far)|"
+    rf"today['’]?s (?:nutrition|food|meals?|intake|calories|macros)\b{_NOT_PLAN}|"
+    r"(?:calories|macros|protein|carbs|fat) (?:do i have )?left|remaining (?:calories|macros|protein|carbs|fat)|"
+    # Turkish, folded
+    r"(?:yemek|beslenme) gunlug\w*|ogunlerim\w*|"
+    rf"(?:bugunku|dunku) (?:beslenme|ogun|yemek|kalori|makro|protein)\w*\b{_NOT_PLAN}|"
+    r"beslenmem(?:e|den) gore|beslenmemi (?:degerlendir|incele|yorumla|analiz|kontrol)\w*|"
+    r"(?:kalori|makro|protein|karbonhidrat)\w* (?:aldim|almisim|kaldi|tukettim)|"
+    r"gram yag (?:aldim|almisim|kaldi|tukettim)|"
+    r"kalan (?:kalori|makro|protein|karbonhidrat)\w*|aldigim (?:kalori|makro|protein|karbonhidrat)\w*|"
+    r"yedi(?:m|gim\w*|klerim\w*)|tuket(?:tim|tigim\w*|tiklerim\w*)|ictiklerim\w*"
+    r")\b")
+
+
+def folded(question):
+    return (question or "").casefold().translate(_FOLD)
 
 
 def diary_requested(question):
-    return _DIARY_REQUEST.search((question or "").casefold()) is not None
+    return _DIARY_REQUEST.search(folded(question)) is not None
 
 
 def context_operations(question, handoff=None):
     """Collect named domains for a turn. An allowlisted handoff adds its domain."""
     question = (question or "").casefold()
     selected = {kind for kind, pattern in _CONTEXT_RULES.items() if re.search(pattern, question)}
+    if diary_requested(question):
+        selected.add("nutrition")
     domain = {"nutrition-day": "nutrition", "progress-insight": "progress"}.get(handoff)
     if domain:
         selected.add(domain)
