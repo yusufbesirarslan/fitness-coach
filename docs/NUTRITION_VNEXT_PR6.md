@@ -53,6 +53,7 @@ parameter selects anything, `Cache-Control: private, no-store`, a defect → typ
   "contract_version": 1,
   "day": "2026-09-30",
   "target":    {"state": "available", "value": 2100.0, "unit": "kcal"},
+  "macro_targets": {"protein": 157.5, "carbs": 236.25, "fat": 58.33, "unit": "g"},
   "intake":    {"state": "available", "totals": {"calories": 1235.0, "protein": 72.0,
                  "carbs": 140.0, "fat": 30.0}, "meal_count": 2},
   "hydration": {"state": "available", "amount": 3, "unit": "glass"},

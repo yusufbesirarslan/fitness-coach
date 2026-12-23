@@ -33,7 +33,8 @@ ROUTE = (ROOT / 'app' / 'blueprints' / 'nutrition' / 'day_view.py').read_text(en
 PLAN = {'isim': 'Lean plan',
         'kahvalti': {'kalori': 450, 'protein': 30, 'karb': 50, 'yag': 12, 'yemekler': ['Oats']},
         'aksam': {'kalori': 650, 'protein': 45, 'karb': 60, 'yag': 20, 'yemekler': ['Salmon']}}
-TOP_KEYS = {'contract_version', 'day', 'target', 'intake', 'hydration', 'plan', 'next_action'}
+TOP_KEYS = {'contract_version', 'day', 'target', 'macro_targets', 'intake', 'hydration', 'plan',
+            'next_action'}
 FORBIDDEN = ('adherence', 'score', 'on_track', 'off_track', 'behind', 'ahead', 'gap',
              'percent', 'compliance', 'eat_more', 'eat_less', 'drink_more', 'hit_protein',
              'follow_plan', 'change_plan', 'needs_more')

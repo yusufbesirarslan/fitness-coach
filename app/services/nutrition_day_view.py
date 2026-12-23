@@ -74,6 +74,7 @@ SERVER_SECTION_STATES = (AVAILABLE, EMPTY, UNAVAILABLE, INVALID)
 READABLE = (AVAILABLE, EMPTY)
 
 TARGET_UNIT = "kcal"
+MACRO_TARGET_UNIT = "g"
 HYDRATION_UNIT = "glass"
 INTAKE_KEYS = ("calories", "protein", "carbs", "fat")
 
@@ -97,6 +98,9 @@ class TargetSection:
     state: str
     value: float | None = None
     unit: str = TARGET_UNIT
+    # The same configured target's protein/carbs/fat split in grams, keyed like
+    # the intake totals; ``None`` whenever there is no usable calorie target.
+    macros: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -204,7 +208,8 @@ def _read_target(user_id) -> TargetSection:
         # Zero / negative is "no configured target" under the existing
         # contract (/meal-log/today publishes `targets: null` for it).
         return TargetSection(EMPTY)
-    return TargetSection(AVAILABLE, value=float(macros.calories))
+    return TargetSection(AVAILABLE, value=float(macros.calories), macros={
+        "protein": macros.protein, "carbs": macros.carbs, "fat": macros.fat})
 
 
 def _read_intake(user_id, day_iso) -> IntakeSection:
@@ -325,11 +330,16 @@ def nutrition_day_view_payload(view: NutritionDayView) -> dict:
     if view.plan.summary is not None:
         plan_summary = {"name": view.plan.summary.name,
                         "planned_meal_count": view.plan.summary.planned_meal_count}
+    # Additive (founder 2026-12-23, progress rings): its own member, so
+    # ``target`` keeps its exact shape. ``target.state`` is the state of both.
+    macro_targets = (None if view.target.macros is None
+                     else {**view.target.macros, "unit": MACRO_TARGET_UNIT})
     return {
         "contract_version": CONTRACT_VERSION,
         "day": view.day.isoformat(),
         "target": {"state": view.target.state, "value": view.target.value,
                    "unit": view.target.unit},
+        "macro_targets": macro_targets,
         "intake": {"state": view.intake.state,
                    "totals": dict(view.intake.totals) if view.intake.totals is not None else None,
                    "meal_count": view.intake.meal_count},
