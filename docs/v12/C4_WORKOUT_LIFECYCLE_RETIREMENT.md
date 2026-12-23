@@ -55,13 +55,24 @@ what a live route accepts:
 - `insights_enabled` is P1 readiness. Server-side it still requires both rollout flags.
 - Contract 2 (`AxisAI-Workout-Contract: 2`) is no longer negotiated.
 
+## Coach photo tool (deleted)
+
+The Coach photo tool (`analyze_gym_photo`) took an object key from the model,
+read the owner's stored photo, sent it to a vision model under the Coach
+permission and recorded today's workout. The 1.2.0 Coach shares no image, and
+the Coach permission text does not cover Pump Check photos. Founder decision
+2026-12-23: the tool is deleted, not switched off.
+
+- Gone: its definition, executor, privacy projection and system-prompt line.
+- `ai_coach.RETIRED_COACH_TOOLS` refuses a stale or forged call before any consent, storage, provider or database work.
+- Unchanged: standalone Pump Check analysis and comparison, other Coach tools, and the consent registry. The launched Coach policy still lists `vision` as a nested helper, so re-adding any Coach image tool needs a consent review.
+- Tests: `tests/test_coach_photo_tool_retirement.py`.
+
 ## Coach rewards
 
 Rewards are retired (`gamification.REWARDS_AVAILABLE = False`). A Coach tool
-result therefore names no reward:
-- `xp_awarded` and `awarded` are present only while rewards exist;
-- the projection to the model drops them otherwise;
-- the photo tool's description no longer promises a reward.
+result therefore names no reward: the meal and workout commit results carry
+`xp_awarded` only while rewards exist.
 
 Logging and completion are unchanged.
 

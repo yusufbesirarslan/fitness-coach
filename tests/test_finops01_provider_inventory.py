@@ -58,8 +58,8 @@ BOUNDARIES = {"_openai_chat", "_claude_chat", "_heavy_chat", "_heavy_complete",
 FORWARDERS = {"_openai_chat", "_claude_chat", "_heavy_chat", "_heavy_complete",
               "_bedrock_validate_image", "_bedrock_compare_images", "_bedrock_image_message"}
 # Default vision policy is intentional and preserves its existing budget/guard.
-DEFAULT_VISION = {("app/services/ai_coach.py", "_tool_analyze_gym_photo"),
-                  ("app/services/menu_extract.py", "validate_pump_check")}
+# (The Coach photo tool's vision call was deleted with the tool, founder 12-23.)
+DEFAULT_VISION = {("app/services/menu_extract.py", "validate_pump_check")}
 
 
 def test_every_production_ai_boundary_has_a_canonical_feature():

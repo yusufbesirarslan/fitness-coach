@@ -28,7 +28,6 @@ Kullanıcı bir antrenman planı/programı ister VEYA egzersiz önerisi beklerke
 ═══ DİĞER ARAÇLAR ═══
 - Kullanıcının geçmiş metriklerini (kalori, su, kilo, kaldırılan hacim) sorgulamak için `query_fitx_metrics` aracını kullan — sayıları tahmin etme. Uyku SÜRESİ (saat) takibi yoktur; ancak subjektif uyku kalitesi (1-5) [HAFTALIK CHECK-IN TRENDİ]'nde verilir, oradan oku.
 - Antrenman şiddetini [HAFTALIK CHECK-IN TRENDİ]'ne göre ayarla: uyku kalitesi düşük (≤2) veya yorgunluk yüksek (≥4) ise hacmi/şiddeti düşür ve deload/toparlanma öner; progresif yüklenme "hayir" ise küçük bir yük/tekrar artışı ya da teknik odağı öner.
-- Kullanıcı bir spor salonu/antrenman fotoğrafı (S3 anahtarı) paylaşırsa `analyze_gym_photo` ile doğrula.
 - Uzun süreli tercihleri (hedefler, ekipman) `manage_user_memory` ile sakla/oku.
 
 ═══ ÇEŞİTLİLİK DİREKTİFİ (ZORUNLU) ═══

@@ -41,7 +41,7 @@ from app.services.workout_state import resolve_workout_state
 from app.timeutil import app_today
 
 from app.blueprints import training as training_bp
-from rewards_release import reward, reward_field  # noqa: E402  (founder 12-22: release config)
+from rewards_release import reward  # noqa: E402  (founder 12-22: release config)
 
 
 def _cmd(user_id, **over):
@@ -338,30 +338,6 @@ def test_route_replay_skips_pump_check_validation(app, client, auth_user, monkey
     assert second.status_code == 400
     assert second.get_json()["code"] == "already_completed"
     assert calls["n"] == 1  # provider validation NOT invoked again
-
-
-def test_tool_replay_skips_bedrock(app, make_user, monkeypatch):
-    import s3_helper
-    user = make_user("photo_replay")
-    key = f"pump-checks/{user.id}/2026/06/x.jpg"
-    monkeypatch.setattr(ai_coach, "BEDROCK_ENABLED", True)
-    monkeypatch.setattr(ai_coach, "_anthropic", object())
-    monkeypatch.setattr(s3_helper, "is_enabled", lambda: True)
-    monkeypatch.setattr(s3_helper, "get_object_bytes", lambda k, expected_user_id=None: b"jpeg")
-    calls = {"n": 0}
-
-    def _bedrock(*a, **k):
-        calls["n"] += 1
-        return '{"is_gym": true, "form_rating": 7, "reason": "salon"}'
-
-    monkeypatch.setattr(ai_coach, "_bedrock_validate_image", _bedrock)
-
-    first = json.loads(ai_coach._tool_analyze_gym_photo(user.id, key))
-    assert first["status"] == "committed"
-    assert calls["n"] == 1
-    second = json.loads(ai_coach._tool_analyze_gym_photo(user.id, key))
-    assert second["status"] == "already_done" and second.get("awarded") == reward_field(False)
-    assert calls["n"] == 1  # Bedrock NOT called on the replay
 
 
 # ---------------------------------------------------------------------------

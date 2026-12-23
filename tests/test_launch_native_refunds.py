@@ -65,35 +65,3 @@ def test_native_nutrition_rejects_unusable_options_and_refunds(
     assert len(calls) == 1
 
 
-@pytest.mark.parametrize("raw,valid", [("not JSON", False), ("{}", False),
-    ('{"is_gym":"false","form_rating":3,"reason":"x"}', False),
-    ('{"is_gym":false,"form_rating":0,"reason":"kitchen"}', True)])
-def test_qualified_coach_photo_distinguishes_invalid_output_from_valid_negative(
-        app, ready, contracts, monkeypatch, raw, valid):
-    from app.services import ai_coach
-    app.config["AI_ALLOWANCE_POLICY"] = replace(launch_policy.LAUNCH_V1_POLICY,
-        version="synthetic-native-refund")
-    monkeypatch.setitem(ai_consent.POLICIES, "coach",
-        replace(ai_consent.POLICIES["coach"], nested_features=("vision",)))
-    monkeypatch.setattr(ai_coach, "BEDROCK_ENABLED", True)
-    monkeypatch.setattr(ai_coach, "_anthropic", object())
-    monkeypatch.setattr(ai_coach.s3_helper, "is_enabled", lambda: True)
-    monkeypatch.setattr(ai_coach.s3_helper, "get_object_bytes", lambda *a, **kw: b"synthetic")
-
-    def analyze(*args, **kwargs):
-        before_attempt(ready, "vision")
-        return raw
-
-    monkeypatch.setattr(ai_coach, "_bedrock_validate_image", analyze)
-    authority = ai_consent.OperationAuthority(ready, "coach", 5, "coach")
-    with ai_consent.operation_scope(authority), meter.logical_action(
-            ready, "coach", {"photo": "synthetic"}, key="qualified-coach-photo-key") as action:
-        result = json.loads(ai_coach._dispatch_coach_tool(ready, "analyze_gym_photo",
-            json.dumps({"s3_key": f"pump-checks/{ready}/photo.jpg"})))
-        assert result["status"] == ("ok" if valid else "error")
-        if valid:
-            assert result["is_gym"] is False
-            action.success()
-    row = AiUsageReservation.query.one()
-    assert (row.state, row.physical_attempts) == ("COMMITTED" if valid else "RELEASED", 1)
-    assert AiAllowanceBucket.query.one().used == int(valid)

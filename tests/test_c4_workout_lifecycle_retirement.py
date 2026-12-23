@@ -367,15 +367,12 @@ def test_coach_tool_results_name_no_reward_while_rewards_are_retired(auth_user):
     committed = json.loads(ai_coach._tool_confirm_and_commit_workout_log(auth_user.id))
     assert committed["status"] == "committed"
     assert "xp_awarded" not in committed and "awarded" not in committed
-    # Defence in depth: even a legacy-shaped result never carries reward fields
-    # to the model.
+    # Defence in depth: even a legacy-shaped result of the deleted photo tool
+    # (founder 12-23) carries no reward fields to the model.
     legacy = json.dumps({"status": "committed", "is_gym": True, "form_rating": 8,
                          "awarded": True, "xp_awarded": 35})
     projected = json.loads(coach_privacy.tool_result("analyze_gym_photo", legacy))
-    assert projected == {"status": "committed", "is_gym": True, "form_rating": 8}
-    description = next(tool["description"] for tool in ai_coach._COACH_TOOL_DEFS
-                       if tool["name"] == "analyze_gym_photo")
-    assert "ödül" not in description.casefold()
+    assert "awarded" not in projected and "xp_awarded" not in projected
     for tool in ai_coach._COACH_TOOL_DEFS:
         assert not re.search(r"xp|ödül|reward|seviye|level", tool["description"].casefold()), tool["name"]
 

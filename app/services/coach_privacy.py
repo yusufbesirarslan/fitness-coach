@@ -430,14 +430,6 @@ def tool_result(name, raw, *, user_id=None):
             out['outcome'] = outcome
     elif name in _nutrition_tool_names():
         out.update(_nutrition_projection(source, out['status']))
-    elif name == 'analyze_gym_photo':
-        # Founder C4: reward fields reach the model only while rewards exist.
-        from app.services.gamification import REWARDS_AVAILABLE
-        out.update(numeric_fields(source, ('form_rating', 'xp_awarded')
-                                  if REWARDS_AVAILABLE else ('form_rating',)))
-        for key in (('is_gym', 'awarded') if REWARDS_AVAILABLE else ('is_gym',)):
-            if type(source.get(key)) is bool:
-                out[key] = source[key]
     else:
         from app.services.coach_plan_tools import PLAN_WRITE_TOOL_NAMES
         if name in PLAN_WRITE_TOOL_NAMES:

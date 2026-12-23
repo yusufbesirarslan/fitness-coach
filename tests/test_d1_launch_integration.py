@@ -92,8 +92,9 @@ def test_qr_composition_uses_qr_contract_not_nutrition_grant(contracts):
         consent._check_operation(contracts, authority)
 
 
-@pytest.mark.parametrize("helper,tool", [("nutrition", "fetch_nutrition_and_stage_log"),
-                                       ("vision", "analyze_gym_photo")])
+# The Coach photo tool (vision helper) is deleted (founder 12-23); a vision-
+# qualified Coach policy publishes no tool: tests/test_coach_photo_tool_retirement.py.
+@pytest.mark.parametrize("helper,tool", [("nutrition", "fetch_nutrition_and_stage_log")])
 def test_coach_composition_requires_exact_original_contract(contracts, monkeypatch, app, make_user, helper, tool):
     from app.services import ai_coach
     from app.services.ai_spend_guard import subject_scope
@@ -139,8 +140,8 @@ def test_coach_food_helper_never_contacts_unqualified_fatsecret(app, monkeypatch
 def test_coach_unqualified_tools_absent_and_forged_calls_have_no_effect(app, make_user, monkeypatch):
     from app.services import ai_coach
     user = make_user("launch-tools")
-    sinks = [Mock(side_effect=AssertionError("unqualified sink")) for _ in range(3)]
-    for name, sink in zip(("_tool_fetch_nutrition_and_stage_log", "_tool_analyze_gym_photo", "_tool_manage_user_memory"), sinks):
+    sinks = [Mock(side_effect=AssertionError("unqualified sink")) for _ in range(2)]
+    for name, sink in zip(("_tool_fetch_nutrition_and_stage_log", "_tool_manage_user_memory"), sinks):
         monkeypatch.setattr(ai_coach, name, sink)
     from app.services.ai_spend_guard import subject_scope
     with subject_scope(user.id):

@@ -37,7 +37,6 @@ from tests.test_mobile_workout_sessions_api import (  # noqa: F401 - fixtures
     stranger, workout_ref,
 )
 from tests.test_priv_k6_no_photo_completion import NOTHING, _complete_raw, _rows, _started
-from rewards_release import reward_field  # noqa: E402  (founder C4: release config)
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION_PATH = ROOT / "migrations/versions/d7e3a9c1f5b8_completion_authority_fence.py"
@@ -280,24 +279,3 @@ def test_browser_completion_maps_a_fence_refusal(app, client, auth_user, monkeyp
     assert WorkoutCompletionDay.query.filter_by(user_id=auth_user.id).count() == 0
 
 
-@pytest.mark.parametrize("code,retryable", [("AXF01", True), ("AXF02", False)])
-def test_ai_coach_tool_reports_a_fence_refusal_without_awarding(app, make_user, monkeypatch,
-                                                                code, retryable):
-    import s3_helper
-    from app.services import ai_coach
-    user = make_user(f"fence_tool_{code.lower()}")
-    key = f"pump-checks/{user.id}/2026/06/x.jpg"
-    monkeypatch.setattr(ai_coach, "BEDROCK_ENABLED", True)
-    monkeypatch.setattr(ai_coach, "_anthropic", object())
-    monkeypatch.setattr(s3_helper, "is_enabled", lambda: True)
-    monkeypatch.setattr(s3_helper, "get_object_bytes", lambda k, expected_user_id=None: b"jpeg")
-    monkeypatch.setattr(ai_coach, "_bedrock_validate_image",
-                        lambda *a, **k: '{"is_gym": true, "form_rating": 7, "reason": "salon"}')
-
-    def refuse(*args, **kwargs):
-        raise _fence_error(code)
-
-    monkeypatch.setattr(completion_service, "log_activity", refuse)
-    answer = json.loads(ai_coach._tool_analyze_gym_photo(user.id, key))
-    assert answer["status"] == "error" and answer.get("awarded") == reward_field(False)
-    assert answer["retryable"] is retryable
