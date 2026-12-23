@@ -204,6 +204,7 @@ def test_analyze_gym_photo_awards_once_per_day(app, make_user, monkeypatch):
 
     first = json.loads(ai_coach._tool_analyze_gym_photo(user.id, key))
     assert first["status"] == "committed" and first.get("awarded") == reward_field(True) and first["form_rating"] == 8
+    assert ("xp_awarded" in first) == (reward_field(True) is not None)
     assert PumpCheck.query.filter_by(user_id=user.id).count() == 1
     # Aynı gün ikinci çağrı → tekrar ödül YOK
     second = json.loads(ai_coach._tool_analyze_gym_photo(user.id, key))

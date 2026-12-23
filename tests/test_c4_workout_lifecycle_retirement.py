@@ -15,6 +15,7 @@ configuration:
 """
 import ast
 import json
+import re
 from datetime import timedelta, timezone
 from pathlib import Path
 
@@ -127,6 +128,9 @@ def test_every_retired_route_is_absent_before_auth_and_writes_nothing(
     calls = []
     monkeypatch.setattr(mobile_auth, "authenticate_access",
                         lambda raw: calls.append(raw) or pytest.fail("auth must not run"))
+    # The limiter is off in tests. In production the app-wide default limiter
+    # may resolve the Bearer principal for its key before the 404, as for every
+    # flag-off route; the route's own gate and every product read/write never run.
     headers = {"Authorization": "Bearer opaque"} if authenticated else None
     for method, path, kwargs in _retired_requests(workout_ref):
         _assert_absent(_send(client, method, path, headers, kwargs))
@@ -373,7 +377,7 @@ def test_coach_tool_results_name_no_reward_while_rewards_are_retired(auth_user):
                        if tool["name"] == "analyze_gym_photo")
     assert "ödül" not in description.casefold()
     for tool in ai_coach._COACH_TOOL_DEFS:
-        assert "xp" not in tool["description"].casefold().split(), tool["name"]
+        assert not re.search(r"xp|ödül|reward|seviye|level", tool["description"].casefold()), tool["name"]
 
 
 # ── No live route reaches a retired command ──────────────────────────────────
@@ -383,8 +387,16 @@ RETIRED_COMMANDS = {"start", "current", "read", "resume", "checkpoint", "abandon
 
 
 def test_only_retired_views_call_the_retired_service_commands():
-    """A live route that called a retired command would reopen it silently."""
-    for path in Path("app/blueprints").glob("*.py"):
+    """No /api/v1 route calls a mobile lifecycle command outside a retired view.
+
+    Scope: calls through the ``sessions`` alias of
+    ``app.services.mobile_workout_sessions``. The browser lifecycle routes in
+    ``training.py`` are closed separately by B4 (``LEGACY_WEB_AVAILABLE``).
+    """
+    blueprints = Path(__file__).resolve().parents[1] / "app" / "blueprints"
+    visited = set()
+    for path in blueprints.glob("*.py"):
+        visited.add(path.name)
         tree = ast.parse(path.read_text())
         for function in [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)]:
             decorators = {getattr(d, "id", getattr(d, "attr", "")) for d in function.decorator_list}
@@ -396,3 +408,4 @@ def test_only_retired_views_call_the_retired_service_commands():
                     assert path.name == "mobile_workout_sessions.py", (path, function.name)
                     assert ("_retired_lifecycle" in decorators
                             or function.name == "_complete_with_photo"), function.name
+    assert "mobile_workout_sessions.py" in visited, blueprints

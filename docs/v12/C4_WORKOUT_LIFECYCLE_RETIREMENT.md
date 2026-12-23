@@ -29,7 +29,8 @@ The app also reads:
 session surface (`TRAINING_SESSION_NOT_FOUND`, `no-store`). That answer comes
 before the authentication gate, health consent, eligibility, route throttles,
 header or body parsing, and before any product read or write. The app-wide
-default limiter may still key the request.
+default limiter may still resolve the Bearer principal for its key, as on
+every flag-off route.
 
 ## What is unchanged
 
@@ -75,5 +76,5 @@ Logging and completion are unchanged.
   - `/finish` → Training Insight and Exercise History;
   - account deletion;
   - Coach rewards;
-  - an AST guard that no live route calls a retired command.
+  - an AST guard that no `/api/v1` route calls a mobile lifecycle command outside a retired view (web lifecycle routes are closed by B4).
 - Suites that characterize the dormant routes opt in with the test-only `workout_lifecycle_reopened` marker.
