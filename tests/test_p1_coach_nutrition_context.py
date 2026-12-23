@@ -56,6 +56,7 @@ DIARY_QUESTIONS = (
     "I logged 3 meals today, how am I doing?", "I logged all my food", "Do I eat enough protein?",
     "How many calories do I eat a day?", "Check my meal log", "Kaç kalori hakkım kaldı?",
     "Bugün kalorimi aştım mı?", "Makrolarım nasıl?", "Bugün nasıl beslendim?",
+    "Dün nasıl beslendim?", "Kalorim ne durumda?", "Proteinimi tamamladım mı?",
     unicodedata.normalize("NFD", FOUNDER_QUESTION),
     "Look at the meals I logged", "I logged my lunch, is it enough?", "Check my food diary",
 )
@@ -67,6 +68,7 @@ GENERAL_QUESTIONS = (
     "Show my meal plan", "What's my meal plan?", "What are my macro targets?",
     "What's my calories goal?", "Show today's meal plan", "What is protein?",
     "What should my calories be?", "What should my macros be?", "Makrolarım nasıl olmalı?",
+    "Makrolarım nasıl hesaplanır?",
     "I logged my workout", "I logged 3 sets", "Bench press setlerim nasıl?", "Merhaba", "", None,
 )
 

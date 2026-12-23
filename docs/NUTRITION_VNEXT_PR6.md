@@ -65,6 +65,11 @@ parameter selects anything, `Cache-Control: private, no-store`, a defect → typ
 Values are canonical and unrounded (presentation rounds). No DOM concept (`button_id`,
 `css_class`, `modal_name`, URLs) and no user-facing sentence leaves the service.
 
+`macro_targets` (added 2026-12-23) is the same configured target's split in grams, from the same read and
+`derive_daily_macro_targets`. The wire values are unrounded (the example is shortened). It is `null` unless
+`target.state` is `available`. An older server omits it; a client treats that as `null` and keeps the rest of
+the view. Intake may exceed a target and is never clamped here.
+
 ## 4. State vocabulary
 
 | State | Meaning | Values |

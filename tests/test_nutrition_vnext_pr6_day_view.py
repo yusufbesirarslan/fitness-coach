@@ -291,6 +291,7 @@ def test_target_states(app, make_user, stored, expected):
     body = payload(u.id)
     assert (body['target']['state'], body['target']['value']) == expected
     assert body['target']['value'] != 0                      # never 0 kcal
+    assert (body['macro_targets'] is None) == (body['target']['state'] != 'available')
 
 
 def test_target_nan_is_invalid_not_empty(app, make_user, monkeypatch):
@@ -302,7 +303,9 @@ def test_target_nan_is_invalid_not_empty(app, make_user, monkeypatch):
         def order_by(self, *a): return self
         def first(self): return (float('nan'), 'kas kazanma')
     monkeypatch.setattr(dv.UserSession, 'query', Query())
-    assert payload(u.id)['target'] == {'state': 'invalid', 'value': None, 'unit': 'kcal'}
+    body = payload(u.id)
+    assert body['target'] == {'state': 'invalid', 'value': None, 'unit': 'kcal'}
+    assert body['macro_targets'] is None
 
 
 def test_zero_meals_is_measured_zero_not_failure(app, make_user):
