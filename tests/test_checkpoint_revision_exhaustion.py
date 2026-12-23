@@ -131,3 +131,10 @@ def test_revision_parsers_keep_the_existing_domain(revision):
     for invalid in (str(MAX_REVISION + 1), "-1", "01", "+1", "1.0"):
         with pytest.raises(InvalidRevision):
             parse_revision(invalid)
+
+
+# C4 Option B (founder 2026-12-23): the native lifecycle routes this suite
+# characterizes are retired in 1.2.0. It keeps qualifying their dormant code
+# with the test-only reopen; the shipped default is proven in
+# tests/test_c4_workout_lifecycle_retirement.py.
+pytestmark = pytest.mark.workout_lifecycle_reopened

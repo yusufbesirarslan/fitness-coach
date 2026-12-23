@@ -176,6 +176,7 @@ def test_every_workout_state_anomaly_is_logged_without_owner_identity(
     assert PumpCheck.query.filter_by(user_id=owner.id).count() == 1
 
 
+@pytest.mark.workout_lifecycle_reopened  # C4: characterizes a retired lifecycle route
 @pytest.mark.usefixtures("synthetic_ai_layer")
 def test_lifecycle_and_state_logs_are_identity_free_together(
         client, app, make_user, flags, as_mobile, completion_proof, monkeypatch, caplog):

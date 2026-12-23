@@ -29,6 +29,7 @@ def test_web_fresh_completion_denies_before_image_or_provider(client, auth_user,
     provider.assert_not_called()
 
 
+@pytest.mark.workout_lifecycle_reopened  # C4: characterizes a retired lifecycle route
 def test_native_fresh_completion_denies_before_image_or_provider(
         client, owner, as_mobile, workout_ref, monkeypatch):
     from app.blueprints import mobile_workout_sessions as routes
@@ -45,6 +46,7 @@ def test_native_fresh_completion_denies_before_image_or_provider(
     provider.assert_not_called()
 
 
+@pytest.mark.workout_lifecycle_reopened  # C4: characterizes a retired lifecycle route
 def test_native_completion_replay_keeps_real_gate_and_skips_proof(
         client, owner, as_mobile, workout_ref, completion_proof, monkeypatch):
     headers = as_mobile(owner)

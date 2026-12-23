@@ -61,6 +61,12 @@ def needs_health():
         # Flag OFF answers 404 before auth (the route is absent).
         if not current_app.config.get("FITX_PRODUCT_ANALYTICS_ENABLED", False):
             return False
+    from app.services import workout_lifecycle_retirement
+    if endpoint in workout_lifecycle_retirement.RETIRED_ENDPOINTS:
+        # C4 Option B: a retired lifecycle route answers 404 before auth (it
+        # is absent); reopened, it needs health consent exactly as before.
+        if not workout_lifecycle_retirement.available():
+            return False
     if endpoint in {"mobile_api.exercise_history_capabilities", "mobile_api.read_exercise_history"}:
         from app.blueprints.mobile_exercise_history import _ready
         if not _ready():

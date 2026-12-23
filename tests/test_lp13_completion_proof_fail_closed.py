@@ -917,3 +917,10 @@ def test_shared_vision_preparation_default_is_derived_from_sanitized_bytes(app):
         assert not image.getexif()
     prepared, media_type = vision_images.prepare_image_for_vision(PNG)
     assert detect_image_media_type(prepared) == media_type == "image/png"
+
+
+# C4 Option B (founder 2026-12-23): the native lifecycle routes this suite
+# characterizes are retired in 1.2.0. It keeps qualifying their dormant code
+# with the test-only reopen; the shipped default is proven in
+# tests/test_c4_workout_lifecycle_retirement.py.
+pytestmark = pytest.mark.workout_lifecycle_reopened

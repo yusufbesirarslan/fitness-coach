@@ -8,8 +8,8 @@ from app.models import WorkoutCompletionDay, WorkoutSession
 from app.services.workout_session import RETIRED_LIFECYCLE_REASON
 from tests.test_g4_cardio_sessions import post
 from tests.test_mobile_workout_sessions_api import (  # noqa: F401  (fixtures)
-    FIXED_DAY, FIXED_NOW, SESSIONS_PATH, _checkpoint, _start, as_mobile,
-    owner, plan, sessions_enabled, stranger, workout_ref,
+    FIXED_DAY, FIXED_NOW, SESSIONS_PATH, as_mobile,
+    owner, plan, seed_legacy_session, sessions_enabled, stranger, workout_ref,
 )
 
 FINISH = f"{SESSIONS_PATH}/finish"
@@ -21,8 +21,9 @@ def _finish(client, headers, ref):
 
 
 def _legacy(client, headers, ref, owner, **changes):
-    session_ref = _start(client, headers, ref).json["session"]["session_ref"]
-    assert _checkpoint(client, headers, session_ref, 0, "legacy-checkpoint").status_code == 200
+    # C4 Option B: no route can start a session any more, so legacy state is
+    # seeded through the same service commands an older client reached.
+    session_ref = seed_legacy_session(client.application, owner, ref)
     row = WorkoutSession.query.filter_by(user_id=owner.id, public_id=session_ref).one()
     for name, value in changes.items():
         setattr(row, name, value)

@@ -379,6 +379,7 @@ def test_different_active_session_is_still_a_conflict_on_completed_day(
 
 # -- 2. native API ------------------------------------------------------------
 
+@pytest.mark.workout_lifecycle_reopened  # C4: characterizes a retired lifecycle route
 @pytest.mark.usefixtures("synthetic_ai_layer")
 def test_native_start_after_completion_is_409_not_startable(
     client, owner, as_mobile, workout_ref, native_proof
@@ -402,6 +403,7 @@ def test_native_start_after_completion_is_409_not_startable(
     assert len(_sessions(owner.id)) == 1
 
 
+@pytest.mark.workout_lifecycle_reopened  # C4: characterizes a retired lifecycle route
 def test_native_start_after_session_less_completion_is_409(
     client, owner, as_mobile, workout_ref
 ):
@@ -415,6 +417,7 @@ def test_native_start_after_session_less_completion_is_409(
     assert _sessions(owner.id) == []
 
 
+@pytest.mark.workout_lifecycle_reopened  # C4: characterizes a retired lifecycle route
 def test_native_replay_and_conflict_semantics_unchanged(
     client, owner, as_mobile, workout_ref
 ):
@@ -436,6 +439,7 @@ def test_native_replay_and_conflict_semantics_unchanged(
     assert len(_sessions(owner.id)) == 1
 
 
+@pytest.mark.workout_lifecycle_reopened  # C4: characterizes a retired lifecycle route
 def test_native_abandon_then_restart_is_201(
     client, owner, as_mobile, workout_ref
 ):
@@ -528,6 +532,7 @@ def test_browser_replay_unchanged(client, owner, plan, login):
 
 # -- cross-transport: one guard, both surfaces --------------------------------
 
+@pytest.mark.workout_lifecycle_reopened  # C4: characterizes a retired lifecycle route
 @pytest.mark.usefixtures("synthetic_ai_layer")
 def test_native_completion_blocks_browser_start_and_vice_versa(
     client, owner, as_mobile, workout_ref, native_proof, login

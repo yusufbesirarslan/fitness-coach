@@ -431,8 +431,11 @@ def tool_result(name, raw, *, user_id=None):
     elif name in _nutrition_tool_names():
         out.update(_nutrition_projection(source, out['status']))
     elif name == 'analyze_gym_photo':
-        out.update(numeric_fields(source, ('form_rating', 'xp_awarded')))
-        for key in ('is_gym', 'awarded'):
+        # Founder C4: reward fields reach the model only while rewards exist.
+        from app.services.gamification import REWARDS_AVAILABLE
+        out.update(numeric_fields(source, ('form_rating', 'xp_awarded')
+                                  if REWARDS_AVAILABLE else ('form_rating',)))
+        for key in (('is_gym', 'awarded') if REWARDS_AVAILABLE else ('is_gym',)):
             if type(source.get(key)) is bool:
                 out[key] = source[key]
     else:

@@ -41,7 +41,7 @@ from app.services.workout_state import resolve_workout_state
 from app.timeutil import app_today
 
 from app.blueprints import training as training_bp
-from rewards_release import reward  # noqa: E402  (founder 12-22: release config)
+from rewards_release import reward, reward_field  # noqa: E402  (founder 12-22: release config)
 
 
 def _cmd(user_id, **over):
@@ -360,7 +360,7 @@ def test_tool_replay_skips_bedrock(app, make_user, monkeypatch):
     assert first["status"] == "committed"
     assert calls["n"] == 1
     second = json.loads(ai_coach._tool_analyze_gym_photo(user.id, key))
-    assert second["status"] == "already_done" and second["awarded"] is False
+    assert second["status"] == "already_done" and second.get("awarded") == reward_field(False)
     assert calls["n"] == 1  # Bedrock NOT called on the replay
 
 

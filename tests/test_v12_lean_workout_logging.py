@@ -11,9 +11,9 @@ from app.models import WorkoutCompletionDay, WorkoutSession
 from app.services.workout_session import RETIRED_LIFECYCLE_REASON
 from tests.test_g4_cardio_sessions import post
 from tests.test_mobile_workout_sessions_api import (  # noqa: F401  (fixtures)
-    EXERCISE_A, EXERCISE_B, FIXED_DAY, FIXED_NOW, SESSIONS_PATH, _checkpoint,
-    _start, as_mobile, live_workout_ref, owner, plan, sessions_enabled, stranger,
-    workout_ref,
+    EXERCISE_A, EXERCISE_B, FIXED_DAY, FIXED_NOW, SESSIONS_PATH,
+    as_mobile, live_workout_ref, owner, plan, seed_legacy_session, sessions_enabled,
+    stranger, workout_ref,
 )
 
 FINISH = f"{SESSIONS_PATH}/finish"
@@ -125,10 +125,9 @@ def test_invalid_sets_are_refused_and_nothing_is_written(client, owner, as_mobil
     assert WorkoutCompletionDay.query.filter_by(user_id=owner.id).count() == 0
 
 
-def test_same_day_legacy_session_plus_new_sets_keeps_both(client, owner, as_mobile, workout_ref):
+def test_same_day_legacy_session_plus_new_sets_keeps_both(app, client, owner, as_mobile, workout_ref):
     headers = as_mobile(owner)
-    legacy_ref = _start(client, headers, workout_ref).json["session"]["session_ref"]
-    assert _checkpoint(client, headers, legacy_ref, 0, "legacy-checkpoint").status_code == 200
+    legacy_ref = seed_legacy_session(app, owner, workout_ref)
     legacy_before = WorkoutSession.query.filter_by(public_id=legacy_ref).one().checkpoint_data
     db.session.remove()
     result = _finish(client, headers, workout_ref, exercises=_sets(exercise=EXERCISE_B))
@@ -142,10 +141,9 @@ def test_same_day_legacy_session_plus_new_sets_keeps_both(client, owner, as_mobi
     assert json.loads(fresh.checkpoint_data)["exercises"][0]["exercise_id"] == EXERCISE_B
 
 
-def test_same_day_legacy_session_without_new_sets_completes_it(client, owner, as_mobile, workout_ref):
+def test_same_day_legacy_session_without_new_sets_completes_it(app, client, owner, as_mobile, workout_ref):
     headers = as_mobile(owner)
-    legacy_ref = _start(client, headers, workout_ref).json["session"]["session_ref"]
-    assert _checkpoint(client, headers, legacy_ref, 0, "legacy-checkpoint").status_code == 200
+    legacy_ref = seed_legacy_session(app, owner, workout_ref)
     db.session.remove()
     result = _finish(client, headers, workout_ref, exercises=[])
     assert result.status_code == 200, result.json

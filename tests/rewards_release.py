@@ -22,3 +22,14 @@ def reward(value, retired=None):
     if retired is not None:
         return retired
     return type(value)()
+
+
+def reward_field(value):
+    """A Coach tool-result reward field (founder C4, 2026-12-23).
+
+    ``value`` while rewards are available. Otherwise the field is ABSENT, so a
+    test compares ``result.get(name)`` with ``None``. A tool must never tell
+    the model about a reward that was not granted.
+    """
+    from app.services import gamification
+    return value if gamification.REWARDS_AVAILABLE else None

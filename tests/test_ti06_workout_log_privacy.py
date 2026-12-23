@@ -61,6 +61,7 @@ def _family_records(caplog):
             if record.getMessage().startswith(("[WORKOUT_SESSION]", "[WORKOUT_COMPLETION]"))]
 
 
+@pytest.mark.workout_lifecycle_reopened  # C4: characterizes a retired lifecycle route
 @pytest.mark.usefixtures("synthetic_ai_layer")
 def test_real_lifecycle_logs_carry_no_owner_identity(
         client, app, make_user, flags, as_mobile, completion_proof, monkeypatch, caplog):

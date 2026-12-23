@@ -422,7 +422,7 @@ def _tool_confirm_and_commit_meal_log(user_id):
             "food_name": name, "calories": cal, "protein": pro,
             "carbs": carb, "fat": fat, "serving_size": data.get("serving_size", ""),
         },
-        "xp_awarded": 10,
+        **_xp_field(10),
         "today_totals": None,
     }
     if independent:
@@ -561,7 +561,7 @@ def _tool_confirm_and_commit_workout_log(user_id):
     return json.dumps({
         "status": "committed",
         "logged": d,
-        "xp_awarded": 15,
+        **_xp_field(15),
         "today_totals": _today_workout_totals(user_id),
     }, ensure_ascii=False)
 
@@ -784,9 +784,31 @@ def _parse_photo_validation(raw, *, strict=False):
             "reason": str(data.get("reason", ""))[:300]}
 
 
+def _xp_field(amount):
+    """Founder C4 (2026-12-23): a tool result names XP only while rewards exist.
+
+    ``gamification.REWARDS_AVAILABLE`` is False in 1.2.0, so ``award_xp`` grants
+    nothing. A literal ``xp_awarded`` would tell the model (and, through it, the
+    user) about a reward that never happened.
+    """
+    from app.services.gamification import REWARDS_AVAILABLE
+    return {"xp_awarded": amount} if REWARDS_AVAILABLE else {}
+
+
+def _reward_fields(awarded, xp_awarded=None):
+    """``awarded`` (+ XP) only while rewards exist; ``status`` carries the outcome."""
+    from app.services.gamification import REWARDS_AVAILABLE
+    if not REWARDS_AVAILABLE:
+        return {}
+    fields = {"awarded": awarded}
+    if xp_awarded is not None:
+        fields["xp_awarded"] = xp_awarded
+    return fields
+
+
 def _tool_analyze_gym_photo(user_id, s3_key):
     """TOOL: S3'teki bir antrenman fotoğrafını Bedrock (Sonnet) ile doğrula; geçerliyse
-    günlük (idempotent) Pump Check ödülünü ver. user_id ASLA LLM'den gelmez; s3_key
+    bugünkü antrenmanı (idempotent) tamamla. Ödül alanları yalnız REWARDS_AVAILABLE iken. user_id ASLA LLM'den gelmez; s3_key
     LLM'den gelir → sahiplik (IDOR) sınırı zorunlu."""
     s3_key = (s3_key or "").strip()
     if not s3_key:
@@ -814,7 +836,7 @@ def _tool_analyze_gym_photo(user_id, s3_key):
     # sağlayıcı işi yok). Yarış-güvenli asıl iddia uq_pump_check_day.
     from app.services.workout_completion import already_completed_today
     if already_completed_today(user_id, app_today()):
-        return json.dumps({"status": "already_done", "awarded": False,
+        return json.dumps({"status": "already_done", **_reward_fields(False),
                            "message": "Bugünkü antrenmanını zaten tamamladın."},
                           ensure_ascii=False)
 
@@ -856,7 +878,7 @@ def _tool_analyze_gym_photo(user_id, s3_key):
 
     if not result["is_gym"]:
         return json.dumps({"status": "ok", "is_gym": False, "form_rating": result["form_rating"],
-                           "reason": result["reason"], "awarded": False}, ensure_ascii=False)
+                           "reason": result["reason"], **_reward_fields(False)}, ensure_ascii=False)
 
     # Kanonik tamamlanma mutasyonu (Sprint 7 PR2): UI /workout/complete ile AYNI
     # sınır (app/services/workout_completion) — PumpCheck + marker + XP + görev +
@@ -885,7 +907,7 @@ def _tool_analyze_gym_photo(user_id, s3_key):
     except CompletionFenceRefused as refusal:
         # PRIV-K6 rollback gate: rolled back whole, nothing awarded. Only a
         # retryable refusal may invite the user to try again.
-        return json.dumps({"status": "error", "awarded": False,
+        return json.dumps({"status": "error", **_reward_fields(False),
                            "retryable": refusal.retryable,
                            "message": ("Antrenman tamamlama birazdan açılacak, kısa süre sonra tekrar dene."
                                        if refusal.retryable else
@@ -896,19 +918,19 @@ def _tool_analyze_gym_photo(user_id, s3_key):
         raise
     except Exception as e:
         current_app.logger.warning("[ANALYZE PHOTO] tamamlanma başarısız: %s: %s", type(e).__name__, e)
-        return json.dumps({"status": "error", "message": "Ödül kaydedilemedi, tekrar dene."},
+        return json.dumps({"status": "error", "message": "Antrenman kaydedilemedi, tekrar dene."},
                           ensure_ascii=False)
 
     if outcome.already_completed:
         # Bedrock görüsünden SONRA yarış kaybeden (form_rating/reason zaten hesaplandı).
         return json.dumps({"status": "already_done", "is_gym": True,
                            "form_rating": result["form_rating"], "reason": result["reason"],
-                           "awarded": False, "message": "Bugünkü antrenmanını zaten tamamladın."},
+                           **_reward_fields(False), "message": "Bugünkü antrenmanını zaten tamamladın."},
                           ensure_ascii=False)
 
     return json.dumps({"status": "committed", "is_gym": True,
                        "form_rating": result["form_rating"], "reason": result["reason"],
-                       "awarded": True, "xp_awarded": outcome.xp_awarded},
+                       **_reward_fields(True, outcome.xp_awarded)},
                       ensure_ascii=False)
 
 
@@ -1015,8 +1037,8 @@ _COACH_TOOL_DEFS = [
         "name": "analyze_gym_photo",
         "description": (
             "Kullanıcı bir spor salonu/antrenman fotoğrafının S3 anahtarını paylaştığında "
-            "çağır. Görseli doğrular (spor salonu mu, form puanı 1-10) ve geçerliyse günlük "
-            "Pump Check ödülünü verir."
+            "çağır. Görseli doğrular (spor salonu mu, form puanı 1-10) ve geçerliyse "
+            "bugünkü antrenmanı tamamlandı olarak kaydeder."
         ),
         "parameters": {
             "type": "object",

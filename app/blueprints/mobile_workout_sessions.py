@@ -16,6 +16,12 @@ No route here writes a session, a checkpoint, a PumpCheck, a WorkoutLog or XP.
 Completion goes through ``workout_session.complete_session`` into the single
 canonical ``workout_completion.complete_workout`` transaction that the browser
 route and the AI-coach tool already share.
+
+C4 Option B (founder 2026-12-23): the native lifecycle routes (start, current,
+referenced read, resume, checkpoint, abandon, ``<ref>/complete``) are RETIRED
+by ``app.services.workout_lifecycle_retirement``. They answer 404 before the
+authentication gate while its code constant is False. The live surface is ``/finish``, the
+execution-capabilities read and Training Insight.
 """
 from functools import wraps
 
@@ -34,6 +40,7 @@ from app.models import WORKOUT_SESSION_COMPLETED
 from app.observability import current_request_id
 from app.services import mobile_workout_sessions as sessions
 from app.services import training_intelligence
+from app.services import workout_lifecycle_retirement as lifecycle
 from app.services.workout_session.context import (
     MAX_V2_BODY_BYTES, parse_contract, parse_v2, project_context,
 )
@@ -75,6 +82,25 @@ def _disabled():
         "TRAINING_SESSION_NOT_FOUND", "Not found.", 404, False)
 
 
+def _retired_lifecycle(view):
+    """Answer a retired lifecycle route as absent, BEFORE anything else runs.
+
+    Applied outermost (directly under the route registration), so neither
+    authentication, the eligibility boundary, a throttle, the concurrency gate,
+    header or body parsing nor any read or write runs for a retired route.
+    The answer is byte-identical to a switched-off session surface.
+    ``functools.wraps`` keeps the inner decorators' markers visible.
+    """
+    @wraps(view)
+    def wrapper(*args, **kwargs):
+        if not lifecycle.available():
+            return _disabled()  # the blueprint marks every answer no-store
+        return view(*args, **kwargs)
+
+    wrapper._retired_workout_lifecycle = True
+    return wrapper
+
+
 def _flag_gated(view):
     """Answer 404 while the flag is OFF, BEFORE any other decorator can answer.
 
@@ -94,7 +120,7 @@ def _flag_gated(view):
             return _disabled()
         try:
             g.workout_contract = parse_contract(request.headers.get("AxisAI-Workout-Contract"))
-            if g.workout_contract == 2 and not _context_enabled():
+            if g.workout_contract == 2 and not _execution_context_writable():
                 response = _disabled()
             else:
                 response = view(*args, **kwargs)
@@ -154,6 +180,16 @@ def _context_enabled():
     return _sessions_enabled() and current_app.config.get('FITX_TRAINING_EXECUTION_CONTEXT_ENABLED', False)
 
 
+def _execution_context_writable():
+    """Contract 2 / checkpoint v2 is written only by the checkpoint route.
+
+    While the lifecycle is retired nothing can record execution context, so
+    the server neither negotiates contract 2 nor advertises it. Historical v2
+    context already stored is still read by Training Insight.
+    """
+    return lifecycle.available() and _context_enabled()
+
+
 def _insights_enabled():
     """P1 readiness (TI-00 §17): P1 ON requires P0 ON. P1 ON with P0 OFF is an
     invalid rollout state, so P1 is absent rather than silently advertised."""
@@ -165,9 +201,17 @@ def _insights_enabled():
 @require_mobile_auth
 @_flag_gated
 def workout_execution_capabilities():
-    enabled = _context_enabled()
-    return jsonify({'contract_version': 1, 'checkpoint_versions': [1, 2] if enabled else [1],
-                    'execution_context_enabled': bool(enabled),
+    """What the server accepts now, never a retired surface (founder C4).
+
+    ``checkpoint_versions`` lists the set-log versions a write route accepts
+    (``/finish`` stores v1), and ``execution_context_enabled`` says whether any
+    route records execution context. ``insights_enabled`` is P1 readiness. It
+    still requires the P0 rollout flag server-side, independent of the
+    retirement.
+    """
+    writable = _execution_context_writable()
+    return jsonify({'contract_version': 1, 'checkpoint_versions': [1, 2] if writable else [1],
+                    'execution_context_enabled': bool(writable),
                     'insights_enabled': _insights_enabled()})
 
 
@@ -205,6 +249,7 @@ def _unavailable(error, event):
 
 
 @bp.post("/training/workout-sessions")
+@_retired_lifecycle
 @require_mobile_auth
 @_flag_gated
 def start_workout_session():
@@ -221,6 +266,7 @@ def start_workout_session():
 
 
 @bp.get("/training/workout-sessions/current")
+@_retired_lifecycle
 @require_mobile_auth
 @_flag_gated
 def current_workout_session():
@@ -234,6 +280,7 @@ def current_workout_session():
 
 
 @bp.get("/training/workout-sessions/<session_reference>")
+@_retired_lifecycle
 @require_mobile_auth
 @_flag_gated
 def read_workout_session(session_reference):
@@ -247,6 +294,7 @@ def read_workout_session(session_reference):
 
 
 @bp.post("/training/workout-sessions/<session_reference>/resume")
+@_retired_lifecycle
 @require_mobile_auth
 @_flag_gated
 def resume_workout_session(session_reference):
@@ -262,6 +310,7 @@ def resume_workout_session(session_reference):
 
 
 @bp.put("/training/workout-sessions/<session_reference>/checkpoint")
+@_retired_lifecycle
 @require_mobile_auth
 @_flag_gated
 @limiter.limit(
@@ -297,6 +346,7 @@ def checkpoint_workout_session(session_reference):
 
 
 @bp.post("/training/workout-sessions/<session_reference>/abandon")
+@_retired_lifecycle
 @require_mobile_auth
 @_flag_gated
 def abandon_workout_session(session_reference):
@@ -466,6 +516,7 @@ def _complete_with_photo(session_reference, revision):
 
 
 @bp.post("/training/workout-sessions/<session_reference>/complete")
+@_retired_lifecycle
 @require_mobile_auth
 @_flag_gated
 @limiter.limit(WORKOUT_COMPLETION_RATELIMIT, key_func=lambda: str(g.mobile_user.id))

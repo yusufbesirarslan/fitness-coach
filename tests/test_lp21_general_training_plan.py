@@ -492,6 +492,7 @@ def test_today_plan_and_workout_reads_see_the_canonical_plan(
     assert exercises[0]["rest"] == {"display_text": "90 sn", "seconds": 90}
 
 
+@pytest.mark.workout_lifecycle_reopened  # C4: characterizes a retired lifecycle route
 def test_a_general_workout_can_be_started_like_any_canonical_workout(
         app, client, owner, as_mobile):
     app.config["FITX_WORKOUT_SESSIONS_ENABLED"] = True

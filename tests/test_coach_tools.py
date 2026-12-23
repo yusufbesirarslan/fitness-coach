@@ -18,6 +18,7 @@ import pytest
 
 from app.services import ai_coach
 from app.timeutil import app_today, day_key, utc_day_bounds
+from rewards_release import reward_field  # noqa: E402  (founder C4: release config)
 
 
 # ---------------------------------------------------------------------------
@@ -202,11 +203,11 @@ def test_analyze_gym_photo_awards_once_per_day(app, make_user, monkeypatch):
                         lambda *a, **k: '{"is_gym": true, "form_rating": 8, "reason": "spor salonu"}')
 
     first = json.loads(ai_coach._tool_analyze_gym_photo(user.id, key))
-    assert first["status"] == "committed" and first["awarded"] is True and first["form_rating"] == 8
+    assert first["status"] == "committed" and first.get("awarded") == reward_field(True) and first["form_rating"] == 8
     assert PumpCheck.query.filter_by(user_id=user.id).count() == 1
     # Aynı gün ikinci çağrı → tekrar ödül YOK
     second = json.loads(ai_coach._tool_analyze_gym_photo(user.id, key))
-    assert second["status"] == "already_done" and second["awarded"] is False
+    assert second["status"] == "already_done" and second.get("awarded") == reward_field(False)
     assert PumpCheck.query.filter_by(user_id=user.id).count() == 1
 
 
@@ -222,7 +223,7 @@ def test_analyze_gym_photo_not_gym_no_award(app, make_user, monkeypatch):
     monkeypatch.setattr(ai_coach, "_bedrock_validate_image",
                         lambda *a, **k: '{"is_gym": false, "form_rating": 0, "reason": "mutfak"}')
     out = json.loads(ai_coach._tool_analyze_gym_photo(user.id, key))
-    assert out["is_gym"] is False and out["awarded"] is False
+    assert out["is_gym"] is False and out.get("awarded") == reward_field(False)
     assert PumpCheck.query.filter_by(user_id=user.id).count() == 0
 
 

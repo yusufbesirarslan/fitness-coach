@@ -134,6 +134,31 @@ def legacy_web_reopened(request):
         legacy_web_retirement.LEGACY_WEB_AVAILABLE = previous
 
 
+@pytest.fixture(autouse=True)
+def workout_lifecycle_reopened(request):
+    """TEST-ONLY: reopen the retired native workout lifecycle routes.
+
+    C4 Option B (founder 2026-12-23) retires start, current, referenced read,
+    resume, checkpoint, abandon and ``<ref>/complete``
+    (``workout_lifecycle_retirement.LIFECYCLE_ROUTES_AVAILABLE`` is a code
+    constant, False in production, with no runtime channel). OPT-IN, the
+    reverse of ``legacy_web_reopened``: only suites marked
+    ``workout_lifecycle_reopened`` (they characterize the dormant routes) see
+    them open. Every other test runs against the shipped default, which
+    ``tests/test_c4_workout_lifecycle_retirement.py`` proves.
+    """
+    if request.node.get_closest_marker("workout_lifecycle_reopened") is None:
+        yield
+        return
+    from app.services import workout_lifecycle_retirement
+    previous = workout_lifecycle_retirement.LIFECYCLE_ROUTES_AVAILABLE
+    workout_lifecycle_retirement.LIFECYCLE_ROUTES_AVAILABLE = True
+    try:
+        yield
+    finally:
+        workout_lifecycle_retirement.LIFECYCLE_ROUTES_AVAILABLE = previous
+
+
 @pytest.fixture
 def social_reopened(monkeypatch):
     """TEST-ONLY: reopen the Launch V1 social boundary.

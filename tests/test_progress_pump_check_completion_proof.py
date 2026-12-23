@@ -108,6 +108,7 @@ def _add_standalone_row(user_id, created_at, key):
 
 
 # -- A: standalone first, canonical completion later ------------------------
+@pytest.mark.workout_lifecycle_reopened  # C4: characterizes a retired lifecycle route
 @pytest.mark.usefixtures("synthetic_ai_layer")
 def test_a_standalone_then_completion_creates_exactly_one_completion(
         client, owner, as_mobile, workout_ref, completion_proof,
@@ -148,6 +149,7 @@ def test_b_standalone_only_is_never_completion(
 
 
 # -- C: canonical completion only (unchanged behaviour) ---------------------
+@pytest.mark.workout_lifecycle_reopened  # C4: characterizes a retired lifecycle route
 @pytest.mark.usefixtures("synthetic_ai_layer")
 def test_c_canonical_completion_alone_is_unchanged(
         client, owner, as_mobile, workout_ref, completion_proof):
@@ -164,6 +166,7 @@ def test_c_canonical_completion_alone_is_unchanged(
 
 
 # -- D: canonical replay stays idempotent (with a standalone row present) ---
+@pytest.mark.workout_lifecycle_reopened  # C4: characterizes a retired lifecycle route
 @pytest.mark.usefixtures("synthetic_ai_layer")
 def test_d_completion_replay_is_idempotent(
         client, owner, as_mobile, workout_ref, completion_proof,
@@ -186,6 +189,7 @@ def test_d_completion_replay_is_idempotent(
 
 
 # -- E: standalone after canonical completion -------------------------------
+@pytest.mark.workout_lifecycle_reopened  # C4: characterizes a retired lifecycle route
 @pytest.mark.usefixtures("synthetic_ai_layer")
 def test_e_standalone_after_completion_does_not_disturb_it(
         client, owner, as_mobile, workout_ref, completion_proof,
@@ -231,6 +235,7 @@ def _create_standalone_after_completion(client, headers, user_id):
 
 
 # -- F: previous-day standalone ---------------------------------------------
+@pytest.mark.workout_lifecycle_reopened  # C4: characterizes a retired lifecycle route
 @pytest.mark.usefixtures("synthetic_ai_layer")
 def test_f_previous_day_standalone_does_not_affect_today(
         client, owner, as_mobile, workout_ref, completion_proof):
@@ -247,6 +252,7 @@ def test_f_previous_day_standalone_does_not_affect_today(
 
 
 # -- G: account isolation ----------------------------------------------------
+@pytest.mark.workout_lifecycle_reopened  # C4: characterizes a retired lifecycle route
 @pytest.mark.usefixtures("synthetic_ai_layer")
 def test_g_other_accounts_rows_have_no_effect(
         client, owner, stranger, as_mobile, workout_ref, completion_proof):

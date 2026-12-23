@@ -162,6 +162,7 @@ def test_account_purge_removes_notes(owner, stranger):
     assert ExerciseNote.query.filter_by(user_id=stranger.id).one().text == 'B'
 
 
+@pytest.mark.workout_lifecycle_reopened  # C4: characterizes a retired lifecycle route
 @pytest.mark.parametrize('terminal', ['complete', 'abandon'])
 @pytest.mark.parametrize('contract', ['1', '2'])
 @pytest.mark.usefixtures("synthetic_ai_layer")

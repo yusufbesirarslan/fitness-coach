@@ -37,6 +37,7 @@ from tests.test_mobile_workout_sessions_api import (  # noqa: F401 - fixtures
     stranger, workout_ref,
 )
 from tests.test_priv_k6_no_photo_completion import NOTHING, _complete_raw, _rows, _started
+from rewards_release import reward_field  # noqa: E402  (founder C4: release config)
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION_PATH = ROOT / "migrations/versions/d7e3a9c1f5b8_completion_authority_fence.py"
@@ -234,6 +235,7 @@ def test_service_turns_a_fence_refusal_into_a_typed_rolled_back_failure(
     ("AXF02", "TRAINING_COMPLETION_UNAVAILABLE", False, "terminal"),
     ("AXF05", "TRAINING_COMPLETION_UNAVAILABLE", False, "terminal"),
 ])
+@pytest.mark.workout_lifecycle_reopened  # C4: characterizes a retired lifecycle route
 def test_native_completion_maps_a_fence_refusal_without_a_retry_loop(
         client, owner, as_mobile, workout_ref, monkeypatch, code, public, retryable,
         resolution):
@@ -297,5 +299,5 @@ def test_ai_coach_tool_reports_a_fence_refusal_without_awarding(app, make_user, 
 
     monkeypatch.setattr(completion_service, "log_activity", refuse)
     answer = json.loads(ai_coach._tool_analyze_gym_photo(user.id, key))
-    assert answer["status"] == "error" and answer["awarded"] is False
+    assert answer["status"] == "error" and answer.get("awarded") == reward_field(False)
     assert answer["retryable"] is retryable

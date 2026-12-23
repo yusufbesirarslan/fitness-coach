@@ -15,6 +15,8 @@ to close.
 """
 import ast
 import json
+
+import pytest
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -575,3 +577,10 @@ def test_a_checkpoint_costs_a_bounded_number_of_statements(
     # 1 set and 20 sets cost the SAME number of statements: no per-set query.
     assert counts[0] == counts[1]
     assert counts[0] <= 12, counts
+
+
+# C4 Option B (founder 2026-12-23): the native lifecycle routes this suite
+# characterizes are retired in 1.2.0. It keeps qualifying their dormant code
+# with the test-only reopen; the shipped default is proven in
+# tests/test_c4_workout_lifecycle_retirement.py.
+pytestmark = pytest.mark.workout_lifecycle_reopened

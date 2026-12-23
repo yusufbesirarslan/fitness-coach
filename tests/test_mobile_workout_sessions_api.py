@@ -26,6 +26,10 @@ from app.services import mobile_auth, mobile_training
 from app.timeutil import APP_TZ, app_today, audit_clock
 from rewards_release import reward  # noqa: E402  (founder 12-22: release config)
 
+# The lifecycle routes characterized here are retired in 1.2.0 (C4 Option B);
+# this suite keeps qualifying their dormant code with the test-only reopen.
+pytestmark = pytest.mark.workout_lifecycle_reopened
+
 
 SESSIONS_PATH = "/api/v1/training/workout-sessions"
 CURRENT_PATH = SESSIONS_PATH + "/current"
@@ -184,6 +188,30 @@ def _complete(client, headers, ref, revision, key="complete-key-0001", **stub):
             headers={**headers, "If-Match": str(revision), "Idempotency-Key": key},
             data={"location_type": "gym", "description": "leg day"},
         )
+
+
+def seed_legacy_session(app, owner, reference, *, checkpoint_key="legacy-checkpoint",
+                        snapshot=_DEFAULT):
+    """Leave an ACTIVE session exactly as a pre-1.2.0 client did: start + one v1
+    checkpoint, through the same service commands the retired routes called.
+
+    C4 Option B retires the routes (``workout_lifecycle_retirement``), so suites
+    that need LEGACY state seed it here and then exercise the live surface
+    (``/finish``, Today, Training Insight, history) under the shipped default.
+    Returns the session reference.
+    """
+    from app.services import mobile_workout_sessions as sessions
+
+    secret = app.config["SECRET_KEY"]
+    payload = _snapshot() if snapshot is _DEFAULT else snapshot
+    with audit_clock(FIXED_NOW):
+        ref = sessions.start(owner.id, secret, reference).payload["session"]["session_ref"]
+        if checkpoint_key:
+            sessions.checkpoint(
+                owner.id, secret, ref, checkpoint_key, 0,
+                lambda allowed: sessions.parse_checkpoint(payload, allowed))
+    db.session.remove()
+    return ref
 
 
 @pytest.fixture

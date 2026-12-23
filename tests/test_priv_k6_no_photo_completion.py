@@ -1011,3 +1011,10 @@ def test_r1_oversized_body_preserves_413(app, client, owner, as_mobile, workout_
                              content_type='application/octet-stream')
     assert response.status_code == 413
     assert _rows(owner.id) == NOTHING
+
+
+# C4 Option B (founder 2026-12-23): the native lifecycle routes this suite
+# characterizes are retired in 1.2.0. It keeps qualifying their dormant code
+# with the test-only reopen; the shipped default is proven in
+# tests/test_c4_workout_lifecycle_retirement.py.
+pytestmark = pytest.mark.workout_lifecycle_reopened
