@@ -6,6 +6,7 @@ messages remain user input; stored enrichment must pass an operation projection.
 import json
 import math
 import re
+import unicodedata
 
 from app.services.exercise_catalog import HYPHENS
 
@@ -100,6 +101,8 @@ _CONTEXT_RULES = {
 # Reading the diary needs that. A general nutrition question ("what should my
 # calories be?") or a saved-plan request does not get it. Matched on folded
 # text, so capitals and Turkish typed without its letters behave the same.
+# A phrase list, not a classifier: over-reading only sends the owner's own
+# qualified amounts, and an unusual wording can miss.
 _FOLD = str.maketrans("çğıöşü", "cgiosu", "\u0307")
 _NOT_PLAN = r"(?! (?:plan|program|hedef|target|goal)\w*)"
 _DIARY_REQUEST = re.compile(
@@ -109,8 +112,10 @@ _DIARY_REQUEST = re.compile(
     r"(?:did|have) i (?:eat|eaten|consumed?)|"
     r"(?:calories|protein|macros|carbs|fat|food) (?:have|did) i (?:had|have|get|gotten)|"
     r"(?:food|meals?|calories|macros) i(?:['’]ve| have)? logged|"
-    r"i(?:['’]ve| have)? logged (?:(?:my|a|some) )?(?:food|meals?|breakfast|lunch|dinner|snacks?)|"
-    rf"my (?:meals?|calories|macros|intake|food log)\b{_NOT_PLAN}|"
+    r"i(?:['’]ve| have)? logged (?:(?:all my|my|a|some|two|three|four|[0-9]{1,2}) )?"
+    r"(?:food|meals?|breakfast|lunch|dinner|snacks?)|"
+    r"do i eat enough|(?:calories|protein|macros|carbs|fat) do i eat|"
+    rf"(?<!should )my (?:meals?|calories|macros|intake|food log)\b{_NOT_PLAN}|"
     r"my (?:nutrition|food|eating) (?:today|yesterday|this week|so far)|"
     rf"today['’]?s (?:nutrition|food|meals?|intake|calories|macros)\b{_NOT_PLAN}|"
     r"(?:calories|macros|protein|carbs|fat) (?:do i have )?left|remaining (?:calories|macros|protein|carbs|fat)|"
@@ -118,7 +123,9 @@ _DIARY_REQUEST = re.compile(
     r"(?:yemek|beslenme) gunlug\w*|ogunlerim\w*|"
     rf"(?:bugunku|dunku) (?:beslenme|ogun|yemek|kalori|makro|protein)\w*\b{_NOT_PLAN}|"
     r"beslenmem(?:e|den) gore|beslenmemi (?:degerlendir|incele|yorumla|analiz|kontrol)\w*|"
-    r"(?:kalori|makro|protein|karbonhidrat)\w* (?:aldim|almisim|kaldi|tukettim)|"
+    r"(?:kalori|makro|protein|karbonhidrat)\w* (?:aldim|almisim|(?:hakkim )?kaldi|tukettim)|"
+    r"(?:kalorimi|kalorilerimi|makrolarimi) (?:astim|doldurdum|tamamladim)|"
+    r"(?:kalorilerim|makrolarim) (?:nasil\b(?! olmali)|ne durumda)|bugun nasil beslendim|"
     r"gram yag (?:aldim|almisim|kaldi|tukettim)|"
     r"kalan (?:kalori|makro|protein|karbonhidrat)\w*|aldigim (?:kalori|makro|protein|karbonhidrat)\w*|"
     r"yedi(?:m|gim\w*|klerim\w*)|tuket(?:tim|tigim\w*|tiklerim\w*)|ictiklerim\w*"
@@ -126,7 +133,7 @@ _DIARY_REQUEST = re.compile(
 
 
 def folded(question):
-    return (question or "").casefold().translate(_FOLD)
+    return unicodedata.normalize("NFC", (question or "").casefold()).translate(_FOLD)
 
 
 def diary_requested(question):

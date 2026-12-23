@@ -8,6 +8,7 @@ as an estimate. The ``ai_plan`` source label alone never qualifies.
 """
 import json
 import re
+import unicodedata
 from datetime import timedelta
 
 import pytest
@@ -52,6 +53,10 @@ DIARY_QUESTIONS = (
     "Based on my nutrition today what should I order?",
     "How many calories do I have left today?", "What are my remaining macros?",
     "What should I have for dinner based on today's nutrition?", "How are my macros?",
+    "I logged 3 meals today, how am I doing?", "I logged all my food", "Do I eat enough protein?",
+    "How many calories do I eat a day?", "Check my meal log", "Kaç kalori hakkım kaldı?",
+    "Bugün kalorimi aştım mı?", "Makrolarım nasıl?", "Bugün nasıl beslendim?",
+    unicodedata.normalize("NFD", FOUNDER_QUESTION),
     "Look at the meals I logged", "I logged my lunch, is it enough?", "Check my food diary",
 )
 GENERAL_QUESTIONS = (
@@ -61,7 +66,8 @@ GENERAL_QUESTIONS = (
     "Bugünkü beslenme programım ne?", "Bugünkü kalori hedefim ne?", "Bu ay 2 kilo aldım",
     "Show my meal plan", "What's my meal plan?", "What are my macro targets?",
     "What's my calories goal?", "Show today's meal plan", "What is protein?",
-    "I logged my workout", "Bench press setlerim nasıl?", "Merhaba", "", None,
+    "What should my calories be?", "What should my macros be?", "Makrolarım nasıl olmalı?",
+    "I logged my workout", "I logged 3 sets", "Bench press setlerim nasıl?", "Merhaba", "", None,
 )
 
 
