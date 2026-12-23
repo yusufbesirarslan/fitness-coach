@@ -55,10 +55,10 @@ live in `app/jobs/` (see [DEPLOYMENT.md](DEPLOYMENT.md)).
 Tool definitions are provider-neutral dicts built once and adapted per provider
 (`_to_openai_tool` / `_to_anthropic_tool`), so the two schemas cannot drift.
 
-**Always available (8).** `fetch_nutrition_and_stage_log`,
+**Always available (7).** `fetch_nutrition_and_stage_log`,
 `confirm_and_commit_meal_log`, `stage_workout_log`, `confirm_and_commit_workout_log`,
-`cancel_pending_log`, `manage_user_memory`, `query_fitx_metrics`,
-`analyze_gym_photo`.
+`cancel_pending_log`, `manage_user_memory`, `query_fitx_metrics`. (The photo tool
+`analyze_gym_photo` was deleted 2026-12-23; see docs/v12/C4_WORKOUT_LIFECYCLE_RETIREMENT.md.)
 
 **Plan mutation (6, flag-gated).** `replace_training_plan_exercise`,
 `add_training_plan_exercise`, `remove_training_plan_exercise`,

@@ -62,7 +62,6 @@ from app.services.memory_manager import (  # noqa: F401 (re-export)
     COACH_HISTORY_LIMIT,
     sanitize_client_history as _sanitize_client_history,
 )
-from app.services.pump_checks import latest_training_plan_score
 from app.services.response_formatter import (  # noqa: F401 (re-export)
     COACH_FALLBACKS as _COACH_FALLBACKS,
     PLAN_REPLY_FALLBACKS as _PLAN_REPLY_FALLBACKS,
@@ -545,7 +544,7 @@ def _tool_confirm_and_commit_workout_log(user_id):
     award_xp(user_id, 15)
     # BİLİNÇLİ: 'workout_logged' quest/challenge hunisi (_claim_quest/record_event)
     # burada KASITLI çağrılmaz (triage 2026-07-17 #6). Diğer iki WorkoutLog yazıcısı
-    # (/workout/complete, pump-check tool'u) SEANS başına bir kez ateşlerken bu tool
+    # (/workout/complete; pump-check tool'u 12-23'te silindi) SEANS başına bir kez ateşlerken bu tool
     # tek EGZERSİZ kaydeder; her egzersizde ateşlemek seans-tabanlı weekly_workouts
     # challenge'ını ve workout_logged günlük quest'ini şişirirdi. XP (xp_earned) yine
     # akar. Seans-başı dedup ile huniyi bağlamak istenirse ürün kararı gerekir.

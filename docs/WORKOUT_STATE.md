@@ -328,7 +328,7 @@ completion writers delegate to it and keep only their own transport/validation/
 media/response concerns — neither implements completion semantics itself:
 
 - `POST /workout/complete` (`training.py`) — UI completion.
-- AI-coach `_tool_analyze_gym_photo` (`ai_coach.py`) — photo-verified completion.
+- (The AI-coach photo tool `_tool_analyze_gym_photo` was deleted 2026-12-23.)
 
 **Completion identity / product invariant.** One confirmed completion per
 user-local (Istanbul) day, enforced at the persistence boundary by the existing

@@ -7,7 +7,7 @@ import pytest
 from app.services.ai_allowances import launch_policy
 from app.extensions import db
 from app.models import AiAllowanceBucket, AiUsageReservation, User
-from app.services import ai, ai_consent
+from app.services import ai
 from app.services.ai_allowances import execution as meter
 from physical_budget_support import before_attempt
 from nutrition_pr7_support import native, bearer, set_target

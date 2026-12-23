@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from app.blueprints import food as food_bp
-from app.services import ai_coach, fatsecret, menu_fetch
+from app.services import fatsecret, menu_fetch
 
 SECRET = "SECRET-bucket-fitx-prod/meals/42/deadbeef.jpg?X-Amz-Signature=abc123"
 
