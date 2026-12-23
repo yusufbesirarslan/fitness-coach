@@ -45,7 +45,7 @@ COMPLETION_OUTCOMES = (
     # PRIV-K6-B1: the locked re-check and the photo-free create.
     "already_completed_locked", "created_no_photo", "fence_refused",
 )
-ENTRY_PATHS = ("route", "ai_tool", "mobile_route", "session_service", "unknown")
+ENTRY_PATHS = ("route", "mobile_route", "session_service", "unknown")  # "ai_tool" left with the Coach photo tool (12-23)
 RID = r"(?:[0-9a-f]{16}|-)"
 
 SESSION_LINE = re.compile(
