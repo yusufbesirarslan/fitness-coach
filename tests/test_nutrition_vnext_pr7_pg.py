@@ -10,6 +10,7 @@ These run the REAL services concurrently on PostgreSQL 16 behind a barrier:
   P5  hydration first write of the day (no row)        → one wins, one row
   P6  supplement create from one cabinet revision      → exactly one row
   P7  supplement update from one item revision         → one wins, one stale
+  P8  planned meal of a verified vs. unproven plan     → only the first is marked
 
     FITX_PG_CONCURRENCY_TEST=1 PG_TEST_DATABASE_URL=postgresql://... \\
         python -m pytest -m pg_concurrency tests/test_nutrition_vnext_pr7_pg.py
@@ -296,3 +297,54 @@ def test_p7_two_updates_from_one_item_revision(pg_app):
     with app.app_context():
         stored = Supplement.query.filter_by(user_id=user_id).one().status
     assert supplements.STATUS_TOKENS[stored] == winner
+
+
+def test_p8_only_a_verified_plan_marks_its_meals_readable_on_postgres(pg_app):
+    """P1 (2026-12-23): the mark is a JSONB value compared in SQL.
+
+    A racing replay keeps one marked meal; a plan without the signed lineage
+    logs an unmarked one, which removes the day total.
+    """
+    from app.extensions import db
+    from app.models import MealLog, NutritionPlan
+    from app.services.coach_nutrition_diary import nutrition_diary
+    from app.services.nutrition_native import plan
+    from app.services.nutrition_native.preconditions import CREATE, Precondition
+    from app.timeutil import app_today
+
+    app, user_id = pg_app
+    body = _proposal_body(app, user_id, DOC_A)
+    with app.app_context():
+        plan.save_plan(user_id, SECRET, Precondition(CREATE), body)
+        row = NutritionPlan.query.filter_by(user_id=user_id).one()
+        revision = plan.plan_revision(SECRET, row)
+        meal_id = plan.planned_meal_id(SECRET, user_id, row.id, "ogle")
+
+    def log():
+        return plan.log_planned_meal(user_id, SECRET, revision, meal_id,
+                                     "pg-verified-key-1")[1]
+
+    outcomes = _race(app, [log, log, log])
+    assert sorted(o[1] for o in outcomes.values()) == [False, False, True], outcomes
+    with app.app_context():
+        entry = MealLog.query.filter_by(user_id=user_id).one()
+        assert entry.provider_items == MealLog.plan_estimate_items()
+        day = nutrition_diary(user_id, app_today())
+        assert day["status"] == "available" and day["totals_estimated"] is True
+        assert day["logged_totals"]["calories"] == 500.0
+        db.session.rollback()
+
+    with app.app_context():
+        NutritionPlan.query.filter_by(user_id=user_id).delete()
+        db.session.commit()
+    legacy = _seed_plan(app, user_id, DOC_B)
+    with app.app_context():
+        row = NutritionPlan.query.filter_by(user_id=user_id).one()
+        meal = plan.planned_meal_id(SECRET, user_id, row.id, "aksam")
+        db.session.rollback()
+        plan.log_planned_meal(user_id, SECRET, legacy, meal, "pg-legacy-key-01")
+        assert MealLog.query.filter_by(
+            user_id=user_id, idempotency_key="pg-legacy-key-01").one().provider_items is None
+        day = nutrition_diary(user_id, app_today())
+        assert day["status"] == "unavailable" and "logged_totals" not in day
+        assert len(day["entries"]) == 1 and "600" not in str(day)

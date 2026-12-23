@@ -1029,7 +1029,8 @@ class MealLog(db.Model):
     # extends it. ``provider_expired_at`` is set once the restricted per-item
     # values and provider text have been removed. An empty component list with
     # both timestamps NULL marks an explicit user-entered mobile log
-    # checked for Repeat provenance. All NULL does not establish lineage.
+    # checked for Repeat provenance. ``plan_estimate_items`` marks a meal logged
+    # from a verified AI plan. All NULL does not establish lineage.
     provider_items = db.Column(JSONB().with_variant(db.JSON(), "sqlite"), nullable=True)
     provider_acquired_at = db.Column(db.DateTime, nullable=True)
     provider_expired_at = db.Column(db.DateTime, nullable=True)
@@ -1061,6 +1062,23 @@ class MealLog(db.Model):
         """SQL predicate for the dedicated user-entered LogFood command."""
         return db.and_(
             cls.source == "manual", cls.provider_items == [],
+            cls.provider_acquired_at.is_(None), cls.provider_expired_at.is_(None),
+        )
+
+    @staticmethod
+    def plan_estimate_items():
+        """The server-written mark of a meal logged from a verified AI plan."""
+        return [{"origin": "ai_plan_estimate"}]
+
+    @classmethod
+    def plan_estimated_amounts(cls):
+        """SQL predicate for planned meals whose AI provenance was verified.
+
+        ``source`` alone is not evidence: the retired web quick-add also wrote
+        ``ai_plan`` from plans of unknown origin.
+        """
+        return db.and_(
+            cls.source == "ai_plan", cls.provider_items == cls.plan_estimate_items(),
             cls.provider_acquired_at.is_(None), cls.provider_expired_at.is_(None),
         )
 

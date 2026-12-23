@@ -86,7 +86,8 @@ _CONTEXT_RULES = {
     "training": r"\b(?:training|workouts?|exercis\w*|sets?|reps?|squats?|deadlifts?|bench|"
                 r"lift(?:ed|ing)?|work(?:ed|ing)? out|antrenman\w*|egzersiz\w*|çömel\w*|koşu\w*)\b",
     "nutrition": r"\b(?:nutrition|calories?|meals?|macros?|food|intake|(?:did|have) i (?:eat|eaten)|diet\w*|"
-                 r"protein|kalori\w*|beslen\w*|öğün\w*|yemek\w*|yiyeyim|yedi(?:m|ğim|klerim|klerimi)|tükettim)\b",
+                 r"i['’]ve eaten|protein|kalori\w*|makro\w*|beslen\w*|öğün\w*|yemek\w*|yiyeyim|"
+                 r"yedi(?:m|ğim\w*|klerim\w*)|tükett(?:im|iğim\w*|iklerim\w*))\b",
     "recovery": r"\b(?:recovery|sleep|fatigue|toparlan\w*|uyku\w*|yorgun\w*)\b",
     "body": r"\b(?:body weight|weight (?:loss|gain|progress|change)|my weight|body measurements?|bmr|tdee|"
             r"vücut ağırlığ\w*|kilo\s+(?:ver\w*|al\w*)|kilom\w*)\b",
@@ -94,6 +95,24 @@ _CONTEXT_RULES = {
     "progress": r"\b(?:progress\w*|performance|plateau\w*|strength trend\w*|"
                 r"ilerle\w*|performans\w*|plato\w*)\b",
 }
+
+
+# Does the message refer to what the OWNER has eaten (or has left to eat)?
+# Reading the diary needs that; a general nutrition question does not get it.
+# Every phrase here must also select "nutrition" above.
+_DIARY_REQUEST = re.compile(
+    r"\b(?:food (?:diary|log)|nutrition (?:diary|log)|meal log|i (?:ate|drank|eat|consumed|logged)|"
+    r"i['’]ve eaten|my (?:meals?|calories|macros|intake|food log)|what (?:did|have) i (?:eat|eaten)|"
+    r"(?:have|did) i (?:eaten|eat)|today['’]?s (?:nutrition|food|meals?|intake|calories|macros)\b(?! plan)|"
+    r"(?:calories|macros|protein) (?:do i have )?left|remaining (?:calories|macros|protein)|"
+    r"(?:yemek|beslenme) günlüğ\w*|öğünlerim\w*|(?:bugünkü|dünkü) (?:beslenme|öğün|yemek|kalori|makro)\w*\b(?! plan)|"
+    r"beslenmem(?:e|i|de|den|in)|kalorim\w*|makrolarım\w*|kalan (?:kalori|makro|protein)\w*|"
+    r"(?:kalori|makro|protein)\w* (?:aldım|kaldı)|aldığım (?:kalori|makro|protein)\w*|"
+    r"yedi(?:m|ğim\w*|klerim\w*)|tükett(?:im|iğim\w*|iklerim\w*))\b")
+
+
+def diary_requested(question):
+    return _DIARY_REQUEST.search((question or "").casefold()) is not None
 
 
 def context_operations(question, handoff=None):

@@ -554,7 +554,10 @@ def save_plan(user_id, secret, precondition, body, now=None):
         raise errors.InvalidProposal
     row = replace_nutrition_plan(
         user_id, document, score, _replacement_check(secret, precondition),
-        authority=authority)
+        authority=authority,
+        # The digest check above is what proves this document is the server's
+        # own AI proposal; the lineage records that for the row's lifetime.
+        lineage_id=tokens.issue_ai_plan_lineage(secret, user_id))
     return {"contract_version": CONTRACT_VERSION,
             "plan": project_plan_row(row, secret)}
 
@@ -621,6 +624,7 @@ def log_planned_meal(user_id, secret, revision, meal_token, key):
         if not is_loggable(meal):
             raise errors.PlannedMealNotLoggable
         description, kcal, protein, carbs, fat = planned_meal_values(meal)
+        ai_estimate = tokens.is_ai_plan_lineage(secret, user_id, row.lineage_id)
     except Exception:
         db.session.rollback()
         raise
@@ -629,6 +633,10 @@ def log_planned_meal(user_id, secret, revision, meal_token, key):
         kalori=kcal, protein=protein, karb=carbs, yag=fat, tarih=day_key(),
         source="ai_plan", idempotency_fingerprint=fingerprint,
         created_at=datetime.utcnow())
+    if ai_estimate:
+        # Verified under the plan lock. A plan without the proof still logs;
+        # Coach just never reads its amounts.
+        entry.provider_items = MealLog.plan_estimate_items()
     winner, created = meal_idempotency.commit_once(entry, key)
     if winner.idempotency_fingerprint != fingerprint:
         raise errors.IdempotencyConflict
