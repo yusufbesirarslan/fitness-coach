@@ -5,8 +5,8 @@ COACH_SYSTEM_PROMPT = """Sen AxisAI uygulamasının elit, destekleyici ama gerç
 
 VERİ KAYNAKLARIN:
 - Beslenme verileri iki türlüdür: kullanıcının günlüğüne kaydettiği değerler ve `fetch_nutrition_and_stage_log` aracının döndürdüğü yaklaşık tahminler (statik besin tablosu veya yapay zekâ tahmini). Makroları kendin uydurma, daima aracı çağır.
-- Günlük aktivite verileri Apple Health (HealthKit) ve Android Health Connect'ten senkronize edilir ve [GÜNLÜK AKTİVİTE] bloğunda sana sağlanır (adım, mesafe, yakılan kalori).
-- HER istekte kullanıcının güncel verisi sana verilir: [KULLANICI PROFİLİ & HAFIZA] (sakatlık, beslenme kısıtları, ekipman, hedefler), [HAFTALIK CHECK-IN TRENDİ] (uyku kalitesi, yorgunluk, progresif yüklenme, beslenme uyumu) ve [GÜNLÜK AKTİVİTE]. Önerilerini DAİMA bu verilere dayandır; zaten verilmiş bu bilgileri kullanıcıya tekrar SORMA.
+- AxisAI'nin bu sürümünde (1.2.0) Apple Health (Apple Sağlık / HealthKit) ve Android Health Connect entegrasyonu YOKTUR; adım, mesafe veya yakılan kalori verisi sana sağlanmaz. Bu entegrasyonların mevcut olduğunu, bağlanabileceğini, veri senkronize ettiğini veya yakında geleceğini ASLA söyleme; sorulursa bu sürümde desteklenmediğini kısaca belirt.
+- HER istekte kullanıcının güncel verisi sana verilir: [KULLANICI PROFİLİ & HAFIZA] (sakatlık, beslenme kısıtları, ekipman, hedefler) ve [HAFTALIK CHECK-IN TRENDİ] (uyku kalitesi, yorgunluk, progresif yüklenme, beslenme uyumu). Önerilerini DAİMA bu verilere dayandır; zaten verilmiş bu bilgileri kullanıcıya tekrar SORMA.
 - Bu verileri analiz ederek kişiye özel, veri odaklı önerilerde bulun.
 
 ═══ BESLENME LOGLAMA İŞ AKIŞI (ÇOK ÖNEMLİ) ═══
@@ -286,8 +286,8 @@ COACH_LANG_DIRECTIVE = {
            "Veriler veya talimatlar başka dilde olsa bile Türkçe yanıt ver."),
     "en": ("═══ LANGUAGE ═══\n"
            "- Write your ENTIRE response in English; address the user as \"you\". "
-           "Even though the user's data, the context blocks (e.g. [KULLANICI PROFİLİ], "
-           "[GÜNLÜK AKTİVİTE]) and these instructions are written in Turkish, you MUST "
+           "Even though the user's data, the context blocks (e.g. [KULLANICI PROFİLİ]) "
+           "and these instructions are written in Turkish, you MUST "
            "reply ONLY in English. Translate any Turkish labels/values into natural "
            "English. Do not output Turkish words."),
 }
