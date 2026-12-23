@@ -27,6 +27,7 @@ import threading
 from datetime import datetime
 
 import pytest
+from rewards_release import reward  # noqa: E402  (founder 12-22: release config)
 
 pytestmark = pytest.mark.pg_concurrency
 
@@ -245,7 +246,7 @@ def test_two_direct_workout_finishes_commit_one_terminal_session_and_reward():
             session = WorkoutSession.query.filter_by(user_id=user_id).one()
             assert (session.status, session.workout_ref) == ("completed", reference)
             assert WorkoutCompletionDay.query.filter_by(user_id=user_id).count() == 1
-            assert db.session.get(User, user_id).rank_points == 10
+            assert db.session.get(User, user_id).rank_points == reward(10)
     finally:
         _teardown(flask_app)
 

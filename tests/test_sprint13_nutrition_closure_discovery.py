@@ -430,7 +430,6 @@ def test_mobile_nutrition_route_inventory(api_v1_rules):
         ("/api/v1/nutrition/foods/search", frozenset({"GET", "POST"})),   # F5: POST {"q"}; GET ?concept
         ("/api/v1/nutrition/foods/fatsecret/<food_id>/servings",
          frozenset({"GET"})),
-        ("/api/v1/nutrition/foods/barcode", frozenset({"GET"})),
         ("/api/v1/nutrition/logs", frozenset({"POST"})),
         ("/api/v1/nutrition/logs/<entry_token>", frozenset({"PATCH"})),
         ("/api/v1/nutrition/logs/<entry_token>", frozenset({"DELETE"})),
@@ -453,6 +452,8 @@ def test_mobile_nutrition_route_inventory(api_v1_rules):
         # LP15-C native menu analysis (docs/LP15_C_NATIVE_MENU_ANALYSIS.md).
         ("/api/v1/nutrition/menu/analyze", frozenset({"POST"})),
         ("/api/v1/nutrition/menu/log", frozenset({"POST"})),
+        # V1.2 Nutrition contract discovery (docs/v12/WS-D_CAPABILITIES_WIRE.md).
+        ("/api/v1/nutrition/capabilities", frozenset({"GET"})),
     }
 
 
@@ -485,6 +486,9 @@ def test_the_mobile_surface_publishes_no_history_menu_plan_or_water(
         "/api/v1/training/exercise-history-capabilities",
         "/api/v1/training/exercises/<exercise_id>/performance-history",
     }
+    # #642: requested, read-only weight history for the Progress chart
+    # ranges (health-consent gated). Admitted by exact path only.
+    approved |= {"/api/v1/progress/weight-history"}
     paths = {rule[0] for rule in api_v1_rules} - approved
     for absent in ("history", "menu", "nutrition-plan", "water", "draft",
                    "diary/builder"):

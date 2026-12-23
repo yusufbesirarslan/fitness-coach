@@ -28,6 +28,7 @@ from app.services.plan_mutation.context import MutationContext
 from app.services.plan_mutation.fingerprint import snapshot_fingerprint
 from test_lp18_b0 import DAY, plan_text, coach_proposal
 from consent_projection_support import allow_operation_fences, bound_candidate, synthetic_authority
+from rewards_release import reward  # noqa: E402  (founder 12-22: release config)
 
 pytestmark=pytest.mark.pg_concurrency
 if os.environ.get('FITX_PG_CONCURRENCY_TEST') != '1':
@@ -364,5 +365,5 @@ def test_completion_quest_and_challenge_xp_paths_do_not_cycle(pg,monkeypatch,sta
     with pg[0].app_context():
         assert UserChallengeProgress.query.filter(UserChallengeProgress.completed_at.isnot(None)).count()==3
         assert UserQuestProgress.query.count()==1
-        assert User.query.one().rank_points==57
+        assert User.query.one().rank_points==reward(57)
         assert PumpCheck.query.count()==1 and WorkoutSession.query.count()==0

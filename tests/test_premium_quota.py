@@ -152,19 +152,25 @@ def test_transactional_refund_sees_a_concurrently_committed_reservation(make_use
     assert refreshed.user_metadata["ai_plan_quota"]["training"] == 0
 
 
-def test_transactional_quota_helpers_leave_premium_uncharged(make_user):
+# Founder 12-22 retired-feature cleanup: there is no Premium. A legacy
+# ``is_premium`` flag grants nothing; the free limit applies to everyone.
+def test_transactional_quota_helpers_charge_a_legacy_premium_flag(make_user):
     user = make_user("transactional-premium", is_premium=True)
-    assert premium.reserve_ai_quota_in_transaction(user.id, "training", 1) is None
-    premium.refund_ai_quota_in_transaction(user.id, "training", premium._week_key())
+    week = premium.reserve_ai_quota_in_transaction(user.id, "training", 1)
+    assert week == premium._week_key()
     db.session.commit()
-    assert premium.remaining_ai_plans(user, "training") is None
+    assert premium.remaining_ai_plans(user, "training") == 0
+    premium.refund_ai_quota_in_transaction(user.id, "training", week)
+    db.session.commit()
+    assert premium.remaining_ai_plans(user, "training") == 1
 
 
-def test_premium_user_is_unlimited(make_user):
+def test_legacy_premium_flag_is_not_unlimited(make_user):
     u = make_user("vip", is_premium=True)
-    assert premium.remaining_ai_plans(u, "training") is None
+    assert premium.remaining_ai_plans(u, "training") == 1
+    assert premium.remaining_ai_chats(u) == premium.FREE_WEEKLY_AI_CHATS
     assert premium.reserve_ai_quota(u, "training", 1) is True
-    assert premium.remaining_ai_plans(u, "training") is None
+    assert premium.reserve_ai_quota(u, "training", 1) is False
 
 
 def test_new_week_resets_quota(make_user):
@@ -226,21 +232,21 @@ def test_refund_does_not_decrement_rollover_reservation(make_user, monkeypatch):
 # ---------------------------------------------------------------------------
 
 @pytest.mark.usefixtures("synthetic_ai_layer")
-def test_second_generation_blocked_with_402(client, quota_on, training_session, monkeypatch):
+def test_second_generation_blocked_with_429(client, quota_on, training_session, monkeypatch):
     _mock_plan(monkeypatch)
     assert client.post("/training-plan", json={}).status_code == 200
     blocked = client.post("/training-plan", json={})
-    assert blocked.status_code == 402
-    assert blocked.get_json()["premium_required"] is True
+    assert blocked.status_code == 429
+    assert blocked.get_json()["quota_exceeded"] is True
 
 
 @pytest.mark.usefixtures("synthetic_ai_layer")
-def test_premium_user_bypasses_route_gate(client, quota_on, training_session, monkeypatch):
+def test_legacy_premium_flag_does_not_bypass_route_gate(client, quota_on, training_session, monkeypatch):
     training_session.is_premium = True
     db.session.commit()
     _mock_plan(monkeypatch)
-    for _ in range(3):
-        assert client.post("/training-plan", json={}).status_code == 200
+    assert client.post("/training-plan", json={}).status_code == 200
+    assert client.post("/training-plan", json={}).status_code == 429
 
 
 @pytest.mark.usefixtures("synthetic_ai_layer")

@@ -24,8 +24,13 @@ identity, and ``undo_last_change`` reverses the newest reversible change by
 restoring exact stored bytes.
 """
 from .commands import (
+    BATCHABLE_COMMANDS,
+    MAX_BATCH_OPERATIONS,
+    NATIVE_EDITOR_COMMANDS,
     PLAN_MUTATION_COMMANDS,
     AddExerciseCommand,
+    BatchPlanCommand,
+    MoveExerciseCommand,
     MoveTrainingDayCommand,
     RemoveExerciseCommand,
     ReplaceExerciseCommand,
@@ -67,6 +72,9 @@ __all__ = [
     "OUTCOME_NO_OP",
     "PLAN_MUTATION_ACTORS",
     "PLAN_MUTATION_COMMANDS",
+    "BATCHABLE_COMMANDS",
+    "MAX_BATCH_OPERATIONS",
+    "BatchPlanCommand",
     "ActiveWorkoutConflict",
     "AddExerciseCommand",
     "AmbiguousExerciseTarget",
@@ -76,7 +84,9 @@ __all__ = [
     "IdempotencyConflict",
     "InvalidMutation",
     "InvalidPrescription",
+    "MoveExerciseCommand",
     "MoveTrainingDayCommand",
+    "NATIVE_EDITOR_COMMANDS",
     "MutationContext",
     "PlanMutationError",
     "PlanEditRevision",

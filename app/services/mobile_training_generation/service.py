@@ -26,6 +26,7 @@ from app.services.account_profile import onboarding_state
 from app.services.today_facts import get_active_plan
 from app.services.training_generation.output_errors import GenerationOutputError
 from app.services.training_generation.service import generate_training_plan_candidate
+from app.services.training_generation.split_generation import persisted_split
 
 from .contract import NativePlanRequest
 from .errors import (
@@ -215,7 +216,9 @@ def generate_and_persist(
         # Freeze inputs before claim/dispatch commits expire ORM objects.
         features = build_features(user, last_session, request.preferences)
         if operation is None:
-            operation = store.claim(user_id, key, request.fingerprint)
+            operation = store.claim(
+                user_id, key, request.fingerprint,
+                split_preference=persisted_split(request.preferences))
         elif operation.provider_dispatch_possible is not False:
             raise GenerationInProgress()
         operation_id = inspect(operation).identity[0]
@@ -393,7 +396,9 @@ def generate_preview(
 
         features = build_features(user, last_session, request.preferences)
         if operation is None:
-            operation = store.claim(user_id, key, fingerprint)
+            operation = store.claim(
+                user_id, key, fingerprint,
+                split_preference=persisted_split(request.preferences))
         elif operation.provider_dispatch_possible is not False:
             raise GenerationInProgress()
         operation_id = inspect(operation).identity[0]

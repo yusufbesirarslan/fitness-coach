@@ -15,6 +15,8 @@ to close.
 """
 import ast
 import json
+
+import pytest
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -425,7 +427,7 @@ def test_the_migration_only_adds_columns_and_keeps_one_alembic_head():
     # The head moves with every added revision; f5a6b7c8d9e0 must still
     # exist (asserted above) but is no longer the tip. F7 chains its Coach
     # history index onto F1's credential-epoch revision.
-    assert revisions - parents == {"b4e32c7d9a61"}, sorted(revisions - parents)
+    assert revisions - parents == {"8cd4850fe042"}, sorted(revisions - parents)
 
 
 # 13/14. Untouched neighbours.
@@ -575,3 +577,10 @@ def test_a_checkpoint_costs_a_bounded_number_of_statements(
     # 1 set and 20 sets cost the SAME number of statements: no per-set query.
     assert counts[0] == counts[1]
     assert counts[0] <= 12, counts
+
+
+# C4 Option B (founder 2026-12-23): the native lifecycle routes this suite
+# characterizes are retired in 1.2.0. It keeps qualifying their dormant code
+# with the test-only reopen; the shipped default is proven in
+# tests/test_c4_workout_lifecycle_retirement.py.
+pytestmark = pytest.mark.workout_lifecycle_reopened

@@ -9,7 +9,6 @@ from app.services import ai_consent
 import json
 import re
 import time
-import s3_helper
 from app.services import fatsecret_boundary
 from app.services import nutrition_pipeline, prompt_builder, coach_privacy
 from datetime import datetime, timedelta
@@ -34,9 +33,10 @@ from app.prompts.system import (  # noqa: F401 (re-export)
 )
 from app.observability import current_request_id
 from app.services import provider_failure
-from app.services.ai import _bedrock_validate_image, _heavy_chat, anthropic as _anthropic
+from app.services.ai import _heavy_chat, anthropic as _anthropic
 from app.services import ai_input_budget, ai_model_policy, ai_provider_call, ai_usage
 from app.services import ai_spend_guard
+from app.services import coach_capabilities
 from app.services.ai_spend_guard import AISpendLimitExceeded
 from app.services.ai_nutrition import _food_search_llm, _is_relevant_food, _normalize_food_query_en
 # The ONLY route from the Coach to the training-plan mutation boundary. This
@@ -62,7 +62,6 @@ from app.services.memory_manager import (  # noqa: F401 (re-export)
     COACH_HISTORY_LIMIT,
     sanitize_client_history as _sanitize_client_history,
 )
-from app.services.pump_checks import latest_training_plan_score
 from app.services.response_formatter import (  # noqa: F401 (re-export)
     COACH_FALLBACKS as _COACH_FALLBACKS,
     PLAN_REPLY_FALLBACKS as _PLAN_REPLY_FALLBACKS,
@@ -421,7 +420,7 @@ def _tool_confirm_and_commit_meal_log(user_id):
             "food_name": name, "calories": cal, "protein": pro,
             "carbs": carb, "fat": fat, "serving_size": data.get("serving_size", ""),
         },
-        "xp_awarded": 10,
+        **_xp_field(10),
         "today_totals": None,
     }
     if independent:
@@ -545,7 +544,7 @@ def _tool_confirm_and_commit_workout_log(user_id):
     award_xp(user_id, 15)
     # BİLİNÇLİ: 'workout_logged' quest/challenge hunisi (_claim_quest/record_event)
     # burada KASITLI çağrılmaz (triage 2026-07-17 #6). Diğer iki WorkoutLog yazıcısı
-    # (/workout/complete, pump-check tool'u) SEANS başına bir kez ateşlerken bu tool
+    # (/workout/complete; pump-check tool'u 12-23'te silindi) SEANS başına bir kez ateşlerken bu tool
     # tek EGZERSİZ kaydeder; her egzersizde ateşlemek seans-tabanlı weekly_workouts
     # challenge'ını ve workout_logged günlük quest'ini şişirirdi. XP (xp_earned) yine
     # akar. Seans-başı dedup ile huniyi bağlamak istenirse ürün kararı gerekir.
@@ -560,7 +559,7 @@ def _tool_confirm_and_commit_workout_log(user_id):
     return json.dumps({
         "status": "committed",
         "logged": d,
-        "xp_awarded": 15,
+        **_xp_field(15),
         "today_totals": _today_workout_totals(user_id),
     }, ensure_ascii=False)
 
@@ -755,160 +754,15 @@ def _tool_query_fitx_metrics(user_id, metric_type, date_range):
                       ensure_ascii=False)
 
 
-# ── analyze_gym_photo (multimodal Pump Check) ─────────────────────────────────
-def _parse_photo_validation(raw, *, strict=False):
-    """Modelin ham yanıtından {"is_gym":bool,"form_rating":1-10,"reason":str} ayıkla."""
-    if strict and not isinstance(raw, str):
-        return None
-    s = (raw or "").strip().replace("```json", "").replace("```", "")
-    start = s.find("{")
-    end = s.rfind("}") + 1
-    if start != -1 and end > start:
-        s = s[start:end]
-    try:
-        data = json.loads(s)
-    except (json.JSONDecodeError, TypeError, ValueError):
-        data = {}
-    if strict and (not isinstance(data, dict) or type(data.get("is_gym")) is not bool
-            or type(data.get("form_rating")) is not int or not 0 <= data["form_rating"] <= 10
-            or (data["is_gym"] and data["form_rating"] == 0)
-            or not isinstance(data.get("reason"), str) or not data["reason"].strip()):
-        return None
-    try:
-        rating = int(data.get("form_rating") or 0)
-    except (TypeError, ValueError):
-        rating = 0
-    rating = max(1, min(rating, 10)) if rating else 0  # 1..10'a kıs (0 = bilinmiyor)
-    return {"is_gym": bool(data.get("is_gym", False)), "form_rating": rating,
-            "reason": str(data.get("reason", ""))[:300]}
+def _xp_field(amount):
+    """Founder C4 (2026-12-23): a tool result names XP only while rewards exist.
 
-
-def _tool_analyze_gym_photo(user_id, s3_key):
-    """TOOL: S3'teki bir antrenman fotoğrafını Bedrock (Sonnet) ile doğrula; geçerliyse
-    günlük (idempotent) Pump Check ödülünü ver. user_id ASLA LLM'den gelmez; s3_key
-    LLM'den gelir → sahiplik (IDOR) sınırı zorunlu."""
-    s3_key = (s3_key or "").strip()
-    if not s3_key:
-        return json.dumps({"status": "error", "message": "s3_key boş."}, ensure_ascii=False)
-    if not (BEDROCK_ENABLED and _anthropic is not None):
-        return json.dumps({"status": "error", "message": "Görsel doğrulama (Bedrock) şu an etkin değil."},
-                          ensure_ascii=False)
-    if not s3_helper.is_enabled():
-        return json.dumps({"status": "error", "message": "Görsel deposu (S3) yapılandırılmamış."},
-                          ensure_ascii=False)
-
-    # IDOR sınırı: anahtar bu kullanıcıya ait olmalı (yol içinde '/<user_id>/').
-    try:
-        image_bytes = s3_helper.get_object_bytes(s3_key, expected_user_id=user_id)
-    except ai_consent.ConsentDenied:
-        db.session.rollback()
-        raise
-    except Exception as e:
-        current_app.logger.info("[ANALYZE PHOTO] görsel alınamadı: %s", type(e).__name__)
-        return json.dumps({"status": "error", "message": "Görsel alınamadı veya sana ait değil."},
-                          ensure_ascii=False)
-
-    # Sprint 7 PR2 (correction #2): idempotency preflight, Bedrock görü çağrısından
-    # ÖNCE. Bugün zaten tamamlandıysa pahalı görsel analiz ATLANIR (replay'de gereksiz
-    # sağlayıcı işi yok). Yarış-güvenli asıl iddia uq_pump_check_day.
-    from app.services.workout_completion import already_completed_today
-    if already_completed_today(user_id, app_today()):
-        return json.dumps({"status": "already_done", "awarded": False,
-                           "message": "Bugünkü antrenmanını zaten tamamladın."},
-                          ensure_ascii=False)
-
-    media_type = s3_helper.media_type_for_key(s3_key)
-    try:
-        if image_bytes and len(image_bytes) > 1_500_000:
-            from app.services.menu_ocr import _compress_image_for_vision
-            image_bytes, media_type = _compress_image_for_vision(image_bytes)
-    except ai_consent.ConsentDenied:
-        db.session.rollback()
-        raise
-    except Exception:
-        pass  # sıkıştırma başarısızsa ham baytlarla devam
-
-    prompt = (
-        "Sen bir fitness uygulamasının 'Pump Check' görsel doğrulayıcısısın. Görseli "
-        "incele: bir spor salonu/antrenman ortamı mı? Kişinin fiziksel formunu/çabasını "
-        "1-10 arası puanla. SADECE şu katı JSON'u döndür, başka hiçbir şey yazma: "
-        '{"is_gym": true|false, "form_rating": 1-10, "reason": "kısa Türkçe gerekçe"}'
-    )
-    try:
-        raw = _bedrock_validate_image(image_bytes, media_type, prompt, max_tokens=200)
-    except ai_consent.ConsentDenied:
-        db.session.rollback()
-        raise
-    except Exception as e:
-        current_app.logger.warning("[ANALYZE PHOTO] Bedrock başarısız: %s: %s", type(e).__name__, e)
-        return json.dumps({"status": "error", "message": "Görsel analizi şu an yapılamadı."},
-                          ensure_ascii=False)
-    result = _parse_photo_validation(raw, strict=True)
-    if result is None:
-        # Invalid provider output is a technical failure, never a fabricated
-        # negative fitness analysis. A later usable Coach fallback still wins.
-        from app.services.ai_allowances import execution as meter
-        meter.failure("invalid_output", result_known=True)
-        current_app.logger.warning("[ANALYZE PHOTO] Bedrock invalid analysis")
-        return json.dumps({"status": "error", "message": "Görsel analizi şu an yapılamadı."},
-                          ensure_ascii=False)
-
-    if not result["is_gym"]:
-        return json.dumps({"status": "ok", "is_gym": False, "form_rating": result["form_rating"],
-                           "reason": result["reason"], "awarded": False}, ensure_ascii=False)
-
-    # Kanonik tamamlanma mutasyonu (Sprint 7 PR2): UI /workout/complete ile AYNI
-    # sınır (app/services/workout_completion) — PumpCheck + marker + XP + görev +
-    # challenge TEK atomik transaction. Bu araç yalnızca görsel analiz + yanıttan
-    # sorumlu; rakip tamamlanma semantiği TUTMAZ. Kanıt-yalnızca kayıtçılar
-    # (commit_workout_log, fitx_mcp) bu yolu ASLA çağırmaz.
-    from app.services.workout_completion import (
-        CompleteWorkoutCommand, CompletionFenceRefused, complete_workout)
-    try:
-        outcome = complete_workout(CompleteWorkoutCommand(
-            user_id=user_id,
-            today=app_today(),
-            image_key=s3_key,
-            location_type="ai_tool",
-            description=result["reason"][:200],
-            workout_score=latest_training_plan_score(user_id),
-            visibility="private",
-            shared_friend_ids=(),
-            valid=True,
-            fallback=False,
-            base_xp=10,
-            photo_bonus=25,
-            activity_text="Pump Check doğrulandı (AI koç)",
-            entry_path="ai_tool",
-        ))
-    except CompletionFenceRefused as refusal:
-        # PRIV-K6 rollback gate: rolled back whole, nothing awarded. Only a
-        # retryable refusal may invite the user to try again.
-        return json.dumps({"status": "error", "awarded": False,
-                           "retryable": refusal.retryable,
-                           "message": ("Antrenman tamamlama birazdan açılacak, kısa süre sonra tekrar dene."
-                                       if refusal.retryable else
-                                       "Antrenman tamamlama şu an kullanılamıyor.")},
-                          ensure_ascii=False)
-    except ai_consent.ConsentDenied:
-        db.session.rollback()
-        raise
-    except Exception as e:
-        current_app.logger.warning("[ANALYZE PHOTO] tamamlanma başarısız: %s: %s", type(e).__name__, e)
-        return json.dumps({"status": "error", "message": "Ödül kaydedilemedi, tekrar dene."},
-                          ensure_ascii=False)
-
-    if outcome.already_completed:
-        # Bedrock görüsünden SONRA yarış kaybeden (form_rating/reason zaten hesaplandı).
-        return json.dumps({"status": "already_done", "is_gym": True,
-                           "form_rating": result["form_rating"], "reason": result["reason"],
-                           "awarded": False, "message": "Bugünkü antrenmanını zaten tamamladın."},
-                          ensure_ascii=False)
-
-    return json.dumps({"status": "committed", "is_gym": True,
-                       "form_rating": result["form_rating"], "reason": result["reason"],
-                       "awarded": True, "xp_awarded": outcome.xp_awarded},
-                      ensure_ascii=False)
+    ``gamification.REWARDS_AVAILABLE`` is False in 1.2.0, so ``award_xp`` grants
+    nothing. A literal ``xp_awarded`` would tell the model (and, through it, the
+    user) about a reward that never happened.
+    """
+    from app.services.gamification import REWARDS_AVAILABLE
+    return {"xp_awarded": amount} if REWARDS_AVAILABLE else {}
 
 
 # ── Araç kayıt defteri (TEK kaynak) ───────────────────────────────────────────
@@ -1010,21 +864,6 @@ _COACH_TOOL_DEFS = [
             "required": ["metric_type", "date_range"],
         },
     },
-    {
-        "name": "analyze_gym_photo",
-        "description": (
-            "Kullanıcı bir spor salonu/antrenman fotoğrafının S3 anahtarını paylaştığında "
-            "çağır. Görseli doğrular (spor salonu mu, form puanı 1-10) ve geçerliyse günlük "
-            "Pump Check ödülünü verir."
-        ),
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "s3_key": {"type": "string", "description": "Yüklenen görselin S3 nesne anahtarı."},
-            },
-            "required": ["s3_key"],
-        },
-    },
 ]
 
 
@@ -1047,15 +886,22 @@ COACH_TOOLS_ANTHROPIC = [_to_anthropic_tool(t) for t in _COACH_TOOL_DEFS]
 # Unqualified sharing capabilities are absent from both provider schemas AND
 # refused at execution (a model may still emit a stale/forged tool name).
 _UNQUALIFIED_D1_TOOLS = frozenset({"fetch_nutrition_and_stage_log",
-    "analyze_gym_photo", "manage_user_memory"})
+    "manage_user_memory"})
+
+# Founder GO "COACH PHOTO TOOL RETIREMENT" (2026-12-23): the Coach photo tool
+# (``analyze_gym_photo``: read a stored photo by key, a vision call, a workout
+# completion) is DELETED, not switched off. It has no definition, executor,
+# projection or prompt line, so nothing (flag, config, policy, model output)
+# can publish or run it. A stale or forged call is refused here before any
+# consent, storage, provider or database work.
+RETIRED_COACH_TOOLS = frozenset({"analyze_gym_photo"})
 
 
 def _qualified_composite_tool(user_id, name):
     authority = ai_consent.current_operation()
     if authority is None or authority.owner != user_id:
         return False
-    helper = {"fetch_nutrition_and_stage_log": "nutrition",
-              "analyze_gym_photo": "vision"}.get(name)
+    helper = {"fetch_nutrition_and_stage_log": "nutrition"}.get(name)
     return helper is not None and helper in ai_consent.qualified_coach_helpers(authority)
 
 
@@ -1105,6 +951,29 @@ def _coach_prompt_tool_state(user_id=None):
     return training, tuple(coach_plan_tools.capability_request.offerable(user_id))
 
 
+def _plan_edit_settings_pointer(user_id=None):
+    """Release 1.2.0: point an explicit edit request at Settings (offers closed).
+
+    True only while in-chat offers are closed, the plan tools are on, this
+    owner's Training write capability is missing yet grantable this turn
+    (``capability_request.missing``) and this is not a confirm/cancel turn.
+    Any fault answers False: the prompt is then the unchanged composition.
+    """
+    if user_id is None or not coach_plan_tools.plan_mutation_tools_enabled():
+        return False
+    request_tool = coach_plan_tools.capability_request
+    if getattr(request_tool, "CAPABILITY_OFFERS_OPEN", True):
+        return False
+    executor = coach_plan_tools.executor
+    try:
+        if executor.current_confirmation_intent() in (executor.CONFIRM, executor.CANCEL):
+            return False
+        return (coach_capabilities.TRAINING_PLAN_WRITE in request_tool.missing(user_id)
+                and not executor.training_write_authorized(user_id))
+    except Exception:
+        return False
+
+
 def _openai_tools_for_call(user_id=None):
     """COACH_TOOLS'un çağrı-zamanı karşılığı (bayrak KAPALIYKEN aynı içerik).
 
@@ -1128,6 +997,8 @@ def _dispatch_coach_tool(user_id, name, arguments_json):
 def _dispatch_coach_tool_unrecorded(user_id, name, arguments_json):
     """LLM'in istediği aracı sunucu tarafında çalıştır. user_id ASLA LLM'den
     gelmez — güvenlik için current_user'dan enjekte edilir. JSON string döndürür."""
+    if name in RETIRED_COACH_TOOLS:
+        return json.dumps({"status": "unavailable", "message": "Tool unavailable."})
     _assert_principal(user_id)
     if name in _UNQUALIFIED_D1_TOOLS and not _qualified_composite_tool(user_id, name):
         return json.dumps({"status": "unavailable", "message": "Tool unavailable."})
@@ -1222,8 +1093,6 @@ def _dispatch_coach_tool_unrecorded(user_id, name, arguments_json):
         if name == "query_fitx_metrics":
             return _tool_query_fitx_metrics(
                 user_id, args.get("metric_type", ""), args.get("date_range", ""))
-        if name == "analyze_gym_photo":
-            return _tool_analyze_gym_photo(user_id, args.get("s3_key", ""))
         return json.dumps({"status": "error", "message": f"Bilinmeyen araç: {name}"}, ensure_ascii=False)
     except ai_consent.ConsentDenied:
         db.session.rollback()
@@ -1454,7 +1323,8 @@ def _run_coach_conversation_openai(user_id, question, context, history,
         language, context, history, question,
         adaptive_plan_context=_adaptive_plan_context_enabled(),
         plan_mutation_tools=plan_tools,
-        capability_requests=capability_requests)
+        capability_requests=capability_requests,
+        plan_edit_settings_pointer=_plan_edit_settings_pointer(user_id))
     # Server-owned turn facts right after the static prompt (F-RB-01/04).
     messages.insert(1, {"role": "system", "content": _coach_server_section(language)})
 
@@ -1588,7 +1458,8 @@ def _build_bedrock_system(context, language="tr", user_id=None):
         context, language, prompt_cache=BEDROCK_PROMPT_CACHE,
         adaptive_plan_context=_adaptive_plan_context_enabled(),
         plan_mutation_tools=plan_tools,
-        capability_requests=capability_requests)
+        capability_requests=capability_requests,
+        plan_edit_settings_pointer=_plan_edit_settings_pointer(user_id))
     return _with_server_section(system, language)
 
 

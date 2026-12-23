@@ -41,6 +41,7 @@ from app.services.workout_state import resolve_workout_state
 from app.timeutil import app_today
 
 from app.blueprints import training as training_bp
+from rewards_release import reward  # noqa: E402  (founder 12-22: release config)
 
 
 def _cmd(user_id, **over):
@@ -82,11 +83,11 @@ def test_single_completion_writes_exactly_one_of_each(app, make_user):
     assert result.created is True
     assert PumpCheck.query.filter_by(user_id=user.id).count() == 1
     assert _markers(user.id) == 1
-    assert Activity.query.filter_by(user_id=user.id, activity_type="workout_completed").count() == 1
+    assert Activity.query.filter_by(user_id=user.id, activity_type="workout_completed").count() == reward(1)
     # No quest seeded → 35 (10 base + 25 photo), awarded once.
-    assert result.new_total == 35
-    assert result.xp_awarded == 35
-    assert db.session.get(User, user.id).rank_points == 35
+    assert result.new_total == reward(35)
+    assert result.xp_awarded == reward(35)
+    assert db.session.get(User, user.id).rank_points == reward(35)
     assert result.pump_check_id is not None
 
 
@@ -96,7 +97,7 @@ def test_completion_awards_quest_once(app, make_user):
                               quest_type="workout_logged"))
     db.session.commit()
     result = complete_workout(_cmd(user.id))
-    assert result.xp_awarded == 10 + 25 + 50
+    assert result.xp_awarded == reward(10 + 25 + 50)
     assert result.new_total == 10 + 25 + 50
 
 
@@ -112,7 +113,7 @@ def test_sequential_replay_is_idempotent(app, make_user):
     assert second.outcome is CompletionOutcome.ALREADY_COMPLETED
     assert PumpCheck.query.filter_by(user_id=user.id).count() == 1
     assert _markers(user.id) == 1
-    assert db.session.get(User, user.id).rank_points == 35  # XP not doubled
+    assert db.session.get(User, user.id).rank_points == reward(35)  # XP not doubled
 
 
 def test_preflight_short_circuits_existing_completion(app, make_user):
@@ -337,30 +338,6 @@ def test_route_replay_skips_pump_check_validation(app, client, auth_user, monkey
     assert second.status_code == 400
     assert second.get_json()["code"] == "already_completed"
     assert calls["n"] == 1  # provider validation NOT invoked again
-
-
-def test_tool_replay_skips_bedrock(app, make_user, monkeypatch):
-    import s3_helper
-    user = make_user("photo_replay")
-    key = f"pump-checks/{user.id}/2026/06/x.jpg"
-    monkeypatch.setattr(ai_coach, "BEDROCK_ENABLED", True)
-    monkeypatch.setattr(ai_coach, "_anthropic", object())
-    monkeypatch.setattr(s3_helper, "is_enabled", lambda: True)
-    monkeypatch.setattr(s3_helper, "get_object_bytes", lambda k, expected_user_id=None: b"jpeg")
-    calls = {"n": 0}
-
-    def _bedrock(*a, **k):
-        calls["n"] += 1
-        return '{"is_gym": true, "form_rating": 7, "reason": "salon"}'
-
-    monkeypatch.setattr(ai_coach, "_bedrock_validate_image", _bedrock)
-
-    first = json.loads(ai_coach._tool_analyze_gym_photo(user.id, key))
-    assert first["status"] == "committed"
-    assert calls["n"] == 1
-    second = json.loads(ai_coach._tool_analyze_gym_photo(user.id, key))
-    assert second["status"] == "already_done" and second["awarded"] is False
-    assert calls["n"] == 1  # Bedrock NOT called on the replay
 
 
 # ---------------------------------------------------------------------------

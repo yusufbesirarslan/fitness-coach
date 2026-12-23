@@ -101,6 +101,12 @@ CARDIO_DURATIONS = frozenset({15, 20, 30, 45})
 _ASSET_ROOT = Path(__file__).resolve().parents[1] / "training_assets"
 
 
+from app.services.training_generation.split_preference import (  # noqa: E402
+    DEFAULT_SPLIT,
+    SPLIT_VALUES,
+)
+
+
 class PreferenceContractError(ValueError):
     """Deterministic, non-retryable preference/capability failure."""
 
@@ -240,6 +246,7 @@ def parse_canonical_preferences(data, stored_injuries: str = "") -> TrainingPref
             payload, "antrenman_tarzi", STYLE_INPUT_ALIASES, "genel"),
         odak_hedef=_require_token(payload, "odak_hedef", FOCUS_VALUES, "genel"),
         injuries=_injuries(payload, stored_injuries),
+        bolunme=_require_token(payload, "bolunme", SPLIT_VALUES, DEFAULT_SPLIT),
     )
 
 

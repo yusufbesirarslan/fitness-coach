@@ -7,6 +7,7 @@ oturum açmış kullanıcıda render olması (paylaşılan _head/_nav/_actionbar
 from app.extensions import db
 from app.models import Supplement, User
 from app.services.referral import ensure_referral_code
+from rewards_release import reward  # noqa: E402  (founder 12-22: release config)
 
 
 # ---------------------------------------------------------------------------
@@ -91,8 +92,8 @@ def test_register_with_ref_body_links_and_rewards(
     invited = User.query.filter_by(username="davetli").first()
     assert invited.referred_by_id == inviter.id
     # İki tarafa da REFERRAL_REWARD_XP (75) verildi.
-    assert invited.rank_points == 75
-    assert db.session.get(User, inviter.id).rank_points == 75
+    assert invited.rank_points == reward(75)
+    assert db.session.get(User, inviter.id).rank_points == reward(75)
 
 
 def test_self_referral_is_noop(client, make_user, cognito_registration):

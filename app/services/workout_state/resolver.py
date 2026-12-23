@@ -11,21 +11,18 @@ from dataclasses import replace
 from .models import (
     ACTION_BLOCKED,
     ACTION_NONE,
-    ACTION_RESUME,
     ACTION_START,
     ANOMALY_COMPLETION_MARKER_MISMATCH,
     ANOMALY_SCHEDULE_UNPARSEABLE,
     ANOMALY_SESSION_INCONSISTENT,
     CONTRACT_VERSION_SESSIONS,
     EXEC_COMPLETED,
-    EXEC_IN_PROGRESS,
     EXEC_NONE,
     EXEC_RECORDED,
     KIND_REST,
     KIND_WORKOUT,
     PRIMARY_COMPLETED,
     PRIMARY_EXECUTION_RECORDED,
-    PRIMARY_IN_PROGRESS,
     PRIMARY_NEEDS_ATTENTION,
     PRIMARY_NO_PLAN,
     PRIMARY_REST_DAY,
@@ -41,8 +38,6 @@ from .models import (
     SCHEDULE_SCHEDULED,
     SCHEDULE_UNAVAILABLE,
     SESSION_STATE_ABANDONED,
-    SESSION_STATE_ACTIVE_BLOCKED,
-    SESSION_STATE_ACTIVE_RESUMABLE,
     SESSION_STATE_COMPLETED,
     SESSION_STATE_EXECUTION_WITHOUT_SESSION,
     SESSION_STATE_INCONSISTENT,
@@ -195,13 +190,11 @@ def _session_projection(base: WorkoutStateSnapshot, facts: ActiveSessionFacts):
             # action/state (never offer resume), only flag the inconsistency.
             return (SESSION_STATE_INCONSISTENT,
                     base.action, base.execution_state, base.primary_state)
-        if facts.resumable:
-            return (SESSION_STATE_ACTIVE_RESUMABLE,
-                    ACTION_RESUME, EXEC_IN_PROGRESS, PRIMARY_IN_PROGRESS)
-        # ACTIVE but not resumable (stale / requires explicit resolution): never a
-        # safe resume, never a fresh start — block until the user resolves it.
-        return (SESSION_STATE_ACTIVE_BLOCKED,
-                ACTION_BLOCKED, base.execution_state, PRIMARY_NEEDS_ATTENTION)
+        # Founder 12-22 workout lifecycle correction: there is no Start, Active
+        # or Resume Workout flow. A legacy ACTIVE session is resolved by Complete
+        # Workout itself (``reconcile_retired_session``), so it never overrides
+        # the base action/state: never resume, in_progress or blocked.
+        return SESSION_STATE_NONE, base.action, base.execution_state, base.primary_state
 
     if facts.status == SESSION_STATUS_COMPLETED:
         return SESSION_STATE_COMPLETED, base.action, base.execution_state, base.primary_state
@@ -213,6 +206,9 @@ def _session_projection(base: WorkoutStateSnapshot, facts: ActiveSessionFacts):
 
 def _session_dict(facts: ActiveSessionFacts):
     if not facts.present or facts.status is None:
+        return None
+    if facts.status == SESSION_STATUS_ACTIVE:
+        # Retired lifecycle: a legacy ACTIVE session is not a client fact.
         return None
     return {
         "public_id": facts.public_id,

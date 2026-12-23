@@ -247,14 +247,15 @@ from app.blueprints import mobile_eligibility  # noqa: E402,F401
 from app.blueprints import mobile_coach  # noqa: E402,F401
 from app.blueprints import mobile_menu  # noqa: E402,F401
 from app.blueprints import mobile_nutrition  # noqa: E402,F401
+from app.blueprints import mobile_nutrition_capabilities  # noqa: E402,F401
 from app.blueprints import mobile_nutrition_closure  # noqa: E402,F401
 from app.blueprints import mobile_password_recovery  # noqa: E402,F401
 from app.blueprints import mobile_progress  # noqa: E402,F401
+from app.blueprints import mobile_weight_history  # noqa: E402,F401
 from app.blueprints import mobile_pump_checks  # noqa: E402,F401
 from app.blueprints import mobile_pump_check_comparisons  # noqa: E402,F401
 from app.blueprints import mobile_registration  # noqa: E402,F401
 from app.blueprints import mobile_today  # noqa: E402,F401
-from app.blueprints import mobile_today_guidance  # noqa: E402,F401
 from app.blueprints import mobile_training  # noqa: E402,F401
 from app.blueprints import mobile_training_editor  # noqa: E402,F401
 from app.blueprints import mobile_private_exercises  # noqa: E402,F401

@@ -76,7 +76,8 @@ def test_d2_unapproved_capability_is_not_published_and_cannot_be_forged(
     offered, status = _purposes(client, headers)
     assert offered == {"training.plan", "coach.conversation", "nutrition.plan",
                        "pump_check.analysis", "qr_menu.analysis",
-                       "coach.weekly_checkin_review"}  # core five + PD6 (Release A) unchanged
+                       "coach.weekly_checkin_review",  # core five + PD6 (Release A) unchanged
+                       "pump_check.comparison"}  # V12-08 FD-1 (founder 12-22)
     policy = ai_consent.POLICIES[VERSIONS[caps.TRAINING_PLAN_WRITE]]
     response = client.post("/api/v1/ai-consent", headers=headers, json=dict(
         action="affirmative_grant", purpose=policy.purpose, version=policy.version,

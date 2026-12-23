@@ -86,8 +86,6 @@ def _authenticate(monkeypatch, make_user):
     # FD-3: only a recognised vocabulary query reaches the provider, with the approved term.
     ("/api/v1/nutrition/foods/search", "q=" + quote("tavuk göğsü"),
      "method=foods.search&search_expression=" + quote("chicken breast") + "&format=json", "tavuk göğsü"),
-    ("/api/v1/nutrition/foods/barcode", "code=" + BARCODE,
-     "method=food.find_id_for_barcode&barcode=" + BARCODE + "&format=json", BARCODE),
 ])
 def test_food_lookup_failure_envelope_has_no_query_text(
         app, raw_client, make_user, monkeypatch, reporting, loopback_provider,  # noqa: F811
@@ -100,7 +98,6 @@ def test_food_lookup_failure_envelope_has_no_query_text(
         raise RuntimeError("provider unavailable")
 
     monkeypatch.setattr(mobile_food_discovery, "search", failing_provider)
-    monkeypatch.setattr(mobile_food_discovery, "barcode_lookup", failing_provider)
     send = (lambda **kw: raw_client.post(route, json={"q": unquote(params[2:])}, **kw)) \
         if route.endswith("/foods/search") else (lambda **kw: raw_client.get(route + "?" + params, **kw))
     response = send(headers={

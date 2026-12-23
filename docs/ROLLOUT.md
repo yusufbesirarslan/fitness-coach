@@ -397,19 +397,9 @@ schema, no stored diagnostics and no write path, so rollback deletes nothing and
 P0 context and V1/V2 checkpoint storage are unaffected. TI-03 does not authorize
 activation.
 
-## LP17-B1 native Today Guidance
+## Later native mobile flags
 
-`FITX_MOBILE_TODAY_GUIDANCE_ENABLED=0` is the default. It requires
-`MOBILE_AUTH_ENABLED=1`; ON without mobile auth has no effect because the
-`/api/v1` blueprint is not registered. Enable only after a reviewed native client consumes
-contract version 1 and the LP17-B1 HTTP, auth and query-budget qualification
-is green. Abort on any cross-account fact, unexpected
-`event=guidance_read_failed` lines outside the Istanbul day rollover, or a
-`mobile_api` latency regression. Rollback: set the flag to 0 — GET answers
-404 before authentication and never executes the read model. The route stays
-registered, so the shared before-request Bearer processing, rate limiting
-(429), OPTIONS and 405 for other methods still apply. There is no schema or
-data to clean up. LP17-B1 does not authorize activation in any environment.
+(LP17-B1 Today Guidance was retired 2026-12-22; its flag no longer exists.)
 
 `FITX_FOOD_SEARCH_ENABLED=0` is the default. It requires `MOBILE_AUTH_ENABLED=1`.
 Enable on staging first with the staging FatSecret key and allowlisted egress;
@@ -451,6 +441,11 @@ Rollback: set it to 0; routes 404 and emitters stop; tables are retained (expand
 ### Coach conversations Phase 1
 
 `FITX_COACH_CONVERSATIONS_ENABLED=0` and `AI_COACH_CONVERSATION_CONTEXT=0` are
-the defaults. Source-only and synthetic-qualified (#547 c7303802308); no
-production activation is authorized. Rollback = set back to 0 (no schema,
-conversations stay stored). See docs/COACH_CONVERSATIONS_PHASE1_CONTRACT.md.
+the defaults. Source-only and synthetic-qualified (#547 c7303802308).
+1.2.0 (founder GO, Option A): the slot web and main worker Compose files carry
+`FITX_COACH_CONVERSATIONS_ENABLED: '1'` as a literal, so a 1.2.0 production
+deploy turns it ON (subject to staging device qualification and a separate
+production GO). Turning it OFF in production = a revision without the literal
+and `.env` at 0 (no schema, conversations stay stored); outside production, set
+it to 0. `AI_COACH_CONVERSATION_CONTEXT` is not changed by the literal and stays
+`.env`-controlled. See docs/COACH_CONVERSATIONS_PHASE1_CONTRACT.md.

@@ -409,3 +409,10 @@ def test_v1_selection_only_preserves_context_with_subset_checkpoint(client, auth
     selected = snapshot(index=1)
     assert checkpoint_over_http(client, ref, 1, selected, 'selection-only-01').status_code == 200
     assert project_context(row_for(auth_user.id))['sets'] == [entry()]
+
+
+# C4 Option B (founder 2026-12-23): the native lifecycle routes this suite
+# characterizes are retired in 1.2.0. It keeps qualifying their dormant code
+# with the test-only reopen; the shipped default is proven in
+# tests/test_c4_workout_lifecycle_retirement.py.
+pytestmark = pytest.mark.workout_lifecycle_reopened

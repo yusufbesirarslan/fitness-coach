@@ -66,7 +66,7 @@ GenerationRateLimited = _error(
     "GenerationRateLimited", "NUTRITION_PLAN_RATE_LIMITED", 429, True,
     "Too many plan generation requests.")
 GenerationQuotaExceeded = _error(
-    "GenerationQuotaExceeded", "NUTRITION_PLAN_QUOTA_EXCEEDED", 402, False,
+    "GenerationQuotaExceeded", "NUTRITION_PLAN_QUOTA_EXCEEDED", 429, False,
     "The weekly plan generation allowance is used up.")
 GenerationFailed = _error(
     "GenerationFailed", "NUTRITION_PLAN_GENERATION_FAILED", 503, True,

@@ -44,7 +44,7 @@ def _semantic_payload(command):
             "confidence": _canonical_number(command.confidence),
         }
     if isinstance(command, ProviderBackedLogFoodCommand):
-        return {
+        payload = {
             "domain": _DOMAIN,
             "kind": "provider_backed",
             "provider": command.provider,
@@ -54,6 +54,9 @@ def _semantic_payload(command):
             "slot": command.slot,
             "discovery_source": command.discovery_source,
         }
+        if command.portion != "serving":
+            payload["portion"] = command.portion
+        return payload
     if isinstance(command, ManualLogFoodCommand):
         return {
             "domain": _DOMAIN,

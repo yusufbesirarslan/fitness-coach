@@ -50,16 +50,16 @@ def test_all_production_python_is_free_of_direct_sdk_sends():
     assert offenders == []
 
 
-CANONICAL = {"coach", "coach_weekly_review", "training_plan", "nutrition_plan", "nutrition", "menu_extract", "menu_ocr",
-             "vision", "summary", "health_probe", "other"}
+CANONICAL = {"coach", "coach_weekly_review", "coach_weekly_review_workouts", "training_plan", "nutrition_plan", "nutrition", "menu_extract", "menu_ocr",
+             "vision", "vision_goal", "vision_comparison", "summary", "health_probe", "other"}
 BOUNDARIES = {"_openai_chat", "_claude_chat", "_heavy_chat", "_heavy_complete",
               "_bedrock_validate_image", "_bedrock_compare_images", "_bedrock_image_message", "admit"}
 # These forwarding helpers carry a feature supplied by their audited callers.
 FORWARDERS = {"_openai_chat", "_claude_chat", "_heavy_chat", "_heavy_complete",
               "_bedrock_validate_image", "_bedrock_compare_images", "_bedrock_image_message"}
 # Default vision policy is intentional and preserves its existing budget/guard.
-DEFAULT_VISION = {("app/services/ai_coach.py", "_tool_analyze_gym_photo"),
-                  ("app/services/menu_extract.py", "validate_pump_check")}
+# (The Coach photo tool's vision call was deleted with the tool, founder 12-23.)
+DEFAULT_VISION = {("app/services/menu_extract.py", "validate_pump_check")}
 
 
 def test_every_production_ai_boundary_has_a_canonical_feature():
@@ -97,7 +97,6 @@ def test_every_production_ai_boundary_has_a_canonical_feature():
 
 @pytest.mark.parametrize("path, function, helper", [
     ("app/services/mobile_pump_checks/analysis.py", "analyze_image", "_bedrock_validate_image"),
-    ("app/services/mobile_pump_check_comparisons/analysis.py", "analyze_comparison", "_bedrock_compare_images"),
 ])
 def test_injected_mobile_vision_provider_keeps_intentional_default(path, function, helper):
     tree = ast.parse((ROOT / path).read_text(encoding="utf-8"))
@@ -113,3 +112,16 @@ def test_injected_mobile_vision_provider_keeps_intentional_default(path, functio
     from app.services import ai
     import inspect
     assert inspect.signature(getattr(ai, helper)).parameters["feature"].default == "vision"
+
+
+def test_comparison_uses_its_own_physical_feature():
+    from app.services.mobile_pump_check_comparisons import analysis
+
+    tree = ast.parse((ROOT / "app/services/mobile_pump_check_comparisons/analysis.py").read_text())
+    providers = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
+                 and isinstance(node.func, ast.Name) and node.func.id == "partial"
+                 and node.args and isinstance(node.args[0], ast.Name)
+                 and node.args[0].id == "_bedrock_compare_images"]
+    assert len(providers) == 1
+    assert {kw.arg: ast.unparse(kw.value) for kw in providers[0].keywords} == {"feature": "FEATURE"}
+    assert analysis.FEATURE == "vision_comparison"

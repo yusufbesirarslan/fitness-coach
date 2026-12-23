@@ -1,5 +1,7 @@
 """Idempotent convergence, analysis leases, and out-of-transaction I/O."""
 from datetime import datetime, timedelta
+import json
+import logging
 
 import pytest
 
@@ -13,6 +15,7 @@ from app.services.mobile_pump_check_comparisons import service
 from app.services.mobile_pump_check_comparisons.analysis import (
     ANALYSIS_VERSION,
     InvalidComparisonAnalysis,
+    parse_analysis,
 )
 from app.services.mobile_pump_checks.analysis import (
     ANALYSIS_VERSION as SOURCE_ANALYSIS_VERSION,
@@ -332,6 +335,36 @@ def test_invalid_provider_output_is_retryable_and_never_stored(
     assert row.comparability is None
 
 
+def test_invalid_provider_output_logs_rule_field_and_comparability_only(
+        monkeypatch, owner, pair, counts, caplog):
+    model_text = "MODEL-TEXT-SENTINEL"
+    reply = json.dumps({
+        "summary": f"{model_text} The pair cannot be matched.",
+        "observed_changes": [], "stable_areas": [], "focus_areas": [],
+        "limitations": [],
+        "comparability_reasons": [f"{model_text} differs due to the side view."],
+        "next_check_guidance": "Repeat the same front pose.",
+        "comparability": "not_comparable",
+    })
+    monkeypatch.setattr(
+        service, "analyze_images",
+        lambda *args, **kwargs: parse_analysis(reply, "comparable"))
+
+    with caplog.at_level(logging.WARNING):
+        with pytest.raises(service.ComparisonUnavailable):
+            service.create_or_replay(owner.id, KEY, _command())
+
+    lines = [r.getMessage() for r in caplog.records
+             if "event=analysis_invalid" in r.getMessage()]
+    assert lines == [
+        "pump_check_comparison event=analysis_invalid "
+        "field=comparability_reasons rule=comparison contains a prohibited "
+        "causal claim comparability=not_comparable"]
+    assert model_text not in caplog.text
+    row = PumpCheckComparison.query.one()
+    assert (row.status, row.analysis_failure_kind) == ("failed", "invalid_output")
+
+
 def test_provider_not_comparable_is_a_completed_comparison(
         monkeypatch, owner, pair, counts):
     monkeypatch.setattr(
@@ -364,7 +397,35 @@ def test_limited_source_cap_reaches_the_provider(
     service.create_or_replay(owner.id, KEY, _command())
 
     assert seen["cap"] == "limited"
-    assert seen["context"] == {"body_region": "upper_body"}
+    assert seen["context"]["body_region"] == "upper_body"
+    assert seen["context"]["baseline"]["quality"] == "limited"
+    assert seen["context"]["current"]["quality"] == "sufficient"
+
+
+def test_comparable_reply_for_a_limited_source_completes_without_503(
+        monkeypatch, owner, pair, counts):
+    # A stored limited rating (also one written before V1.2.0) must not make
+    # a usable reply invalid output.
+    baseline, _current = pair
+    baseline.analysis = _source_analysis("limited")
+    db.session.commit()
+    real_analyze = service.analyze_images
+    reply = json.dumps({**_analysis(), "comparability": "comparable"})
+
+    def analyze(baseline_image, current_image, context, source_quality_cap,
+                provider=None, *, language="tr"):
+        assert source_quality_cap == "limited"
+        # The real adapter and parser, with only the provider faked.
+        return real_analyze(
+            baseline_image, current_image, context, source_quality_cap,
+            provider=lambda *args, **kwargs: reply, language=language)
+
+    monkeypatch.setattr(service, "analyze_images", analyze)
+
+    row, _ = service.create_or_replay(owner.id, KEY, _command())
+
+    assert row.status == "completed"
+    assert row.comparability == "comparable"
 
 
 def test_provider_receives_only_normalized_images_not_stored_narratives(
@@ -384,7 +445,11 @@ def test_provider_receives_only_normalized_images_not_stored_narratives(
 
     assert seen["baseline"] == (b"private-image-bytes", "image/jpeg")
     assert seen["current"] == (b"private-image-bytes", "image/jpeg")
-    assert set(seen["context"]) == {"body_region"}
+    assert set(seen["context"]) == {"body_region", "baseline", "current"}
+    for photo in ("baseline", "current"):
+        assert set(seen["context"][photo]) == {
+            "setting", "description", "capture_date", "quality"}
+        assert seen["context"][photo]["quality"] in {"sufficient", "limited"}
 
 
 def test_comparison_reads_originals_without_upload_or_replacement(

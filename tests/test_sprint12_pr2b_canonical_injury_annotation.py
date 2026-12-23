@@ -381,7 +381,7 @@ def test_generation_annotates_after_canonical_exercise_resolution():
     # annotation may run from inside the repair attempt.
     repair_block = source.split(
         "except (ParseFailedError, TruncatedError, SchemaInvalidError) as exc:"
-    )[1].split("except SemanticInvalidError:")[0]
+    )[1].split("except SemanticInvalidError as exc:")[0]
     assert "annotate_injuries" not in repair_block
     assert "canonicalize_generated_exercises" not in repair_block
 

@@ -40,10 +40,13 @@ from app.services.workout_session import (
     abandon_session,
     build_session_view,
     complete_session,
+    completed_session_ref_for_day,
     get_current_session,
     owned_session,
+    parse_logged_sets,
     planned_exercise_identities,
     prepare_completion,
+    reconcile_retired_session,
     record_checkpoint,
     reject_terminal,
     require_revision,
@@ -197,12 +200,23 @@ def start(user_id: int, secret, workout_ref: object) -> SessionCommandResult:
 FINISHABLE_KINDS = frozenset({"training", "cardio"})
 
 
-def finish_workout(user_id, secret, workout_ref, workout_date, **completion_kwargs):
+#: Sentinel: the request carried no ``exercises`` key (today's contract).
+NO_LOGGED_SETS = object()
+
+
+def finish_workout(user_id, secret, workout_ref, workout_date, *,
+                   exercises=NO_LOGGED_SETS, idempotency_key=None, **completion_kwargs):
     """Finish the selected day's scheduled workout without a prior start.
 
     Strength and dedicated cardio days complete through the one canonical
     authority (``start_session`` → ``complete_workout``): one day claim, replay
     as ``already_completed``. Rest days and other weekdays stay refused.
+
+    Founder 12-22 lean workout logging: an optional ``exercises`` list carries
+    the sets the user logged on Workout Detail; they are stored on the session
+    this finish creates, in the same transaction. A replay returns the first
+    result and never applies new sets. Only a request that carries the key
+    gets ``session_ref`` back (older clients parse exact response keys).
     """
     today = app_today()
     if not isinstance(workout_date, str):
@@ -212,27 +226,44 @@ def finish_workout(user_id, secret, workout_ref, workout_date, **completion_kwar
     workout = resolve_startable_workout(user_id, secret, workout_ref, today)
     if workout["kind"] not in FINISHABLE_KINDS:
         raise WorkoutNotStartable("that workout cannot be finished with this command")
-    result = start_session(
-        user_id, today=today,
-        native=NativeWorkoutIdentity(
-            workout_ref=workout["workout_ref"],
-            plan_lineage_id=workout["plan_lineage"],
-            plan_mutation_version=workout["mutation_version"],
-        ),
-        finish_without_photo=completion_kwargs,
+    opted_in = exercises is not NO_LOGGED_SETS
+    logged = (parse_logged_sets(exercises, allowed_exercise_ids(workout))
+              if opted_in else None)
+    native = NativeWorkoutIdentity(
+        workout_ref=workout["workout_ref"],
+        plan_lineage_id=workout["plan_lineage"],
+        plan_mutation_version=workout["mutation_version"],
     )
+
+    def _direct():
+        return start_session(user_id, today=today, native=native,
+                             finish_without_photo=completion_kwargs,
+                             logged_sets=logged, logged_key=idempotency_key)
+
+    result = _direct()
+    if result.outcome is SessionOutcome.CONFLICT and result.session is not None:
+        reconciled = reconcile_retired_session(
+            user_id, result.session.public_id, today=today,
+            workout_ref=workout["workout_ref"], prefer_fresh=logged is not None,
+            **completion_kwargs)
+        result = reconciled if reconciled is not None else _direct()
     if result.outcome is SessionOutcome.CONFLICT:
         raise ActiveSessionExists("the active session must be resolved")
     if result.outcome not in {SessionOutcome.COMPLETED, SessionOutcome.ALREADY_COMPLETED}:
         raise SessionTerminal("the workout session is no longer completable")
     replayed = result.outcome is SessionOutcome.ALREADY_COMPLETED
-    return SessionCommandResult(
-        {
-            "outcome": "already_completed" if replayed else "created",
-            "workout_ref": workout["workout_ref"],
-            "workout_date": workout_date,
-        }, 200, replayed=replayed,
-    )
+    body = {
+        "outcome": "already_completed" if replayed else "created",
+        "workout_ref": workout["workout_ref"],
+        "workout_date": workout_date,
+    }
+    if opted_in:
+        if result.session is not None:
+            ref, revision = result.session.public_id, result.session.checkpoint_revision
+        else:
+            ref, revision = completed_session_ref_for_day(user_id, today)
+        body["session_ref"], body["checkpoint_revision"] = ref, revision
+    return SessionCommandResult(body, 200, replayed=replayed)
 
 
 def current(user_id: int) -> SessionCommandResult:

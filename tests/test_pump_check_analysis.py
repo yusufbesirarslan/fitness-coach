@@ -464,6 +464,34 @@ def test_prompt_defines_three_distinct_quality_states_from_visibility():
             "insufficient by itself while contours stay visible") in prompt
 
 
+def test_prompt_keeps_normal_gym_and_mirror_selfies_out_of_limited():
+    # V1.2.0: ordinary conditions alone are not limited; limited needs a main
+    # part of the region that cannot be judged. Insufficient is unchanged.
+    prompt = _prompt()
+    assert ("A normal gym or mirror selfie is sufficient when the main "
+            "contours are visible, even with ordinary gym lighting, a slight "
+            "angle, or clothing or the phone covering a small part") in prompt
+    assert ("- limited: a main part of the region cannot be judged because "
+            "lighting, angle, crop, blur or clothing hides it") in prompt
+    assert "hides some detail" not in prompt
+    assert ("- insufficient: no physique detail can be judged (body out of "
+            "frame, too dark or blurred to see any contour, fully covered, no "
+            "person, or more than one person)") in prompt
+
+
+def test_prompt_makes_a_crop_that_hides_a_main_part_limited_not_a_minor_one():
+    # 12-22 founder GO: a crop that prevents judging a main part of the region
+    # is limited; a minor edge crop stays sufficient. Sufficient is unchanged.
+    prompt = _prompt()
+    limited = prompt.split("- limited:", 1)[1].split("- insufficient:", 1)[0]
+    assert ("A crop that cuts off a main part of the region, so that part "
+            "cannot be judged, makes the photo limited") in limited
+    assert ("a minor crop at the edge of the frame that leaves the main areas "
+            "visible stays sufficient") in limited
+    sufficient = prompt.split("- sufficient:", 1)[1].split("- limited:", 1)[0]
+    assert "crop" not in sufficient
+
+
 def test_prompt_gives_each_field_one_role_so_advice_is_not_repeated():
     prompt = _prompt()
     for field in ("summary", "observations", "strengths", "focus_areas",

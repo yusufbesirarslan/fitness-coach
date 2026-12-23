@@ -236,7 +236,9 @@ def complete_workout(command: CompleteWorkoutCommand) -> CompletionResult:
         quest_result = _claim_quest(command.user_id, WORKOUT_LOGGED_QUEST)
         # The photo bonus rewards an attached, validated photo — never a
         # photo-free completion (also refused when building the command).
-        total_grant = command.base_xp + (command.photo_bonus if is_photo else 0)
+        from app.services.gamification import REWARDS_AVAILABLE
+        total_grant = (command.base_xp + (command.photo_bonus if is_photo else 0)
+                       if REWARDS_AVAILABLE else 0)  # founder 12-22: no hidden XP
         new_total = award_xp(command.user_id, total_grant)
         log_activity(
             command.user_id, "workout_completed", command.resolved_activity_text)
@@ -245,8 +247,8 @@ def complete_workout(command: CompleteWorkoutCommand) -> CompletionResult:
         # before the single commit — one atomic unit with all completion artifacts.
         session_completed = mark_session_completed(session, now)
 
-        # Keep the existing session -> day -> User lock order (award_xp has
-        # already locked User). The admitted Coach tool's original success
+        # Keep the existing session -> day -> User lock order (award_xp locks
+        # User only while rewards are available). The admitted Coach tool's original success
         # receipt commits atomically with completion/XP, including lost acks.
         # A late D1 refusal rolls back the whole still-uncommitted transaction.
         from app.services.ai_allowances import execution as meter

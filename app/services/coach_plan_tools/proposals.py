@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from app.services.coach_plan_policy import UNDO_LAST_CHANGE
 from app.services.plan_mutation import (
     AddExerciseCommand,
+    BatchPlanCommand,
     MoveTrainingDayCommand,
     RemoveExerciseCommand,
     ReplaceExerciseCommand,
@@ -21,8 +22,10 @@ from app.services.plan_mutation.document import (
     apply_command,
     parse_plan_document,
     remove_target_slots,
+    serialize_plan_document,
 )
 from app.services.plan_mutation.fingerprint import (
+    BATCH_COMMAND_TYPE,
     COMMAND_TYPES,
     UNDO_COMMAND_TYPE,
     command_type,
@@ -81,6 +84,14 @@ def encode_command(command):
         return kind, {
             "day": command.day, "target_day": command.target_day,
         }, semantic_fingerprint(command)
+    if isinstance(command, BatchPlanCommand):
+        # V12-05: the ordered single-command payloads, each in its own stored
+        # shape; the batch fingerprint binds their order.
+        operations = []
+        for operation in command.operations:
+            op_kind, op_payload, _ = encode_command(operation)
+            operations.append({"type": op_kind, "payload": op_payload})
+        return kind, {"operations": operations}, semantic_fingerprint(command)
     raise TypeError("unsupported mutation command")
 
 
@@ -121,6 +132,14 @@ def decode_command(command_type_name, payload):
     if command_type_name == "move_training_day":
         return MoveTrainingDayCommand(
             day=payload["day"], target_day=payload["target_day"])
+    if command_type_name == BATCH_COMMAND_TYPE:
+        operations = payload["operations"]
+        if not isinstance(operations, list) or any(
+                not isinstance(op, dict) or op.get("type") in (BATCH_COMMAND_TYPE, UNDO_COMMAND_TYPE)
+                for op in operations):
+            raise TypeError("unsupported stored batch")
+        return BatchPlanCommand(operations=tuple(
+            decode_command(op["type"], op["payload"]) for op in operations))
     raise TypeError("unsupported stored command type")
 
 
@@ -284,3 +303,156 @@ def session_impact_facts(user_id, command):
 def is_training_proposal(row):
     """Keep shared proposal storage separate from Training transport/actions."""
     return row is not None and row.command_type in (*COMMAND_TYPES.values(), UNDO_COMMAND_TYPE)
+
+
+# S29 (#631): what the pending change does, as the plan it is BOUND to shows it.
+#: Stored command type -> card kind (an undo proposal has no card).
+PROPOSAL_CARD_KINDS = {
+    "replace_exercise": "replace",
+    "add_exercise": "add",
+    "remove_exercise": "remove",
+    "update_exercise_prescription": "update_prescription",
+    "move_training_day": "move_day",
+}
+#: The wire card carries 1..12 changes (``mobile_coach._training_proposal_card``),
+#: which is also ``MAX_BATCH_OPERATIONS``.
+PROPOSAL_CARD_MAX_CHANGES = 12
+_SLOT_NAME_MAX = 120
+_SLOT_SETS_MAX = 50
+_SLOT_REPS_MAX = 32
+
+
+def proposal_card(row, plan):
+    """``{"proposal_id", "changes": [...]}`` or ``None`` (no card).
+
+    Read-only. ``before``/``after`` are the target day's slots in the bound
+    plan's stored bytes and in the document the domain's own ``apply_command``
+    (the call Confirm makes) produces from them, so nothing is guessed: replace
+    and update carry both, add has ``before: None``, remove ``after: None``, a
+    day move neither. ``None`` whenever that cannot be stated exactly: an undo,
+    a plan that no longer matches the proposal's binding (stale), a no-op, a
+    diff that is not exactly one slot, or any evaluation fault.
+
+    V12-05 batch: one change per operation, in the order Confirm applies them,
+    each diffed against the document the previous operations produced (the
+    state that operation is validated against). An operation that changes
+    nothing on its own is not shown; the progressive result must equal what
+    Confirm writes, and any operation that cannot be stated exactly drops the
+    WHOLE card (never a partial before/after of an atomic proposal).
+    """
+    command_type_name = getattr(row, "command_type", None)
+    batch = command_type_name == BATCH_COMMAND_TYPE
+    if (not batch and PROPOSAL_CARD_KINDS.get(command_type_name) is None) \
+            or not binding_matches(row, plan):
+        return None
+    try:
+        command = decode_command(command_type_name, row.command_payload)
+        document, _program = parse_plan_document(plan.plan_data)
+        operations = command.operations if batch else (command,)
+        working, changes = document, []
+        for operation in operations:
+            kind = PROPOSAL_CARD_KINDS[COMMAND_TYPES[type(operation)]]
+            after_document, changed = apply_command(working, operation, coach=True)
+            if changed:
+                changes.append(_card_change(
+                    kind, operation, _program_of(working), _program_of(after_document)))
+            working = after_document
+        if not changes or len(changes) > PROPOSAL_CARD_MAX_CHANGES:
+            return None
+        if batch:
+            confirmed, changed = apply_command(document, command, coach=True)
+            if not changed or (serialize_plan_document(confirmed)
+                               != serialize_plan_document(working)):
+                return None
+    except Exception:
+        return None
+    if any(change is None for change in changes):
+        return None
+    return {"proposal_id": row.public_id, "changes": changes}
+
+
+def _card_change(kind, command, program_before, program_after):
+    """One exact change, or ``None`` when it cannot be stated exactly."""
+    if kind == "move_day":
+        change = {"kind": kind, "day": command.day,
+                  "target_day": command.target_day,
+                  "before": None, "after": None}
+    else:
+        before, after = _one_slot_diff(
+            _day_slots(program_before, command.day),
+            _day_slots(program_after, command.day), kind)
+        change = {"kind": kind, "day": command.day,
+                  "before": before, "after": after}
+    if not _day_token(change["day"]) or (
+            kind == "move_day" and not _day_token(change["target_day"])):
+        return None
+    if kind != "move_day" and change["before"] is None and change["after"] is None:
+        return None
+    return change
+
+
+def _day_token(value):
+    return isinstance(value, str) and 0 < len(value) <= 32
+
+
+def _day_slots(program, day_name):
+    from app.services.plan_mutation.document import FIELD_DAY, FIELD_EXERCISES
+    matches = [day for day in program if isinstance(day, dict)
+               and day.get(FIELD_DAY) == day_name]
+    if len(matches) != 1:
+        raise ValueError("day")
+    slots = matches[0].get(FIELD_EXERCISES) or []
+    if not isinstance(slots, list):
+        raise ValueError("slots")
+    return slots
+
+
+def _one_slot_diff(before, after, kind):
+    """``(before_slot, after_slot)`` projected, or ``(None, None)`` when the
+    two lists do not differ by exactly the one slot ``kind`` implies."""
+    if kind in ("replace", "update_prescription"):
+        if len(before) != len(after):
+            return None, None
+        changed = [i for i, (a, b) in enumerate(zip(before, after)) if a != b]
+        if len(changed) != 1:
+            return None, None
+        i = changed[0]
+        return _slot(before[i]), _slot(after[i])
+    longer, shorter = (before, after) if kind == "remove" else (after, before)
+    if len(longer) != len(shorter) + 1:
+        return None, None
+    i = next((i for i, (a, b) in enumerate(zip(longer, shorter)) if a != b),
+             len(shorter))
+    if longer[:i] + longer[i + 1:] != shorter:
+        return None, None
+    slot = _slot(longer[i])
+    return (slot, None) if kind == "remove" else (None, slot)
+
+
+def _slot(entry):
+    """``{"exercise", "exercise_id", "sets", "reps"}``; the catalog's
+    canonical name when the stored ID resolves (the name the native plan read
+    shows), else the stored name. Unusable name -> ``ValueError``."""
+    from app.services.exercise_catalog import resolve_exercise
+    from app.services.plan_mutation.document import (
+        FIELD_EXERCISE_ID, FIELD_NAME, FIELD_REPS, FIELD_SETS)
+    if not isinstance(entry, dict):
+        raise ValueError("slot")
+    exercise_id = entry.get(FIELD_EXERCISE_ID)
+    exercise_id = exercise_id if isinstance(exercise_id, str) and exercise_id else None
+    name = entry.get(FIELD_NAME)
+    if exercise_id is not None:
+        try:
+            name = resolve_exercise(exercise_id=exercise_id).canonical_name
+        except Exception:
+            pass
+    if not isinstance(name, str) or not name.strip() or len(name) > _SLOT_NAME_MAX:
+        raise ValueError("slot name")
+    sets = entry.get(FIELD_SETS)
+    if isinstance(sets, bool) or not isinstance(sets, int) or not 1 <= sets <= _SLOT_SETS_MAX:
+        sets = None
+    reps = entry.get(FIELD_REPS)
+    if not isinstance(reps, str) or not reps.strip() or len(reps) > _SLOT_REPS_MAX:
+        reps = None
+    return {"exercise": name.strip(), "exercise_id": exercise_id,
+            "sets": sets, "reps": reps}

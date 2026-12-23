@@ -28,6 +28,7 @@ from app.services.ai_coach import (
     generate_checkin_feedback,
     generate_coach_reply,
 )
+from rewards_release import reward, reward_field  # noqa: E402  (founder 12-22: release config)
 
 CHICKEN_100G = {"calories": 165.0, "protein": 31.0, "carbs": 0.0, "fat": 3.6}
 
@@ -148,7 +149,7 @@ def test_commit_meal_moves_staged_to_permanent_log(auth_user, monkeypatch):
     result = json.loads(ai_coach._tool_confirm_and_commit_meal_log(auth_user.id))
 
     assert result["status"] == "committed"
-    assert result["xp_awarded"] == 10
+    assert result.get("xp_awarded") == reward_field(10)
     # Ledger totals have no verified lineage: never returned to the model.
     assert result["today_totals"] is None
     # Koç artık tek kanonik deftere (MealLog) yazar — diyari/menü ile aynı tablo (Faz B).
@@ -158,7 +159,7 @@ def test_commit_meal_moves_staged_to_permanent_log(auth_user, monkeypatch):
     assert entry.ogun == "AI Koç"
     assert PendingAction.query.count() == 0              # staged satır silindi
     db.session.expire_all()
-    assert db.session.get(User, auth_user.id).rank_points == 10
+    assert db.session.get(User, auth_user.id).rank_points == reward(10)
 
 
 def test_commit_meal_without_pending_is_safe(auth_user):
@@ -259,7 +260,7 @@ def test_stage_workout_defaults_and_commit(auth_user):
     ai_coach._begin_coach_turn()  # onay sonraki turda gelir (S1)
     result = json.loads(ai_coach._tool_confirm_and_commit_workout_log(auth_user.id))
     assert result["status"] == "committed"
-    assert result["xp_awarded"] == 15
+    assert result.get("xp_awarded") == reward_field(15)
     log = WorkoutLog.query.filter_by(user_id=auth_user.id).one()
     assert log.volume == 2500.0                          # 5*5*100
 

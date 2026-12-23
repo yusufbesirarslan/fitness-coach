@@ -68,7 +68,8 @@ def write_targeted_locked(row, *, lineage_id, version, before, after,
     row.mutation_version = version + 1
 
 
-def replace_nutrition_plan(user_id, document, score, check=UNCONDITIONAL, *, authority):
+def replace_nutrition_plan(user_id, document, score, check=UNCONDITIONAL, *, authority,
+                           lineage_id=None):
     """Replace the owner's saved plan with an already-validated document.
 
     ``check`` is ``UNCONDITIONAL`` or a callable receiving the CURRENT newest
@@ -78,6 +79,9 @@ def replace_nutrition_plan(user_id, document, score, check=UNCONDITIONAL, *, aut
     A saved plan is an AI result: ``authority`` is the D1 operation authority
     it was generated under (LP21), fenced under the owner lock in THIS
     transaction. ``None`` (a client-authored document) is refused.
+
+    ``lineage_id`` is the signed AI lineage of a verified proposal; ``None``
+    leaves the model's own opaque default, which proves nothing.
     """
     lock_plan_owner(user_id)
     try:
@@ -99,6 +103,7 @@ def replace_nutrition_plan(user_id, document, score, check=UNCONDITIONAL, *, aut
         plan_data=json.dumps(document, ensure_ascii=False),
         score=score,
         created_at=datetime.utcnow(),
+        **({} if lineage_id is None else {"lineage_id": lineage_id}),
     )
     db.session.add(row)
     db.session.commit()

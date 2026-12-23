@@ -25,6 +25,9 @@ NATIVE_ENDPOINTS = {
     "mobile_api.nutrition_plan_generate_native": "nutrition_plan",
     "mobile_api.create_pump_check": "vision",
     "mobile_api.nutrition_menu_analyze": "menu_extract",
+    # V12-08 FD-1 (founder approval required; Privacy §5 comparison line must be
+    # published first): the comparison runs under its own purpose and grant.
+    "mobile_api.create_pump_check_comparison": "vision_comparison",
 }
 
 # Founder-approved source candidate: existing adult-TR signed self-declaration,
@@ -71,10 +74,17 @@ def require_owner_within(conn, owner, feature=None):
 
 
 def _published(feature):
-    """The exact launch disclosure a feature opens under, or a refusal."""
+    """The exact launch disclosure a feature opens under, or a refusal.
+
+    An FD-4/FD-5 expanded feature opens under its expanded version, and only
+    while that version's switch is open (record 43 C-4/C-7).
+    """
     from app.services.ai_consent_disclosures import LAUNCH_VERSIONS
     purpose, categories = consent.BINDINGS[feature]
     version = LAUNCH_VERSIONS.get(purpose)
+    expanded = [v for v, e in consent.EXPANSIONS.items() if e.feature == feature]
+    if expanded:
+        version = expanded[0] if consent.expansion_open(expanded[0]) else None
     policy = consent.POLICIES.get(version)
     if (policy is None or policy.purpose != purpose or policy.categories != categories
             or localized_texts(policy) is None
@@ -89,8 +99,24 @@ def require_selected(state, feature):
     purpose, version = _published(feature)
     grants = state.get("grants")
     record = grants.get(purpose) if isinstance(grants, dict) else None
-    if not consent._record_valid(purpose, record) or record["version"] != version:
+    # The contract the STORED grant is admitted under (records 43 C-4, X-5).
+    if (not consent._record_valid(purpose, record)
+            or consent.admitted_version(record["version"]) != version):
         raise consent.ConsentDenied()
+
+
+def select_operation_feature(owner, legacy_feature):
+    """WS-E interface (record 43 §10): the feature an operation must run under.
+
+    Reads the owner's STORED record under D1's account lock and returns the
+    legacy feature for an L grant, the expanded feature for an S grant while
+    its switch is open, and the legacy feature for an S grant while it is
+    closed (X-5). Absent, revoked, invalid or unknown -> ConsentDenied. Advisory
+    only: ``ai_consent.begin_selected_operation`` selects and captures in one
+    transaction, and every dispatch rechecks.
+    """
+    with consent._transaction(owner) as conn:
+        return consent.selected_feature(consent._state(conn, owner), legacy_feature)
 
 
 def admit_endpoint(owner, feature):

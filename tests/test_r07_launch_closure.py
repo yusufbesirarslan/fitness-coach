@@ -101,9 +101,27 @@ def test_malformed_user_prescriptions_do_not_donate_suffix_digits(utterance):
     assert parse_prescription(utterance) == Prescription()
 
 
+@pytest.mark.parametrize(("utterance", "reps"), [
+    ("plank 3 sets of 30 seconds", "30 sec"), ("plank 3 sets of 1 second", "1 sec"),
+    ("plank 3x30 sec", "30 sec"), ("plank 3 sets of 2 minutes", "2 min"),
+    ("plank 3 sets of 1 minute", "1 min"), ("plank 3x5 min", "5 min"),
+    ("plank 3x30 saniye", "30 sn"), ("plank 3x30 sn", "30 sn"),
+    ("plank 3x2 dakika", "2 dk"), ("plank 3x2 dk", "2 dk"),
+])
+def test_timed_prescription_units_follow_the_users_language(utterance, reps):
+    from app.services.coach_plan_tools.prescriptions import (
+        Prescription, parse_prescription, validate_coach_prescription,
+    )
+    parsed = parse_prescription(utterance)
+    assert parsed == Prescription(sets=3, reps=reps)
+    validate_coach_prescription(parsed)
+
+
 @pytest.mark.parametrize(("utterance", "target"), [
-    ("Add plank 3 sets of 30 seconds to Monday", "30 sn"),
+    ("Add plank 3 sets of 30 seconds to Monday", "30 sec"),
+    ("Add plank 3 sets of 2 minutes to Monday", "2 min"),
     ("Pazartesiye 3x45 sn plank ekle", "45 sn"),
+    ("Pazartesiye 3x2 dk plank ekle", "2 dk"),
 ])
 def test_timed_user_prescriptions_reach_the_material_preview(app, planned_user, tools_on, utterance, target):
     with app.test_request_context("/ask"):

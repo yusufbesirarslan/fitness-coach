@@ -6,6 +6,14 @@ from decimal import Decimal
 _SLOTS = frozenset({"kahvalti", "ogle", "aksam", "ara_ogun"})
 
 
+def _validated_slot(slot):
+    """#628: the meal slot is optional. ``None`` = logged to the day without a
+    meal (founder decision 19 Dec); a sent slot (older app builds) must still be
+    one of the four canonical tokens."""
+    if slot is not None and slot not in _SLOTS:
+        raise ValueError("invalid slot")
+
+
 def _validated_amount(name, value, maximum, *, positive=False):
     if not isinstance(value, Decimal) or not value.is_finite():
         raise ValueError(f"{name} must be a finite Decimal")
@@ -34,18 +42,20 @@ class ProviderBackedLogFoodCommand:
     food_id: str
     serving_id: str
     quantity: Decimal
-    slot: str
+    slot: str | None
     discovery_source: str
+    portion: str = "serving"
 
     def __post_init__(self):
+        if self.portion not in {"serving", "gram"}:
+            raise ValueError("invalid portion basis")
         if self.provider != "fatsecret":
             raise ValueError("unsupported provider")
         if not self.food_id or not self.serving_id:
             raise ValueError("provider identities are required")
         _validated_amount(
             "quantity", self.quantity, Decimal("1000"), positive=True)
-        if self.slot not in _SLOTS:
-            raise ValueError("invalid slot")
+        _validated_slot(self.slot)
         if self.discovery_source not in {"search", "barcode"}:
             raise ValueError("invalid discovery source")
 
@@ -53,7 +63,7 @@ class ProviderBackedLogFoodCommand:
 @dataclass(frozen=True)
 class ManualLogFoodCommand:
     description: str
-    slot: str
+    slot: str | None
     nutrition: ManualNutritionSnapshot
     amounts_entered: bool = False
 
@@ -62,8 +72,7 @@ class ManualLogFoodCommand:
             raise ValueError("description is required")
         if self.description != self.description.strip():
             raise ValueError("description must already be normalized")
-        if self.slot not in _SLOTS:
-            raise ValueError("invalid slot")
+        _validated_slot(self.slot)
         if type(self.amounts_entered) is not bool:
             raise ValueError("invalid manual entry provenance")
         if not isinstance(self.nutrition, ManualNutritionSnapshot):
@@ -80,14 +89,13 @@ class MenuConfirmedLogFoodCommand:
     estimation_source: str
     confidence: Decimal
     quantity: Decimal
-    slot: str
+    slot: str | None
     nutrition: ManualNutritionSnapshot
     description: str
     expires_at: int
 
     def __post_init__(self):
         _validated_amount("quantity", self.quantity, Decimal("1000"), positive=True)
-        if self.slot not in _SLOTS:
-            raise ValueError("invalid slot")
+        _validated_slot(self.slot)
         if not isinstance(self.nutrition, ManualNutritionSnapshot):
             raise ValueError("validated nutrition is required")

@@ -122,6 +122,9 @@ PACES_FOR_GOAL = {
 REASON_TYPE = "type"
 REASON_RANGE = "range"
 REASON_VOCABULARY = "vocabulary"
+# MF-06 (founder 2026-12-21): a newly configured target weight points the
+# wrong way for its goal. Always reported on `target_weight`.
+REASON_TARGET_DIRECTION = "target_direction"
 
 
 class ProfileRejected(ValueError):
@@ -392,6 +395,77 @@ def _lock_owner(user_id):
     return row.goal_pace if row is not None else None
 
 
+def _lock_owner_goal(user_id):
+    """`_lock_owner` plus the committed goal and target weight read under the
+    same lock (MF-06 compares a write against them, never a stale copy)."""
+    row = (db.session.query(User.id, User.goal_pace, User.goal,
+                            User.target_weight)
+           .filter_by(id=user_id).with_for_update().first())
+    if row is None:
+        return None, None, None
+    return row.goal_pace, row.goal, row.target_weight
+
+
+def require_target_direction(goal, weight, target_weight):
+    """MF-06: the ONE goal/target-weight direction rule (founder 2026-12-21).
+
+    `goal` is a domain token. A weight-loss target must be strictly below the
+    current weight; a muscle-gain target must not be below it (equal is
+    allowed). No target, or no usable weight, is nothing to check. Raises
+    `ProfileRejected(TARGET_WEIGHT, REASON_TARGET_DIRECTION)`; never names a
+    value. Only for a NEWLY configured goal/target pair
+    (`target_configuration_changed`): reaching or passing a target through
+    weight tracking never invalidates a stored profile.
+    """
+    if target_weight is None or weight is None:
+        return
+    if goal == GOAL_LOSE_WEIGHT and not target_weight < weight:
+        raise ProfileRejected(TARGET_WEIGHT, REASON_TARGET_DIRECTION)
+    if goal == GOAL_BUILD_MUSCLE and target_weight < weight:
+        raise ProfileRejected(TARGET_WEIGHT, REASON_TARGET_DIRECTION)
+
+
+def target_configuration_changed(*, was_complete, stored_goal, stored_target,
+                                 goal, target_weight):
+    """Whether a write configures the goal/target pair anew (MF-06).
+
+    True for a first onboarding, a goal change, or a submitted target that
+    differs from the stored one. An unrelated update that resubmits the same
+    goal and target (or omits the target) is False, so a legacy record whose
+    target already disagrees with its weight is never blocked by it.
+    `stored_goal` is the stored column value, `goal` a domain token.
+    """
+    if not was_complete:
+        return True
+    if goal_token(stored_goal) != goal:
+        return True
+    return target_weight is not None and target_weight != stored_target
+
+
+def require_edit_target_direction(user, *, stored_goal, submitted_target,
+                                  cleared):
+    """MF-06 for the legacy web `/edit-profile` writer, before any side effect.
+
+    `stored_goal` is the goal column value the edit leaves in place (the new
+    one, or the current one when the form sends none); `submitted_target` the
+    parsed target or None; `cleared` True when the form explicitly empties it.
+    Same rule and same "newly configured" test as `complete_onboarding`,
+    against the stored weight (the web form does not edit weight).
+    """
+    goal = goal_token(stored_goal)
+    if goal is None:
+        return
+    stored_target = _stored_number(user.target_weight)
+    if not target_configuration_changed(
+            was_complete=user.profile_complete is True, stored_goal=user.goal,
+            stored_target=stored_target, goal=goal,
+            target_weight=submitted_target):
+        return
+    effective = None if cleared else (
+        submitted_target if submitted_target is not None else stored_target)
+    require_target_direction(goal, _stored_number(user.weight), effective)
+
+
 # TR 13-17 profile (account_eligibility.tr_minor_profile): no BMR/TDEE/calorie
 # target, no target weight, no nutrition plan text, strength/fitness goal only.
 MINOR_AGE_MIN, MINOR_AGE_MAX = 13, 17
@@ -454,7 +528,7 @@ def complete_onboarding(user, profile):
     training_plan = generate_training_plan(stored_goal, profile.fitness_level)
 
     try:
-        locked_pace = _lock_owner(user.id)
+        locked_pace, stored_goal_value, stored_target = _lock_owner_goal(user.id)
         was_complete = user.profile_complete is True
         if minor:
             pace = None
@@ -463,7 +537,13 @@ def complete_onboarding(user, profile):
             pace = profile.goal_pace or pace_for_goal(locked_pace, profile.goal)
             target_weight = (profile.target_weight
                              if profile.target_weight is not None
-                             else _stored_number(user.target_weight))
+                             else _stored_number(stored_target))
+            if target_configuration_changed(
+                    was_complete=was_complete, stored_goal=stored_goal_value,
+                    stored_target=_stored_number(stored_target),
+                    goal=profile.goal, target_weight=profile.target_weight):
+                require_target_direction(profile.goal, profile.weight,
+                                         target_weight)
             derived = derive_targets(
                 weight=profile.weight, height=profile.height, age=profile.age,
                 gender=profile.gender,
@@ -514,6 +594,9 @@ def complete_onboarding(user, profile):
         user.profile_complete = True
         owner_id = user.id
         db.session.commit()
+    except ProfileRejected:
+        db.session.rollback()
+        raise
     except Exception as error:
         db.session.rollback()
         raise ProfilePersistenceFailed(type(error).__name__) from error

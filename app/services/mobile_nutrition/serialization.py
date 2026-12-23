@@ -91,7 +91,7 @@ def nutrient_facts(energy_kcal, protein_g, carbohydrate_g, fat_g):
 
 
 def logged_meal(entry, entry_id_for, revision_for):
-    return {
+    payload = {
         "id": entry_id_for(entry.entry_id),
         "revision": revision_for(entry),
         "slot": slot_token(entry.meal_label),
@@ -102,6 +102,11 @@ def logged_meal(entry, entry_id_for, revision_for):
             entry.energy_kcal, entry.protein_g,
             entry.carbohydrate_g, entry.fat_g),
     }
+
+    portion = getattr(entry, "portion", None)
+    if portion is not None:
+        payload["portion"] = portion
+    return payload
 
 
 def day_totals(entries, retained=None):
@@ -164,6 +169,29 @@ def diary_day_payload(
         "meals": [
             logged_meal(entry, entry_id_for, revision_for)
             for entry in entries
+        ],
+        "totals": day_totals(entries, retained),
+        "goal": nutrition_goal(target_energy_kcal),
+    }
+
+
+def diary_day_list_payload(
+        day, entries, target_energy_kcal, entry_id_for, revision_for,
+        retained=None):
+    """#628 meal-free diary: the same day as ONE list, newest first.
+
+    Opt-in (``GET /nutrition/diary/today?view=day_list``) so every shipped
+    decoder keeps the four-key ``meals`` body byte for byte. Items are exactly
+    the ``meals[]`` items, including rows that carry a meal slot; the order is
+    the exact reverse of the ledger order (``created_at`` then id). Totals and
+    goal are the same values the grouped read publishes.
+    """
+    return {
+        "day": {"date": day.isoformat(), "timezone": APP_TZ.key},
+        "view": "day_list",
+        "entries": [
+            logged_meal(entry, entry_id_for, revision_for)
+            for entry in reversed(entries)
         ],
         "totals": day_totals(entries, retained),
         "goal": nutrition_goal(target_energy_kcal),

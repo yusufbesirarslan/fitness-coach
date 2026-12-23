@@ -23,7 +23,7 @@ from app.observability import current_request_id
 from app.services import mobile_nutrition
 from app.services import (fatsecret_egress_policy, food_search_vocabulary,
                           mobile_food_discovery)
-from app.services.barcode import normalize_barcode
+from app.services.provider_food_snapshot import UnsupportedPortionConversion
 from app.services import meal_idempotency, mobile_log_food
 from app.services import mobile_diary_mutation
 from app.timeutil import day_key
@@ -37,10 +37,19 @@ def nutrition_diary_today():
     The user comes from the verified Bearer credential (`g.mobile_user`) and
     from nowhere else — there is no account parameter to tamper with, so there
     is no cross-user read to defend against downstream.
+
+    #628: ``?view=day_list`` opts into the meal-free day (one list, newest
+    first). Without it the body is the pre-#628 grouped contract byte for byte;
+    every other query parameter is still ignored.
     """
+    views = request.args.getlist("view")
+    if views and views != ["day_list"]:
+        return mobile_error(
+            "INVALID_DIARY_VIEW", "Invalid diary view.", 400, False)
     try:
         payload = mobile_nutrition.build_diary_day(
-            g.mobile_user.id, current_app.config["SECRET_KEY"])
+            g.mobile_user.id, current_app.config["SECRET_KEY"],
+            day_list=bool(views))
     except Exception as error:
         # Fail closed with a nutrition-shaped error instead of falling through
         # to the blueprint's auth-flavoured handler: a storage fault here is not
@@ -181,21 +190,6 @@ def nutrition_food_servings(food_id):
     return jsonify({"food": food})
 
 
-@bp.get("/nutrition/foods/barcode")
-@require_mobile_auth
-def nutrition_food_barcode():
-    code = request.args.get("code", "").strip()
-    if not code.isascii() or not code.isdigit() or not normalize_barcode(code):
-        return mobile_error("INVALID_BARCODE", "Invalid barcode.", 400, False)
-    try:
-        food = mobile_food_discovery.barcode_lookup(code)
-    except Exception as error:
-        return _discovery_failure(error)
-    if not food:
-        return mobile_error("FOOD_NOT_FOUND", "Food was not found.", 404, False)
-    return jsonify({"food": food})
-
-
 @bp.post("/nutrition/logs")
 @require_mobile_auth
 def nutrition_log_food():
@@ -214,6 +208,8 @@ def nutrition_log_food():
         return mobile_error(
             "IDEMPOTENCY_CONFLICT",
             "The Idempotency-Key belongs to a different command.", 409, False)
+    except UnsupportedPortionConversion:
+        return _unsupported_portion()
     except mobile_log_food.ProviderFoodNotFound:
         return mobile_error("FOOD_NOT_FOUND", "Food was not found.", 404, False)
     except mobile_log_food.ProviderPersistenceHeld:
@@ -306,6 +302,11 @@ def _mutation_error(code, message, status):
     return mobile_error(code, message, status, False)
 
 
+def _unsupported_portion():
+    return _mutation_error("UNSUPPORTED_PORTION_CONVERSION",
+                           "This serving has no supported gram conversion.", 422)
+
+
 @bp.patch("/nutrition/logs/<entry_token>")
 @require_mobile_auth
 def nutrition_set_log_slot(entry_token):
@@ -315,7 +316,10 @@ def nutrition_set_log_slot(entry_token):
     try:
         command = mobile_diary_mutation.parse_mutation_command(
             request.get_json(silent=True))
-        meal = mobile_diary_mutation.set_slot(
+        mutate = (mobile_diary_mutation.set_portion
+                  if isinstance(command, mobile_diary_mutation.SetPortionCommand)
+                  else mobile_diary_mutation.set_slot)
+        meal = mutate(
             g.mobile_user.id,
             day_key(),
             entry_token,
@@ -323,6 +327,16 @@ def nutrition_set_log_slot(entry_token):
             command,
             current_app.config["SECRET_KEY"],
         )
+    except UnsupportedPortionConversion:
+        return _unsupported_portion()
+    except mobile_diary_mutation.DiaryPortionNotEditable:
+        return _mutation_error("DIARY_PORTION_NOT_EDITABLE",
+                               "This meal has no editable provider portion.", 422)
+    except mobile_log_food.ProviderFoodNotFound:
+        return _mutation_error("FOOD_NOT_FOUND", "Food was not found.", 404)
+    except mobile_log_food.ProviderPersistenceHeld:
+        return _mutation_error("FOOD_PROVIDER_UNAVAILABLE",
+                               "Editing this food is unavailable.", 503)
     except mobile_diary_mutation.InvalidDiaryMutation:
         return _mutation_error(
             "INVALID_DIARY_MUTATION", "Invalid diary mutation.", 400)

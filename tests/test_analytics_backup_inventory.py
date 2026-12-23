@@ -439,3 +439,121 @@ def test_the_cli_covers_support_from_2026_12_04_by_default_and_fails_on_its_find
         with pytest.raises(SystemExit):
             inv.main(["--capture-epoch", EPOCH.isoformat(), "--support-epoch", bad],
                      session=SimpleNamespace(), now=NOW)
+
+
+# ── Founder 12-22 (L3): publish only an accurate, fully verified receipt ─────
+
+def _publishing_session(rds, *, regions_error=None):
+    writes = []
+    base = _session(rds)
+
+    class Session:
+        def client(self, name, region_name=None):
+            if name == "ssm":
+                return SimpleNamespace(put_parameter=lambda **k: writes.append(k))
+            if name == "ec2" and regions_error is not None:
+                def fail():
+                    raise regions_error
+                return SimpleNamespace(describe_regions=fail)
+            return base.client(name, region_name=region_name)
+    return Session(), writes
+
+
+def _parse(value):
+    return parse_receipt(value, account=launch.ACCOUNT, region=launch.REGION,
+                         instances=launch.RDS_INSTANCES, capture_epoch=EPOCH,
+                         protected=launch.PROTECTED_SNAPSHOTS)
+
+
+def test_a_clean_run_publishes_the_receipt_the_controller_accepts(capsys):
+    fresh = NOW - timedelta(days=10)          # bearing, inside the 14-day bound
+    rds = FakeRds(_protected() + [_snap(predeploy(4), "database-1-dr", fresh)])
+    rds.delete_db_snapshot = lambda **k: pytest.fail("publish must never delete")
+    session, writes = _publishing_session(rds)
+    assert inv.main(["--capture-epoch", EPOCH.isoformat(), "--publish"],
+                    session=session, now=NOW) == 0
+    assert [w["Name"] for w in writes] == [inv.PARAMETER]
+    assert _parse(writes[0]["Value"]).oldest_bearing == fresh
+
+
+@pytest.mark.parametrize("snapshots, reason", [
+    (lambda: _protected() + [_snap("manual-after-epoch", "database-1", EPOCH + timedelta(days=1))],
+     "unknown_routes"),
+    (lambda: _protected() + [_snap(predeploy(5), "database-1-dr", NOW - timedelta(days=15))],
+     "overdue"),
+    (lambda: _protected()[1:], "protected_missing"),
+    (lambda: _protected() + [_snap("manual-support-era", "database-1", datetime(2026, 12, 6))],
+     "support_unknown"),
+])
+def test_a_failing_run_publishes_a_refusal_the_controller_rejects(capsys, snapshots, reason):
+    session, writes = _publishing_session(FakeRds(snapshots()))
+    assert inv.main(["--capture-epoch", EPOCH.isoformat(), "--publish"],
+                    session=session, now=NOW) in (3, 4)
+    assert len(writes) == 1 and writes[0]["Name"] == inv.PARAMETER
+    refusal = json.loads(writes[0]["Value"])
+    assert reason in refusal["refused"]
+    with pytest.raises(Exception):
+        _parse(writes[0]["Value"])
+
+
+def test_an_incomplete_inventory_publishes_a_refusal_and_still_fails():
+    session, writes = _publishing_session(FakeRds(_protected()),
+                                          regions_error=RuntimeError("describe_regions"))
+    with pytest.raises(RuntimeError):
+        inv.main(["--capture-epoch", EPOCH.isoformat(), "--publish"], session=session, now=NOW)
+    assert [json.loads(w["Value"])["refused"] for w in writes] == [["inventory_error"]]
+    with pytest.raises(Exception):
+        _parse(writes[0]["Value"])
+
+
+def test_every_failing_finding_has_a_refusal_reason():
+    for key, reason in (("unknown", "unknown_routes"), ("overdue", "overdue"),
+                        ("protected_missing", "protected_missing"),
+                        ("support_unknown", "support_unknown"),
+                        ("protected_support_bearing", "protected_support_bearing")):
+        assert inv.refusal_reasons({key: ["x"]}) == [reason]
+    assert inv.refusal_reasons({"unknown": [], "eligible": ["predeploy-x"]}) == []
+
+
+def _workflow():
+    import yaml
+    doc = yaml.safe_load(Path(".github/workflows/analytics-backup-lifecycle.yml").read_text())
+    return doc, doc.get("on", doc.get(True))
+
+
+def test_the_scheduled_receipt_job_can_only_inventory_and_publish():
+    doc, on = _workflow()
+    assert on["schedule"] == [{"cron": "17 5,17 * * *"}]          # 12 h < RECEIPT_MAX_AGE 36 h
+    job = doc["jobs"]["receipt"]
+    assert job["environment"] == "analytics-receipt"
+    assert "refs/heads/main" in job["if"] and "ANALYTICS_BACKUP_LIFECYCLE_ENABLED" in job["if"]
+    creds = [s for s in job["steps"] if "configure-aws-credentials" in s.get("uses", "")]
+    assert [c["with"]["role-to-assume"] for c in creds] == ["${{ vars.ANALYTICS_RECEIPT_ROLE_ARN }}"]
+    script = "\n".join(s.get("run", "") for s in job["steps"])
+    assert "--publish" in script and "--apply" not in script and "publish-apply" not in script
+    assert "analytics_bound_capture_epoch.py" in script and "ANALYTICS_CAPTURE_EPOCH" not in script
+
+
+def test_deletion_stays_a_manually_reviewed_dispatch():
+    doc, on = _workflow()
+    job = doc["jobs"]["lifecycle"]
+    assert job["environment"] == "analytics-lifecycle"
+    assert "github.event_name == 'workflow_dispatch'" in job["if"] and "inputs.mode != 'receipt'" in job["if"]
+    assert "schedule" not in job["if"]
+    assert on["workflow_dispatch"]["inputs"]["mode"]["default"] == "dry-run"
+
+
+def test_the_receipt_job_reads_the_bound_epoch_from_source():
+    spec = importlib.util.spec_from_file_location(
+        "analytics_bound_capture_epoch", Path("scripts/analytics_bound_capture_epoch.py"))
+    helper = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helper)
+    # A fresh load of the reviewed source (other tests may rebind the imported module).
+    source = importlib.util.spec_from_file_location(
+        "launch_source_copy", Path("app/services/analytics_bindings/launch.py"))
+    bound = importlib.util.module_from_spec(source)
+    source.loader.exec_module(bound)
+    epoch = bound.CAPTURE_EPOCH
+    if epoch.tzinfo is not None:
+        epoch = epoch.astimezone(timezone.utc).replace(tzinfo=None)
+    assert helper.bound_epoch() == epoch == datetime(2026, 12, 9, 18, 0)

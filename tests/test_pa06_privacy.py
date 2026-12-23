@@ -121,7 +121,7 @@ def test_m01_owned_training_reaches_sdk_without_social(
 @pytest.mark.parametrize('name', ['query_fitx_metrics', 'manage_user_memory',
     'fetch_nutrition_and_stage_log', 'confirm_and_commit_meal_log',
     'stage_workout_log', 'confirm_and_commit_workout_log', 'cancel_pending_log',
-    'analyze_gym_photo', 'add_training_plan_exercise'])
+    'add_training_plan_exercise'])
 @pytest.mark.usefixtures("synthetic_ai_layer")
 def test_m02_tool_canaries_absent_in_multiple_openai_rounds(app, make_user, monkeypatch, name):
     user = make_user('tool_owner')

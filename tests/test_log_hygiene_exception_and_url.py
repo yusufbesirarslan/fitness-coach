@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from app.blueprints import food as food_bp
-from app.services import ai_coach, fatsecret, menu_fetch
+from app.services import fatsecret, menu_fetch
 
 SECRET = "SECRET-bucket-fitx-prod/meals/42/deadbeef.jpg?X-Amz-Signature=abc123"
 
@@ -100,24 +100,6 @@ def test_barcode_name_lookup_soft_failure_logs_the_type_only(app, monkeypatch, c
     assert result is not None and result["food_id"] == "123"   # still fail-soft
     assert "name lookup soft-fail: RuntimeError" in caplog.text
     _assert_clean(caplog)
-
-
-def test_analyze_photo_fetch_failure_logs_the_type_only(app, monkeypatch, caplog):
-    monkeypatch.setattr(ai_coach, "BEDROCK_ENABLED", True)
-    monkeypatch.setattr(ai_coach, "_anthropic", object())
-    monkeypatch.setattr(ai_coach.s3_helper, "is_enabled", lambda: True)
-
-    def boom(*args, **kwargs):
-        raise RuntimeError(SECRET)
-    monkeypatch.setattr(ai_coach.s3_helper, "get_object_bytes", boom)
-
-    with app.app_context(), caplog.at_level(logging.INFO):
-        out = json.loads(ai_coach._tool_analyze_gym_photo(1, "meals/1/x.jpg"))
-
-    assert out["status"] == "error"
-    assert "görsel alınamadı: RuntimeError" in caplog.text
-    _assert_clean(caplog)
-    assert SECRET not in json.dumps(out)
 
 
 def test_servings_by_name_failure_logs_the_type_only(client, auth_user, monkeypatch, caplog, food_search_reopened):

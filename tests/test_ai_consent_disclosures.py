@@ -29,10 +29,11 @@ def test_source_registry_publishes_exactly_the_five_approved_disclosures():
         "pump_check.analysis": "d1-closure02-pump-check-candidate",
         "qr_menu.analysis": "d1-closure02-qr-menu-candidate",
         "coach.weekly_checkin_review": "d1-pd6-weekly-checkin-review-v1",  # year-end activation A
+        "pump_check.comparison": "v12-pump-check-comparison-v1",  # V12-08 FD-1 (staging qualification)
     }
     assert {d["purpose"] for d in copy.available_disclosures()} == {
         "training.plan", "coach.conversation", "nutrition.plan", "pump_check.analysis", "qr_menu.analysis",
-        "coach.weekly_checkin_review"}
+        "coach.weekly_checkin_review", "pump_check.comparison"}
     assert consent.BINDINGS["coach"][0] == "coach.conversation"
 
 

@@ -464,23 +464,9 @@ projection; no migration, no persisted diagnostics, no write path. Owner:
 @yusufbesirarslan; review by 2026-11-01. Disable P1 to roll back; nothing to
 clean up. See [TI-03](TI_03_TRAINING_INSIGHT.md).
 
-## LP17-B1 native Today Guidance
+## Later native mobile flags
 
-`FITX_MOBILE_TODAY_GUIDANCE_ENABLED` defaults OFF and depends on
-`MOBILE_AUTH_ENABLED`: with mobile auth OFF the `/api/v1` blueprint is not
-registered at all, so the guidance route is absent in every flag state. With
-mobile auth ON and this flag OFF, `GET /api/v1/today/guidance` answers with the
-app's own 404 page **before** `require_mobile_auth` and never runs the read
-model, so it never returns guidance data. It is not fully indistinguishable
-from an unregistered path: like every request-time-gated `mobile_api` route,
-the pre-limiter principal binder still resolves a presented Bearer, the
-default 600/hour limit can answer 429, OPTIONS/405 reveal the rule, and the
-response carries `Cache-Control: no-store`. ON
-enables only that read-only Bearer projection of the LP17 read model
-(`docs/LP17_TODAY_GUIDANCE.md`); `GET /api/v1/today` is unchanged in every
-state. No migration, no write path, no provider call. Owner:
-@yusufbesirarslan; review by 2026-11-10. Rollback: set the flag to 0; nothing
-to clean up. See [LP17-B1](LP17_B1_NATIVE_TODAY_GUIDANCE_HTTP.md).
+(LP17-B1 Today Guidance and `FITX_MOBILE_TODAY_GUIDANCE_ENABLED` were retired 2026-12-22.)
 
 `FITX_FOOD_SEARCH_ENABLED` (default OFF, staging_only) reopens only the native
 FatSecret text-search journey: `/api/v1/nutrition/foods/search` (`POST {"q"}` or `GET ?concept=`),
@@ -533,6 +519,14 @@ keep legacy behaviour without Phase 1 parameters. A send with an explicit
 conversation-bound state is unavailable through the legacy paths during
 rollback. ON: conversation list/new/open/delete and conversation-bound pending
 changes (zero model calls).
+
+1.2.0 (founder GO, Option A): production loads it ON as a Compose literal on
+the slot web (`docker-compose.web-slot.yml`) and the main worker
+(`docker-compose.yml`), like the Coach plan-tools profile, so web and worker
+always agree and `.env` cannot change it. Turning it OFF in production needs
+a revision without the literal and `.env` at 0 (a revision without the literal
+loads whatever `.env` holds). This change does not touch
+`AI_COACH_CONVERSATION_CONTEXT`, which stays `.env`-controlled.
 
 `AI_COACH_CONVERSATION_CONTEXT` defaults OFF (lifecycle `blocked`): when ON,
 the turn's own conversation is replayed to the provider within the bounded,

@@ -9,17 +9,23 @@ from app.services.ai_allowances.policy import AllowancePolicy, ScopePolicy, SUPP
 def test_five_independent_purposes_publish_one_exact_candidate_each():
     assert {value[0] for value in consent.BINDINGS.values()} == {
         "coach.conversation", "training.plan", "nutrition.plan", "pump_check.analysis", "qr_menu.analysis",
-        "coach.weekly_checkin_review"}   # Release A: + PD6
-    assert len(consent.BINDINGS) == 6
+        "coach.weekly_checkin_review",   # Release A: + PD6
+        "pump_check.comparison"}        # V12-08 W8-1: registered, unlaunched
+    # FD-4/FD-5: two purposes gain a second, per-version binding (record 43 C-4).
+    assert len(consent.BINDINGS) == 9  # + V12-08 vision_comparison
     version = "d1-closure01-training-candidate"
     assert set(consent.POLICIES) == {version, "d1-closure02-coach-candidate-r2",
         "d1-closure02-nutrition-plan-candidate", "d1-closure02-pump-check-candidate",
-        "d1-closure02-qr-menu-candidate", "d1-pd6-weekly-checkin-review-v1"}
+        "d1-closure02-qr-menu-candidate", "d1-pd6-weekly-checkin-review-v1",
+        "v12-pump-check-analysis-v2", "d1-pd6-weekly-checkin-review-v2",
+        "v12-pump-check-comparison-v1"}
     assert consent.POLICIES[version].purpose == "training.plan"
     assert consent.POLICIES[version].external_scopes == ()
     assert consent.POLICIES[version].nested_features == ()
-    # One contract per purpose; only QR Menu contacts menu sites, only Coach nests helpers.
-    assert sorted(p.purpose for p in consent.POLICIES.values()) == sorted(
+    # One LAUNCHED contract per purpose (an expanded version is never launched);
+    # only QR Menu contacts menu sites, only Coach nests helpers.
+    assert sorted(p.purpose for v, p in consent.POLICIES.items()
+                  if v not in consent.EXPANSIONS) == sorted(
         {value[0] for value in consent.BINDINGS.values()})
     assert {v for v, p in consent.POLICIES.items() if p.external_scopes} == {"d1-closure02-qr-menu-candidate"}
     assert {v for v, p in consent.POLICIES.items() if p.nested_features} == {"d1-closure02-coach-candidate-r2"}
@@ -32,6 +38,7 @@ def test_five_independent_purposes_publish_one_exact_candidate_each():
         "pump_check.analysis": "d1-closure02-pump-check-candidate",
         "qr_menu.analysis": "d1-closure02-qr-menu-candidate",
         "coach.weekly_checkin_review": "d1-pd6-weekly-checkin-review-v1",
+        "pump_check.comparison": "v12-pump-check-comparison-v1",  # V12-08 FD-1 (staging qualification)
     }
     assert set(PUBLISHED_TEXTS) == {(v, loc) for v in consent.POLICIES for loc in ("en", "tr")}
 

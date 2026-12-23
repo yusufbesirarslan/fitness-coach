@@ -14,11 +14,18 @@ from subscription_support import adult_account
 from test_mobile_coach_api import bearer
 
 
+# One synthetic contract per LAUNCHED binding. The FD-4/FD-5 expanded bindings
+# share a purpose with a legacy one and are admitted only through the real
+# EXPANSIONS relation (tests/test_v12_expanded_consent*.py).
+LEGACY_BINDINGS = [f for f in consent.BINDINGS
+                   if f not in {e.feature for e in consent.EXPANSIONS.values()}]
+
+
 @pytest.fixture
 def contracts(monkeypatch):
-    policies = {f: consent.Disclosure(f, purpose, categories, (("openai", "synthetic"),), (),
+    policies = {f: consent.Disclosure(f, *consent.BINDINGS[f], (("openai", "synthetic"),), (),
         ("public_https_menu_source",) if f == "menu_extract" else ())
-        for f, (purpose, categories) in consent.BINDINGS.items()}
+        for f in LEGACY_BINDINGS}
     policies = publish_synthetic_texts(monkeypatch, policies)
     monkeypatch.setattr(consent, "POLICIES", policies)
     monkeypatch.setattr(disclosures, "LAUNCH_VERSIONS", {p.purpose: p.version for p in policies.values()})
@@ -44,7 +51,7 @@ def source_policy(monkeypatch):
     return policy
 
 
-@pytest.mark.parametrize("feature", list(consent.BINDINGS))
+@pytest.mark.parametrize("feature", LEGACY_BINDINGS)
 def test_selected_exact_contract_and_publication_required(contracts, monkeypatch, feature):
     ai_launch.require_selected(contracts, feature)
     policy = consent.POLICIES[feature]
@@ -85,8 +92,9 @@ def test_qr_composition_uses_qr_contract_not_nutrition_grant(contracts):
         consent._check_operation(contracts, authority)
 
 
-@pytest.mark.parametrize("helper,tool", [("nutrition", "fetch_nutrition_and_stage_log"),
-                                       ("vision", "analyze_gym_photo")])
+# The Coach photo tool (vision helper) is deleted (founder 12-23); a vision-
+# qualified Coach policy publishes no tool: tests/test_coach_photo_tool_retirement.py.
+@pytest.mark.parametrize("helper,tool", [("nutrition", "fetch_nutrition_and_stage_log")])
 def test_coach_composition_requires_exact_original_contract(contracts, monkeypatch, app, make_user, helper, tool):
     from app.services import ai_coach
     from app.services.ai_spend_guard import subject_scope
@@ -132,8 +140,8 @@ def test_coach_food_helper_never_contacts_unqualified_fatsecret(app, monkeypatch
 def test_coach_unqualified_tools_absent_and_forged_calls_have_no_effect(app, make_user, monkeypatch):
     from app.services import ai_coach
     user = make_user("launch-tools")
-    sinks = [Mock(side_effect=AssertionError("unqualified sink")) for _ in range(3)]
-    for name, sink in zip(("_tool_fetch_nutrition_and_stage_log", "_tool_analyze_gym_photo", "_tool_manage_user_memory"), sinks):
+    sinks = [Mock(side_effect=AssertionError("unqualified sink")) for _ in range(2)]
+    for name, sink in zip(("_tool_fetch_nutrition_and_stage_log", "_tool_manage_user_memory"), sinks):
         monkeypatch.setattr(ai_coach, name, sink)
     from app.services.ai_spend_guard import subject_scope
     with subject_scope(user.id):

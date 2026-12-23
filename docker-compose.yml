@@ -65,8 +65,11 @@ services:
     # PLAN_TOOLS_ACTIVE), outranking .env like the slot web's literal. The
     # protected worker refuses to start if it loads any other value; a previous
     # revision restored from its own compose file keeps its own profile.
+    # FITX_COACH_CONVERSATIONS_ENABLED matches the slot web's literal: both
+    # actors read the conversation scope, so they must load the same value.
     environment:
       AI_COACH_PLAN_MUTATION_TOOLS_ENABLED: '1'
+      FITX_COACH_CONVERSATIONS_ENABLED: '1'
     # Analytics external authority journal (FD-12 D-1, B10): the host's LUKS2
     # filesystem, mounted by deploy/host/axisai-analytics-journal.service before
     # docker starts. Unmounted, the host directory is root 0000, so the app

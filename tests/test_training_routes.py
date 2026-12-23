@@ -21,6 +21,7 @@ from app.timeutil import UTC, app_today, audit_clock
 from tests.test_validators import _image_data_url
 from tests.training_provider_support import as_provider_document
 from tests.test_workout_state import assert_valid_state_contract
+from rewards_release import reward  # noqa: E402  (founder 12-22: release config)
 
 PLAN_JSON = {
     "program": [{"gun": "Pazartesi", "tip": "antrenman", "odak": "Sırt",
@@ -420,9 +421,9 @@ def test_complete_awards_xp_and_records_pump_check(client, workout_ready, monkey
     response = client.post("/workout/complete",
                            json={"image": _image_data_url("JPEG"), "location_type": "salon"})
     body = response.get_json()
-    assert body["points_awarded"] == 10 + 25 + 50    # baz + pump + quest
-    assert body["quest_awarded"]["xp"] == 50
-    assert body["new_total"] == 10 + 25 + 50
+    assert body["points_awarded"] == reward(10 + 25 + 50)    # baz + pump + quest
+    assert (body.get("quest_awarded") or {}).get("xp", 0) == reward(50)
+    assert body["new_total"] == reward(10 + 25 + 50)
 
     check = PumpCheck.query.filter_by(user_id=workout_ready.id).one()
     assert check.valid is True

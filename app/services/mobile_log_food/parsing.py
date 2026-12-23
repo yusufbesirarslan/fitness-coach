@@ -20,6 +20,14 @@ def _enum(value):
     return value.strip().lower() if isinstance(value, str) else ""
 
 
+def _slot(data):
+    """#628: an OMITTED slot logs to the day (``None``). A present slot keeps
+    the pre-#628 rule, so JSON ``null`` or any other value is still refused."""
+    if "slot" not in data:
+        return None
+    return _enum(data["slot"])
+
+
 def parse_provider_identity(value, maximum=PROVIDER_IDENTITY_MAX_LENGTH):
     """Normalize and bound one provider identity: the ONLY identity policy.
 
@@ -54,6 +62,12 @@ def parse_provider_quantity(value):
     return quantity
 
 
+def parse_portion(value):
+    if not isinstance(value, str) or value not in ("serving", "gram"):
+        raise InvalidLogFoodCommand("invalid portion basis")
+    return value
+
+
 def _decimal(value):
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         raise InvalidLogFoodCommand("invalid number")
@@ -69,17 +83,20 @@ def _decimal(value):
 def _provider(data):
     allowed = {
         "kind", "provider", "food_id", "serving_id", "quantity", "slot",
-        "discovery_source",
+        "discovery_source", "portion",
     }
     if set(data) - allowed:
         raise InvalidLogFoodCommand("mixed or unknown provider fields")
     try:
+        portion = parse_portion(data.get("portion", "serving"))
         return ProviderBackedLogFoodCommand(
             provider=_enum(data.get("provider")),
             food_id=parse_provider_identity(data.get("food_id")),
             serving_id=parse_provider_identity(data.get("serving_id")),
-            quantity=_decimal(data.get("quantity", 1)),
-            slot=_enum(data.get("slot")),
+            quantity=parse_provider_quantity(
+                data.get("quantity", 1 if portion == "serving" else None)),
+            portion=portion,
+            slot=_slot(data),
             discovery_source=_enum(data.get("discovery_source", "search")),
         )
     except ValueError as error:
@@ -112,7 +129,7 @@ def parse_manual_nutrition(nutrition):
 
 
 def _manual(data):
-    if set(data) != {"kind", "description", "slot", "nutrition"}:
+    if set(data) - {"slot"} != {"kind", "description", "nutrition"}:
         raise InvalidLogFoodCommand("mixed, unknown, or missing manual fields")
     description = data.get("description")
     if not isinstance(description, str):
@@ -124,7 +141,7 @@ def _manual(data):
     try:
         return ManualLogFoodCommand(
             description=description,
-            slot=_enum(data.get("slot")),
+            slot=_slot(data),
             nutrition=snapshot,
             amounts_entered=_enum(data.get("kind")) == "manual_entered",
         )

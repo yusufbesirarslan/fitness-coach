@@ -53,6 +53,7 @@ parameter selects anything, `Cache-Control: private, no-store`, a defect → typ
   "contract_version": 1,
   "day": "2026-09-30",
   "target":    {"state": "available", "value": 2100.0, "unit": "kcal"},
+  "macro_targets": {"protein": 157.5, "carbs": 236.25, "fat": 58.33, "unit": "g"},
   "intake":    {"state": "available", "totals": {"calories": 1235.0, "protein": 72.0,
                  "carbs": 140.0, "fat": 30.0}, "meal_count": 2},
   "hydration": {"state": "available", "amount": 3, "unit": "glass"},
@@ -63,6 +64,11 @@ parameter selects anything, `Cache-Control: private, no-store`, a defect → typ
 
 Values are canonical and unrounded (presentation rounds). No DOM concept (`button_id`,
 `css_class`, `modal_name`, URLs) and no user-facing sentence leaves the service.
+
+`macro_targets` (added 2026-12-23) is the same configured target's split in grams, from the same read and
+`derive_daily_macro_targets`. The wire values are unrounded (the example is shortened). It is `null` unless
+`target.state` is `available`. An older server omits it; a client treats that as `null` and keeps the rest of
+the view. Intake may exceed a target and is never clamped here.
 
 ## 4. State vocabulary
 

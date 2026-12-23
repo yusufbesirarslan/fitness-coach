@@ -7,8 +7,9 @@ CATALOG = {
     "AI_ALLOWANCE_INVALID_REQUEST": (400, False),
     "AI_ALLOWANCE_FEATURE_UNSUPPORTED": (400, False),
     "AI_ALLOWANCE_ACCOUNT_UNAVAILABLE": (409, False),
-    "AI_FEATURE_NOT_IN_PLAN": (402, False),
-    "AI_ALLOWANCE_EXHAUSTED": (402, False),
+    # Free usage limits, never a payment wall (founder 12-22): 429, not 402.
+    "AI_FEATURE_NOT_IN_PLAN": (429, False),
+    "AI_ALLOWANCE_EXHAUSTED": (429, False),
     "AI_ALLOWANCE_IN_PROGRESS": (409, True),
     "AI_ALLOWANCE_IDEMPOTENCY_CONFLICT": (409, False),
     "AI_ALLOWANCE_RESERVATION_NOT_FOUND": (404, False),

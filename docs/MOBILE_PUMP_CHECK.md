@@ -130,6 +130,52 @@ is exactly one public authority for it. A provider finding the images visually
 non-comparable is a valid COMPLETED comparison with
 `comparability=not_comparable`, not a transport failure.
 
+### V1.2 focus-area direction (#630, opt-in)
+
+The comparison screen (spec #631 S31, layout A + E card) draws one arrow per
+focus area. The analysis may carry `focus_area_directions`: a list with exactly
+one value per `focus_areas` item, in the same order, each `improved`,
+`declined` or `neutral` (visible definition or clarity of that area in the
+current image compared with the baseline; no score, no number). The version
+stays `pump-check-comparison-analysis/v1`: the member is additive and optional.
+
+- Published ONLY with `?include_direction=1` on POST and GET. Build 101127
+  parses `analysis` with exactKeys, so without the opt-in the body is
+  byte-for-byte the v1 shape. Any other value, an empty value or a repeated
+  parameter is 400 `INVALID_PUMP_CHECK_COMPARISON`, before any S3 or Bedrock
+  work. The opt-in is presentation only: it is not part of the idempotency
+  fingerprint, and a replay with or without it returns the same comparison.
+- With the opt-in the member is always present: the list, or `null` when the
+  direction is unknown (a comparison analysed before #630, or one whose
+  directions were unusable). Clients draw no arrow for `null`.
+- The server never trusts the provider for this: a list of the wrong length, a
+  non-list or an unknown token is dropped (core analysis kept, log
+  `directions dropped rule=<fixed rule>`, never model text), and a
+  `not_comparable` pair always carries `neutral` for every area.
+- `limited` pairs keep the provider's directions; clients should show the
+  existing limited-comparison notice beside them.
+
+```json
+GET /api/v1/pump-check-comparisons/<id>?include_direction=1
+{"pump_check_comparison": {
+  "id": "…", "baseline_pump_check_id": "…", "current_pump_check_id": "…",
+  "status": "completed", "comparability": "comparable",
+  "analysis": {
+    "summary": "Framing stayed consistent between the two images.",
+    "observed_changes": ["Shoulder outline is more clearly separated."],
+    "stable_areas": ["Lighting is comparable."],
+    "focus_areas": ["Shoulder outline.", "Upper back."],
+    "focus_area_directions": ["improved", "neutral"],
+    "limitations": ["Two images cannot establish progress."],
+    "comparability_reasons": ["Framing and region match."],
+    "next_check_guidance": "Repeat this framing next time."},
+  "analysis_version": "pump-check-comparison-analysis/v1",
+  "created_at": "2026-12-20T09:00:00Z"}}
+```
+
+Without `?include_direction=1` the same request returns the same object with
+no `focus_area_directions` member.
+
 ## Deterministic eligibility
 
 Every rule below finishes before any S3 read or Bedrock call, and a failure
@@ -144,8 +190,13 @@ creates neither a comparison nor a ledger row:
 6. Both carry a private S3 key owned by the authenticated user.
 7. Neither source analysis has `quality=insufficient`.
 
-If either source is `quality=limited` the pair proceeds but the result is
-CAPPED at `limited`; provider output claiming `comparable` is invalid output.
+A `quality=limited` source proceeds and no longer caps the pair (V1.2.0): the
+provider sees each photo's stored rating (`sufficient` or `limited`) and judges
+the overlap itself, so a limited source never turns a usable reply into
+invalid output. Lighting, clothing, background and small pose differences go
+in `limitations`; `limited` means a main area can be judged in only one photo
+or the pose differs too much to match most areas. Directions stay `neutral`
+wherever lighting, pose, angle or framing could explain a difference.
 
 ## Read
 

@@ -91,11 +91,14 @@ def replay_plan(operation, user_id):
     return plan
 
 
-def claim(user_id, key, fingerprint):
+def claim(user_id, key, fingerprint, *, split_preference=None):
+    """``split_preference``: V12-10 fixed split (``None`` = otomatik), carried
+    to the plan row by ``commit_plan`` (also a later PD2 preview Accept)."""
     operation = TrainingPlanGenerationOperation(
         user_id=user_id,
         idempotency_key=key,
         request_fingerprint=fingerprint,
+        split_preference=split_preference,
         status=TRAINING_PLAN_GENERATION_IN_PROGRESS,
         attempt_count=1,
         provider_dispatch_possible=False,
@@ -112,7 +115,7 @@ def claim(user_id, key, fingerprint):
             owner = db.session.get(User, user_id)
             if owner is None:
                 raise GenerationPersistenceUnavailable()
-            if not owner.is_premium and week is None:
+            if week is None:
                 raise GenerationQuotaExceeded()
             operation.quota_reserved = week is not None
             operation.quota_week = week
@@ -505,6 +508,7 @@ def commit_plan(operation_id, user_id, *, expected_candidate_sha=None):
             user_id=user_id,
             plan_data=document_json,
             score=operation.candidate_score,
+            split_preference=operation.split_preference,
         )
         db.session.flush()
         from app.services import workout_retention

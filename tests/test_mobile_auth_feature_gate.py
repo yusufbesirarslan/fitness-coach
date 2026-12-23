@@ -92,14 +92,15 @@ def test_disabled_mobile_routes_are_unavailable(monkeypatch):
         ("post", "/api/v1/nutrition/supplements"),
         ("patch", "/api/v1/nutrition/supplements/abc"),
         ("delete", "/api/v1/nutrition/supplements/abc"),
+        ("get", "/api/v1/nutrition/capabilities"),
         ("post", "/api/v1/nutrition/menu/analyze"),
         ("post", "/api/v1/nutrition/menu/log"),
         ("get", "/api/v1/progress/summary"),
+        ("get", "/api/v1/progress/weight-history?range=3m"),
         ("post", "/api/v1/progress/check-ins"),
         ("get", "/api/v1/progress/check-ins"),
         ("get", "/api/v1/progress/check-ins/42/evaluation?contract_version=1"),
         ("get", "/api/v1/today"),
-        ("get", "/api/v1/today/guidance"),
         ("get", "/api/v1/training/preferences"),
         ("get", "/api/v1/training/plans/current"),
         ("get", "/api/v1/training/editor"),
@@ -222,7 +223,6 @@ def test_enabled_startup_exposes_only_approved_mobile_routes(monkeypatch):
             ("/api/v1/nutrition/diary/today", ("GET",)),
             ("/api/v1/nutrition/foods/search", ("GET", "POST")),   # F5: POST {"q"}; GET ?concept
             ("/api/v1/nutrition/foods/fatsecret/<food_id>/servings", ("GET",)),
-            ("/api/v1/nutrition/foods/barcode", ("GET",)),
             ("/api/v1/nutrition/logs", ("POST",)),
             ("/api/v1/nutrition/logs/<entry_token>", ("PATCH",)),
             ("/api/v1/nutrition/logs/<entry_token>", ("DELETE",)),
@@ -242,6 +242,8 @@ def test_enabled_startup_exposes_only_approved_mobile_routes(monkeypatch):
             ("/api/v1/nutrition/supplements/<supplement_token>", ("DELETE",)),
             # LP15-C native menu analysis (HTTPS URL in, bounded DTO out;
             # read-only). Admitted by exact path like every nutrition route.
+            # V1.2 read-only Nutrition contract discovery.
+            ("/api/v1/nutrition/capabilities", ("GET",)),
             ("/api/v1/nutrition/menu/analyze", ("POST",)),
             ("/api/v1/nutrition/menu/log", ("POST",)),
             ("/api/v1/pump-checks", ("POST",)),
@@ -253,6 +255,7 @@ def test_enabled_startup_exposes_only_approved_mobile_routes(monkeypatch):
             # this blueprint so it shares its gate, envelope, no-store and 429
             # handler; the same read model the web Progress page serves.
             ("/api/v1/progress/summary", ("GET",)),
+            ("/api/v1/progress/weight-history", ("GET",)),
             # LP16-B native weekly check-in write + bounded history over the
             # LP16-A canonical service. Bearer-only, same gate/envelope/no-store.
             ("/api/v1/progress/check-ins", ("POST",)),
@@ -276,11 +279,6 @@ def test_enabled_startup_exposes_only_approved_mobile_routes(monkeypatch):
             # Sprint 12 PR3. Canonical Today read; on this blueprint so it cannot
             # become an ungated parallel mobile surface.
             ("/api/v1/today", ("GET",)),
-            # LP17-B1 Today Guidance read over the LP17 read model; additionally
-            # behind default-OFF FITX_MOBILE_TODAY_GUIDANCE_ENABLED (GET 404
-            # before auth while OFF), but registered unconditionally, so
-            # admitted here.
-            ("/api/v1/today/guidance", ("GET",)),
             ("/api/v1/training/preferences", ("GET",)),
             # TI-01B private catalog note, independently gated by P0 readiness.
             ("/api/v1/training/exercises/<exercise_id>/note", ("GET", "PUT")),
@@ -304,7 +302,7 @@ def test_enabled_startup_exposes_only_approved_mobile_routes(monkeypatch):
             ("/api/v1/training/exercise-families", ("GET",)),
             ("/api/v1/training/private-exercises", ("GET",)),
             ("/api/v1/training/private-exercises", ("POST",)),
-            ("/api/v1/training/editor/<any(add,remove,replace,prescription,undo):operation>", ("POST",)),
+            ("/api/v1/training/editor/<any(add,remove,replace,prescription,move,undo):operation>", ("POST",)),
             ("/api/v1/training/workouts/<workout_reference>", ("GET",)),
             # G4 (#530): one explicit answer for today's cardio session.
             ("/api/v1/training/sessions/<session_reference>/complete", ("POST",)),

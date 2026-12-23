@@ -53,6 +53,7 @@ from tests.test_mobile_workout_sessions_api import (  # noqa: F401 - fixtures
     stranger,
     workout_ref,
 )
+from rewards_release import reward  # noqa: E402  (founder 12-22: release config)
 
 TODAY_PATH = "/api/v1/today"
 PUMP_CHECKS_PATH = "/api/v1/pump-checks"
@@ -107,6 +108,7 @@ def _add_standalone_row(user_id, created_at, key):
 
 
 # -- A: standalone first, canonical completion later ------------------------
+@pytest.mark.workout_lifecycle_reopened  # C4: characterizes a retired lifecycle route
 @pytest.mark.usefixtures("synthetic_ai_layer")
 def test_a_standalone_then_completion_creates_exactly_one_completion(
         client, owner, as_mobile, workout_ref, completion_proof,
@@ -120,10 +122,10 @@ def test_a_standalone_then_completion_creates_exactly_one_completion(
 
     assert done.status_code == 200
     assert done.json["completion"]["outcome"] == "created"
-    assert done.json["completion"]["xp_awarded"] == COMPLETION_XP
+    assert done.json["completion"]["xp_awarded"] == reward(COMPLETION_XP)
     assert completion_proof["validate"] == 1
     assert _counts(owner.id) == {
-        "standalone": 1, "proofs": 1, "markers": 1, "xp": COMPLETION_XP}
+        "standalone": 1, "proofs": 1, "markers": 1, "xp": reward(COMPLETION_XP)}
     proof = PumpCheck.query.filter(
         PumpCheck.user_id == owner.id, PumpCheck.date_key.isnot(None)).one()
     assert proof.date_key == FIXED_DAY
@@ -147,6 +149,7 @@ def test_b_standalone_only_is_never_completion(
 
 
 # -- C: canonical completion only (unchanged behaviour) ---------------------
+@pytest.mark.workout_lifecycle_reopened  # C4: characterizes a retired lifecycle route
 @pytest.mark.usefixtures("synthetic_ai_layer")
 def test_c_canonical_completion_alone_is_unchanged(
         client, owner, as_mobile, workout_ref, completion_proof):
@@ -158,11 +161,12 @@ def test_c_canonical_completion_alone_is_unchanged(
 
     assert done.json["completion"]["outcome"] == "created"
     assert _counts(owner.id) == {
-        "standalone": 0, "proofs": 1, "markers": 1, "xp": COMPLETION_XP}
+        "standalone": 0, "proofs": 1, "markers": 1, "xp": reward(COMPLETION_XP)}
     _completed(client, headers, owner.id)
 
 
 # -- D: canonical replay stays idempotent (with a standalone row present) ---
+@pytest.mark.workout_lifecycle_reopened  # C4: characterizes a retired lifecycle route
 @pytest.mark.usefixtures("synthetic_ai_layer")
 def test_d_completion_replay_is_idempotent(
         client, owner, as_mobile, workout_ref, completion_proof,
@@ -180,11 +184,12 @@ def test_d_completion_replay_is_idempotent(
     assert replay.json["completion"]["xp_awarded"] == 0
     assert completion_proof["validate"] == 1  # replay skips the proof work
     assert _counts(owner.id) == {
-        "standalone": 1, "proofs": 1, "markers": 1, "xp": COMPLETION_XP}
+        "standalone": 1, "proofs": 1, "markers": 1, "xp": reward(COMPLETION_XP)}
     _completed(client, headers, owner.id)
 
 
 # -- E: standalone after canonical completion -------------------------------
+@pytest.mark.workout_lifecycle_reopened  # C4: characterizes a retired lifecycle route
 @pytest.mark.usefixtures("synthetic_ai_layer")
 def test_e_standalone_after_completion_does_not_disturb_it(
         client, owner, as_mobile, workout_ref, completion_proof,
@@ -230,6 +235,7 @@ def _create_standalone_after_completion(client, headers, user_id):
 
 
 # -- F: previous-day standalone ---------------------------------------------
+@pytest.mark.workout_lifecycle_reopened  # C4: characterizes a retired lifecycle route
 @pytest.mark.usefixtures("synthetic_ai_layer")
 def test_f_previous_day_standalone_does_not_affect_today(
         client, owner, as_mobile, workout_ref, completion_proof):
@@ -242,10 +248,11 @@ def test_f_previous_day_standalone_does_not_affect_today(
     assert _complete(client, headers, reference, 0).json["completion"][
         "outcome"] == "created"
     assert _counts(owner.id) == {
-        "standalone": 1, "proofs": 1, "markers": 1, "xp": COMPLETION_XP}
+        "standalone": 1, "proofs": 1, "markers": 1, "xp": reward(COMPLETION_XP)}
 
 
 # -- G: account isolation ----------------------------------------------------
+@pytest.mark.workout_lifecycle_reopened  # C4: characterizes a retired lifecycle route
 @pytest.mark.usefixtures("synthetic_ai_layer")
 def test_g_other_accounts_rows_have_no_effect(
         client, owner, stranger, as_mobile, workout_ref, completion_proof):
@@ -260,7 +267,7 @@ def test_g_other_accounts_rows_have_no_effect(
     assert _complete(client, headers, reference, 0).json["completion"][
         "outcome"] == "created"
     assert _counts(owner.id) == {
-        "standalone": 0, "proofs": 1, "markers": 1, "xp": COMPLETION_XP}
+        "standalone": 0, "proofs": 1, "markers": 1, "xp": reward(COMPLETION_XP)}
     assert PumpCheck.query.filter_by(user_id=stranger.id).count() == 2
 
 

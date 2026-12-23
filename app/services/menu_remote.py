@@ -30,7 +30,15 @@ MAX_TOTAL_BYTES = 8_000_000
 MAX_REQUESTS = 48
 MAX_REDIRECTS = 5
 OPERATION_SECONDS = 30
+SCRIPT_MEDIA = {"application/javascript", "text/javascript", "application/x-javascript"}
 ALLOWED_MEDIA = {"text/html", "application/xhtml+xml", "text/plain", "text/csv", "application/json"}
+SIGNATURE_WINDOW = 1024
+PDF_MAGIC = b"%PDF-"
+# Bytes to read before the guard can decide: a header that STARTS at the last
+# offset of the window still ends inside this prefix.
+SNIFF_BYTES = SIGNATURE_WINDOW + len(PDF_MAGIC) - 1
+IMAGE_SIGNATURES = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a", b"II*\x00", b"MM\x00*")
+IMAGE_BRANDS = {b"avif", b"avis", b"heic", b"heix", b"mif1"}
 OUTBOUND_HEADERS = {"User-Agent": "AxisAI-Public-Menu/1.0", "Accept": "text/html,text/plain,text/csv,application/json,application/xhtml+xml", "Accept-Encoding": "identity"}
 
 
@@ -118,14 +126,30 @@ def pinned_adapter(ip):
     return adapter
 
 
-def retrieve(url, byte_limit, request_limit, redirect_limit, seconds):
+def _is_document(head):
+    """A PDF or an image, whatever the Content-Type says.
+
+    PDF readers accept the header anywhere in the first 1024 bytes, so leading
+    bytes must not hide it. Image signatures count only at the start.
+    """
+    head = head[:SNIFF_BYTES]
+    return (PDF_MAGIC in head or head.startswith(IMAGE_SIGNATURES)
+            or head[:4] == b"RIFF" and head[8:12] == b"WEBP"
+            or head[4:8] == b"ftyp" and head[8:12] in IMAGE_BRANDS)
+
+
+def retrieve(url, byte_limit, request_limit, redirect_limit, seconds, allow_pdf=False,
+             same_origin_text=False, allow_menu_script=False):
     deadline = time.monotonic() + seconds
     used = 0
     current = url
+    origin = urlsplit(url).netloc.lower()
     for hop in range(redirect_limit + 1):
         if used >= request_limit or time.monotonic() >= deadline:
             raise ValueError("MENU_WORK_LIMIT")
         p = validate_url(current)
+        if not allow_pdf and p.path.lower().endswith(".pdf"):
+            raise ValueError("MENU_MEDIA_UNSUPPORTED")
         ip = resolve(p.hostname)[0]
         remaining = deadline - time.monotonic()
         if remaining <= 0:
@@ -151,12 +175,15 @@ def retrieve(url, byte_limit, request_limit, redirect_limit, seconds):
                     target_p = validate_url(target)
                     if p.scheme == "https" and target_p.scheme == "http":
                         raise ValueError("MENU_HTTPS_DOWNGRADE")
+                    if same_origin_text and target_p.netloc.lower() != origin:
+                        raise ValueError("MENU_DESTINATION_BLOCKED")
                     if hop == redirect_limit:
                         raise ValueError("MENU_REDIRECT_LIMIT")
                     current = target
                     continue
                 media = resp.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
-                if media not in ALLOWED_MEDIA:
+                if (media not in ALLOWED_MEDIA and not (allow_pdf and media == "application/pdf")
+                        and not (same_origin_text and allow_menu_script and media in SCRIPT_MEDIA)):
                     raise ValueError("MENU_MEDIA_UNSUPPORTED")
                 if resp.headers.get("Content-Encoding", "identity").strip().lower() not in ("", "identity"):
                     raise ValueError("MENU_ENCODING_UNSUPPORTED")
@@ -174,10 +201,17 @@ def retrieve(url, byte_limit, request_limit, redirect_limit, seconds):
                         break
                     if len(body) + len(chunk) > byte_limit:
                         raise ValueError("MENU_BODY_LIMIT")
+                    # A mislabelled document can be identified from its
+                    # signature without downloading the rest of its body.
+                    if (media != "application/pdf" and len(body) < SNIFF_BYTES
+                            and _is_document(bytes(body) + chunk)):
+                        raise ValueError("MENU_MEDIA_UNSUPPORTED")
                     body.extend(chunk)
-                if body.lstrip().startswith(b"%PDF-"):
+                if media == "application/pdf" and not body.lstrip().startswith(b"%PDF-"):
                     raise ValueError("MENU_MEDIA_UNSUPPORTED")
-                return {"status": resp.status_code, "media": media, "body": base64.b64encode(body).decode("ascii"), "requests": used}
+                return {"status": resp.status_code, "media": media,
+                        "body": base64.b64encode(body).decode("ascii"),
+                        "requests": used, "url": current}
     raise ValueError("MENU_REDIRECT_LIMIT")
 
 
@@ -222,7 +256,7 @@ def run_worker(payload, seconds):
             output, _ = proc.communicate(json.dumps(payload).encode(), timeout=max(0.001, seconds - (time.monotonic() - started)))
         except subprocess.TimeoutExpired:
             raise requests.Timeout("MENU_DEADLINE") from None
-        if proc.returncode or len(output) > 4 * MAX_BYTES // 3 + 4096:
+        if proc.returncode or len(output) > 4 * MAX_BYTES // 3 + 32768:
             raise requests.ConnectionError("MENU_FETCH_FAILED")
         result = json.loads(output)
         if "error" in result:
@@ -239,17 +273,26 @@ def run_worker(payload, seconds):
         _workers.release()
 
 
-def fetch(url, *, max_bytes=None, max_redirects=MAX_REDIRECTS):
+def fetch(url, *, max_bytes=None, max_redirects=MAX_REDIRECTS,
+          allow_pdf=False, max_seconds=None, same_origin_text=False, allow_menu_script=False):
     # Import only in the parent; the isolated network worker has no app/auth
     # context, credentials, user targets or database access.
     from app.services import ai_consent
-    with ai_consent.menu_source_dispatch():
+    scope = ai_consent.MENU_DOCUMENT_SCOPE if allow_pdf else None
+    with ai_consent.menu_source_dispatch(**({"media_scope": scope} if scope else {})):
         if ai_consent.current_operation() is not None and validate_url(url).scheme != "https":
             raise ValueError("MENU_HTTPS_REQUIRED")
-        return _fetch_authorized(url, max_bytes=max_bytes, max_redirects=max_redirects)
+        options = {}
+        if allow_pdf or max_seconds is not None:
+            options.update(allow_pdf=allow_pdf, max_seconds=max_seconds)
+        if same_origin_text:
+            options.update(same_origin_text=True, allow_menu_script=allow_menu_script)
+        return _fetch_authorized(url, max_bytes=max_bytes, max_redirects=max_redirects, **options)
 
 
-def _fetch_authorized(url, *, max_bytes=None, max_redirects=MAX_REDIRECTS):
+def _fetch_authorized(url, *, max_bytes=None, max_redirects=MAX_REDIRECTS,
+                      allow_pdf=False, max_seconds=None, same_origin_text=False,
+                      allow_menu_script=False):
     validate_url(url)  # no subprocess/network for malformed/userinfo URLs
     budget = _budget.get() or Budget()
     left = MAX_REQUESTS - budget.requests
@@ -260,7 +303,12 @@ def _fetch_authorized(url, *, max_bytes=None, max_redirects=MAX_REDIRECTS):
     # Failures consume the reserved work too; repeated failures cannot reset it.
     budget.requests += hops + 1
     budget.bytes += cap
-    result = run_worker({"url": url, "byte_limit": cap, "request_limit": left, "redirect_limit": hops, "seconds": budget.remaining()}, budget.remaining())
+    seconds = min(budget.remaining(), max_seconds) if max_seconds else budget.remaining()
+    options = {"allow_pdf": True} if allow_pdf else {}
+    if same_origin_text:
+        options.update(same_origin_text=True, allow_menu_script=allow_menu_script)
+    result = run_worker({"url": url, "byte_limit": cap, "request_limit": left,
+                         "redirect_limit": hops, "seconds": seconds, **options}, seconds)
     budget.remaining()
     budget.requests -= hops + 1 - result["requests"]
     body = base64.b64decode(result["body"], validate=True)
@@ -273,7 +321,7 @@ def _fetch_authorized(url, *, max_bytes=None, max_redirects=MAX_REDIRECTS):
     resp._content = body
     resp._content_consumed = True
     resp.encoding = "utf-8"
-    resp.url = url
+    resp.url = result.get("url", url)
     return resp
 
 
@@ -283,6 +331,13 @@ def _failure_code(exc):
     if isinstance(exc, ValueError) and str(exc).startswith("MENU_"):
         return str(exc)
     return "MENU_FETCH_FAILED"
+
+
+def operation_seconds_remaining():
+    budget = _budget.get()
+    if budget is None:
+        raise RuntimeError("menu operation is required")
+    return budget.remaining()
 
 
 if __name__ == "__main__":

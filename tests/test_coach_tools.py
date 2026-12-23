@@ -1,7 +1,7 @@
 """Bedrock "Tool Use" ekosistemi testleri (app/services/ai_coach.py).
 
 Kapsam: kanonik araç kayıt defteri + sağlayıcı adaptörleri, üç yeni araç backend'i
-(manage_user_memory, query_fitx_metrics, analyze_gym_photo) ve Bedrock araç-kullanım
+(manage_user_memory, query_fitx_metrics; analyze_gym_photo silindi 12-23) ve Bedrock araç-kullanım
 döngüsü + OpenAI'ya fallback yönlendirmesi.
 
 Ağ/Bedrock yok — bedrock_client/_bedrock_validate_image/s3_helper monkeypatch'li,
@@ -27,7 +27,8 @@ from app.timeutil import app_today, day_key, utc_day_bounds
 def test_registry_derives_both_provider_formats():
     names = [t["name"] for t in ai_coach._COACH_TOOL_DEFS]
     # Yeni 3 araç eklendi, eskiler korundu.
-    assert {"manage_user_memory", "query_fitx_metrics", "analyze_gym_photo"} <= set(names)
+    assert {"manage_user_memory", "query_fitx_metrics"} <= set(names)
+    assert "analyze_gym_photo" not in names  # founder 12-23: the Coach photo tool is deleted
     # OpenAI biçimi
     oa = [t["function"]["name"] for t in ai_coach.COACH_TOOLS]
     assert oa == names
@@ -171,59 +172,6 @@ def test_query_metrics_scoped_to_user(app, make_user):
     b = make_user("owner_b")
     _seed_metrics(db, a.id)  # yalnızca A'nın verisi
     assert json.loads(ai_coach._tool_query_fitx_metrics(b.id, "water_ml", "today"))["value"] == 0
-
-
-# ---------------------------------------------------------------------------
-# analyze_gym_photo — sahiplik (IDOR) + idempotent ödül
-# ---------------------------------------------------------------------------
-
-def test_analyze_gym_photo_rejects_foreign_key(app, make_user, monkeypatch):
-    """Anahtar '/<user_id>/' içermiyorsa gerçek get_object_bytes sahiplik kontrolünde
-    reddeder (boto3 gerekmez — kontrol istemci kurulmadan ÖNCE)."""
-    import s3_helper
-    user = make_user("photo")
-    monkeypatch.setattr(ai_coach, "BEDROCK_ENABLED", True)
-    monkeypatch.setattr(ai_coach, "_anthropic", object())
-    monkeypatch.setattr(s3_helper, "is_enabled", lambda: True)
-    out = json.loads(ai_coach._tool_analyze_gym_photo(user.id, "pump-checks/99999/2026/06/x.jpg"))
-    assert out["status"] == "error"
-
-
-def test_analyze_gym_photo_awards_once_per_day(app, make_user, monkeypatch):
-    import s3_helper
-    from app.models import PumpCheck
-    user = make_user("photo2")
-    key = f"pump-checks/{user.id}/2026/06/abc.jpg"
-    monkeypatch.setattr(ai_coach, "BEDROCK_ENABLED", True)
-    monkeypatch.setattr(ai_coach, "_anthropic", object())
-    monkeypatch.setattr(s3_helper, "is_enabled", lambda: True)
-    monkeypatch.setattr(s3_helper, "get_object_bytes", lambda k, expected_user_id=None: b"jpeg-bytes")
-    monkeypatch.setattr(ai_coach, "_bedrock_validate_image",
-                        lambda *a, **k: '{"is_gym": true, "form_rating": 8, "reason": "spor salonu"}')
-
-    first = json.loads(ai_coach._tool_analyze_gym_photo(user.id, key))
-    assert first["status"] == "committed" and first["awarded"] is True and first["form_rating"] == 8
-    assert PumpCheck.query.filter_by(user_id=user.id).count() == 1
-    # Aynı gün ikinci çağrı → tekrar ödül YOK
-    second = json.loads(ai_coach._tool_analyze_gym_photo(user.id, key))
-    assert second["status"] == "already_done" and second["awarded"] is False
-    assert PumpCheck.query.filter_by(user_id=user.id).count() == 1
-
-
-def test_analyze_gym_photo_not_gym_no_award(app, make_user, monkeypatch):
-    import s3_helper
-    from app.models import PumpCheck
-    user = make_user("photo3")
-    key = f"pump-checks/{user.id}/2026/06/def.jpg"
-    monkeypatch.setattr(ai_coach, "BEDROCK_ENABLED", True)
-    monkeypatch.setattr(ai_coach, "_anthropic", object())
-    monkeypatch.setattr(s3_helper, "is_enabled", lambda: True)
-    monkeypatch.setattr(s3_helper, "get_object_bytes", lambda k, expected_user_id=None: b"jpeg-bytes")
-    monkeypatch.setattr(ai_coach, "_bedrock_validate_image",
-                        lambda *a, **k: '{"is_gym": false, "form_rating": 0, "reason": "mutfak"}')
-    out = json.loads(ai_coach._tool_analyze_gym_photo(user.id, key))
-    assert out["is_gym"] is False and out["awarded"] is False
-    assert PumpCheck.query.filter_by(user_id=user.id).count() == 0
 
 
 # ---------------------------------------------------------------------------

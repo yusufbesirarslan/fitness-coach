@@ -113,7 +113,7 @@ def chat():
     if quota_enabled and not reserve_ai_quota(
             current_user, "chat", FREE_WEEKLY_AI_CHATS):
         return jsonify({"reply": t("coach.chat_quota_reached"),
-                        "premium_required": True}), 402
+                        "quota_exceeded": True}), 429
 
     user_id = current_user.id
     try:
@@ -254,7 +254,7 @@ def ask_coach():
     if quota_enabled and not reserve_ai_quota(
             current_user, "chat", FREE_WEEKLY_AI_CHATS):
         return jsonify({"error": t("coach.chat_quota_reached"),
-                        "premium_required": True}), 402
+                        "quota_exceeded": True}), 429
 
     # WS3: yanıt üretimi modüler hatta (ai_pipeline.generate_answer — bağlam +
     # WS1 kalıcı hafıza + sağlayıcı döngüsü + biçimlendirici). Kota rezervasyon/
@@ -355,7 +355,7 @@ def ask_coach_stream():
     if quota_enabled and not reserve_ai_quota(
             current_user, "chat", FREE_WEEKLY_AI_CHATS):
         return jsonify({"error": t("coach.chat_quota_reached"),
-                        "premium_required": True}), 402
+                        "quota_exceeded": True}), 429
     reserved_week = reservation_week(current_user, "chat") if quota_enabled else None
 
     # Generator view DÖNDÜKTEN sonra çalışır: request proxy'lerine (current_user)

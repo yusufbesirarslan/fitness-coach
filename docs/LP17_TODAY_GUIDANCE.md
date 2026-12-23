@@ -1,5 +1,7 @@
 # LP17 Today Guidance foundation
 
+> **Retired 2026-12-22** (founder retired-feature cleanup): the route, read model, projection and flag were removed; no client ever called them. Kept as history only.
+
 Baseline: `05eca64b3f1009d71a48df6e7de8c7c1cbf392cd` (main, LP18-B1 #422).
 Branch: `lp17/today-guidance-read-model`. Dedicated worktree:
 `/Users/yusuf/develop/fitness-coach-lp17`.

@@ -16,6 +16,7 @@ import hashlib
 import hmac
 import json
 import math
+import secrets
 import struct
 from datetime import datetime, timezone
 
@@ -34,11 +35,13 @@ PLANNED_MEAL_COMMAND = "axisai/nutrition-native/planned-meal-log/v1"
 # LP15-C: signed confirmation proof of one analyzed menu candidate (issued by
 # `app/services/mobile_menu.py`; verified and consumed by LP15-D).
 MENU_ITEM_PROOF = b"axisai/mobile-menu-item-proof/v1"
+# P1 (2026-12-23): the stored lineage of a plan saved from a verified AI proposal.
+AI_PLAN_LINEAGE = b"axisai/nutrition-native/ai-plan-lineage/v1"
 
 DOMAINS = (
     PLAN_REVISION, PLANNED_MEAL_ID, PLAN_PROPOSAL, HYDRATION_REVISION,
     SUPPLEMENT_ID, SUPPLEMENT_REVISION, CABINET_REVISION, HISTORY_CURSOR,
-    MENU_ITEM_PROOF,
+    MENU_ITEM_PROOF, AI_PLAN_LINEAGE,
 )
 
 # 144 bits, base64url without padding — the width of every sibling identity.
@@ -100,6 +103,30 @@ def matches(expected, presented):
     if not isinstance(presented, str) or not presented:
         return False
     return hmac.compare_digest(expected, presented)
+
+
+_LINEAGE_NONCE_BYTES = 16
+
+
+def issue_ai_plan_lineage(secret, user_id):
+    """A fresh plan lineage that proves "saved from a verified AI proposal".
+
+    An ordinary opaque lineage cannot prove that: the lineage migration gave
+    every legacy plan one too. This one is a nonce plus its owner-bound MAC.
+    Targeted plan edits keep the lineage and re-estimate independently.
+    """
+    nonce = secrets.token_bytes(_LINEAGE_NONCE_BYTES)
+    return _b64(nonce) + digest_token(
+        secret, AI_PLAN_LINEAGE, integer(user_id), text(_b64(nonce)))
+
+
+def is_ai_plan_lineage(secret, user_id, lineage):
+    """True only for a lineage this server issued to THIS owner."""
+    width = len(_b64(bytes(_LINEAGE_NONCE_BYTES)))
+    if not isinstance(lineage, str) or not lineage.isascii() or len(lineage) <= width:
+        return False
+    return matches(digest_token(secret, AI_PLAN_LINEAGE, integer(user_id),
+                                text(lineage[:width])), lineage[width:])
 
 
 # ── signed payload tokens (history cursor, plan proposal) ───────────────────

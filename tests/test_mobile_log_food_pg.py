@@ -221,3 +221,98 @@ def test_menu_confirmation_unique_key_races(pg_log_food_app, monkeypatch, case, 
         winner = next(outcome for outcome in outcomes.values() if outcome[0] == 'ok')
         assert winner[1] is True
         assert row.idempotency_fingerprint == winner[3]
+
+
+def _day_manual(description, *, slot=False):
+    """#628: a meal-free command (slot omitted), or the same with a slot."""
+    from app.services.mobile_log_food import parse_command
+    body = {"kind": "manual", "description": description, "nutrition": {
+        "energy_kcal": 420, "protein_g": 25, "carbohydrate_g": 40, "fat_g": 14}}
+    if slot:
+        body["slot"] = "ogle"
+    return parse_command(body)
+
+
+@pytest.mark.parametrize("case", ["same-day-entry", "day-entry-vs-slotted"])
+def test_meal_free_commands_race_on_the_same_unique_key(pg_log_food_app, case):
+    """#628 on real PostgreSQL: two slot-less retries converge on one row; a
+    slot-less and a slotted command under one key never silently replay."""
+    from app.models import MealLog
+    from app.services.mobile_log_food.service import DAY_LOG_LABEL
+
+    app, user_id = pg_log_food_app
+    first = _day_manual("Meal-free command")
+    second = first if case == "same-day-entry" else _day_manual("Meal-free command", slot=True)
+    outcomes = _race(app, user_id, [first, second])
+    with app.app_context():
+        rows = MealLog.query.filter_by(user_id=user_id).all()
+        assert len(rows) == 1
+        if case == "same-day-entry":
+            assert [outcomes[index][0] for index in range(2)] == ["ok", "ok"]
+            assert sum(outcomes[index][1] for index in range(2)) == 1
+            assert outcomes[0][2]["id"] == outcomes[1][2]["id"]
+            assert rows[0].ogun == DAY_LOG_LABEL
+        else:
+            assert sorted(outcome[0] for outcome in outcomes.values()) == ["conflict", "ok"]
+
+
+def test_concurrent_portion_edits_recheck_revision_after_provider(pg_log_food_app, monkeypatch,
+                                                                  food_search_reopened):
+    from app.extensions import db
+    from app.models import MealLog
+    from app.services import mobile_diary_mutation, mobile_food_discovery, provider_retention
+    from app.timeutil import day_key
+    from decimal import Decimal
+
+    app, user_id = pg_log_food_app
+    secret = app.config["SECRET_KEY"]
+    date = day_key()
+    with app.app_context():
+        row = MealLog(user_id=user_id, tarih=date, ogun="Öğle", source="search",
+                      yemekler="Chicken (1x serving)", kalori=120, protein=20, karb=0, yag=4)
+        provider_retention.stamp(row, [
+            provider_retention.provider_component("123", "456", Decimal("1"))],
+            provider_retention.utcnow())
+        db.session.add(row)
+        db.session.commit()
+        token, revision = mobile_diary_mutation.entry_identity(row, secret)
+
+    both_fetching = threading.Barrier(2)
+
+    def servings(food_id):
+        both_fetching.wait(timeout=10)
+        return {"name": "Chicken", "servings": [{
+            "serving_id": "456", "description": "serving",
+            "metric_mass": {"amount": 50, "unit": "g"},
+            "nutrition": {"energy_kcal": 120, "protein_g": 20, "carbohydrate_g": 0, "fat_g": 4},
+        }]}
+
+    monkeypatch.setattr(mobile_food_discovery, "servings", servings)
+    outcomes = {}
+
+    def contender(quantity):
+        with app.app_context():
+            command = mobile_diary_mutation.parse_mutation_command({
+                "operation": "set_portion", "portion": "gram", "quantity": quantity,
+            })
+            try:
+                outcomes[quantity] = mobile_diary_mutation.set_portion(
+                    user_id, date, token, revision, command, secret)
+            except mobile_diary_mutation.StaleDiaryEntry:
+                outcomes[quantity] = None
+
+    threads = [threading.Thread(target=contender, args=(quantity,)) for quantity in (25, 175)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=15)
+        assert not thread.is_alive()
+    assert len(outcomes) == 2
+    winners = [(amount, meal) for amount, meal in outcomes.items() if meal is not None]
+    assert len(winners) == 1
+    amount, meal = winners[0]
+    with app.app_context():
+        stored = MealLog.query.one()
+        assert stored.kalori == amount * 120 / 50
+        assert meal["nutrition"]["energy_kcal"] == stored.kalori
+        assert stored.provider_items[0]["quantity"] == str(amount)

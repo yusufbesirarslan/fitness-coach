@@ -31,6 +31,7 @@ from tests.test_mobile_workout_sessions_pg import (
     _ENABLED, _PG_URL, _SKIP_REASON, _make_pg_app, _race, _teardown,
 )
 from tests import test_priv_k6_no_photo_completion_pg as k6
+from rewards_release import reward  # noqa: E402  (founder 12-22: release config)
 
 pytestmark = [pytest.mark.pg_concurrency,
               pytest.mark.skipif(not (_ENABLED and _PG_URL), reason=_SKIP_REASON)]
@@ -251,7 +252,7 @@ def test_a0_dormant_fence_refuses_claims_and_keeps_historical_writers(world, bas
     assert _rows(app, uid)["claims"] == [] and _rows(app, uid)["xp"] == 0
     assert _base_complete(app, base, uid) == ("ok", "created")      # pre-K6 unchanged
     rows = _rows(app, uid)
-    assert rows["pump_checks"] == 1 and rows["markers"] == 1 and rows["xp"] == 35
+    assert rows["pump_checks"] == 1 and rows["markers"] == 1 and rows["xp"] == reward(35)
 
 
 def test_a1_k6_photo_free_completion_succeeds_after_floor(world):
@@ -260,7 +261,7 @@ def test_a1_k6_photo_free_completion_succeeds_after_floor(world):
     ref = k6._started(app, uid, reference)
     assert _k6_no_photo(app, uid, ref)[0:4] == ("ok", 200, False, "created")
     rows = _rows(app, uid)
-    assert rows["claims"] == [(_today(), "none")] and rows["markers"] == 1 and rows["xp"] == 10
+    assert rows["claims"] == [(_today(), "none")] and rows["markers"] == 1 and rows["xp"] == reward(10)
 
 
 def test_a2_k6_photo_completion_succeeds_after_floor(world):
@@ -269,7 +270,7 @@ def test_a2_k6_photo_completion_succeeds_after_floor(world):
     assert _k6_photo(app, uid) == ("ok", "created")
     rows = _rows(app, uid)
     assert rows["claims"] == [(_today(), "photo")] and rows["pump_checks"] == 1
-    assert rows["xp"] == 35
+    assert rows["xp"] == reward(35)
 
 
 def test_a3_legacy_writer_refused_after_photo_claim_and_gallery_delete(world, base):
@@ -280,7 +281,7 @@ def test_a3_legacy_writer_refused_after_photo_claim_and_gallery_delete(world, ba
     _sql("DELETE FROM pump_check WHERE user_id = :u", u=uid)        # gallery delete
     assert _base_complete(app, base, uid) == ("refused", "AXF02")
     rows = _rows(app, uid)
-    assert rows["markers"] == 1 and rows["xp"] == 35 and rows["pump_checks"] == 0
+    assert rows["markers"] == 1 and rows["xp"] == reward(35) and rows["pump_checks"] == 0
     assert rows["claims"] == [(_today(), "photo")]                    # day stays completed
 
 
@@ -292,7 +293,7 @@ def test_a4_legacy_writer_refused_after_photo_free_claim(world, base):
     assert _k6_no_photo(app, uid, ref)[3] == "created"
     assert _base_complete(app, base, uid) == ("refused", "AXF02")
     rows = _rows(app, uid)
-    assert rows["markers"] == 1 and rows["activities"] == 1 and rows["xp"] == 10
+    assert rows["markers"] == 1 and rows["activities"] == reward(1) and rows["xp"] == reward(10)
     assert rows["pump_checks"] == 0
 
 
@@ -392,7 +393,7 @@ def test_a10_historical_completion_stays_recognized_and_blocks_k6(world, base):
     with pytest.raises(WorkoutNotStartable):                        # LP-13 invariant
         k6._started(app, uid, reference)
     rows = _rows(app, uid)
-    assert rows["claims"] == [] and rows["markers"] == 1 and rows["xp"] == 35
+    assert rows["claims"] == [] and rows["markers"] == 1 and rows["xp"] == reward(35)
 
 
 def test_a11_a_claim_in_a_rolled_back_savepoint_authorizes_nothing(world):
@@ -553,7 +554,7 @@ def test_a18_gallery_delete_of_a_k6_photo_keeps_the_day_completed(world):
     assert _k6_photo(app, uid) == ("ok", "created")
     _sql("DELETE FROM pump_check WHERE user_id = :u", u=uid)
     assert _k6_photo(app, uid) == ("ok", "already")
-    assert _rows(app, uid)["xp"] == 35
+    assert _rows(app, uid)["xp"] == reward(35)
 
 
 # ── C: concurrency ──────────────────────────────────────────────────────────
@@ -615,7 +616,7 @@ def test_c2_raise_waits_for_an_in_flight_historical_commit(world, base):
     assert results["raise_wait"] >= 1.0, results
     assert results["in_flight"] == 0, results
     assert _k6_no_photo(app, uid, ref)[3] == "already_completed"
-    assert _rows(app, uid)["xp"] == 35
+    assert _rows(app, uid)["xp"] == reward(35)
 
 
 def test_c3_a_commit_arriving_during_the_raise_queues_behind_it_and_is_refused(world, base):
@@ -659,7 +660,7 @@ def test_c3b_new_and_old_writers_race_for_one_day_exactly_once(world, base, atte
     results = _race(app, uid, contenders)
     rows = _rows(app, uid)
     assert all(results[f"base_{i}"][0] == "raise" for i in range(3)), results
-    assert rows["markers"] == 1 and rows["xp"] == 10 and len(rows["claims"]) == 1
+    assert rows["markers"] == 1 and rows["xp"] == reward(10) and len(rows["claims"]) == 1
 
 
 def test_c4_photo_free_claim_racing_an_unlocked_historical_writer(world, base, monkeypatch):
@@ -695,7 +696,7 @@ def test_c4_photo_free_claim_racing_an_unlocked_historical_writer(world, base, m
     rows = _rows(app, uid)
     assert results["historical"] == ("ok", "created")
     assert results["k6"][0] == "refused", results
-    assert rows["claims"] == [] and rows["markers"] == 1 and rows["xp"] == 35
+    assert rows["claims"] == [] and rows["markers"] == 1 and rows["xp"] == reward(35)
 
 
 @pytest.mark.parametrize("attempt", range(3))
@@ -708,7 +709,7 @@ def test_c5_two_k6_writers_race_for_one_day_exactly_once(world, attempt):
         "b": lambda: k6._complete_no_photo(uid, ref)})
     rows = _rows(app, uid)
     assert sorted(r[1][2] for r in results.values()) == ["already_completed", "created"]
-    assert rows["markers"] == 1 and rows["xp"] == 10 and len(rows["claims"]) == 1
+    assert rows["markers"] == 1 and rows["xp"] == reward(10) and len(rows["claims"]) == 1
 
 
 def test_c6_the_fence_migration_waits_for_in_flight_writers_and_never_half_installs(world):
@@ -940,7 +941,7 @@ def test_d9_the_full_alembic_chain_installs_exactly_the_reviewed_fence(migrate_e
             completion_fence.verify_fence(conn)
             # MON-02-BE-02's empty Apple tables (a4d6f8b0c2e1) follow the fence.
             assert conn.exec_driver_sql(
-                "SELECT version_num FROM alembic_version").scalar_one() == "b4e32c7d9a61"
+                "SELECT version_num FROM alembic_version").scalar_one() == "8cd4850fe042"
         upgrade()                                                    # repeated: no-op
         downgrade(revision="f9c6d0a1b2e3")                           # empty: drops cleanly
         with db.engine.connect() as conn:
@@ -1066,7 +1067,7 @@ def test_e3_compatible_restore_preserves_days_and_exact_once(world):
     restored.config["FITX_WORKOUT_SESSIONS_ENABLED"] = True
     assert _k6_no_photo(restored, uid, ref)[3] == "already_completed"
     assert _k6_photo(restored, uid) == ("ok", "already")
-    assert _rows(app, uid)["xp"] == 10
+    assert _rows(app, uid)["xp"] == reward(10)
 
 
 def test_every_refusal_code_is_a_known_fence_code(world, base):

@@ -82,8 +82,6 @@ def reserve_ai_quota(user, counter_key, limit):
     if execution.enabled():
         execution.require_ready()
         return True  # the logical execution binding is now the sole quota
-    if getattr(user, "is_premium", False):
-        return True
 
     week = reserve_ai_quota_in_transaction(user.id, counter_key, limit)
     db.session.commit()
@@ -96,7 +94,7 @@ def reserve_ai_quota(user, counter_key, limit):
 def reserve_ai_quota_in_transaction(user_id, counter_key, limit):
     """Reserve quota under a row lock without ending the caller's transaction.
 
-    Returns the reservation's ISO week, or ``None`` when the owner is premium,
+    Returns the reservation's ISO week, or ``None`` when the owner is
     missing, or has no allowance left. Callers that need to distinguish those
     cases already own the authoritative user row/plan gate decision.
     """
@@ -106,7 +104,7 @@ def reserve_ai_quota_in_transaction(user_id, counter_key, limit):
     # a second caller re-spend an allowance another transaction just committed.
     target = (db.session.query(User).filter_by(id=user_id)
               .populate_existing().with_for_update().one_or_none())
-    if target is None or target.is_premium:
+    if target is None:
         return None
 
     meta, quota, week = _quota_from_meta(target.user_metadata)
@@ -127,8 +125,6 @@ def refund_ai_quota(user, counter_key, reserved_week=None):
     from app.services.ai_allowances import execution
     if execution.enabled():
         return  # never refund the legacy counter for a ledger-metered action
-    if getattr(user, "is_premium", False):
-        return
 
     if reserved_week is None:
         reserved_week = reservation_week(user, counter_key)
@@ -143,7 +139,7 @@ def refund_ai_quota_in_transaction(user_id, counter_key, reserved_week):
     # would resurrect an allowance the owner has already spent elsewhere.
     target = (db.session.query(User).filter_by(id=user_id)
               .populate_existing().with_for_update().one_or_none())
-    if target is None or target.is_premium:
+    if target is None:
         return
 
     fresh_meta = target.user_metadata
@@ -160,9 +156,7 @@ def refund_ai_quota_in_transaction(user_id, counter_key, reserved_week):
 
 
 def remaining_ai_plans(user, kind):
-    """Bu hafta `kind` için kalan üretim hakkı (premium → None = sınırsız)."""
-    if getattr(user, "is_premium", False):
-        return None
+    """Bu hafta `kind` için kalan üretim hakkı (founder 12-22: Premium yok)."""
     _meta, q, _wk = _quota(user)
     used = int(q.get(kind, 0))
     return max(FREE_WEEKLY_AI_PLANS - used, 0)
@@ -174,8 +168,6 @@ def remaining_ai_chats(user):
 
     Sayaç plan kotasıyla AYNI haftalık kovada ('ai_plan_quota') 'chat' anahtarında
     tutulur; hafta dönünce plan sayaçlarıyla birlikte sıfırlanır."""
-    if getattr(user, "is_premium", False):
-        return None
     _meta, q, _wk = _quota(user)
     used = int(q.get("chat", 0))
     return max(FREE_WEEKLY_AI_CHATS - used, 0)
@@ -183,7 +175,7 @@ def remaining_ai_chats(user):
 
 
 def premium_ai_plan_gate(kind):
-    """AI plan üretim route'una sar: kota dolu (non-premium) ise 402 döndür.
+    """AI plan üretim route'una sar: haftalık kota doluysa 429 döndür.
 
     Hakkı route'dan önce rezerve et; exception VEYA hata yanıtında (>= 400)
     iade et. 2xx/3xx hak yakar: 201/204 gibi başarılı statüler ve
@@ -198,11 +190,9 @@ def premium_ai_plan_gate(kind):
                 return fn(*args, **kwargs)  # kota kapalı → davranış değişmez
             if not reserve_ai_quota(current_user, kind, FREE_WEEKLY_AI_PLANS):
                 return jsonify({
-                    "error": "Ücretsiz planda haftada 1 yapay zekâ planı "
-                             "oluşturabilirsin. Sınırsız yeniden planlama için "
-                             "Premium'a geç.",
-                    "premium_required": True,
-                }), 402
+                    "error": "Bu haftaki yapay zekâ planı hakkını kullandın.",
+                    "quota_exceeded": True,
+                }), 429
             # Dönüşü Response'a normalize et: tuple `(body, code)`, düz body VEYA
             # doğrudan Response nesnesi olabilir. Eski "tuple değilse 200 say"
             # sezgisi, hata statüslü bir Response döndüren route'ta kotayı yanlışça

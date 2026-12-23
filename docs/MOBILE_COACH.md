@@ -188,8 +188,44 @@ persistence and failure semantics are unchanged. See `docs/NUTRITION_VNEXT_PR7.m
 be read, never "nothing pending"; always `false` with
 `AI_COACH_PLAN_MUTATION_TOOLS_ENABLED` OFF). `proposal_id` (B2) is the
 pending proposal's opaque owner-scoped public id, present only while
-`pending_confirmation` is `true`. Never plan content, lineage or version.
-`contract_version` stays 1; v1 clients ignore the key. History is unchanged.
+`pending_confirmation` is `true`. Never a whole plan, lineage or version: the
+only plan content is the S29 change card below. `contract_version` stays 1;
+v1 clients ignore the key. History is unchanged.
+
+### Training change card (S29, #631; additive)
+
+While a proposal is pending, `training_plan` may also carry `proposal`:
+
+```json
+{"proposal_id": "<same as training_plan.proposal_id>",
+ "changes": [{"kind": "update_prescription", "day": "Cuma",
+              "before": {"exercise": "Squat", "exercise_id": "ex_squat", "sets": 5, "reps": "5"},
+              "after":  {"exercise": "Squat", "exercise_id": "ex_squat", "sets": 3, "reps": "5"}}]}
+```
+
+- **`kind`** is one of `replace`, `add`, `remove`, `update_prescription`, `move_day`. It is mapped from the stored command type.
+- **`day`** is the canonical `gun` token. `target_day` is present only for `move_day`.
+- **Slot.** `exercise` is the catalog canonical name when `exercise_id` resolves, which is the name `GET /training/plans/current` shows. Otherwise it is the stored name. `exercise_id` is a string or `null`, `sets` is an int 1..50 or `null`, and `reps` is a string 1..32 or `null`.
+- **Before and after.** Both come from the plan the proposal is BOUND to (`binding_matches`): its stored bytes, and the document the domain's own `apply_command(coach=True)` makes from them, which is the call Confirm runs. Nothing is stored for the card and nothing is guessed:
+  - replace and update carry both;
+  - `add` has `before: null`;
+  - `remove` has `after: null`;
+  - `move_day` has neither.
+- **When the key is ABSENT.** There is no card when:
+  - nothing is pending;
+  - the proposal is an undo;
+  - the plan no longer matches the binding (stale);
+  - the change is a no-op;
+  - the target day's slots do not differ by exactly one slot;
+  - any evaluation fault happens.
+
+  The pending fact and `proposal_id` are never lost to a card fault. A client without a card keeps its text notice and Confirm/Cancel.
+- **Wire projection.** `mobile_coach._training_proposal_card` passes only the exact closed shape for the actionable id: 1..12 changes, exact keys and the per-kind null rules. Anything else drops the whole card.
+- **Size.** A single-command proposal has one item.
+- **V12-05 multi-change (`batch_plan_change`).** One item per operation, in the order Confirm applies them (`BATCH_ORDER`: move → replace → update → add → remove), so 1..12 items. Each item is diffed against the document the previous operations produced, which is the state Confirm validates that operation against: an item after a `move_day` names the post-move day and shows the moved content. An operation that changes nothing on its own is not shown. The progressive result must equal what Confirm writes (`apply_command` of the whole batch), and if ANY operation cannot be stated exactly the WHOLE card is absent (never a partial before/after of an atomic proposal). Same wire shape; no new key.
+- **Effect.** The card never changes what Confirm sends (`proposal_id` only).
+- **Cost.** One `get_active_plan` read per turn, only while pending.
+- **Live clients.** Build 101127's parser reads only `changed`, `pending_confirmation` and `proposal_id`, and ignores other keys.
 
 ### Capability request (#533 companion D-1, additive)
 

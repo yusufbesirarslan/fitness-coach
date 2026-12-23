@@ -229,6 +229,22 @@ def record_checkpoint(
     return CheckpointResult(row, build_session_view(row, day), False)
 
 
+def record_finish_sets(user_id: int, public_id: str, parsed: Checkpoint, key: str,
+                       now: datetime) -> bool:
+    """Lean workout logging (founder 12-22): store the sets a direct Complete
+    Workout carries on the session it has just inserted.
+
+    The same durable write as a checkpoint, from the same authority: revision
+    0 → 1 on a still-ACTIVE, still-uncommitted session. It does not commit;
+    the completion authority commits the session, these sets and the
+    completion as one unit, so a failed completion leaves nothing behind.
+    """
+    written = advance_checkpoint(
+        user_id, public_id, 0, parsed.to_json(), parsed.fingerprint, key, now,
+        commit=False)
+    return written == 1
+
+
 def _replay_or_conflict(row, key: str, parsed: Checkpoint, day: date):
     """Same key + same snapshot replays; same key + different snapshot conflicts.
 

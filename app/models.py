@@ -708,6 +708,8 @@ class TrainingPlanGenerationOperation(db.Model):
     provider_attempt_possible = db.Column(db.Boolean, nullable=True)
     candidate_plan_data = db.Column(db.Text)
     candidate_score = db.Column(db.Float)
+    # V12-10: the request's fixed split, carried to the (PD2: later) commit.
+    split_preference = db.Column(db.String(32), nullable=True)
     # Soft references intentionally survive legacy plan replacement semantics.
     training_plan_id = db.Column(db.Integer)
     plan_lineage_id = db.Column(db.String(64))
@@ -815,6 +817,10 @@ class TrainingPlan(db.Model):
         db.String(64), nullable=False, default=_new_plan_lineage_id)
     mutation_version = db.Column(
         db.Integer, nullable=False, default=0, server_default="0")
+    # V12-10: the fixed workout split this plan was generated with (``NULL`` =
+    # otomatik/unknown: every pre-V1.2 row and every non-generator plan).
+    # Provenance of the generation request, not a promise about later edits.
+    split_preference = db.Column(db.String(32), nullable=True)
 
     __table_args__ = (
         # A unique INDEX rather than a table constraint (the convention
@@ -1023,7 +1029,8 @@ class MealLog(db.Model):
     # extends it. ``provider_expired_at`` is set once the restricted per-item
     # values and provider text have been removed. An empty component list with
     # both timestamps NULL marks an explicit user-entered mobile log
-    # checked for Repeat provenance. All NULL does not establish lineage.
+    # checked for Repeat provenance. ``plan_estimate_items`` marks a meal logged
+    # from a verified AI plan. All NULL does not establish lineage.
     provider_items = db.Column(JSONB().with_variant(db.JSON(), "sqlite"), nullable=True)
     provider_acquired_at = db.Column(db.DateTime, nullable=True)
     provider_expired_at = db.Column(db.DateTime, nullable=True)
@@ -1055,6 +1062,23 @@ class MealLog(db.Model):
         """SQL predicate for the dedicated user-entered LogFood command."""
         return db.and_(
             cls.source == "manual", cls.provider_items == [],
+            cls.provider_acquired_at.is_(None), cls.provider_expired_at.is_(None),
+        )
+
+    @staticmethod
+    def plan_estimate_items():
+        """The server-written mark of a meal logged from a verified AI plan."""
+        return [{"origin": "ai_plan_estimate"}]
+
+    @classmethod
+    def plan_estimated_amounts(cls):
+        """SQL predicate for planned meals whose AI provenance was verified.
+
+        ``source`` alone is not evidence: the retired web quick-add also wrote
+        ``ai_plan`` from plans of unknown origin.
+        """
+        return db.and_(
+            cls.source == "ai_plan", cls.provider_items == cls.plan_estimate_items(),
             cls.provider_acquired_at.is_(None), cls.provider_expired_at.is_(None),
         )
 

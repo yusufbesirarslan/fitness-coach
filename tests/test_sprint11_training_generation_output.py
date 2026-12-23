@@ -930,7 +930,7 @@ def test_canonicalization_runs_after_the_full_try_except_not_inside_repair():
     # The repair boundary's own try/except body must not gain exercise-error
     # handling — canonicalization must never be reachable from inside it.
     repair_block = source.split(entry_repair_catch)[1].split(
-        "except SemanticInvalidError:")[0]
+        "except SemanticInvalidError as exc:")[0]
     assert "canonicalize_generated_exercises" not in repair_block
     assert "canonicalize_plan_exercises" not in repair_block
     assert "GenerationExercise" not in repair_block
@@ -1178,8 +1178,8 @@ def test_repair_suffix_is_not_write_less():
 
 def test_semantic_failure_cannot_loop_into_repair_in_source():
     source = Path(training_service.__file__).read_text(encoding="utf-8")
-    assert "except SemanticInvalidError:" in source
-    semantic_block = source.split("except SemanticInvalidError:")[1].split("except")[0]
+    assert "except SemanticInvalidError as exc:" in source
+    semantic_block = source.split("except SemanticInvalidError as exc:")[1].split("except")[0]
     assert "repair" not in semantic_block.lower() or "repair_eligible=0" in semantic_block
 
 

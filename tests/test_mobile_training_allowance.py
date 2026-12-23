@@ -125,7 +125,7 @@ def test_fresh_success_consumes_exactly_one_unit_and_replay_consumes_none(
     (lambda app: app.config.update(AI_ALLOWANCE_LEDGER_ENABLED=False),
      "AI_ALLOWANCE_DISABLED", 503, False),
     (lambda app: app.config.update(AI_ALLOWANCE_POLICY=fixture_policy(starter=False, premium=True)),
-     "AI_FEATURE_NOT_IN_PLAN", 402, False),
+     "AI_FEATURE_NOT_IN_PLAN", 429, False),
 ])
 def test_refusal_before_dispatch_holds_nothing_and_blocks_nothing(
         app, client, mobile_user, as_mobile, metered, provider, configure, code, status, retryable):
@@ -150,7 +150,7 @@ def test_exhausted_allowance_refuses_before_inference_and_new_key_is_not_blocked
 
     provider.mode = "ok"
     refused = _post(client, as_mobile, mobile_user, "allowance-key-exhaust-2")
-    assert refused.status_code == 402
+    assert refused.status_code == 429
     assert refused.json["error"]["code"] == "AI_ALLOWANCE_EXHAUSTED"
     assert refused.json["error"]["retryable"] is False
     assert provider.calls == 1  # no inference for the exhausted attempt
@@ -184,7 +184,7 @@ def test_premium_is_server_resolved_and_never_falls_back_to_starter(
     # never an unlimited answer and never the Starter unit.
     app.config["AI_ALLOWANCE_POLICY"] = fixture_policy(premium=True)
     refused = _post(client, as_mobile, mobile_user, "allowance-key-premium-1")
-    assert refused.status_code == 402
+    assert refused.status_code == 429
     assert refused.json["error"]["code"] == "AI_FEATURE_NOT_IN_PLAN"
     assert provider.calls == 0
 
@@ -210,7 +210,7 @@ def test_legacy_premium_flag_and_client_fields_grant_nothing(
     headers = {**as_mobile(mobile_user, "allowance-key-legacy-2"),
                "X-AI-Tier": "PREMIUM", "X-Allowance-Remaining": "99"}
     refused = client.post(POST_PATH, json=CANONICAL, headers=headers)
-    assert refused.status_code == 402
+    assert refused.status_code == 429
     assert refused.json["error"]["code"] == "AI_ALLOWANCE_EXHAUSTED"
     tampered = client.post(POST_PATH, json={**CANONICAL, "tier": "PREMIUM"},
                            headers=as_mobile(mobile_user, "allowance-key-legacy-3"))
@@ -501,8 +501,8 @@ def test_enforcement_off_legacy_quota_refusal_is_unchanged(
                                             "training": premium.FREE_WEEKLY_AI_PLANS}}
     db.session.commit()
     refused = _post(client, as_mobile, mobile_user, "allowance-key-off-quota")
-    assert refused.status_code == 402
-    assert refused.json["error"]["code"] == "PREMIUM_REQUIRED"
+    assert refused.status_code == 429
+    assert refused.json["error"]["code"] == "TRAINING_PLAN_QUOTA_EXCEEDED"
     assert provider.calls == 0 and _ledger(mobile_user.id).bucket is None
 
 

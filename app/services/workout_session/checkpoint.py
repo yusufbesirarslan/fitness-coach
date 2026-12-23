@@ -168,6 +168,24 @@ def parse_checkpoint(raw: object, allowed_exercise_ids) -> Checkpoint:
     return Checkpoint(snapshot=snapshot, fingerprint=digest)
 
 
+def parse_logged_sets(raw: object, allowed_exercise_ids) -> Optional[Checkpoint]:
+    """Validate the optional ``exercises`` a direct Complete Workout carries.
+
+    Founder 12-22 lean workout logging: sets the user entered on Workout
+    Detail arrive once, with the completion. They pass the SAME closed
+    exercise/set contract as a checkpoint; position and elapsed time are not
+    tracked and are stored as 0. ``[]`` means "no sets logged" and stores
+    nothing, so no performance is ever inferred.
+    """
+    if not isinstance(raw, list):
+        raise InvalidSessionRequest("exercises must be a list")
+    if not raw:
+        return None
+    return parse_checkpoint(
+        {"current_exercise_index": 0, "elapsed_seconds": 0, "exercises": raw},
+        allowed_exercise_ids)
+
+
 def load_snapshot(raw: object) -> Optional[dict]:
     """Read a stored snapshot back for projection. A row that cannot be parsed
     projects as ``None`` rather than raising: a corrupt cache must never make an

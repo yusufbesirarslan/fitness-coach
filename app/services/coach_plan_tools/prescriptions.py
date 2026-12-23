@@ -86,9 +86,15 @@ def parse_prescription(message):
         return Prescription()
     timed = _TIMED_SETS.search(message)
     if timed:
-        minutes = timed[3].lower() in ("minute", "minutes", "min", "dakika", "dk")
-        return Prescription(sets=int(timed[1]),
-                            reps=f"{timed[2]} {'dk' if minutes else 'sn'}")
+        unit = timed[3].lower()
+        minutes = unit in ("minute", "minutes", "min", "dakika", "dk")
+        # Keep the user's language: Turkish words stay "sn"/"dk", English
+        # words become "sec"/"min" (both accepted by the reps grammar).
+        if unit in ("saniye", "sn", "dakika", "dk"):
+            label = "dk" if minutes else "sn"
+        else:
+            label = "min" if minutes else "sec"
+        return Prescription(sets=int(timed[1]), reps=f"{timed[2]} {label}")
     compact = _COMPACT.search(message)
     if compact:
         return Prescription(

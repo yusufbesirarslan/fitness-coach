@@ -27,7 +27,10 @@ This module adds that typed signal and nothing else:
 
 What decides "this turn needed it" is the model's call of a closed tool —
 the same intent channel every plan tool uses — bounded by server state the
-model cannot touch. The tool establishes no authority: the most it can do is
+model cannot touch. It is the ONLY source of an offer: no server code reads
+the user's text or the model's prose to manufacture one (PR #603 Task 05,
+founder Option B; the V12-04 lexical fallback was removed), so a turn
+without the call keeps its normal, grounded Coach reply. The tool establishes no authority: the most it can do is
 offer the user a review of a permission the server already considers missing
 and grantable. Nothing is replayed after a grant: the user re-sends their own
 message.
@@ -42,7 +45,28 @@ REQUEST_CAPABILITY_TOOL = "request_coach_capability"
 
 OUTCOME_OFFERED = "review_offered"
 OUTCOME_UNAVAILABLE = "unavailable"
-OUTCOMES = (OUTCOME_OFFERED, OUTCOME_UNAVAILABLE)
+#: The call was well formed but its own slots say this is not an explicit,
+#: present request on the user's own saved plan: nothing is recorded.
+OUTCOME_NOT_REQUESTED = "not_requested"
+OUTCOMES = (OUTCOME_OFFERED, OUTCOME_UNAVAILABLE, OUTCOME_NOT_REQUESTED)
+
+#: Tier 1 F1 (founder 12-20): REQUIRED closed-enum slots the model fills about
+#: the user's message. The server reads only these enum values (never the
+#: user's text or the model's prose) and offers ONLY for the single
+#: combination in ``OFFER_SLOTS``; any other well-formed combination is
+#: ``not_requested``. The slots make the model state the four facts the
+#: policy turns on; they establish no authority of their own.
+SLOTS = {
+    "whose_plan": ("own", "someone_else", "unclear"),
+    "target": ("saved_plan", "new_or_sample_plan", "logged_or_past_workout",
+               "app_or_subscription", "other"),
+    "when": ("now", "later_or_conditional", "unclear"),
+    "request": ("explicit_request", "question_or_advice", "declined_or_cancelled",
+                "pain_or_injury", "unclear"),
+}
+OFFER_SLOTS = {"whose_plan": "own", "target": "saved_plan", "when": "now",
+               "request": "explicit_request"}
+ARGUMENT_NAMES = frozenset({"capability", *SLOTS})
 
 #: Order of the enum (and of the registry): Training first, then Nutrition.
 CAPABILITIES = (coach_capabilities.TRAINING_PLAN_WRITE,
@@ -61,8 +85,22 @@ def reset_turn():
             return
 
 
-def _applicable(user_id, capability):
-    """Would the owner's own grants open a Coach tool of this family now?"""
+#: Release policy (founder, 2026-12-21): Coach does not offer a permission
+#: in chat. While False the request tool is never published, a call is never
+#: recorded and no ``capability_request`` effect is sent, whatever the
+#: rollout flag says. The plan tools, proposals and their cards are not
+#: affected: an owner grants Coach plan editing in Settings. ``missing`` still
+#: reports what is missing, for the reply guard.
+CAPABILITY_OFFERS_OPEN = False
+
+
+def _applicable(user_id, capability, *, offer=True):
+    """Would the owner's own grants open a Coach tool of this family now?
+
+    ``offer`` (every offer path) also requires offers to be open.
+    """
+    if offer and not CAPABILITY_OFFERS_OPEN:
+        return False
     if not executor.plan_mutation_tools_enabled():
         return False
     if capability == coach_capabilities.TRAINING_PLAN_WRITE:
@@ -81,54 +119,114 @@ def _user_asked():
     return executor.current_confirmation_intent() not in (executor.CONFIRM, executor.CANCEL)
 
 
-def _open(user_id, capability):
+def _open(user_id, capability, *, offer=True):
     operation = ai_consent.current_operation()
     if (operation is None or operation.feature != "coach" or type(user_id) is not int
             or operation.owner != user_id):
         return False
     try:
-        return bool(_applicable(user_id, capability)
+        return bool(_applicable(user_id, capability, offer=offer)
                     and ai_consent.capability_request_open(user_id, capability))
     except Exception:
         return False
 
 
 def offerable(user_id):
-    """Actionable capabilities for this turn, cached per (owner, generation)."""
+    """Actionable capabilities for this turn, cached per (owner, generation).
+
+    Empty while ``CAPABILITY_OFFERS_OPEN`` is False.
+    """
+    return _actionable(user_id, offer=True)
+
+
+def missing(user_id):
+    """What ``offerable`` would hold with offers open; never offered.
+
+    The reply guard reads it: while the Training write capability is missing
+    the plan tools are not published, so no partial-ADD clarification may be
+    stored for an edit that cannot follow, whether or not offers are open.
+    """
+    return _actionable(user_id, offer=False)
+
+
+def _actionable(user_id, *, offer):
     operation = ai_consent.current_operation()
     if operation is None or not _user_asked():
         return ()
-    key = (user_id, operation.generation)
+    key = (user_id, operation.generation, offer)
     try:
         cached = getattr(g, _OFFERABLE_ATTR, None)
     except RuntimeError:
         return ()
-    if cached is not None and cached[0] == key:
-        return cached[1]
-    found = tuple(capability for capability in CAPABILITIES if _open(user_id, capability))
+    if isinstance(cached, dict) and key in cached:
+        return cached[key]
+    found = tuple(capability for capability in CAPABILITIES
+                  if _open(user_id, capability, offer=offer))
     try:
-        setattr(g, _OFFERABLE_ATTR, (key, found))
+        setattr(g, _OFFERABLE_ATTR, {**(cached if isinstance(cached, dict) else {}), key: found})
     except RuntimeError:
         pass
     return found
 
 
+_SLOT_DESCRIPTIONS = {
+    "whose_plan": ("Whose plan the message is about: 'own' = the user's own saved plan; "
+                   "'someone_else' = a friend's, client's, team's or your (the coach's) plan."),
+    "target": ("What the message is about: 'saved_plan' = the plan saved in this app and its "
+               "upcoming workouts; 'new_or_sample_plan' = a new, example or draft plan; "
+               "'logged_or_past_workout' = a workout already done today or earlier, its log, "
+               "history or results; 'app_or_subscription' = the app, a subscription, payment "
+               "or price \"plan\", or another app."),
+    "when": ("When the user wants the change made: 'now' = made in reply to this message, "
+             "including a change to an upcoming day (\"move tomorrow's workout to Friday\"); "
+             "'later_or_conditional' = the user puts the change itself off or makes it depend "
+             "on something (\"tomorrow maybe\", \"next week\", \"after my exam\", "
+             "\"not today\", \"if possible\")."),
+    "request": ("What the user does: 'explicit_request' = clearly tells you to change (or, for "
+                "the Nutrition Plan, to show) their saved plan, including a polite request (\"can you change my "
+                "plan?\", \"could you add squats?\"); 'question_or_advice' = asks how to do "
+                "it, whether it should be done, why, or what you think, or wants advice, ideas "
+                "or technique; "
+                "'declined_or_cancelled' = says not to, or withdraws a change; 'pain_or_injury' "
+                "= describes pain, injury or discomfort; 'unclear' = a fragment or a message "
+                "that does not say what they want."),
+}
+
+
 def tool_def(capabilities):
+    properties = {"capability": {"type": "string", "enum": list(capabilities)}}
+    for name, values in SLOTS.items():
+        properties[name] = {"type": "string", "enum": list(values),
+                            "description": _SLOT_DESCRIPTIONS[name]}
     return {
         "name": REQUEST_CAPABILITY_TOOL,
         "description": (
-            "Call ONLY when the user explicitly asks in this message to change their "
-            "training plan (" + coach_capabilities.TRAINING_PLAN_WRITE + ") or to read "
-            "or change their saved Nutrition Plan (" + coach_capabilities.NUTRITION_PLAN_ACCESS
-            + ") and that capability is listed here: it is currently not permitted. "
-            "This grants nothing, reads nothing and changes nothing; the app shows the "
-            "user a permission they may review, allow or decline. Never call it for "
-            "advice, questions or anything else. After it, say no change was made and "
-            "that the user can review the permission in the app, then answer normally."),
+            "Call ONLY when the user, in this message, explicitly asks for an operation "
+            "on THEIR OWN saved plan, to be done now, that needs a capability listed here: "
+            "changing their saved training plan or its upcoming workouts ("
+            + coach_capabilities.TRAINING_PLAN_WRITE + "), or seeing or changing their saved "
+            "Nutrition Plan (" + coach_capabilities.NUTRITION_PLAN_ACCESS + "). The "
+            "capability is currently not permitted. This grants nothing, reads nothing and "
+            "changes nothing; the app shows the user a permission they may review, allow or "
+            "decline. Fill every slot truthfully about the user's message; a permission is "
+            "offered only for own + saved_plan + now + explicit_request. Do NOT call it for: "
+            "advice, a general training or nutrition question, a comparison or a "
+            "hypothetical (\"what do you think\", \"should I\", \"how can I\"); a sample, "
+            "example or draft plan, meal or recipe ideas; exercise technique or where "
+            "something is in the app; pain, injury or discomfort (address safety first); "
+            "logging or correcting a workout done today or earlier, progress or results; "
+            "a subscription, payment, price or app \"plan\", or another app; someone "
+            "else's plan; a change the user declines, withdraws or puts off to later; or a "
+            "message where it is unclear whether they want their saved plan changed now. "
+            "Mentioning training, nutrition, a plan or an exercise is not by itself a "
+            "request. Call it at most once per turn. After review_offered, say briefly that "
+            "no change was made and the user can review the permission in the app, then "
+            "still answer helpfully. After not_requested or unavailable, do not mention a "
+            "permission; just answer normally."),
         "parameters": {
             "type": "object",
-            "properties": {"capability": {"type": "string", "enum": list(capabilities)}},
-            "required": ["capability"],
+            "properties": properties,
+            "required": ["capability", *SLOTS],
             "additionalProperties": False,
         },
     }
@@ -140,6 +238,22 @@ def published_tool_defs(user_id):
     return (tool_def(capabilities),) if capabilities else ()
 
 
+def _slots(arguments):
+    """The four slot values of a well-formed call, else ``None`` (malformed)."""
+    if not (isinstance(arguments, dict) and set(arguments) == ARGUMENT_NAMES):
+        return None
+    slots = {name: arguments[name] for name in SLOTS}
+    if not all(type(value) is str and value in SLOTS[name] for name, value in slots.items()):
+        return None
+    return slots
+
+
+def _not_requested_outcome(slots):
+    """Bounded log outcome: slot NAMES only (closed vocabulary), never values."""
+    return OUTCOME_NOT_REQUESTED + " slots=" + ",".join(
+        name for name in SLOTS if slots[name] != OFFER_SLOTS[name])
+
+
 def _result(outcome):
     return {"status": "ok" if outcome == OUTCOME_OFFERED else "unsupported",
             "outcome": outcome}
@@ -149,9 +263,11 @@ def execute(user_id, arguments):
     """Record a request for the turn; never grants, reads or writes anything."""
     outcome = OUTCOME_UNAVAILABLE
     try:
-        capability = arguments.get("capability") if (
-            isinstance(arguments, dict) and set(arguments) == {"capability"}) else None
-        if (capability in CAPABILITIES and _user_asked()
+        slots = _slots(arguments)
+        capability = arguments.get("capability") if slots is not None else None
+        if slots is not None and slots != OFFER_SLOTS and capability in CAPABILITIES:
+            outcome = OUTCOME_NOT_REQUESTED
+        elif (capability in CAPABILITIES and _user_asked()
                 and capability in offerable(user_id) and _open(user_id, capability)):
             outcome = OUTCOME_OFFERED
             try:
@@ -161,7 +277,8 @@ def execute(user_id, arguments):
                 outcome = OUTCOME_UNAVAILABLE
     finally:
         executor._settle_transaction()
-    executor._log(REQUEST_CAPABILITY_TOOL, outcome)
+    executor._log(REQUEST_CAPABILITY_TOOL, _not_requested_outcome(slots)
+                  if outcome == OUTCOME_NOT_REQUESTED else outcome)
     return _result(outcome)
 
 

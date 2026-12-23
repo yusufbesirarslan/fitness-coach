@@ -43,6 +43,7 @@ import os
 import threading
 
 import pytest
+from rewards_release import reward  # noqa: E402  (founder 12-22: release config)
 
 pytestmark = pytest.mark.pg_concurrency
 
@@ -160,7 +161,7 @@ def test_concurrent_completion_has_single_winner_on_postgres():
                 == 1
             )
             # XP credited exactly once (35 = 10 base + 25 photo, no quest seeded).
-            assert db.session.get(User, user_id).rank_points == 35
+            assert db.session.get(User, user_id).rank_points == reward(35)
     finally:
         with flask_app.app_context():
             # Dispose the pool first: a contender connection returned to the pool

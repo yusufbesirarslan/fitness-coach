@@ -358,25 +358,6 @@ ROLLOUT_FLAGS = (
         decision=DECISION_ENABLE,
     ),
     FeatureFlag(
-        key="FITX_MOBILE_TODAY_GUIDANCE_ENABLED",
-        capability="LP17-B1 read-only Bearer GET /api/v1/today/guidance over the LP17 Today Guidance read model; OFF answers GET 404 before auth without running the read model (route stays registered).",
-        owner=_OWNER,
-        default=False,
-        depends_on=("MOBILE_AUTH_ENABLED",),
-        observability="mobile_today_guidance event=guidance_read_failed error_type=... request_id=... (PII-free) plus mobile_api HttpRequests/HttpLatency SLIs.",
-        prerequisites=("MOBILE_AUTH_ENABLED=1 (without it the /api/v1 blueprint is not registered)",
-                       "LP17-B1 HTTP, auth and query-budget qualification green",
-                       "a reviewed native client that consumes contract_version 1"),
-        success_signals=("/api/v1/today unchanged", "no rise in TODAY_GUIDANCE_TEMPORARILY_UNAVAILABLE",
-                         "unavailable sources never rendered as zero, empty or rest"),
-        abort_signals=("any cross-account fact", "guidance_read_failed outside day rollover",
-                       "mobile_api p95 latency regression"),
-        rollback="Set FITX_MOBILE_TODAY_GUIDANCE_ENABLED=0; GET answers 404 before auth without running the read model. No schema or data to clean up.",
-        lifecycle=LIFECYCLE_SHIPPED_DARK,
-        review_by="2026-11-10",
-        decision=DECISION_ENABLE,
-    ),
-    FeatureFlag(
         key="FITX_PRODUCT_ANALYTICS_ENABLED",
         capability="First-public privacy-first product analytics v2: GET/PUT /api/v1/analytics/consent (independent optional grant/withdraw), POST /api/v1/analytics/events (strict client observations under the current grant), and post-commit server-authoritative success events into a consent-fenced outbox. First-party pivot (#547 c7284587020): the worker pass persists fenced rows into AxisAI's own first-party event store (atomic with the outbox delete; no vendor, no network) only while ON AND a verified backup expiry bounds retention (`settings.BACKUP_EXPIRY`, None today = capture refused); the PostHog adapter is inactive and unreachable. OFF: routes 404 before auth and every emitter returns without a DB read; retention cleanup, synchronous erasure and the event-age backstop still run every pass.",
         owner=_OWNER,
@@ -813,7 +794,10 @@ ROLLOUT_FLAGS = (
         rollback=(
             "Set FITX_COACH_CONVERSATIONS_ENABLED=0: routes answer 404, the "
             "open conversation keeps working for every client. No schema or "
-            "data change; conversations stay stored."),
+            "data change; conversations stay stored. Production (1.2.0): the "
+            "value is a Compose literal on the slot web and main worker, so "
+            "turning it OFF there needs a revision without the literal and "
+            ".env at 0."),
         lifecycle=LIFECYCLE_SHIPPED_DARK,
         review_by="2027-01-15",
         decision=DECISION_ENABLE,

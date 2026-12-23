@@ -12,6 +12,7 @@ import json
 from contextlib import contextmanager
 
 import pytest
+from tests.capability_request_support import offer_args
 
 from app.services import (
     ai_coach, ai_consent, ai_consent_disclosures, coach_capabilities as caps,
@@ -81,11 +82,15 @@ def _open(capability, owner=OWNER, **operation):
 
 @pytest.fixture
 def training(monkeypatch):
+    # These suites qualify the offer itself; this release keeps it closed
+    # (tests/test_coach_capability_offers_closed.py).
+    monkeypatch.setattr(request_tool, "CAPABILITY_OFFERS_OPEN", True)
     _register(monkeypatch, TRAINING, CAP_VERSION)
 
 
 @pytest.fixture
 def nutrition_cap(monkeypatch):
+    monkeypatch.setattr(request_tool, "CAPABILITY_OFFERS_OPEN", True)
     _register(monkeypatch, NUTRITION, NCAP_VERSION)
     monkeypatch.setattr(nutrition, "APPROVED_NUTRITION_READ_DISCLOSURES",
                         frozenset({(R2, NUTRITION_PLAN)}))
@@ -225,7 +230,8 @@ def test_registered_but_unapproved_capability_is_not_published(monkeypatch):
     _register(monkeypatch, NUTRITION, NCAP_VERSION, approve=False)
     assert _offered() == core  # registered + launched + texts, still not published
     assert set(core) == {"training.plan", "coach.conversation", "nutrition.plan",
-                         "pump_check.analysis", "qr_menu.analysis", "coach.weekly_checkin_review"}
+                         "pump_check.analysis", "pump_check.comparison",  # FD-1 12-22
+                         "qr_menu.analysis", "coach.weekly_checkin_review"}
 
 
 def test_approved_capability_is_published_and_core_purposes_unchanged(monkeypatch):
@@ -264,10 +270,22 @@ def test_tool_lists_only_actionable_capabilities(app, flag_on, coach_turn, monke
     with coach_turn():
         (definition,) = request_tool.published_tool_defs(OWNER)
     assert definition["name"] == TOOL
-    assert definition["parameters"] == {
-        "type": "object", "properties": {"capability": {
-            "type": "string", "enum": [TRAINING, NUTRITION]}},
-        "required": ["capability"], "additionalProperties": False}
+    parameters = definition["parameters"]
+    assert parameters["type"] == "object" and parameters["additionalProperties"] is False
+    assert parameters["required"] == ["capability", "whose_plan", "target", "when", "request"]
+    assert parameters["properties"]["capability"] == {
+        "type": "string", "enum": [TRAINING, NUTRITION]}
+    # Tier 1 F1: every slot is a closed enum the server reads; nothing free-text.
+    assert {name: spec["enum"] for name, spec in parameters["properties"].items()
+            if name != "capability"} == {
+        "whose_plan": ["own", "someone_else", "unclear"],
+        "target": ["saved_plan", "new_or_sample_plan", "logged_or_past_workout",
+                   "app_or_subscription", "other"],
+        "when": ["now", "later_or_conditional", "unclear"],
+        "request": ["explicit_request", "question_or_advice", "declined_or_cancelled",
+                    "pain_or_injury", "unclear"]}
+    assert all(set(spec) == {"type", "enum", "description"} and spec["type"] == "string"
+               for name, spec in parameters["properties"].items() if name != "capability")
     d1.grant("coach.training_plan_edit", CAP_VERSION)
     with coach_turn(generation=d1.generation):
         (definition,) = request_tool.published_tool_defs(OWNER)
@@ -324,7 +342,7 @@ def test_executing_records_the_request_and_changes_nothing(
     monkeypatch.setattr(ai_consent, "authorize_operation", lambda _a: None)
     monkeypatch.setattr(ai_consent, "mutate", lambda *a, **k: pytest.fail("never grants"))
     with coach_turn():
-        raw, seen = _dispatch({"capability": TRAINING})
+        raw, seen = _dispatch(offer_args(TRAINING))
         assert raw == {"status": "ok", "outcome": "review_offered"}
         assert seen == {"status": "ok", "outcome": "review_offered"}  # closed projection
         effects = coach_plan_tools.turn_plan_effects(OWNER)
@@ -338,7 +356,7 @@ def test_executing_records_the_request_and_changes_nothing(
 @pytest.mark.parametrize("arguments", [
     {}, {"capability": "coach.training_plan_edit"}, {"capability": "nutrition.plan"},
     {"capability": TRAINING, "purpose": "coach.training_plan_edit"},
-    {"capability": "admin"}, {"capability": NUTRITION},  # not actionable here
+    {"capability": "admin"}, offer_args(NUTRITION),  # not actionable here
 ])
 def test_any_other_argument_is_unavailable_and_records_nothing(
         app, flag_on, coach_turn, monkeypatch, training, arguments):
@@ -364,7 +382,7 @@ def test_a_model_call_on_a_granted_capability_records_nothing(
     d1 = FakeD1(monkeypatch, **{"coach.conversation": _record(R2)})
     d1.grant("coach.training_plan_edit", CAP_VERSION)
     with coach_turn(generation=d1.generation):
-        assert request_tool.execute(OWNER, {"capability": TRAINING})["outcome"] == "unavailable"
+        assert request_tool.execute(OWNER, offer_args(TRAINING))["outcome"] == "unavailable"
         assert "capability_request" not in coach_plan_tools.turn_plan_effects(OWNER)
 
 
@@ -372,8 +390,8 @@ def test_multiple_missing_permissions_are_presented_one_at_a_time(
         app, flag_on, coach_turn, monkeypatch, training, nutrition_cap):
     FakeD1(monkeypatch, **{"coach.conversation": _record(R2)})
     with coach_turn():
-        request_tool.execute(OWNER, {"capability": NUTRITION})
-        request_tool.execute(OWNER, {"capability": TRAINING})
+        request_tool.execute(OWNER, offer_args(NUTRITION))
+        request_tool.execute(OWNER, offer_args(TRAINING))
         # Exactly one request per turn (the first); the next turn asks again.
         assert coach_plan_tools.turn_plan_effects(OWNER)["capability_request"] == NUTRITION_WIRE
     with coach_turn():
@@ -384,11 +402,11 @@ def test_consent_change_during_the_turn_retires_the_request(
         app, flag_on, coach_turn, monkeypatch, training):
     d1 = FakeD1(monkeypatch, **{"coach.conversation": _record(R2)})
     with coach_turn():
-        request_tool.execute(OWNER, {"capability": TRAINING})
+        request_tool.execute(OWNER, offer_args(TRAINING))
         d1.grant("coach.training_plan_edit", CAP_VERSION)  # granted on another device
         assert "capability_request" not in coach_plan_tools.turn_plan_effects(OWNER)
     with coach_turn():
-        request_tool.execute(OWNER, {"capability": TRAINING})
+        request_tool.execute(OWNER, offer_args(TRAINING))
         d1.coach = False  # Coach withdrawn mid-turn
         assert "capability_request" not in coach_plan_tools.turn_plan_effects(OWNER)
 
@@ -396,11 +414,11 @@ def test_consent_change_during_the_turn_retires_the_request(
 def test_account_switch_never_carries_a_request(app, flag_on, coach_turn, monkeypatch, training):
     FakeD1(monkeypatch, **{"coach.conversation": _record(R2)})
     with coach_turn():
-        request_tool.execute(OWNER, {"capability": TRAINING})
+        request_tool.execute(OWNER, offer_args(TRAINING))
         assert request_tool.turn_effect(OWNER + 1) is None
         assert "capability_request" not in coach_plan_tools.turn_plan_effects(OWNER + 1)
     with coach_turn(owner=OWNER + 1):
-        assert request_tool.execute(OWNER, {"capability": TRAINING})["outcome"] == "unavailable"
+        assert request_tool.execute(OWNER, offer_args(TRAINING))["outcome"] == "unavailable"
 
 
 def test_grant_then_user_resend_runs_the_write_family_with_no_replay(
@@ -413,7 +431,7 @@ def test_grant_then_user_resend_runs_the_write_family_with_no_replay(
     d1 = FakeD1(monkeypatch, **{"coach.conversation": _record(R2)})
     monkeypatch.setattr(ai_consent, "authorize_operation", lambda _a: None)
     with coach_turn():
-        request_tool.execute(OWNER, {"capability": TRAINING})
+        request_tool.execute(OWNER, offer_args(TRAINING))
     assert plan_confirmation.get_pending(OWNER) is None  # nothing staged
     d1.grant("coach.training_plan_edit", CAP_VERSION)
     with coach_turn(generation=d1.generation):
@@ -427,7 +445,7 @@ def test_direct_confirmation_never_carries_a_request(app, flag_on, monkeypatch, 
     with app.test_request_context("/api/v1/coach/plan-confirmation", method="POST"):
         coach_plan_tools.begin_turn("change my bench press")
         with _operation():
-            request_tool.execute(OWNER, {"capability": TRAINING})
+            request_tool.execute(OWNER, offer_args(TRAINING))
         # The B2 route reads effects OUTSIDE any Coach operation.
         assert "capability_request" not in coach_plan_tools.turn_plan_effects(OWNER)
 
@@ -439,7 +457,7 @@ def test_simultaneous_nutrition_quote_and_training_request(
     monkeypatch.setattr(nutrition, "turn_effects", lambda user_id, language=None: dict(quote))
     FakeD1(monkeypatch, **{"coach.conversation": _record(R2)})
     with coach_turn():
-        request_tool.execute(OWNER, {"capability": TRAINING})
+        request_tool.execute(OWNER, offer_args(TRAINING))
         effects = coach_plan_tools.turn_plan_effects(OWNER)
     wire = mobile_coach.project_plan_effects(effects)
     assert wire["nutrition_plan"] == {"changed": False, "pending_confirmation": True,
@@ -497,7 +515,7 @@ def _route_turn(mobile, headers, provider, calls, message="Add one set to my ben
 def test_route_publishes_the_exact_mobile_wire_and_nothing_else(
         app, mobile, bearer, provider, alice, flag_on, monkeypatch, training):
     FakeD1(monkeypatch, generation=1, **{"coach.conversation": _record(R2)})
-    response, seen = _route_turn(mobile, bearer(alice), provider, [(TOOL, {"capability": TRAINING})])
+    response, seen = _route_turn(mobile, bearer(alice), provider, [(TOOL, offer_args(TRAINING))])
     assert response.status_code == 200
     body = response.get_json()
     assert set(body) == {"contract_version", "messages", "plan_effects"}
@@ -527,7 +545,7 @@ def test_route_flag_off_wire_is_unchanged_even_with_an_open_capability(
         app, mobile, bearer, provider, alice, monkeypatch, training):
     FakeD1(monkeypatch, generation=1, **{"coach.conversation": _record(R2)})
     app.config[coach_plan_tools.FLAG_KEY] = False
-    response, seen = _route_turn(mobile, bearer(alice), provider, [(TOOL, {"capability": TRAINING})])
+    response, seen = _route_turn(mobile, bearer(alice), provider, [(TOOL, offer_args(TRAINING))])
     assert response.get_json()["plan_effects"] == {
         "training_plan": {"changed": False, "pending_confirmation": False, "proposal_id": None}}
     assert TOOL not in seen["tools"]

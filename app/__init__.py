@@ -309,6 +309,9 @@ def create_app():
     app.before_request(assign_request_id)
     app.before_request(generate_csp_nonce)
     r6_runtime_admission.install(app)
+    # Release 1.2.0 (B4): the legacy browser web app is retired on the API host.
+    from app.services.legacy_web_retirement import install as install_legacy_web_retirement
+    install_legacy_web_retirement(app)
     # Launch V1: social surfaces are closed before CSRF, auth, limits and views.
     from app.services.launch_social import install as install_social_boundary
     install_social_boundary(app)

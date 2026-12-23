@@ -133,9 +133,9 @@
     },
     "axis_v2_session_started": {
       "authority": "client",
-      "properties": {"entry": ["cold", "warm"], "app_version": ["1.0.0", "other"]},
+      "properties": {"entry": ["cold", "warm"], "app_version": ["1.0.0", "1.2.0", "other"]},
       "combinations": [
-        {"entry": ["cold", "warm"], "app_version": ["1.0.0", "other"]}
+        {"entry": ["cold", "warm"], "app_version": ["1.0.0", "1.2.0", "other"]}
       ],
       "trigger": "Authenticated foreground session begins under a valid grant: first foreground of the process (cold) or return after >=30 s in background (warm). Never before sign-in or grant.",
       "kpis": ["sessions", "dau_wau_mau", "retention"]
@@ -186,19 +186,19 @@
     },
     "axis_v2_app_error": {
       "authority": "client",
-      "properties": {"screen": ["onboarding", "today", "plan", "plan_create", "workout", "coach", "nutrition", "nutrition_plan", "progress", "check_in", "settings", "other"], "feature": ["plan_generation", "plan_edit", "workout_save", "coach_message", "coach_change", "food_search", "food_log", "nutrition_plan", "check_in", "progress_load", "none"], "category": ["offline", "timeout", "server_error", "client_error", "auth_expired", "decode_error", "rate_limited", "exception"], "app_version": ["1.0.0", "other"]},
+      "properties": {"screen": ["onboarding", "today", "plan", "plan_create", "workout", "coach", "nutrition", "nutrition_plan", "progress", "check_in", "settings", "other"], "feature": ["plan_generation", "plan_edit", "workout_save", "coach_message", "coach_change", "food_search", "food_log", "nutrition_plan", "check_in", "progress_load", "none"], "category": ["offline", "timeout", "server_error", "client_error", "auth_expired", "decode_error", "rate_limited", "exception"], "app_version": ["1.0.0", "1.2.0", "other"]},
       "combinations": [
-        {"screen": ["onboarding", "plan", "plan_create"], "feature": ["plan_generation"], "category": ["offline", "timeout", "server_error", "client_error", "auth_expired", "decode_error", "rate_limited"], "app_version": ["1.0.0", "other"]},
-        {"screen": ["today", "plan", "workout"], "feature": ["plan_edit"], "category": ["offline", "timeout", "server_error", "client_error", "auth_expired", "decode_error"], "app_version": ["1.0.0", "other"]},
-        {"screen": ["workout"], "feature": ["workout_save"], "category": ["offline", "timeout", "server_error", "client_error", "auth_expired", "decode_error"], "app_version": ["1.0.0", "other"]},
-        {"screen": ["coach"], "feature": ["coach_message"], "category": ["offline", "timeout", "server_error", "client_error", "auth_expired", "decode_error", "rate_limited"], "app_version": ["1.0.0", "other"]},
-        {"screen": ["coach"], "feature": ["coach_change"], "category": ["offline", "timeout", "server_error", "client_error", "auth_expired", "decode_error", "rate_limited"], "app_version": ["1.0.0", "other"]},
-        {"screen": ["nutrition"], "feature": ["food_search"], "category": ["offline", "timeout", "server_error", "client_error", "auth_expired", "decode_error", "rate_limited"], "app_version": ["1.0.0", "other"]},
-        {"screen": ["today", "nutrition"], "feature": ["food_log"], "category": ["offline", "timeout", "server_error", "client_error", "auth_expired", "decode_error"], "app_version": ["1.0.0", "other"]},
-        {"screen": ["nutrition_plan"], "feature": ["nutrition_plan"], "category": ["offline", "timeout", "server_error", "client_error", "auth_expired", "decode_error"], "app_version": ["1.0.0", "other"]},
-        {"screen": ["progress", "check_in"], "feature": ["check_in"], "category": ["offline", "timeout", "server_error", "client_error", "auth_expired", "decode_error"], "app_version": ["1.0.0", "other"]},
-        {"screen": ["progress"], "feature": ["progress_load"], "category": ["offline", "timeout", "server_error", "client_error", "auth_expired", "decode_error"], "app_version": ["1.0.0", "other"]},
-        {"screen": ["onboarding", "today", "plan", "plan_create", "workout", "coach", "nutrition", "nutrition_plan", "progress", "check_in", "settings", "other"], "feature": ["none"], "category": ["offline", "timeout", "server_error", "client_error", "auth_expired", "decode_error", "exception"], "app_version": ["1.0.0", "other"]}
+        {"screen": ["onboarding", "plan", "plan_create"], "feature": ["plan_generation"], "category": ["offline", "timeout", "server_error", "client_error", "auth_expired", "decode_error", "rate_limited"], "app_version": ["1.0.0", "1.2.0", "other"]},
+        {"screen": ["today", "plan", "workout"], "feature": ["plan_edit"], "category": ["offline", "timeout", "server_error", "client_error", "auth_expired", "decode_error"], "app_version": ["1.0.0", "1.2.0", "other"]},
+        {"screen": ["workout"], "feature": ["workout_save"], "category": ["offline", "timeout", "server_error", "client_error", "auth_expired", "decode_error"], "app_version": ["1.0.0", "1.2.0", "other"]},
+        {"screen": ["coach"], "feature": ["coach_message"], "category": ["offline", "timeout", "server_error", "client_error", "auth_expired", "decode_error", "rate_limited"], "app_version": ["1.0.0", "1.2.0", "other"]},
+        {"screen": ["coach"], "feature": ["coach_change"], "category": ["offline", "timeout", "server_error", "client_error", "auth_expired", "decode_error", "rate_limited"], "app_version": ["1.0.0", "1.2.0", "other"]},
+        {"screen": ["nutrition"], "feature": ["food_search"], "category": ["offline", "timeout", "server_error", "client_error", "auth_expired", "decode_error", "rate_limited"], "app_version": ["1.0.0", "1.2.0", "other"]},
+        {"screen": ["today", "nutrition"], "feature": ["food_log"], "category": ["offline", "timeout", "server_error", "client_error", "auth_expired", "decode_error"], "app_version": ["1.0.0", "1.2.0", "other"]},
+        {"screen": ["nutrition_plan"], "feature": ["nutrition_plan"], "category": ["offline", "timeout", "server_error", "client_error", "auth_expired", "decode_error"], "app_version": ["1.0.0", "1.2.0", "other"]},
+        {"screen": ["progress", "check_in"], "feature": ["check_in"], "category": ["offline", "timeout", "server_error", "client_error", "auth_expired", "decode_error"], "app_version": ["1.0.0", "1.2.0", "other"]},
+        {"screen": ["progress"], "feature": ["progress_load"], "category": ["offline", "timeout", "server_error", "client_error", "auth_expired", "decode_error"], "app_version": ["1.0.0", "1.2.0", "other"]},
+        {"screen": ["onboarding", "today", "plan", "plan_create", "workout", "coach", "nutrition", "nutrition_plan", "progress", "check_in", "settings", "other"], "feature": ["none"], "category": ["offline", "timeout", "server_error", "client_error", "auth_expired", "decode_error", "exception"], "app_version": ["1.0.0", "1.2.0", "other"]}
       ],
       "trigger": "A user-visible error state was shown (feature request failure) or an uncaught app exception occurred (category=exception, feature=none). Category only: never messages, stack traces, URLs or codes.",
       "kpis": ["reliability", "errors_by_screen_feature_version"]

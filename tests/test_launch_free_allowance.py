@@ -497,6 +497,10 @@ def execution_ready(app, make_user, monkeypatch):
                       AI_ALLOWANCE_POLICY=today_policy())
     monkeypatch.setattr(ai_consent, "begin_operation", lambda uid, f, *route:
                         ai_consent.OperationAuthority(uid, f, 1, "synthetic"))
+    # FD-4: Pump Check captures through the grant-selecting seam once WS-A's
+    # selector exists; here it resolves to the legacy feature.
+    monkeypatch.setattr(ai_consent, "begin_selected_operation", lambda uid, f, *route:
+                        ai_consent.OperationAuthority(uid, f, 1, "synthetic"), raising=False)
     monkeypatch.setattr(ai_consent, "authorize_operation", lambda authority: authority)
     monkeypatch.setattr(ai_consent, "fence", lambda *args: None)
     return owner
@@ -607,7 +611,7 @@ def test_refusal_envelope_carries_only_customer_metadata(app, reset, resets_at):
                                    owner=7, campaign_version="internal")
         response = current_app.handle_user_exception(error)
     body = response.get_json()["error"]
-    assert response.status_code == 402 and body["code"] == "AI_ALLOWANCE_EXHAUSTED"
+    assert response.status_code == 429 and body["code"] == "AI_ALLOWANCE_EXHAUSTED"
     assert body["retryable"] is False
     assert body["details"] == {"feature": "coach", "scope": "LAUNCH_FREE",
                                "reset": reset, "resets_at": resets_at}

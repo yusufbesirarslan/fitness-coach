@@ -31,6 +31,8 @@ ignored, so a client can never believe it selected or authored something.
 Idempotent: repeating a submission updates the same canonical state and never
 creates a second session. Nothing submitted is logged.
 """
+import json
+
 from flask import current_app, g, jsonify
 
 from app.blueprints.mobile_api import (
@@ -73,10 +75,26 @@ def _invalid_request():
         "PROFILE_INVALID_REQUEST", "Invalid profile request.", 400, False)
 
 
-def _invalid_value():
-    return mobile_error(
+_WIRE_NAME = {domain: wire for wire, domain in
+              {**REQUIRED_FIELDS, **OPTIONAL_FIELDS,
+               **WRITE_ONLY_FIELDS}.items()}
+
+
+def _invalid_value(rejection=None):
+    """422; MF-06: plus the bounded wire `field` and closed `reason`
+    (`range|vocabulary|target_direction`) when the domain named them, so a
+    client can point at the field in its own language. Never the value.
+    Additive: shipped clients read `error.code` only (101127 mapper)."""
+    response = mobile_error(
         "PROFILE_INVALID_VALUE", "A profile value is not supported.", 422,
         False)
+    field = _WIRE_NAME.get(getattr(rejection, "field", None))
+    if field is not None:
+        body = response.get_json()
+        body["error"]["field"] = field
+        body["error"]["reason"] = rejection.reason
+        response.set_data(json.dumps(body))
+    return response
 
 
 def _unavailable():
@@ -133,17 +151,19 @@ def put_account_profile():
         # range) is a semantic refusal. Neither names the value.
         if rejection.reason == REASON_TYPE:
             return _invalid_request()
-        return _invalid_value()
+        return _invalid_value(rejection)
 
     user = g.mobile_user
     try:
         account_profile.complete_onboarding(user, profile)
         payload = account_projection(user)
-    except ProfileRejected:
+    except ProfileRejected as rejection:
         # The TR 13-17 branch refuses an adult-only value (weight-loss goal,
-        # target weight, age outside 13-17): a semantic refusal, nothing saved.
+        # target weight, age outside 13-17), and MF-06 refuses a newly
+        # configured target pointing the wrong way for its goal: a semantic
+        # refusal, nothing saved.
         db.session.rollback()
-        return _invalid_value()
+        return _invalid_value(rejection)
     except Exception as error:
         # Not an authentication outcome: answer with a profile-shaped,
         # retryable error instead of the blueprint's auth-flavoured handler,

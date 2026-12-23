@@ -229,7 +229,8 @@ def test_coach_prompt_names_no_provider_and_states_estimates(language, adaptive,
         "Günlük aktivite")[0]
     assert "yaklaşık tahmin" in prompt  # tool values
     assert "günlüğüne kaydettiği değerler" in prompt  # user-entered values
-    assert "statik besin tablosu" in prompt and "yapay zekâ tahmini" in prompt
+    # 1.2.0: the Coach tool uses the AI estimate only (independent_food_search).
+    assert "statik besin tablosu" not in prompt and "yapay zekâ tahmini" in prompt
     assert "kendin makro uydurma" in prompt  # still must call the tool
 
 

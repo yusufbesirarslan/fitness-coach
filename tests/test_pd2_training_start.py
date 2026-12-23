@@ -162,7 +162,6 @@ def test_pace_edit_updates_preview_account_nutrition_and_today(
         raw_client, mobile_user, as_mobile, provider, enabled):
     from tests.test_pd1_goal_pace import BODY
 
-    enabled.config["FITX_MOBILE_TODAY_GUIDANCE_ENABLED"] = True
     headers = as_mobile(mobile_user)
     profile = raw_client.put("/api/v1/account/profile", json=BODY, headers=headers)
     assert profile.status_code == 200, profile.json
@@ -177,14 +176,12 @@ def test_pace_edit_updates_preview_account_nutrition_and_today(
 
     readback = raw_client.get("/api/v1/account/calorie-target", headers=headers)
     nutrition = raw_client.get("/api/v1/nutrition/day-view", headers=headers)
-    today = raw_client.get("/api/v1/today/guidance", headers=headers)
     preview = _preview(raw_client, as_mobile, mobile_user, "pd1-pd2-calorie-parity")
-    for result in (readback, nutrition, today, preview):
+    for result in (readback, nutrition, preview):
         assert result.status_code == 200, result.json
     assert readback.json == edit.json
     assert readback.json["calorie_target"]["daily_kcal"] == stored
     assert nutrition.json["target"]["value"] == stored
-    assert today.json["nutrition"]["facts"]["target"] == nutrition.json["target"]
     assert preview.json["daily_calorie_target"] == {"state": "available", "kcal": stored}
     assert provider.calls == 1 and not _plans(mobile_user.id)
 
@@ -563,7 +560,7 @@ def test_metered_preview_accept_consumes_one_unit_and_discard_is_not_refunded(
     assert client.post(DISCARD, headers=as_mobile(mobile_user, "pd2-metered-1")).status_code == 204
     assert bucket() == (1, 0)  # the candidate existed: consumed, never refunded
     exhausted = _preview(client, as_mobile, mobile_user, "pd2-metered-2")
-    assert exhausted.status_code == 402
+    assert exhausted.status_code == 429
     assert exhausted.json["error"]["code"] == "AI_ALLOWANCE_EXHAUSTED"
     assert provider.calls == 1
     late = _accept(client, as_mobile, mobile_user, "pd2-metered-1", preview["candidate_fingerprint"])

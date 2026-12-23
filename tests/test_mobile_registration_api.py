@@ -24,6 +24,7 @@ from app.models import (
 )
 from app.services import ai_gate, cognito_service, mobile_auth
 from app.services.cognito_service import CognitoServiceError, _ERROR_MESSAGES
+from rewards_release import reward  # noqa: E402  (founder 12-22: release config)
 
 
 ENVELOPE_KEYS = {"code", "message", "retryable", "request_id"}
@@ -378,7 +379,7 @@ def test_verify_consumes_a_web_registered_pending_referral(
     assert "referred" not in response.get_json()["verification"]
     db.session.expire_all()
     invited = User.query.filter_by(username="nativeuser").one()
-    assert invited.rank_points == REFERRAL_REWARD_XP
+    assert invited.rank_points == reward(REFERRAL_REWARD_XP)
     assert "pending_referral_code" not in (invited.user_metadata or {})
 
 

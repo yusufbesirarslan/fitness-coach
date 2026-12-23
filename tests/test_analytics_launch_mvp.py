@@ -41,7 +41,7 @@ def test_the_client_allowlist_is_exact_pinned_and_smaller_than_the_cross_product
     assert set(allowlist.CLIENT_CEILING) == set(FAMILIES)
     assert len(allowlist.CLIENT_CEILING) == allowlist.CLIENT_EVENT_COUNT == 7
     total = sum(len(v) for v in allowlist.CLIENT_CEILING.values())
-    assert total == allowlist.CLIENT_VARIANT_COUNT == 820
+    assert total == allowlist.CLIENT_VARIANT_COUNT == 1008
     assert allowlist._digest(allowlist.CLIENT_CEILING) == allowlist.CLIENT_VARIANT_DIGEST
     cross = 0
     for name in FAMILIES:
@@ -96,6 +96,20 @@ def test_catalog_drift_fails_closed(monkeypatch):
     ("axis_v2_screen_viewed", {"screen": "check_in"}, True),
     ("axis_v2_screen_viewed", {"screen": "coach/thread/42"}, False),
     ("axis_v2_session_started", {"entry": "cold", "app_version": "1.0.0", "x": "y"}, False),
+    # Founder analytics GO 12-22: the actual release version 1.2.0 is admitted;
+    # 1.0.0 and other stay admitted for older clients.
+    ("axis_v2_session_started", {"entry": "cold", "app_version": "1.2.0"}, True),
+    ("axis_v2_session_started", {"entry": "warm", "app_version": "1.0.0"}, True),
+    ("axis_v2_session_started", {"entry": "warm", "app_version": "1.2.1"}, False),
+    ("axis_v2_app_error", {"screen": "coach", "feature": "coach_message",
+                           "category": "rate_limited", "app_version": "1.2.0"}, True),
+    ("axis_v2_app_error", {"screen": "workout", "feature": "workout_save",
+                           "category": "rate_limited", "app_version": "1.2.0"}, False),
+    # 1.2.0 stops sending workout started/exited_unfinished (mobile); the server
+    # keeps admitting them for older clients and historical compatibility.
+    ("axis_v2_flow_step", {"flow": "workout", "step": "finished"}, True),
+    ("axis_v2_flow_step", {"flow": "workout", "step": "started"}, True),
+    ("axis_v2_flow_step", {"flow": "workout", "step": "exited_unfinished"}, True),
 ])
 def test_semantic_combinations(name, properties, expected):
     assert allowlist.permitted(name, properties, "client") is expected

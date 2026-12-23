@@ -24,8 +24,7 @@ def _read(client, path, **kwargs):
         from urllib.parse import unquote
         return client.post(PREFIX + "/foods/search", json={"q": unquote(path.split("=", 1)[1])}, **kwargs)
     return client.get(PREFIX + path, **kwargs)
-READS = ["/foods/search?q=chicken", "/foods/fatsecret/1001/servings",
-         "/foods/barcode?code=012345678905"]
+READS = ["/foods/search?q=chicken", "/foods/fatsecret/1001/servings"]
 NUTRITION = {"energy_kcal": 120.0, "protein_g": 4.0,
              "carbohydrate_g": 20.0, "fat_g": 3.0}
 
@@ -221,34 +220,11 @@ def test_search_bound_and_no_cursor(raw_client, native, upstream, monkeypatch):
     assert "page_number" not in calls[0]
 
 
-@pytest.mark.parametrize("code", ["012345", "01234567", "012345678905", "0012345678905"])
-def test_barcode_normalization(raw_client, native, upstream, code):
-    response = raw_client.get(PREFIX + "/foods/barcode", query_string={"code": code}, headers=native[1])
-    assert response.status_code == 200
-    assert upstream[0]["barcode"] == code.rjust(13, "0")
-    detail = raw_client.get(PREFIX + "/foods/fatsecret/1001/servings", headers=native[1])
-    assert response.json == detail.json
-    assert BarcodeFoodCache.query.count() == 0 and MealLog.query.count() == 0
-
-
-@pytest.mark.parametrize("code", ["", "1234567", "1" * 14, "12-345678905", "٠١٢٣٤٥٦٧٨٩٠٥", "１２３４５６７８"])
-def test_barcode_validation(raw_client, native, upstream, code):
-    response = raw_client.get(PREFIX + "/foods/barcode", query_string={"code": code}, headers=native[1])
-    error(response, 400, "INVALID_BARCODE")
-    assert upstream == []
-
-
-def test_barcode_cache_only_reuses_food_identity(raw_client, native, upstream):
-    db.session.add(BarcodeFoodCache(barcode="012345678905", food_id="1001", food_name="Legacy",
-                                   brand="Old", payload={"servings": [{"id": "100g_calc"}]}))
-    db.session.commit()
+def test_barcode_lookup_is_retired(raw_client, native, upstream):
+    # Founder 12-22 retired-feature cleanup: the native barcode route is gone.
     response = raw_client.get(PREFIX + "/foods/barcode?code=012345678905", headers=native[1])
-    assert response.status_code == 200
-    assert [s["serving_id"] for s in response.json["food"]["servings"]] == ["1001-1", "1001-2"]
-    assert all(p["method"] != "food.find_id_for_barcode" for p in upstream)
-    logged = raw_client.post(PREFIX + "/logs", headers=native[1],
-                             json=dict(command(), discovery_source="barcode"))
-    assert logged.status_code == 201
+    assert response.status_code == 404
+    assert upstream == []
 
 
 @pytest.mark.parametrize("path,payload,code,status", [
@@ -256,7 +232,6 @@ def test_barcode_cache_only_reuses_food_identity(raw_client, native, upstream):
     (READS[0], {"foods": {"food": []}}, None, 200),
     (READS[1], {"error": {"code": "106"}}, "FOOD_NOT_FOUND", 404),
     (READS[1], {"food": None}, "FOOD_NOT_FOUND", 404),
-    (READS[2], {"food_id": {"value": "0"}}, "FOOD_NOT_FOUND", 404),
 ])
 def test_true_empty_and_not_found(raw_client, native, upstream, monkeypatch, path, payload, code, status):
     monkeypatch.setattr(fatsecret, "_fs_get", lambda *a, **kw: Response(payload))

@@ -268,7 +268,10 @@ def test_disabled_configuration_closes_intake(app, client, monkeypatch, signer):
     assert _rows(app) == (0, [])
 
 
-def test_bearer_routes_unchanged_by_intake(client):
+def test_bearer_routes_unchanged_by_intake(app, client):
+    # Release 1.2.0 (B5): switched off, the Bearer routes are absent (404 before auth).
+    assert client.get("/api/v1/subscription/entitlement").status_code == 404
+    app.config.update(APPLE_SUBSCRIPTIONS_ENABLED=True)
     assert client.get("/api/v1/subscription/entitlement").status_code == 401
 
 

@@ -108,6 +108,57 @@ def approved_launch_policy(app, monkeypatch):
     return launch_policy.LAUNCH_V1_POLICY
 
 
+@pytest.fixture(autouse=True)
+def legacy_web_reopened(request):
+    """TEST-ONLY: the legacy web suites run with the retired web app reopened.
+
+    Release 1.2.0 (B4) retires every browser route on the API host
+    (``legacy_web_retirement.LEGACY_WEB_AVAILABLE`` is a code constant, False
+    in production, with no runtime channel). The existing web suites keep
+    characterizing that dormant code, so this fixture reopens it for every
+    test EXCEPT those marked ``legacy_web_retired``, which prove the shipped
+    default (``tests/test_v12_release_legacy_web_retirement.py``).
+    """
+    # Not the ``monkeypatch`` fixture: an autouse fixture that requested it would
+    # be torn down after ``app``, so a test's own monkeypatch of ``db.session``
+    # would still be live during ``app`` teardown (test_plan_confirmation).
+    if request.node.get_closest_marker("legacy_web_retired") is not None:
+        yield
+        return
+    from app.services import legacy_web_retirement
+    previous = legacy_web_retirement.LEGACY_WEB_AVAILABLE
+    legacy_web_retirement.LEGACY_WEB_AVAILABLE = True
+    try:
+        yield
+    finally:
+        legacy_web_retirement.LEGACY_WEB_AVAILABLE = previous
+
+
+@pytest.fixture(autouse=True)
+def workout_lifecycle_reopened(request):
+    """TEST-ONLY: reopen the retired native workout lifecycle routes.
+
+    C4 Option B (founder 2026-12-23) retires start, current, referenced read,
+    resume, checkpoint, abandon and ``<ref>/complete``
+    (``workout_lifecycle_retirement.LIFECYCLE_ROUTES_AVAILABLE`` is a code
+    constant, False in production, with no runtime channel). OPT-IN, the
+    reverse of ``legacy_web_reopened``: only suites marked
+    ``workout_lifecycle_reopened`` (they characterize the dormant routes) see
+    them open. Every other test runs against the shipped default, which
+    ``tests/test_c4_workout_lifecycle_retirement.py`` proves.
+    """
+    if request.node.get_closest_marker("workout_lifecycle_reopened") is None:
+        yield
+        return
+    from app.services import workout_lifecycle_retirement
+    previous = workout_lifecycle_retirement.LIFECYCLE_ROUTES_AVAILABLE
+    workout_lifecycle_retirement.LIFECYCLE_ROUTES_AVAILABLE = True
+    try:
+        yield
+    finally:
+        workout_lifecycle_retirement.LIFECYCLE_ROUTES_AVAILABLE = previous
+
+
 @pytest.fixture
 def social_reopened(monkeypatch):
     """TEST-ONLY: reopen the Launch V1 social boundary.
@@ -129,6 +180,140 @@ def _isolate_ai_spend_guard_local_counters():
     ai_spend_guard._reset_local_for_tests()
     yield
     ai_spend_guard._reset_local_for_tests()
+
+
+#: Founder 12-22 retired-feature cleanup: ``gamification.REWARDS_AVAILABLE``
+#: is False, so no XP, quest, challenge-progress or activity row is written
+#: (pinned by tests/test_v12_rewards_retired.py). Every test runs in that
+#: release configuration, including the completion, session and fence tests,
+#: whose reward expectations follow it through tests/rewards_release.py.
+#: Only these exact tests switch the dormant reward machinery back on,
+#: because the machinery itself is their subject (quest/challenge/XP/
+#: leaderboard bookkeeping; R6 dual revision uses an XP award as its sample
+#: serving-revision write). The list is exactly the set that fails in the
+#: release configuration (2026-12-22 audit); none of them is the only proof
+#: of live behaviour.
+REWARDS_CHARACTERIZATION_NODEIDS = frozenset({
+    "tests/test_auth.py::test_login_returns_quest_awarded_when_login_quest_exists",
+    "tests/test_challenges.py::test_challenge_complete_notifies_each_week",
+    "tests/test_challenges.py::test_complete_quest_for_user_commits_challenge_progress_after_daily_claim",
+    "tests/test_challenges.py::test_complete_quest_for_user_commits_challenge_progress_without_daily_quest",
+    "tests/test_challenges.py::test_quest_event_funnels_to_challenge",
+    "tests/test_challenges.py::test_record_event_completes_exactly_once",
+    "tests/test_challenges.py::test_record_event_increments_and_accumulates",
+    "tests/test_challenges.py::test_weekly_meals_challenge_completes_after_ten_meals_in_one_day",
+    "tests/test_concurrency_staleness.py::test_award_xp_reads_fresh_points_under_lock",
+    "tests/test_gamification.py::test_award_xp_emits_level_up_on_boundary_cross",
+    "tests/test_gamification.py::test_award_xp_unknown_user_returns_none",
+    "tests/test_gamification.py::test_award_xp_updates_both_counters",
+    "tests/test_gamification.py::test_complete_quest_awards_once_per_day",
+    "tests/test_gamification.py::test_weekly_rollover_awards_top3_and_resets",
+    "tests/test_gamification.py::test_weekly_rollover_is_idempotent",
+    "tests/test_hooks.py::test_streak_milestone_awards_xp_and_activity",
+    "tests/test_leaderboard_redis.py::test_after_commit_sync_does_not_query_expired_user",
+    "tests/test_leaderboard_redis.py::test_award_xp_syncs_redis_after_commit",
+    "tests/test_lp16a_web_checkin_characterization.py::test_keyed_full_checkin_commits_once_with_quest_and_snapshot",
+    "tests/test_lp16a_web_checkin_characterization.py::test_unkeyed_quest_award_is_a_separate_second_commit",
+    "tests/test_lp18_b0_pg.py::test_completion_quest_and_challenge_xp_paths_do_not_cycle[False]",
+    "tests/test_lp18_b0_pg.py::test_completion_quest_and_challenge_xp_paths_do_not_cycle[True]",
+    "tests/test_lp18_b0_pg.py::test_e_completion_holds_xp_user_start_pending_no_cycle",
+    "tests/test_nutrition_routes.py::test_meal_log_counts_every_meal_toward_weekly_meals_challenge",
+    "tests/test_nutrition_routes.py::test_meal_log_override_macros_awards_meal_logged_quest",
+    "tests/test_priv_k6_no_photo_completion.py::test_k6a_photo_free_completion_preserves_first_party_quest_progress",
+    "tests/test_quest_challenge_commit_pg.py::test_every_meal_is_committed_to_the_weekly_challenge_not_only_the_first",
+    "tests/test_quest_challenge_commit_pg.py::test_quest_claim_and_award_are_one_transaction_and_roll_back_together",
+    "tests/test_quest_challenge_commit_pg.py::test_weekly_meals_challenge_completes_within_one_day_and_pays_out_once",
+    "tests/test_r6_dual_revision_pg.py::test_read_only_candidate_coexists_with_the_serving_revision",
+    "tests/test_social_routes.py::test_friend_accept_awards_xp_both_sides",
+    "tests/test_supplements_routes.py::test_first_supplement_awards_xp_and_quest",
+    "tests/test_training_routes.py::test_water_challenge_counts_days_not_posts",
+    "tests/test_training_routes.py::test_water_challenge_survives_zero_toggle_replay",
+    "tests/test_training_routes.py::test_water_funnel_fires_on_a_genuinely_new_day",
+    "tests/test_training_routes.py::test_water_quest_claim_and_award_commit_together",
+    "tests/test_training_routes.py::test_water_zero_post_never_fires_the_funnel",
+    "tests/test_ux3_pr5_supplements_placement.py::test_first_supplement_bonus_is_still_serialized_to_exactly_one_award",
+    "tests/test_workout_completion.py::test_completion_awards_quest_once",
+})
+
+
+@pytest.fixture(autouse=True)
+def _rewards_characterization(request):
+    # A private MonkeyPatch, not the ``monkeypatch`` fixture: an autouse request
+    # for it would set it up before every test's own fixtures and so undo the
+    # test's patches only after those fixtures' teardown (test_plan_confirmation
+    # patches db.session, which its app fixture teardown then calls).
+    if request.node.nodeid not in REWARDS_CHARACTERIZATION_NODEIDS:
+        yield
+        return
+    from app.services import gamification
+    patch = pytest.MonkeyPatch()
+    patch.setattr(gamification, "REWARDS_AVAILABLE", True)
+    try:
+        yield
+    finally:
+        patch.undo()
+
+
+#: Founder 12-22 workout lifecycle correction: there is no Start, Active or
+#: Resume Workout flow. The Today/Plan resolver no longer projects a legacy
+#: ACTIVE session as resume, in_progress or blocked, and Complete Workout
+#: resolves it (tests/test_v12_retired_lifecycle_reconciliation.py). These
+#: tests characterize the retired browser session view (start, resume,
+#: stale/conflict recovery, in-session set logging). The legacy web app is
+#: itself retired on the API host (Release 1.2.0 B4, legacy_web_retirement),
+#: so none of them describes a reachable product surface. They are skipped by
+#: exact node id, not deleted; a new entry needs the same justification.
+RETIRED_WEB_LIFECYCLE_NODEIDS = frozenset({
+    "tests/test_training_execution_boundary.py::test_analytics_failure_does_not_block_set_completion",
+    "tests/test_training_execution_boundary.py::test_duplicate_complete_set_is_single_flight",
+    "tests/test_training_execution_boundary.py::test_execution_v1_closure_desktop",
+    "tests/test_training_execution_boundary.py::test_execution_v1_closure_mobile",
+    "tests/test_training_execution_boundary.py::test_failed_set_completion_keeps_the_set_open",
+    "tests/test_training_execution_boundary.py::test_one_tap_set_progression_desktop_smoke",
+    "tests/test_training_execution_boundary.py::test_one_tap_set_progression_prefills_advances_and_survives_refresh",
+    "tests/test_training_execution_boundary.py::test_plan_v2_resume_uses_shared_execution_and_hydrates_acknowledged_progress",
+    "tests/test_training_execution_boundary.py::test_plan_v2_start_refresh_checkpoint_and_complete_use_durable_contract",
+    "tests/test_training_execution_boundary.py::test_real_bootstrap_corrupt_checkpoint_fails_closed",
+    "tests/test_training_execution_boundary.py::test_real_bootstrap_fresh_first_checkpoint",
+    "tests/test_training_execution_boundary.py::test_smart_defaults_and_rest_flow_desktop",
+    "tests/test_training_execution_boundary.py::test_smart_defaults_and_rest_flow_mobile",
+    "tests/test_training_execution_boundary.py::test_workout_abandon_analytics_follow_canonical_success",
+    "tests/test_ux3_pr3_training_management_browser.py::test_a_replaced_plan_does_not_let_an_old_browser_draft_resurrect",
+    "tests/test_ux3_pr3_training_management.py::test_a_replacement_during_an_active_session_warns_before_confirming",
+    "tests/test_ux3_pr3_training_management.py::test_a_stale_session_is_never_shown_as_rest_or_completed",
+    "tests/test_ux3_pr3_training_management.py::test_replacing_the_plan_makes_a_running_session_non_resumable",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_real_tab_walk_reaches_everything_early_and_skips_rest_days[stale_session]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_session_conflict_warns_in_a_real_dialog_and_cancel_keeps_the_plan[1024]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_session_conflict_warns_in_a_real_dialog_and_cancel_keeps_the_plan[1366]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_session_conflict_warns_in_a_real_dialog_and_cancel_keeps_the_plan[320]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_session_conflict_warns_in_a_real_dialog_and_cancel_keeps_the_plan[390]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_session_conflict_warns_in_a_real_dialog_and_cancel_keeps_the_plan[768]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_stale_session_explains_itself_before_recovery_and_offers_no_resume[1024]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_stale_session_explains_itself_before_recovery_and_offers_no_resume[1366]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_stale_session_explains_itself_before_recovery_and_offers_no_resume[320]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_stale_session_explains_itself_before_recovery_and_offers_no_resume[390]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_stale_session_explains_itself_before_recovery_and_offers_no_resume[768]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_start_and_resume_are_the_one_action_above_the_fold[active_resume-plan.action.resume_workout-size0-en]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_start_and_resume_are_the_one_action_above_the_fold[active_resume-plan.action.resume_workout-size0-tr]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_start_and_resume_are_the_one_action_above_the_fold[active_resume-plan.action.resume_workout-size1-en]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_start_and_resume_are_the_one_action_above_the_fold[active_resume-plan.action.resume_workout-size1-tr]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_state_matrix_is_canonical_and_never_overflows[active_resume-en]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_state_matrix_is_canonical_and_never_overflows[active_resume-tr]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_state_matrix_is_canonical_and_never_overflows[session_conflict-en]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_state_matrix_is_canonical_and_never_overflows[session_conflict-tr]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_state_matrix_is_canonical_and_never_overflows[stale_session-en]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_state_matrix_is_canonical_and_never_overflows[stale_session-tr]",
+    "tests/test_ux4_pr5_plan_hierarchy_browser.py::test_the_conflict_proposal_keeps_nesting_at_most_two",
+    "tests/test_ux4_pr8_browser.py::test_state_matrix_keeps_every_invariant[today-in_progress]",
+})
+
+
+def pytest_collection_modifyitems(config, items):
+    marker = pytest.mark.skip(
+        reason="retired web workout lifecycle (founder 12-22; legacy web retired, B4)")
+    for item in items:
+        if item.nodeid in RETIRED_WEB_LIFECYCLE_NODEIDS:
+            item.add_marker(marker)
 
 
 def pytest_addoption(parser):

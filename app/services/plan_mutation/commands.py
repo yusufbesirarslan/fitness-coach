@@ -120,12 +120,70 @@ class MoveTrainingDayCommand:
     target_day: str
 
 
+@dataclass(frozen=True)
+class MoveExerciseCommand:
+    """Move one exercise occurrence to another position in the same list.
+
+    NATIVE EDITOR ONLY (#627, founder 19 Dec: long-press drag reorder). The
+    source is the revision-bound ``position`` plus its expected
+    ``exercise``; ``to_position`` is the zero-based index the occurrence
+    holds AFTER the move (remove, then insert). The list's membership never
+    changes, so no catalog, equipment or placement rule can newly fail: the
+    move only permutes the day's own list (or, with ``session="cardio"``,
+    the strength day's separate cardio session). Never a Coach tool — it is
+    deliberately outside ``PLAN_MUTATION_COMMANDS``, which the Coach parser
+    must cover one-to-one.
+    """
+    day: str
+    exercise: str
+    position: int
+    to_position: int
+    session: Optional[str] = None
+
+
 #: Every command type the boundary accepts. Anything else is an invalid
 #: mutation — checked before a single row is read.
-PLAN_MUTATION_COMMANDS = (
+#: The single-operation commands a batch may carry (never another batch).
+BATCHABLE_COMMANDS = (
     ReplaceExerciseCommand,
     AddExerciseCommand,
     RemoveExerciseCommand,
     UpdateExercisePrescriptionCommand,
     MoveTrainingDayCommand,
 )
+#: V12-05: the most operations one Coach proposal may carry.
+MAX_BATCH_OPERATIONS = 12
+
+
+@dataclass(frozen=True)
+class BatchPlanCommand:
+    """V12-05: several typed commands as ONE intent, applied atomically.
+
+    The operations run in order against the progressively changed document;
+    the first one that fails validation fails the whole batch, so nothing is
+    written (one journal entry, one undo, one confirmation). Not a generic
+    patch: every operation is one of the existing typed commands with its own
+    validation. Never nested, never single (a single change is its own
+    command), never longer than ``MAX_BATCH_OPERATIONS``, never positional
+    (positions are bound native-editor reads only).
+    """
+    operations: tuple
+
+    def __post_init__(self):
+        from .errors import InvalidMutation
+        operations = self.operations
+        if not isinstance(operations, tuple) or not 2 <= len(operations) <= MAX_BATCH_OPERATIONS:
+            raise InvalidMutation(
+                f"a batch carries 2..{MAX_BATCH_OPERATIONS} operations")
+        if not all(isinstance(op, BATCHABLE_COMMANDS) for op in operations):
+            raise InvalidMutation("a batch carries only single typed commands")
+        if any(getattr(op, "position", None) is not None for op in operations):
+            raise InvalidMutation("a batch never addresses exercise positions")
+
+
+PLAN_MUTATION_COMMANDS = BATCHABLE_COMMANDS + (BatchPlanCommand,)
+
+
+#: Commands only a bound native editor revision may carry (#627). Kept apart
+#: so the Coach's typed-command surface stays exactly what it was.
+NATIVE_EDITOR_COMMANDS = (MoveExerciseCommand,)

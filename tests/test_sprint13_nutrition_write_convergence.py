@@ -39,6 +39,7 @@ from app.models import (
 from app.services import barcode as barcode_svc
 from app.services import fatsecret, mobile_auth
 from app.services.mobile_nutrition import serialization
+from rewards_release import reward  # noqa: E402  (founder 12-22: release config)
 
 
 # D-B2: these tests qualify provider-backed persistence MECHANICS for the day a
@@ -263,9 +264,9 @@ def test_provider_replay_returns_the_same_row_and_awards_one_quest(
 
     assert first.status_code == second.status_code == 200
     assert MealLog.query.filter_by(user_id=auth_user.id).count() == 1
-    assert first.get_json().get("quest_awarded")
+    assert bool(first.get_json().get("quest_awarded")) is bool(reward(1))
     assert second.get_json().get("quest_awarded") is None
-    assert UserQuestProgress.query.filter_by(user_id=auth_user.id).count() == 1
+    assert UserQuestProgress.query.filter_by(user_id=auth_user.id).count() == reward(1)
 
 
 def test_a_reused_key_with_a_different_command_conflicts(
@@ -690,7 +691,7 @@ def test_replaying_a_suggestion_acceptance_writes_no_second_row(
     assert first.status_code == 200
     assert second.status_code == 400
     assert MealLog.query.filter_by(user_id=auth_user.id).count() == 1
-    assert UserQuestProgress.query.filter_by(user_id=auth_user.id).count() == 1
+    assert UserQuestProgress.query.filter_by(user_id=auth_user.id).count() == reward(1)
 
 
 def test_the_suggestion_write_stays_inside_the_atomic_social_transaction():

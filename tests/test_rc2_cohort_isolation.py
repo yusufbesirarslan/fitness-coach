@@ -253,6 +253,7 @@ def test_ai_stays_closed_for_the_named_account_after_purchase_setup(client, wind
         "coach.conversation": "d1-closure02-coach-candidate-r2",
         "nutrition.plan": "d1-closure02-nutrition-plan-candidate",
         "pump_check.analysis": "d1-closure02-pump-check-candidate",
+        "pump_check.comparison": "v12-pump-check-comparison-v1",   # FD-1 (founder 12-22)
         "qr_menu.analysis": "d1-closure02-qr-menu-candidate",
         "coach.weekly_checkin_review": "d1-pd6-weekly-checkin-review-v1",   # Release A: PD6
     }

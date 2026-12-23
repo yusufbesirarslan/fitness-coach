@@ -317,9 +317,19 @@ def ground_provider_reply(user_id, language, text):
     """
     reply = text or ""
     requested = coach_plan_tools.capability_request.requested_this_turn(user_id)
+    # V12-04 / PR #603 Task 05: a permission offer exists ONLY when the model
+    # called the closed ``request_coach_capability`` tool this turn and the
+    # server's predicates held (``requested``). The user's text is never read
+    # here to manufacture an offer or to replace the model's reply: without a
+    # structured request the reply is grounded like any other turn.
     # P1-WSB-1201 review P2-1, IR_PATH_A_01 P2-2: after any capability request
-    # recovery would replace the permission reply next to the card.
-    if not coach_plan_tools.plan_tool_attempted_this_turn() and requested is None:
+    # recovery would replace the permission reply next to the card. While the
+    # Training write capability is still missing (``missing``, offered or not),
+    # the plan tools are not published, so no clarification may be stored for
+    # an edit that cannot follow: server state decides, the model's reply stands.
+    if (not coach_plan_tools.plan_tool_attempted_this_turn() and requested is None
+            and coach_capabilities.TRAINING_PLAN_WRITE
+            not in coach_plan_tools.capability_request.missing(user_id)):
         try:
             recovered = recover_no_tool_partial_add(user_id)
         except clar_mod.ClarificationAuthorityUnavailable:
@@ -341,7 +351,7 @@ def ground_provider_reply(user_id, language, text):
         if unsupported or not domains:
             rejected = unsupported or context or evidence
             return (_requested_copy(requested, rejected, language)
-                    or _no_change_copy(rejected, language)), REPLY_REJECTED
+                    or _no_change_copy(rejected, language, user_id)), REPLY_REJECTED
 
     kept = []
     removed_domains = set()
@@ -366,7 +376,7 @@ def ground_provider_reply(user_id, language, text):
         if pending_claim:
             rejected = domains or context or evidence
             return (_requested_copy(requested, rejected, language)
-                    or _no_proposal_copy(rejected, language)), REPLY_REJECTED
+                    or _no_proposal_copy(rejected, language, user_id)), REPLY_REJECTED
         removed_offer = True
         removed_domains.update(domains)
 
@@ -378,7 +388,7 @@ def ground_provider_reply(user_id, language, text):
         return remainder, REPLY_MODEL_TRIMMED
     rejected = removed_domains or context or evidence
     return (_requested_copy(requested, rejected, language)
-            or _no_proposal_copy(rejected, language)), REPLY_REJECTED
+            or _no_proposal_copy(rejected, language, user_id)), REPLY_REJECTED
 
 
 def reset_turn_evidence():
@@ -485,11 +495,74 @@ def _only_nutrition(domains):
     return NUTRITION_DOMAIN in domains and TRAINING_DOMAIN not in domains
 
 
+def _format_batch_proposal(payload, language):
+    """V12-05: every change of one all-or-nothing proposal, one line each."""
+    lines = []
+    for item in payload.get("operations") or ():
+        kind, op = item.get("type"), item.get("payload") or {}
+        day = _day_for_copy(op.get("day") or "", language)
+        changes = [t(f"coach.confirm.prescription_{key}", locale=language, value=op[key])
+                   for key in ("sets", "reps") if key in op and kind != "add_exercise"]
+        if kind == "add_exercise":
+            line = t("coach.confirm.batch_add", locale=language, day=day,
+                     exercise=op.get("exercise") or "", sets=op.get("sets") or "",
+                     reps=op.get("reps") or "")
+        elif kind == "remove_exercise":
+            line = t("coach.confirm.batch_remove", locale=language, day=day,
+                     exercise=results.remove_target_label(
+                         op.get("exercise") or "", op.get("match_sets"), op.get("match_reps")))
+        elif kind == "replace_exercise":
+            key = "batch_replace_prescription" if changes else "batch_replace"
+            line = t(f"coach.confirm.{key}", locale=language, day=day,
+                     exercise=op.get("exercise") or "", replacement=op.get("replacement") or "",
+                     prescription=", ".join(changes))
+        elif kind == "update_exercise_prescription":
+            line = t("coach.confirm.batch_prescription", locale=language, day=day,
+                     exercise=op.get("exercise") or "", prescription=", ".join(changes))
+        elif kind == "move_training_day":
+            line = t("coach.confirm.batch_move", locale=language, day=day,
+                     target=_day_for_copy(op.get("target_day") or "", language))
+        else:
+            return t("coach.confirm.propose_plan", locale=language)
+        lines.append(line)
+    if not lines:
+        return t("coach.confirm.propose_plan", locale=language)
+    return t("coach.confirm.propose_batch", locale=language, count=len(lines),
+             changes="\n".join(lines))
+
+
+def _edits_available(user_id, nutrition):
+    """Server state: could this owner's Coach make that edit in this turn?
+
+    Tier 1 (founder 12-20): the fallback copies below ask the user to repeat
+    the edit details. That is only truthful while the domain's edit tools are
+    actually open for the owner; otherwise (capability missing, gate closed)
+    it invites an edit that cannot follow, so the neutral copy is used. Never
+    reads the user's text; any fault → False (the neutral copy).
+    """
+    try:
+        if nutrition:
+            return coach_plan_tools.nutrition.turn_authorities(user_id) is not None
+        executor = coach_plan_tools.executor
+        return bool(executor.plan_mutation_tools_enabled()
+                    and executor.training_write_authorized(user_id))
+    except Exception:
+        return False
+
+
 @display_only_reply
-def _no_change_copy(domains, language):
-    if _only_nutrition(domains):
+def _no_change_copy(domains, language, user_id):
+    nutrition = _only_nutrition(domains)
+    if not _edits_available(user_id, nutrition):
+        return _nothing_changed(nutrition, language)
+    if nutrition:
         return t("coach.nutrition.no_plan_change", locale=language)
     return t("coach.confirm.no_plan_change", locale=language)
+
+
+def _nothing_changed(nutrition, language):
+    key = "coach.nutrition.nothing_changed" if nutrition else "coach.confirm.nothing_changed"
+    return t(key, locale=language)
 
 
 _TRAINING_CAPABILITY = coach_capabilities.TRAINING_PLAN_WRITE
@@ -517,8 +590,11 @@ def _display_copy(key, language):
 
 
 @display_only_reply
-def _no_proposal_copy(domains, language):
-    if _only_nutrition(domains):
+def _no_proposal_copy(domains, language, user_id):
+    nutrition = _only_nutrition(domains)
+    if not _edits_available(user_id, nutrition):
+        return _nothing_changed(nutrition, language)
+    if nutrition:
         return t("coach.nutrition.no_proposal", locale=language)
     return t("coach.confirm.no_plan_proposal", locale=language)
 
@@ -1126,6 +1202,8 @@ def _day_for_copy(value, language):
 def _format_plan_proposal(pending, language):
     payload = pending.command_payload or {}
     kind = pending.command_type
+    if kind == "batch_plan_change":
+        return _format_batch_proposal(payload, language)
     day = _day_for_copy(payload.get("day") or "", language)
     if kind == "add_exercise":
         return t(

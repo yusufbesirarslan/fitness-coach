@@ -428,7 +428,7 @@ def test_bootstrap_loads_training_plan_once(client, auth_user, monkeypatch):
         ]
 
 
-def test_flag_on_legacy_program_creates_resumable_persisted_session(
+def test_flag_on_legacy_program_session_never_overrides_the_base_action(
         app, client, auth_user):
     app.config["FITX_WORKOUT_SESSIONS_ENABLED"] = True
     program = _program()
@@ -454,9 +454,10 @@ def test_flag_on_legacy_program_creates_resumable_persisted_session(
     assert client.post("/workout/session/start").status_code == 201
 
     state = client.get("/training/bootstrap").get_json()["workout"]["state"]
+    # Founder 12-22: no Resume flow; a legacy ACTIVE session is not surfaced.
     assert state["contract_version"] == 2
-    assert state["session_state"] == "active_resumable"
-    assert state["action"] == "resume"
+    assert state["session_state"] == "none"
+    assert state["action"] not in {"resume", "blocked"}
 
 
 def test_progress_current_equals_status_payload(client, auth_user):

@@ -13,12 +13,13 @@ from tests.test_g4_cardio_sessions import (
     CURRENT, MONDAY, SESSIONS, as_owner, document, get, post, save,
 )
 from tests.test_mobile_workout_sessions_api import (
-    FIXED_DAY, FIXED_NOW, SESSIONS_PATH, _checkpoint, _start, as_mobile,
-    owner, plan, sessions_enabled, stranger, workout_ref,
+    FIXED_DAY, FIXED_NOW, SESSIONS_PATH, as_mobile,
+    owner, plan, seed_legacy_session, sessions_enabled, stranger, workout_ref,
 )
 from tests.test_priv_k6_no_photo_completion import (
     _completed_photo_free, _rows, forbidden, pinned_completion_clock,
 )
+from rewards_release import reward  # noqa: E402  (founder 12-22: release config)
 
 FINISH = f"{SESSIONS_PATH}/finish"
 
@@ -49,10 +50,12 @@ def test_finish_without_start_replays_and_reads_back(
     assert session.workout_ref == workout_ref
     db.session.remove()
     assert get(client, "/api/v1/today", headers, FIXED_NOW).json["today"]["status"] == "completed"
-    assert get(client, f"{SESSIONS_PATH}/current", headers, FIXED_NOW).json["session"] is None
-    read = get(client, f"{SESSIONS_PATH}/{session.public_id}", headers, FIXED_NOW)
-    assert read.json["session"]["status"] == "completed"
+    # C4: the /current and referenced-read routes are retired; the same
+    # service reads they called still see no active and one completed session.
     with audit_clock(FIXED_NOW):
+        assert mobile_workout_sessions.current(owner.id).payload["session"] is None
+        read = mobile_workout_sessions.read(owner.id, session.public_id).payload
+        assert read["session"]["status"] == "completed"
         assert build_performance_history(owner.id).weekly_training_sessions[-1] >= 1
 
 
@@ -101,17 +104,21 @@ def test_foreign_reference_and_late_replay_cannot_claim_a_day(
     assert WorkoutSession.query.filter_by(user_id=stranger.id).count() == 0
 
 
-def test_direct_finish_leaves_active_checkpoint_for_the_session_contract(
-        client, owner, as_mobile, workout_ref):
+def test_direct_finish_completes_a_same_day_legacy_session_keeping_its_sets(
+        app, client, owner, as_mobile, workout_ref):
+    # Founder 12-22: no Resume UI exists; Complete Workout resolves the legacy
+    # ACTIVE session itself, at its synced revision, so its sets are history.
     headers = as_mobile(owner)
-    session_ref = _start(client, headers, workout_ref).json["session"]["session_ref"]
-    assert _checkpoint(client, headers, session_ref, 0, "pd3-checkpoint-01").status_code == 200
+    seed_legacy_session(app, owner, workout_ref, checkpoint_key="pd3-checkpoint-01")
+    before = WorkoutSession.query.filter_by(user_id=owner.id).one().checkpoint_data
+    db.session.remove()
     result = finish(client, headers, workout_ref)
-    assert result.status_code == 409
-    assert result.json["error"]["code"] == "TRAINING_SESSION_ALREADY_ACTIVE"
+    assert result.status_code == 200, result.json
+    assert result.json["outcome"] == "created"
     session = WorkoutSession.query.filter_by(user_id=owner.id).one()
-    assert (session.status, session.checkpoint_revision) == ("active", 1)
-    assert WorkoutCompletionDay.query.filter_by(user_id=owner.id).count() == 0
+    assert (session.status, session.checkpoint_revision) == ("completed", 1)
+    assert session.checkpoint_data == before
+    assert WorkoutCompletionDay.query.filter_by(user_id=owner.id).count() == 1
 
 
 def test_failed_canonical_commit_leaves_no_session_to_start_or_resume(
@@ -155,4 +162,4 @@ def test_finish_only_answers_strength_on_a_g4_day(raw_client, make_user, as_owne
     assert result.status_code == 200
     assert result.json["state"] == {"complete": "completed", "skip": "skipped"}[answer]
     assert WorkoutCompletionDay.query.filter_by(user_id=user_id).count() == 1
-    assert db.session.get(User, user_id).rank_points == xp == 10
+    assert db.session.get(User, user_id).rank_points == xp == reward(10)

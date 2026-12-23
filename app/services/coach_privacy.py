@@ -6,6 +6,7 @@ messages remain user input; stored enrichment must pass an operation projection.
 import json
 import math
 import re
+import unicodedata
 
 from app.services.exercise_catalog import HYPHENS
 
@@ -96,10 +97,56 @@ _CONTEXT_RULES = {
 }
 
 
+# Does the message refer to what the OWNER has eaten, or has left to eat today?
+# Reading the diary needs that. A general nutrition question ("what should my
+# calories be?") or a saved-plan request does not get it. Matched on folded
+# text, so capitals and Turkish typed without its letters behave the same.
+# A phrase list, not a classifier: over-reading only sends the owner's own
+# qualified amounts, and an unusual wording can miss.
+_FOLD = str.maketrans("çğıöşü", "cgiosu", "\u0307")
+_NOT_PLAN = r"(?! (?:plan|program|hedef|target|goal)\w*)"
+_DIARY_REQUEST = re.compile(
+    r"\b(?:"
+    # English
+    r"(?:food|nutrition) (?:diary|log)|meal log|i (?:ate|drank|consumed)|i(?:['’]ve| have) (?:eaten|consumed)|"
+    r"(?:did|have) i (?:eat|eaten|consumed?)|"
+    r"(?:calories|protein|macros|carbs|fat|food) (?:have|did) i (?:had|have|get|gotten)|"
+    r"(?:food|meals?|calories|macros) i(?:['’]ve| have)? logged|"
+    r"i(?:['’]ve| have)? logged (?:(?:all my|my|a|some|two|three|four|[0-9]{1,2}) )?"
+    r"(?:food|meals?|breakfast|lunch|dinner|snacks?)|"
+    r"do i eat enough|(?:calories|protein|macros|carbs|fat) do i eat|"
+    rf"(?<!should )my (?:meals?|calories|macros|intake|food log)\b{_NOT_PLAN}|"
+    r"my (?:nutrition|food|eating) (?:today|yesterday|this week|so far)|"
+    rf"today['’]?s (?:nutrition|food|meals?|intake|calories|macros)\b{_NOT_PLAN}|"
+    r"(?:calories|macros|protein|carbs|fat) (?:do i have )?left|remaining (?:calories|macros|protein|carbs|fat)|"
+    # Turkish, folded
+    r"(?:yemek|beslenme) gunlug\w*|ogunlerim\w*|"
+    rf"(?:bugunku|dunku) (?:beslenme|ogun|yemek|kalori|makro|protein)\w*\b{_NOT_PLAN}|"
+    r"beslenmem(?:e|den) gore|beslenmemi (?:degerlendir|incele|yorumla|analiz|kontrol)\w*|"
+    r"(?:kalori|makro|protein|karbonhidrat)\w* (?:aldim|almisim|(?:hakkim )?kaldi|tukettim)|"
+    r"(?:kalorimi|kalorilerimi|makrolarimi|proteinimi) (?:astim|doldurdum|tamamladim)|"
+    r"(?:kalorilerim|makrolarim) nasil\b(?! (?:olmali|hesapla))|(?:kalorim|kalorilerim|makrolarim|proteinim) ne durumda|"
+    r"(?:bugun|dun) nasil beslendim|"
+    r"gram yag (?:aldim|almisim|kaldi|tukettim)|"
+    r"kalan (?:kalori|makro|protein|karbonhidrat)\w*|aldigim (?:kalori|makro|protein|karbonhidrat)\w*|"
+    r"yedi(?:m|gim\w*|klerim\w*)|tuket(?:tim|tigim\w*|tiklerim\w*)|ictiklerim\w*"
+    r")\b")
+
+
+def folded(question):
+    return unicodedata.normalize("NFC", (question or "").casefold()).translate(_FOLD)
+
+
+def diary_requested(question):
+    return _DIARY_REQUEST.search(folded(question)) is not None
+
+
 def context_operations(question, handoff=None):
     """Collect named domains for a turn. An allowlisted handoff adds its domain."""
     question = (question or "").casefold()
     selected = {kind for kind, pattern in _CONTEXT_RULES.items() if re.search(pattern, question)}
+    if diary_requested(question):
+        selected.add("nutrition")
     domain = {"nutrition-day": "nutrition", "progress-insight": "progress"}.get(handoff)
     if domain:
         selected.add(domain)
@@ -430,11 +477,6 @@ def tool_result(name, raw, *, user_id=None):
             out['outcome'] = outcome
     elif name in _nutrition_tool_names():
         out.update(_nutrition_projection(source, out['status']))
-    elif name == 'analyze_gym_photo':
-        out.update(numeric_fields(source, ('form_rating', 'xp_awarded')))
-        for key in ('is_gym', 'awarded'):
-            if type(source.get(key)) is bool:
-                out[key] = source[key]
     else:
         from app.services.coach_plan_tools import PLAN_WRITE_TOOL_NAMES
         if name in PLAN_WRITE_TOOL_NAMES:
@@ -444,20 +486,35 @@ def tool_result(name, raw, *, user_id=None):
                 out['error'] = source['error']
             change = source.get('change')
             if isinstance(change, dict):
-                out['change'] = numeric_fields(change, ('sets', 'reps', 'match_sets', 'match_reps'))
-                for key in ('day', 'target_day'):
-                    if token(change.get(key), ('Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar')):
-                        out['change'][key] = change[key]
-                for key in ('reps', 'match_reps'):
-                    value = change.get(key)
-                    if isinstance(value, str):
-                        parts = value.split('-')
-                        if 1 <= len(parts) <= 2 and all(
-                                part.isascii() and part.isdigit() and len(part) <= 3
-                                and 1 <= int(part) <= 500 for part in parts):
-                            out['change'][key] = value
-                for key in ('exercise', 'replacement'):
-                    canonical = exercise_name(change.get(key))
-                    if canonical:
-                        out['change'][key] = canonical
+                out['change'] = _plan_change(change)
+                operations = change.get('operations')
+                if isinstance(operations, list):
+                    # V12-05 batch: each item rebuilt the same closed way, with
+                    # its operation token from the closed single-command set.
+                    from app.services.coach_plan_tools.results import BATCH_ITEM_OPERATIONS as kinds
+                    items = []
+                    for item in operations[:12]:
+                        if isinstance(item, dict) and token(item.get('operation'), kinds):
+                            items.append({'operation': item['operation'], **_plan_change(item)})
+                    out['change']['operations'] = items
     return json.dumps(out, ensure_ascii=False, allow_nan=False)
+
+
+def _plan_change(change):
+    out = numeric_fields(change, ('sets', 'reps', 'match_sets', 'match_reps'))
+    for key in ('day', 'target_day'):
+        if token(change.get(key), ('Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar')):
+            out[key] = change[key]
+    for key in ('reps', 'match_reps'):
+        value = change.get(key)
+        if isinstance(value, str):
+            parts = value.split('-')
+            if 1 <= len(parts) <= 2 and all(
+                    part.isascii() and part.isdigit() and len(part) <= 3
+                    and 1 <= int(part) <= 500 for part in parts):
+                out[key] = value
+    for key in ('exercise', 'replacement'):
+        canonical = exercise_name(change.get(key))
+        if canonical:
+            out[key] = canonical
+    return out

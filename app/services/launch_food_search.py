@@ -26,7 +26,6 @@ ERROR_CODE = "FOOD_SEARCH_UNAVAILABLE"
 DISCOVERY_ENDPOINTS = frozenset({
     "mobile_api.nutrition_food_search",
     "mobile_api.nutrition_food_servings",
-    "mobile_api.nutrition_food_barcode",
 })
 # The only request endpoints the release flag can reopen. Barcode is excluded
 # on purpose; it needs its own entitlement/scope decision.
@@ -34,6 +33,7 @@ NATIVE_RELEASE_ENDPOINTS = frozenset({
     "mobile_api.nutrition_food_search",
     "mobile_api.nutrition_food_servings",
     "mobile_api.nutrition_log_food",
+    "mobile_api.nutrition_set_log_slot",
 })
 
 # Released provider-backed LogFood carries only the search journey's source;

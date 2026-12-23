@@ -650,18 +650,6 @@ def test_live_names_refresh_of_a_non_canonical_id_makes_no_provider_request(app,
     _no_egress(transport)
 
 
-def test_barcode_cache_with_a_legacy_non_canonical_id_is_a_miss(app, transport, slots):
-    from app.extensions import db
-    from app.models import BarcodeFoodCache
-    with app.app_context():
-        db.session.add(BarcodeFoodCache(barcode="0012345678905", food_id="legacy-1",
-                                        food_name="Legacy", brand="", payload={}))
-        db.session.commit()
-        assert mobile_food_discovery.barcode_lookup("0012345678905") is None
-    _no_egress(transport)
-    assert slots == []
-
-
 @pytest.mark.parametrize("query", ["ahmet@gmail.com", "tel 0532 123 45 67", "my doctor said"])
 def test_discovery_search_is_screened_before_the_slot_for_any_caller(app, transport, slots, query):
     # Defence in depth behind the route: a direct caller gets the same empty

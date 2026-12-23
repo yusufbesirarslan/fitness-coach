@@ -16,6 +16,7 @@ from app.services.nutrition_native import supplements as native_supp
 from nutrition_pr7_support import (  # noqa: F401  (pytest fixtures)
     StatementCounter, bearer, error_of, native, no_provider, quoted,
 )
+from rewards_release import reward  # noqa: E402  (founder 12-22: release config)
 
 PATH = "/api/v1/nutrition/supplements"
 NEW = {"product_name": "Whey Gold", "brand": "ON", "category": "protein",
@@ -72,7 +73,7 @@ def test_create_returns_the_canonical_row_and_next_cabinet_revision(
     assert cabinet["supplements"] == [supp]
     assert rows(user.id)[0].category == "Protein"
     # Same side effects as the browser: first-supplement bonus once.
-    assert (db.session.get(User, user.id).rank_points or 0) >= 25
+    assert (db.session.get(User, user.id).rank_points or 0) >= reward(25)
 
 
 def test_duplicate_tap_and_lost_response_never_create_twice(

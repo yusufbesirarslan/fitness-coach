@@ -29,7 +29,7 @@ def test_source_candidate_publishes_exact_f01_separate_from_d1():
     assert len(disclosure.TEXTS) == 2
     assert disclosure.PURPOSE not in {purpose for purpose, _ in ai_consent.BINDINGS.values()}
     assert {p.purpose for p in ai_consent.POLICIES.values()} == {"training.plan", "coach.conversation", "nutrition.plan", "pump_check.analysis", "qr_menu.analysis",
-                                                                    "coach.weekly_checkin_review"}
+                                                                    "coach.weekly_checkin_review", "pump_check.comparison"}
 
 
 @pytest.mark.parametrize("locale", ["en", "tr"])
@@ -167,10 +167,10 @@ def test_health_grant_does_not_publish_or_grant_any_d1_purpose(client, make_user
     client.post(PATH, headers=headers, json=command())
     assert AIConsentState.query.count() == AIConsentEvent.query.count() == 0
     assert {p.purpose for p in ai_consent.POLICIES.values()} == {"training.plan", "coach.conversation", "nutrition.plan", "pump_check.analysis", "qr_menu.analysis",
-                                                                    "coach.weekly_checkin_review"}
+                                                                    "coach.weekly_checkin_review", "pump_check.comparison"}
     assert {purpose for purpose, _ in ai_consent.BINDINGS.values()} == {
         "coach.conversation", "training.plan", "nutrition.plan", "pump_check.analysis", "qr_menu.analysis",
-        "coach.weekly_checkin_review"}
+        "coach.weekly_checkin_review", "pump_check.comparison"}
     response = client.post("/api/v1/coach/messages", headers=headers, json={"message": "synthetic"})
     assert response.json["error"]["code"] == "AI_CONSENT_DISCLOSURE_UNAVAILABLE"
 
@@ -303,7 +303,9 @@ def test_ordinary_controls_do_not_require_a_health_grant(
     response = getattr(client, method)(path, headers=principal(owner), json=body)
     assert response.status_code != 405, (path, response.status_code)
     if response.status_code == 404:
-        assert path == "/api/v1/ai/allowances"  # existing default-dark release gate
+        # Default-dark release gates: the allowance read, and (release 1.2.0, B5)
+        # the subscription routes, absent while APPLE_SUBSCRIPTIONS_ENABLED is off.
+        assert path == "/api/v1/ai/allowances" or path.startswith("/api/v1/subscription/")
     value = response.get_json(silent=True) or {}
     assert not str(value.get("error", {}).get("code", "")).startswith("HEALTH_CONSENT_")
     assert HealthConsentState.query.count() == HealthConsentEvent.query.count() == 0

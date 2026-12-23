@@ -8,9 +8,7 @@ monthly and annual configured products yield one Premium tier. No legacy
 
 All routes use the existing mobile opaque Bearer credential, existing account
 identity and `Cache-Control: no-store`. With mobile auth disabled the blueprint
-is absent. With subscriptions disabled authenticated calls return HTTP 503
-`SUBSCRIPTIONS_DISABLED`, `retryable: true`; clients must not retry-loop or offer
-purchases while this configuration error persists. Authentication still applies.
+is absent. Release 1.2.0 (B5): with subscriptions disabled the three Bearer routes (`purchase-context`, `verify`, `entitlement`) answer HTTP 404 before authentication, the limiter or any work, like the notification intake; `SUBSCRIPTIONS_DISABLED` (503) remains only the service-level answer inside the server (e.g. the allowance ledger reads it as "no Premium source"). With subscriptions off no premium-scope allowance view or refusal is produced (`tests/test_v12_release_subscription_surface.py`).
 
 - `GET /api/v1/subscription/purchase-context`: 200
   `{"contract_version":1,"app_account_token":"<UUID>","environment":"Sandbox|Production","evidence_type":"transaction_id"}`.
@@ -44,7 +42,8 @@ promise. Errors follow existing `error` with `code`, safe `message`, `retryable`
 | 409 | SUBSCRIPTION_ACCOUNT_UNAVAILABLE | Owner no longer exists |
 | 422 | SUBSCRIPTION_INVALID_EVIDENCE | Failed signature/app/environment/product/identity validation |
 | 429 | SUBSCRIPTION_RATE_LIMITED | Owner verification rate exceeded |
-| 503 | SUBSCRIPTIONS_DISABLED | Dark feature |
+| 404 | (no body contract) | Subscriptions switched off (release 1.2.0, B5) |
+| 503 | SUBSCRIPTIONS_DISABLED | Service-level only (not served by the routes since B5) |
 | 503 | SUBSCRIPTION_NOT_CONFIGURED | Required mounted configuration missing |
 | 503 | SUBSCRIPTION_VERIFICATION_PENDING | Stale/out-of-order signed state or attempted revocation reset |
 | 503 | SUBSCRIPTION_TEMPORARILY_UNAVAILABLE | Apple/OCSP/storage temporary failure |

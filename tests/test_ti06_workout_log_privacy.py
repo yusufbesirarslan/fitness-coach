@@ -45,7 +45,7 @@ COMPLETION_OUTCOMES = (
     # PRIV-K6-B1: the locked re-check and the photo-free create.
     "already_completed_locked", "created_no_photo", "fence_refused",
 )
-ENTRY_PATHS = ("route", "ai_tool", "mobile_route", "session_service", "unknown")
+ENTRY_PATHS = ("route", "mobile_route", "session_service", "unknown")  # "ai_tool" left with the Coach photo tool (12-23)
 RID = r"(?:[0-9a-f]{16}|-)"
 
 SESSION_LINE = re.compile(
@@ -61,6 +61,7 @@ def _family_records(caplog):
             if record.getMessage().startswith(("[WORKOUT_SESSION]", "[WORKOUT_COMPLETION]"))]
 
 
+@pytest.mark.workout_lifecycle_reopened  # C4: characterizes a retired lifecycle route
 @pytest.mark.usefixtures("synthetic_ai_layer")
 def test_real_lifecycle_logs_carry_no_owner_identity(
         client, app, make_user, flags, as_mobile, completion_proof, monkeypatch, caplog):

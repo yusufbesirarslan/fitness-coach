@@ -449,7 +449,7 @@ def _send_authorized_turn(user, question, handoff, conversation=None):
             user, "chat", FREE_WEEKLY_AI_CHATS):
         return mobile_error(
             "COACH_QUOTA_EXCEEDED",
-            "The weekly Coach allowance is used up.", 402, False)
+            "The weekly Coach allowance is used up.", 429, False)
 
     result = None
     attempt_possible = False

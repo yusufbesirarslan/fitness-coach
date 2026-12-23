@@ -7,16 +7,28 @@ import pytest
 
 from tests.test_plan_mutation_history_pg import pg_plan_app  # noqa: F401
 from tests.test_mobile_training_editor import (
-    FACE_PULL, PLANK, as_owner, mutate, program, revision, save_plan,  # noqa: F401
+    FACE_PULL, PLANK, SQUAT, as_owner, mutate, program, revision, save_plan,  # noqa: F401
 )
+from tests.test_mobile_training_editor_move import ordered_program
 
 
 pytestmark = pytest.mark.pg_concurrency
 
 
+#: (document, fields for contender 0 / same key, fields for contender 1).
+_RACES = {
+    "add": (program, {"exercise_id": PLANK, "sets": 3, "reps": "12"},
+            {"exercise_id": FACE_PULL, "sets": 3, "reps": "12"}),
+    # #627: two drags from one revision; positions expire with the revision.
+    "move": (ordered_program, {"position": 0, "exercise_id": SQUAT, "to_position": 2},
+             {"position": 2, "exercise_id": FACE_PULL, "to_position": 0}),
+}
+
+
+@pytest.mark.parametrize("operation", sorted(_RACES))
 @pytest.mark.parametrize("same_key", [True, False], ids=["retry", "different-writes"])
 def test_competing_editor_requests_serialize_and_keep_one_journal_record(
-    pg_plan_app, same_key, as_owner, monkeypatch,
+    pg_plan_app, same_key, operation, as_owner, monkeypatch,
 ):
     from app.blueprints.mobile_api import bp
     from app.extensions import db
@@ -31,7 +43,8 @@ def test_competing_editor_requests_serialize_and_keep_one_journal_record(
     monkeypatch.setattr(health_disclosure, "APPROVED_VERSION", health_disclosure.VERSION)
     with app.app_context():
         TrainingPlan.query.delete()
-        save_plan(owner_id, program())
+        document, first_fields, second_fields = _RACES[operation]
+        save_plan(owner_id, document())
         headers = as_owner(db.session.get(User, owner_id))
         health_consent.mutate(owner_id, {
             "action": "affirmative_grant", "purpose": health_disclosure.PURPOSE,
@@ -54,9 +67,8 @@ def test_competing_editor_requests_serialize_and_keep_one_journal_record(
     def contender(index):
         client = app.test_client()
         key = f"editor-race-{0 if same_key else index}"
-        identity = PLANK if same_key or index == 0 else FACE_PULL
-        with mutate(client, headers, "add", binding, key,
-                    exercise_id=identity, sets=3, reps="12") as response:
+        fields = first_fields if same_key or index == 0 else second_fields
+        with mutate(client, headers, operation, binding, key, **fields) as response:
             return response.status_code, response.json, response.headers.get("Idempotency-Replayed")
 
     with ThreadPoolExecutor(max_workers=2) as executor:
@@ -76,6 +88,7 @@ def test_competing_editor_requests_serialize_and_keep_one_journal_record(
         row = TrainingPlan.query.filter_by(user_id=owner_id).one()
         assert row.mutation_version == 1
         record = PlanMutationRecord.query.filter_by(user_id=owner_id).one()
+        assert record.command_type == {"add": "add_exercise", "move": "move_exercise"}[operation]
         assert record.after_snapshot == row.plan_data
         assert record.before_version == 0
         assert record.after_version == 1

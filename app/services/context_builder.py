@@ -71,21 +71,17 @@ def _nutrition_context(user_id, question, language, handoff, expanded):
     from app.services.coach_nutrition_diary import nutrition_diary
     from app.services.nutrition_day_view import read_nutrition_target_and_hydration
 
-    requested = (question or "").casefold()
-    diary_requested = handoff == "nutrition-day" or re.search(
-        r"\b(?:food (?:diary|log)|nutrition (?:diary|log)|meal log|i (?:ate|drank|eat|consumed|logged)|"
-        r"my (?:meals?|calories|macros|intake|food log)|what (?:did|have) i (?:eat|eaten)|"
-        r"(?:yemek|beslenme) günlüğ\w*|öğünlerim\w*|aldığım kalori\w*|"
-        r"yedi(?:m|ğim|klerim|klerimi)|tükettim)\b", requested)
+    requested = privacy.folded(question)
+    diary_requested = handoff == "nutrition-day" or privacy.diary_requested(question)
     today = app_today()
     parts = []
     today_relevant = True
     if diary_requested:
-        yesterday = bool(re.search(r"\b(?:yesterday|dün)\b", requested))
-        recent_days = bool(re.search(r"\b(?:last 7 days|past week|son 7 gün)\b", requested))
+        yesterday = bool(re.search(r"\b(?:yesterday|dun|dunku)\b", requested))
+        recent_days = bool(re.search(r"\b(?:last 7 days|past week|son 7 gun)\b", requested))
         days = [today - timedelta(days=offset) for offset in range(7)] if recent_days else [
             today - timedelta(days=int(yesterday))]
-        include_today = handoff == "nutrition-day" or re.search(r"\b(?:today|bugün)\b", requested)
+        include_today = handoff == "nutrition-day" or re.search(r"\b(?:today|bugun|bugunku)\b", requested)
         if include_today and today not in days:
             days.insert(0, today)
         today_relevant = today in days
@@ -94,8 +90,13 @@ def _nutrition_context(user_id, question, language, handoff, expanded):
             [{"day": day.isoformat(), "status": "unavailable", "entries": []} for day in days],
         )
         parts.append(
-            "[NUTRITION DIARY] Values are amounts entered by the user. Unavailable totals are "
-            "unknown. Never substitute a partial sum, assume zero, or invent an entry.\n"
+            "[NUTRITION DIARY] Values are amounts entered by the user"
+            + (", except entries marked estimated: those were logged from the user's AI "
+               "nutrition plan and are approximate. Say they are estimates when you use them "
+               "or a total marked totals_estimated"
+               if any(entry.get("estimated") for day in diary for entry in day["entries"]) else "")
+            + ". Unavailable totals are unknown. Never substitute a partial sum, assume zero, or "
+            "invent an entry. For these days use this block, not query_fitx_metrics calories.\n"
             + json.dumps(diary))
     if today_relevant:
         target, hydration = read_nutrition_target_and_hydration(user_id, today)

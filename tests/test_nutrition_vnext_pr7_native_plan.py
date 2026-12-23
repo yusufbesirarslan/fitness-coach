@@ -239,7 +239,7 @@ def test_generation_spends_the_shared_weekly_allowance(
     set_target(user.id)
     assert generate(native, bearer(user)).status_code == 200
     second = generate(native, bearer(user))
-    assert second.status_code == 402
+    assert second.status_code == 429
     assert error_of(second)["code"] == "NUTRITION_PLAN_QUOTA_EXCEEDED"
     assert len(generator.calls) == 1
 

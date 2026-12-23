@@ -24,6 +24,11 @@ from app.models import (
 )
 from app.services import mobile_auth, mobile_training
 from app.timeutil import APP_TZ, app_today, audit_clock
+from rewards_release import reward  # noqa: E402  (founder 12-22: release config)
+
+# The lifecycle routes characterized here are retired in 1.2.0 (C4 Option B);
+# this suite keeps qualifying their dormant code with the test-only reopen.
+pytestmark = pytest.mark.workout_lifecycle_reopened
 
 
 SESSIONS_PATH = "/api/v1/training/workout-sessions"
@@ -183,6 +188,30 @@ def _complete(client, headers, ref, revision, key="complete-key-0001", **stub):
             headers={**headers, "If-Match": str(revision), "Idempotency-Key": key},
             data={"location_type": "gym", "description": "leg day"},
         )
+
+
+def seed_legacy_session(app, owner, reference, *, checkpoint_key="legacy-checkpoint",
+                        snapshot=_DEFAULT):
+    """Leave an ACTIVE session exactly as a pre-1.2.0 client did: start + one v1
+    checkpoint, through the same service commands the retired routes called.
+
+    C4 Option B retires the routes (``workout_lifecycle_retirement``), so suites
+    that need LEGACY state seed it here and then exercise the live surface
+    (``/finish``, Today, Training Insight, history) under the shipped default.
+    Returns the session reference.
+    """
+    from app.services import mobile_workout_sessions as sessions
+
+    secret = app.config["SECRET_KEY"]
+    payload = _snapshot() if snapshot is _DEFAULT else snapshot
+    with audit_clock(FIXED_NOW):
+        ref = sessions.start(owner.id, secret, reference).payload["session"]["session_ref"]
+        if checkpoint_key:
+            sessions.checkpoint(
+                owner.id, secret, ref, checkpoint_key, 0,
+                lambda allowed: sessions.parse_checkpoint(payload, allowed))
+    db.session.remove()
+    return ref
 
 
 @pytest.fixture
@@ -1354,7 +1383,7 @@ def test_complete_produces_exactly_one_set_of_canonical_side_effects(
     assert session["revision"] == 1
     completion = response.json["completion"]
     assert completion["outcome"] == "created"
-    assert completion["xp_awarded"] > 0
+    assert (completion["xp_awarded"] > 0) is bool(reward(1))
     # Canonical evidence, owned by workout_completion — exactly once.
     assert PumpCheck.query.filter_by(user_id=owner.id).count() == 1
     assert PumpCheck.query.one().date_key == FIXED_DAY
@@ -1788,11 +1817,12 @@ def test_today_observes_the_session_lifecycle_through_the_canonical_authority(
         SESSIONS_PATH, headers=headers,
         json={"workout_ref": workout_ref}).json["session"]["session_ref"]
     started = _today()
-    # The session Today reports is THE session the native write created.
-    assert started["state"]["session"]["public_id"] == reference
-    assert started["state"]["session_state"] == "active_resumable"
-    assert started["state"]["session"]["resumable"] is True
-    assert started["state"]["action"] == "resume"
+    # Founder 12-22: no Resume flow. A legacy ACTIVE session never overrides
+    # Today's base action/state and is not reported to the client.
+    assert started["status"] == before["status"]
+    assert started["state"]["session"] is None
+    assert started["state"]["session_state"] == "none"
+    assert started["state"]["action"] == before["state"]["action"]
 
     client.put(
         f"{SESSIONS_PATH}/{reference}/checkpoint",
@@ -1802,7 +1832,7 @@ def test_today_observes_the_session_lifecycle_through_the_canonical_authority(
     # Durable progress is session state, not completion: Today must NOT move.
     assert saved["status"] == started["status"]
     assert saved["state"]["completed_today"] is False
-    assert saved["state"]["session"]["public_id"] == reference
+    assert saved["state"]["session"] is None
 
     client.post(
         f"{SESSIONS_PATH}/{reference}/complete",

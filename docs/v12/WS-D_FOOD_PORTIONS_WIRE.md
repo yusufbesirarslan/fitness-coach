@@ -1,0 +1,7 @@
+# V12-01 mobile wire contract
+
+- Existing FatSecret serving detail `metric_mass: {"amount": number, "unit": "g"} | null` determines whether the client can offer gram entry for that serving. Keep the selected serving ID for either basis.
+- Provider-backed POST `/api/v1/nutrition/logs` accepts optional `portion: "serving" | "gram"` alongside `quantity`. Omission means serving. The existing default quantity of 1 applies to serving POSTs. Gram POSTs require an explicit quantity. Quantity accepts a finite JSON number or decimal string, greater than 0 and at most 1000. Existing idempotency rules apply. Omitted and explicit serving basis share the legacy fingerprint.
+- PATCH `/api/v1/nutrition/logs/<entry_token>` accepts `{"operation":"set_portion","quantity":175,"portion":"gram"}` with the current `If-Match` revision. Omitting `portion` keeps the current basis. Changing basis requires the new quantity in the intended unit. The existing `set_slot` body still works.
+- Single-provider meal responses expose additive optional `portion: {"basis":"serving" | "gram","quantity":"175","provider":"fatsecret","food_id":"123","serving_id":"456"}`. Quantity is a decimal string. Use this field to initialize editing. It is omitted for meals that cannot be edited as provider portions.
+- A missing conversion returns 422 `UNSUPPORTED_PORTION_CONVERSION`. A meal without editable provider provenance returns 422 `DIARY_PORTION_NOT_EDITABLE`. Stale corrections use 412 `STALE_DIARY_ENTRY` and require a day reload before retry.
