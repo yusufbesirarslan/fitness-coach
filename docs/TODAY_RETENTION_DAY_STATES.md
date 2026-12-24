@@ -12,7 +12,7 @@ Founder disposition #547 c7251901643 F2. Source only: no migration, no flag, no 
 
 - There are always exactly 7 items: the Monday-to-Sunday Istanbul week starting at `week_start`, in order.
 - `state` is one of `completed | rest | missed | open | upcoming | unknown`.
-- `streak_status`, `streak_days`, `week_start`, `completed_days` and `week_days` are byte-for-byte unchanged, and so is the streak calculation.
+- `streak_status`, `streak_days`, `week_start`, `completed_days` and `week_days` are byte-for-byte unchanged, and so is the streak calculation (one later exception: "First plan day" below).
 - Without the header, `retention` is still absent.
 
 ## Derivation
@@ -29,6 +29,12 @@ Founder disposition #547 c7251901643 F2. Source only: no migration, no flag, no 
 | `upcoming` | A future scheduled day |
 
 **Activity is not fulfilment.** A G4 add-on outcome, a completion on a rest day or a completion on an unknown day shows only in `week_days`. Schedule edits are prospective because coverage rows are never rewritten. Nothing is fabricated for dates before the first coverage row.
+
+## First plan day
+
+On the Istanbul day an owner's first plan is stored, the only coverage row up to today is the start row (no schedule, no lineage). No scheduled day has existed yet, so with header `1` the streak is `verified` with `streak_days: 0`, not `unavailable`. The day's own state stays `unknown`, because its schedule was never recorded. A workout finished that day shows in `week_days` and does not count towards the streak, today or later.
+
+`unavailable` still means the streak cannot be known: no coverage row, an unreadable row, or a start row with earlier coverage. A failed read is a 503, never a zero.
 
 ## Mobile fallback
 
