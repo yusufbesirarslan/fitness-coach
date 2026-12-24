@@ -2,6 +2,7 @@
 
 Hermetic: no live Bedrock/OpenAI. Provider invocation is always a spy.
 """
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -14,8 +15,10 @@ from app.services.training_generation.capability import (
     STATUS_CONFLICTING,
     STATUS_SUPPORTED,
     STATUS_UNSUPPORTED,
+    SUPPORTED_EQUIPMENT_BY_STYLE,
     evaluate_capability,
 )
+from app.services import mobile_training
 from app.services.exercise_catalog import ExerciseContext
 from app.services.training_generation.exercise_choices import (
     compatible_exercise_choices,
@@ -35,6 +38,8 @@ from app.services.training_generation.preference_contract import (
     CODE_NO_SESSION,
     CODE_UNSUPPORTED,
     PreferenceContractError,
+    STYLE_INPUT_ALIASES,
+    STYLE_RULE_KEYS,
 )
 from app.services.training_generation.program_generator import (
     STYLE_ALIASES,
@@ -62,7 +67,6 @@ ASSET_ROOT = (
 
 OFFICIAL_UI_STYLES = (
     "genel",
-    "crossfit",
     "calisthenics",
     "powerlifting",
     "bodybuilding",
@@ -431,17 +435,43 @@ def test_functional_minimal_is_supported():
     assert evaluate_capability(prefs).status == STATUS_SUPPORTED
 
 
-def test_crossfit_is_unsupported_for_every_equipment():
+@pytest.mark.parametrize("token", ["crossfit", "CrossFit", " crossfit "])
+def test_removed_style_is_unknown_and_never_another_style(token):
     for equipment in OFFICIAL_UI_EQUIPMENT:
-        prefs = parse_preferences({
-            "antrenman_tarzi": "crossfit",
-            "ekipman": equipment,
-            "gun_sayisi": 3,
-            "sure": 45,
-        })
-        result = evaluate_capability(prefs)
-        assert result.status == STATUS_UNSUPPORTED
-        assert result.reason == "CROSSFIT_SCHEMA_UNSUPPORTED"
+        with pytest.raises(PreferenceContractError) as exc:
+            parse_preferences({
+                "antrenman_tarzi": token,
+                "ekipman": equipment,
+                "gun_sayisi": 3,
+                "sure": 45,
+            })
+        assert exc.value.public_code == CODE_INVALID
+        assert exc.value.http_status == 422
+    with pytest.raises(PreferenceContractError):
+        canonical_style(token)
+
+
+def test_every_style_can_be_generated_with_some_equipment():
+    """No style may be offered that no request can ever use."""
+    assert set(STYLE_RULE_KEYS) == set(OFFICIAL_UI_STYLES)
+    assert set(STYLE_INPUT_ALIASES.values()) == set(OFFICIAL_UI_STYLES)
+    assert set(SUPPORTED_EQUIPMENT_BY_STYLE) == set(STYLE_RULE_KEYS.values())
+    assert all(SUPPORTED_EQUIPMENT_BY_STYLE.values())
+    rules = json.loads((ASSET_ROOT / "rules" / "style_rules.json").read_text(encoding="utf-8"))
+    assert set(rules) - {"version"} == set(STYLE_RULE_KEYS.values())
+    assert {p.stem for p in (ASSET_ROOT / "few_shots").glob("*.txt")} == set(
+        STYLE_RULE_KEYS.values())
+
+
+def test_published_constraints_name_only_published_choices():
+    contract = mobile_training.preference_contract(sessions=True, split=True)
+    choices = {name: field.get("choices") for name, field in contract["fields"].items()}
+    assert set(choices["antrenman_tarzi"]) == set(OFFICIAL_UI_STYLES)
+    for constraint in contract["capability_constraints"]:
+        assert constraint["when_any"]
+        for clause in constraint["when_any"]:
+            for field, values in clause.items():
+                assert values and set(values) <= set(choices[field])
 
 
 def test_powerlifting_home_is_unsupported():
@@ -528,7 +558,7 @@ def test_unknown_style_invokes_zero_provider_calls(client, auth_user, monkeypatc
 
 
 @pytest.mark.usefixtures("synthetic_ai_layer")
-def test_crossfit_invokes_zero_provider_calls(client, auth_user, monkeypatch):
+def test_removed_style_invokes_zero_provider_calls(client, auth_user, monkeypatch):
     _session(auth_user)
     called = []
     monkeypatch.setattr(training_bp, "_heavy_chat", lambda **kwargs: called.append(kwargs) or "{}")
@@ -538,7 +568,7 @@ def test_crossfit_invokes_zero_provider_calls(client, auth_user, monkeypatch):
     })
     assert response.status_code == 422
     body = response.get_json()
-    assert body["code"] == CODE_UNSUPPORTED
+    assert body["code"] == CODE_INVALID
     assert body["retryable"] is False
     assert called == []
 
@@ -616,7 +646,7 @@ def test_unsupported_request_does_not_retry(client, auth_user, monkeypatch):
     called = []
     monkeypatch.setattr(training_bp, "_heavy_chat", lambda **kwargs: called.append(kwargs) or "{}")
     client.post("/training-plan", json={
-        "gun_sayisi": 3, "sure": 45, "antrenman_tarzi": "crossfit",
+        "gun_sayisi": 3, "sure": 45, "antrenman_tarzi": "powerlifting", "ekipman": "ev",
     })
     assert called == []
 
@@ -888,7 +918,7 @@ def test_rejected_generate_cannot_be_saved_as_success(client, auth_user, monkeyp
     _session(auth_user)
     monkeypatch.setattr(training_bp, "_heavy_chat", lambda **kwargs: "{}")
     generate = client.post("/training-plan", json={
-        "gun_sayisi": 3, "sure": 45, "antrenman_tarzi": "crossfit",
+        "gun_sayisi": 3, "sure": 45, "antrenman_tarzi": "powerlifting", "ekipman": "ev",
     })
     assert generate.status_code == 422
     assert TrainingPlan.query.filter_by(user_id=auth_user.id).count() == 0
@@ -973,7 +1003,8 @@ def test_service_evaluates_capability_before_provider(monkeypatch):
     with pytest.raises(PreferenceContractError) as exc:
         training_service.generate_training_plan_payload(
             user, SimpleNamespace(), {
-                "gun_sayisi": 3, "sure": 45, "antrenman_tarzi": "crossfit",
+                "gun_sayisi": 3, "sure": 45,
+                "antrenman_tarzi": "powerlifting", "ekipman": "ev",
             },
             chat_fn=boom,
         )

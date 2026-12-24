@@ -47,7 +47,7 @@ OPTIONAL = ["antrenman_tarzi", "odak", "kardiyo_tipi"]
 # its own canonical key and nothing else.
 CHANGE = {
     "odak_hedef": ("guc", "guc"), "gun_sayisi": ("5", 5), "ekipman": ("ev", "ev"),
-    "sure": ("60", 60), "antrenman_tarzi": ("crossfit", "crossfit"),
+    "sure": ("60", 60), "antrenman_tarzi": ("calisthenics", "calisthenics"),
     "odak": ("core", "core"), "kardiyo_tipi": ("kosu", "kosu"),
 }
 MOBILE = (320, 390)

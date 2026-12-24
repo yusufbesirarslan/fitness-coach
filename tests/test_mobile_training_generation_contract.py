@@ -61,6 +61,7 @@ def test_native_request_rejects_unknown_missing_and_non_object_payloads(payload)
         ("gun_sayisi", True),
         ("sure", 31),
         ("ekipman", "hotel"),
+        ("antrenman_tarzi", "crossfit"),
         ("kardiyo_tipi", 1),
         ("injuries", ["knee"]),
         ("injuries", "x" * 2001),
@@ -83,7 +84,8 @@ def test_native_request_trims_bounded_injuries_without_stored_fallback():
 
 def test_native_request_preserves_canonical_capability_failures():
     with pytest.raises(PreferenceContractError) as unsupported:
-        parse_native_request({**CANONICAL, "antrenman_tarzi": "crossfit"})
+        parse_native_request(
+            {**CANONICAL, "antrenman_tarzi": "powerlifting", "ekipman": "ev"})
     with pytest.raises(PreferenceContractError) as conflicting:
         parse_native_request({**CANONICAL, "kardiyo_gun": 1})
 

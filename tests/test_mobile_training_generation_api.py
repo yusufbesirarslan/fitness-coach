@@ -159,6 +159,10 @@ def test_post_requires_bearer_and_browser_cookie_cannot_authorize(
          "TRAINING_PLAN_INVALID_REQUEST"),
         ({**CANONICAL, "kardiyo_gun": 1}, "generation-key-4", 422,
          "TRAINING_PLAN_CONFLICTING_PREFERENCES"),
+        ({**CANONICAL, "antrenman_tarzi": "crossfit"}, "generation-key-5", 422,
+         "TRAINING_PLAN_INVALID_REQUEST"),
+        ({**CANONICAL, "antrenman_tarzi": "powerlifting", "ekipman": "ev"},
+         "generation-key-6", 422, "TRAINING_PLAN_UNSUPPORTED_CONFIGURATION"),
     ],
 )
 @pytest.mark.usefixtures("synthetic_ai_layer")
@@ -172,6 +176,27 @@ def test_post_rejects_invalid_contract_before_provider(
 
     assert response.status_code == status
     assert response.json["error"]["code"] == code
+    assert TrainingPlanGenerationOperation.query.count() == 0
+
+
+@pytest.mark.usefixtures("synthetic_ai_layer")
+def test_replacement_rejects_a_removed_style_before_provider(
+        client, mobile_user, as_mobile, monkeypatch):
+    monkeypatch.setattr(
+        "app.services.training_plan_replacement.generation.generate_proposal",
+        lambda *args, **kwargs: pytest.fail("proposal path reached"))
+    monkeypatch.setattr(
+        "app.blueprints.mobile_training._heavy_chat",
+        lambda **kwargs: pytest.fail("provider path reached"))
+
+    response = client.post(
+        "/api/v1/training/plans/replacement-proposals",
+        json={**CANONICAL, "antrenman_tarzi": "crossfit"},
+        headers=as_mobile(mobile_user, "replacement-key-1"))
+
+    assert response.status_code == 422
+    assert response.json["error"]["code"] == "TRAINING_PLAN_INVALID_REQUEST"
+    assert response.json["error"]["retryable"] is False
     assert TrainingPlanGenerationOperation.query.count() == 0
 
 

@@ -180,7 +180,6 @@ def test_preferences_publish_the_exact_canonical_rendering_contract(
                 "choices": [
                     "bodybuilding",
                     "calisthenics",
-                    "crossfit",
                     "fonksiyonel",
                     "genel",
                     "powerlifting",
@@ -194,11 +193,6 @@ def test_preferences_publish_the_exact_canonical_rendering_contract(
             "injuries": {"type": "string", "default": ""},
         },
         "capability_constraints": [
-            {
-                "status": "unsupported",
-                "reason": "CROSSFIT_SCHEMA_UNSUPPORTED",
-                "when_any": [{"antrenman_tarzi": ["crossfit"]}],
-            },
             {
                 "status": "unsupported",
                 "reason": "POWERLIFTING_REQUIRES_GYM_EQUIPMENT",
