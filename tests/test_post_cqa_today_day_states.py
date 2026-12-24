@@ -82,7 +82,9 @@ def _seed_covered_week(user, other):
 
 def _seed_plan_start(user, other):
     save_plan(user, today=WEEK[2])
-    _coverage(user.id, WEEK[2], None)             # start day: schedule unknown
+    # Exactly what ``stage_schedule(starts_plan=True)`` writes: a start row with
+    # no schedule and no lineage, then the new plan from tomorrow.
+    _coverage(user.id, WEEK[2], None, lineage=None)
     _coverage(user.id, WEEK[3], STRENGTH_CARDIO)  # prospective from tomorrow
 
 
@@ -179,6 +181,91 @@ def test_tomorrow_staged_row_drives_only_future_dates(mobile_user):
         states = workout_retention.project(owner, WEEK[2], has_plan=True)["day_states"]
     assert [d["state"] for d in states] == [
         "missed", "missed", "completed", "rest", "rest", "rest", "rest"]
+
+
+def _first_plan(user):
+    """A first plan stored on Wednesday through the real writer."""
+    plan = save_plan(user, today=WEEK[2])
+    with audit_clock(_at("2026-11-25T12:00:00")):
+        workout_retention.stage_schedule(user.id, plan, starts_plan=True)
+        db.session.commit()
+    return plan
+
+
+def _streak_of(owner, day):
+    body = workout_retention.project(owner, day, has_plan=True)
+    return body["streak_status"], body["streak_days"]
+
+
+def test_first_plan_day_is_a_verified_zero_until_midnight(client, mobile_user, as_mobile):
+    _first_plan(mobile_user)
+    headers = as_mobile(mobile_user)
+    for instant in ("2026-11-25T12:00:00", "2026-11-25T23:59:59"):
+        retention = _read(client, headers, instant)
+        assert (retention["streak_status"], retention["streak_days"]) == ("verified", 0)
+        # Still no claim about the start day's schedule.
+        assert retention["day_states"][2]["state"] == "unknown"
+    # The next day keeps the pre-existing rule, which already answered 0 here.
+    after = _read(client, headers, "2026-11-26T00:00:00")
+    assert (after["streak_status"], after["streak_days"]) == ("verified", 0)
+
+
+def test_first_plan_day_streak_does_not_count_the_unscheduled_day(mobile_user):
+    """A workout finished on the start day is activity; it neither adds to the
+    streak today nor makes it drop tomorrow."""
+    _first_plan(mobile_user)
+    _claim(mobile_user.id, WEEK[2])
+    db.session.commit()
+    today = workout_retention.project(mobile_user.id, WEEK[2], has_plan=True)
+    assert (today["streak_status"], today["streak_days"]) == ("verified", 0)
+    assert (today["week_days"][2], today["completed_days"]) == (True, 1)
+    assert _streak_of(mobile_user.id, WEEK[3]) == ("verified", 0)
+
+
+def test_first_plan_day_survives_an_edit_or_replacement_on_the_same_day(mobile_user):
+    plan = _first_plan(mobile_user)
+    with audit_clock(_at("2026-11-25T18:00:00")):
+        workout_retention.stage_schedule(mobile_user.id, plan)
+        db.session.commit()
+    assert _streak_of(mobile_user.id, WEEK[2]) == ("verified", 0)
+
+
+@pytest.mark.parametrize("name, rows", [
+    ("no_row_at_all", []),
+    ("unreadable_today", [(WEEK[2], 42, None)]),
+    ("empty_schedule_today", [(WEEK[2], [], None)]),
+    ("row_of_a_plan_without_schedule", [(WEEK[2], None, "f2-lineage")]),
+    ("start_row_is_not_today", [(WEEK[1], None, None)]),
+    ("schedule_history_before_today", [(MONDAY, ["antrenman"] * 7, "f2-lineage"),
+                                       (WEEK[2], None, None)]),
+    ("only_tomorrow", [(WEEK[3], ["antrenman"] * 7, "f2-lineage")]),
+])
+def test_everything_but_a_proven_first_plan_day_stays_unavailable(mobile_user, name, rows):
+    for effective, schedule, lineage in rows:
+        _coverage(mobile_user.id, effective, schedule, lineage=lineage)
+    db.session.commit()
+    assert _streak_of(mobile_user.id, WEEK[2]) == ("unavailable", None)
+
+
+def test_first_plan_day_without_a_plan_is_no_plan(mobile_user):
+    _coverage(mobile_user.id, WEEK[2], None, lineage=None)
+    db.session.commit()
+    body = workout_retention.project(mobile_user.id, WEEK[2], has_plan=False)
+    assert (body["streak_status"], body["streak_days"]) == ("no_plan", None)
+
+
+def test_a_failed_read_on_the_first_plan_day_is_an_error_never_zero(
+        client, mobile_user, as_mobile, monkeypatch):
+    _first_plan(mobile_user)
+
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("read failed")
+    monkeypatch.setattr(workout_retention, "completed_days", broken)
+    with audit_clock(_at("2026-11-25T12:00:00")):
+        response = client.get(
+            TODAY_PATH, headers={**as_mobile(mobile_user), "X-AxisAI-Today-Retention": "1"})
+    assert response.status_code == 503
+    assert "today" not in response.json
 
 
 @pytest.mark.parametrize("schedule", [42, ["antrenman"] * 6, ["koşu"] * 7, None])
