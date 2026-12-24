@@ -70,15 +70,18 @@ from app.services.response_formatter import (  # noqa: F401 (re-export)
 from app.timeutil import app_today, day_key, utc_day_bounds
 
 
-_GRAMS_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:g|gr|gram)\b", re.IGNORECASE)
+_GRAMS_RE = re.compile(
+    r"(\d+(?:[.,]\d+)?)\s*(kg|gram(?:s|l[ıi]k|[ıi])?|gr|g)\b", re.IGNORECASE)
 
 
 def _extract_grams(text):
-    """Sorgudan gram miktarını yakala (ör. '300g tavuk' → 300.0). Yoksa None."""
+    """Sorgudan gram miktarını yakala ('300g tavuk' → 300.0, '0,5 kg' → 500.0). Yoksa None."""
     m = _GRAMS_RE.search(text or "")
     if m:
         try:
             val = float(m.group(1).replace(",", "."))
+            if m.group(2).lower() == "kg":
+                val *= 1000
             if 0 < val <= 5000:
                 return val
         except ValueError:
