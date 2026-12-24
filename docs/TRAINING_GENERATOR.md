@@ -23,7 +23,7 @@ boolean) is **rejected** as `INVALID_PAYLOAD`. Present-but-unknown values are
 
 | Field | Canonical values | Default |
 | --- | --- | --- |
-| `antrenman_tarzi` | `genel`, `bodybuilding`, `powerlifting`, `calisthenics`, `crossfit`, `fonksiyonel` | `genel` |
+| `antrenman_tarzi` | `genel`, `bodybuilding`, `powerlifting`, `calisthenics`, `fonksiyonel` | `genel` |
 | `ekipman` | `spor_salonu`, `ev`, `minimal` | `spor_salonu` |
 | `gun_sayisi` | `3`, `4`, `5`, `6` | `3` |
 | `sure` | `30`, `45`, `60`, `90` | `45` |
@@ -48,7 +48,6 @@ UI token → style-rules / few-shot key:
 | `bodybuilding` | `bodybuilding` |
 | `powerlifting` | `powerlifting` |
 | `calisthenics` | `calisthenics` |
-| `crossfit` | `crossfit` |
 | `fonksiyonel` | `functional` |
 
 `canonical_style()` raises on unknown input. `build_program_context` does not
@@ -75,10 +74,11 @@ Evaluated by `evaluate_capability` after a successful parse. Provider-independen
 | Powerlifting | supported | **unsupported** | **unsupported** | needs gym barbell/rack/bench |
 | Calisthenics | supported | supported | supported | bodyweight week is representable |
 | Functional | supported | supported | supported | movement-pattern week is representable |
-| CrossFit | **unsupported** | **unsupported** | **unsupported** | 7-day schema cannot express WOD / mixed-modality structure |
 
 A smaller supported matrix is intentional. Truthful support beats advertised
-support.
+support. A style the 7-day schema cannot express is not listed at all: it is not a
+canonical value, and a request that names it gets the unknown-value 422 before any
+provider call.
 
 ## Cardio / day compatibility
 
@@ -122,8 +122,8 @@ PR4 adds six more exercise-identity codes; they are tabulated with the rules
 they enforce under "Exercise identity — the canonical catalog" → "Typed
 failures". This table is not the complete list on its own.
 
-Internal reasons (`CROSSFIT_SCHEMA_UNSUPPORTED`,
-`POWERLIFTING_REQUIRES_GYM_EQUIPMENT`, …) are logged, not returned.
+Internal reasons (`POWERLIFTING_REQUIRES_GYM_EQUIPMENT`, …) are logged, not
+returned.
 Raw provider text is never returned.
 
 ## Generated-plan schema
