@@ -93,6 +93,20 @@ def _tool_payload(raw):
     return payload if isinstance(payload, dict) else None
 
 
+def _work_failed(parts, tools_ran, language, usage):
+    """End a turn that failed after work: a meal staged in it is still waiting,
+    so its question is the reply; otherwise the error frame."""
+    from app.services import ai_coach, coach_confirmation
+
+    plan_tools = ai_coach.coach_plan_tools
+    question = (None if plan_tools.plan_changed_this_turn()
+                else coach_confirmation.staged_meal_question(language))
+    if question is None:
+        yield _bedrock_work_error(parts, tools_ran)
+    else:
+        yield from _emit_text(question, provider="server", usage=usage)
+
+
 def _bedrock_work_error(parts, tools_ran):
     """Araç koştuktan SONRA gelen akış arızasının kullanıcıya giden çerçevesi.
 
@@ -182,7 +196,7 @@ def stream_coach_answer(user_id, question, context, history, language="tr"):
     delta gönderilmemişken mümkündür."""
     from app.services import ai_coach
 
-    ai_coach._begin_coach_turn(question, history=history, user_id=user_id)
+    ai_coach._begin_coach_turn(question, history=history, user_id=user_id, language=language)
     resolved = ai_coach._resolve_first_party_coach_turn(user_id, language)
     if resolved is not None:
         yield from _emit_text(resolved, provider="server")
@@ -286,7 +300,7 @@ def _stream_bedrock(user_id, question, context, history, language,
                 # another round; the existing localized error frame applies.
                 current_app.logger.warning(
                     "[COACH][stream] spend guard refused provider call")
-                yield _bedrock_work_error(parts, tools_ran)
+                yield from _work_failed(parts, tools_ran, language, usage)
                 return
             if ai_coach._remaining_coach_turn_seconds(deadline) <= 0:
                 current_app.logger.warning(
@@ -304,7 +318,7 @@ def _stream_bedrock(user_id, question, context, history, language,
                     f"{type(e).__name__}: {e}", cause=e)
             current_app.logger.warning(
                 "[COACH][stream] Bedrock stream failed after work")
-            yield _bedrock_work_error(parts, tools_ran)
+            yield from _work_failed(parts, tools_ran, language, usage)
             return
 
         try:
@@ -313,7 +327,7 @@ def _stream_bedrock(user_id, question, context, history, language,
             if getattr(final, "stop_reason", None) == "refusal":
                 # A decline is an answer: never a fallback to another model.
                 current_app.logger.warning("[COACH][stream] model refusal")
-                yield _bedrock_work_error(parts, tools_ran)
+                yield from _work_failed(parts, tools_ran, language, usage)
                 return
             if getattr(final, "stop_reason", None) in ai_coach.MAX_TOKENS_STOPS:
                 # Output ceiling (F-RB-01): the buffered round is settled like
@@ -325,7 +339,7 @@ def _stream_bedrock(user_id, question, context, history, language,
                     tool_call_cut=bool(_tool_use_names(final)),
                     tool_round=tool_round)
                 if bounded is None:
-                    yield _bedrock_work_error(parts, tools_ran)
+                    yield from _work_failed(parts, tools_ran, language, usage)
                     return
                 if not parts or isinstance(bounded, DisplayOnlyReply):
                     yield from _emit_text(bounded, provider="bedrock", usage=usage)
@@ -390,7 +404,7 @@ def _stream_bedrock(user_id, question, context, history, language,
                     f"{type(e).__name__}: {e}", cause=e)
             current_app.logger.warning(
                 "[COACH][stream] Bedrock response processing failed after work")
-            yield _bedrock_work_error(parts, tools_ran)
+            yield from _work_failed(parts, tools_ran, language, usage)
             return
 
     # Araç döngüsü tavana dayandı — dostça yedek metni akıt (yanıtsız bırakma).

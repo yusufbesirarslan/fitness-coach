@@ -963,6 +963,8 @@
   "coach.confirm.clarify": "There's a change waiting for your confirmation. Reply yes to confirm or no to cancel.",
   "coach.confirm.ambiguous": "There's more than one pending confirmation, so nothing was changed. Reply yes or no when only one change is waiting, or cancel.",
   "coach.confirm.propose_workout": "Workout Summary\n• Exercise: {exercise}\n• Sets: {sets}\n• Reps: {reps}\n\nLog this workout?",
+  "coach.confirm.propose_meal": "Save this to your diary? {food}, {grams} g, about {kcal} kcal (AI estimate). Reply yes to save or no to cancel.",
+  "coach.confirm.meal_weight_assumed": "I couldn't find a weight in grams or kilograms, so these values are for {grams} g.",
   "coach.confirm.propose_plan_add": "Add {exercise} to your {day} workout ({sets} sets, target {reps})? Rest between sets will be left unspecified.",
   "coach.confirm.prescription_sets": "{value} sets",
   "coach.confirm.prescription_reps": "target {value}",

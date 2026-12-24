@@ -47,9 +47,10 @@ _LOG_STAGE_TOOLS = frozenset({
 })
 
 # Pre-tool assistant prose is held until these tools finish. Meal staging is
-# intentionally omitted so the nutrition path keeps streaming model copy.
+# included: a preamble may already ask to save, and the server asks once.
 _HELD_STREAM_TOOLS = frozenset(coach_plan_tools.PLAN_WRITE_TOOL_NAMES) | frozenset(
     coach_plan_tools.nutrition.WRITE_TOOL_NAMES) | frozenset({
+    "fetch_nutrition_and_stage_log",
     "stage_workout_log",
     "confirm_and_commit_workout_log",
     "cancel_pending_log",
@@ -168,6 +169,35 @@ _COMPLETION_CLAIM_PATTERNS = (
     r"|tasindi|silindi)\b",
 )
 
+#: Next to a server-owned meal question (``staged_meal_question``) the model's
+#: own save question, promise or "saved" claim is removed. Statements about the
+#: diary ("Your diary shows 900 kcal") are not matched.
+_SAVE_WORDS = (
+    r"\b(?:log|logs|logged|logging|save|saved|saving|record|recorded|diary|journal|track)\b",
+    r"\badd (?:it|this|that|these|them)\b",
+    r"\b(?:kaydet\w*|kayded\w*|kaydi\w*|gunlugu\w*)\b",
+)
+_SAVE_ACTS = (
+    r"\b(?:i|we)(?:'ll| will| can| could|'d)(?: \w+){0,2} (?:log|save|record|track|add (?:it|this|that))\b",
+    r"\b(?:i|we)(?:'ve| have)?(?: just| now| already| successfully)* "
+    r"(?:logged|saved|recorded|added (?:it|this|that|these|them))\b",
+    r"\badded to your (?:food )?(?:diary|log|journal)\b",
+    r"\b(?:is|are|was|been|it's|that's)(?: now| already| successfully)* (?:logged|saved|recorded)\b",
+    r"^\W*(?:logged|saved|recorded)\b",
+    r"\b(?:now|already) in your (?:food )?(?:diary|log|journal)\b",
+    r"\b(?:reply|say|answer|type|write) yes\b",
+    r"\b(?:let me know|just say|want me to|if you(?:'d| would)? (?:like|want))\b.*"
+    r"\b(?:log|save|record|track|diary|add (?:it|this|that))\b",
+    r"\b(?:kaydettim|kaydettik|kaydedildi|kaydederim|kaydedebilirim|kaydedecegim|kaydedeyim)\b",
+    r"\bekle(?:yeyim|yebilirim|rim|yecegim|dim|dik|ndi)\b",
+    r"\bevet (?:yaz\w*|de|dersen|demen\w*|diye)\b",
+)
+_PLAN_WORDS = re.compile(r"\b(?:plan\w*|program\w*)\b")
+# Unlike ``_SENTENCE_RE`` a decimal point ("1.2 g") does not end a sentence.
+_MEAL_SENTENCE_RE = re.compile(
+    r"(?:[^.!?…\n]|(?<=\d)\.(?=\d))*(?:[.!?…]+[\"')\]*_”’]*|\n|$)")
+_CLAUSE_BREAK_RE = re.compile(r"[,;:]\s+|\s+[-–—]\s+")
+
 
 def resolve_pending_turn(user_id, language="tr"):
     """Consume a pending confirmation from this turn's intent, or ask.
@@ -249,6 +279,14 @@ def reply_after_tools(user_id, language="tr", tool_results=None):
     pending = canonical_pending_prompt(user_id, language)
     if pending:
         return pending
+    owned = _reply_after_settled_tools(user_id, language, tool_results)
+    if owned is None:
+        return None
+    question = staged_meal_question(language)
+    return owned if question is None else _with_meal_question(owned, question)
+
+
+def _reply_after_settled_tools(user_id, language, tool_results):
     owned = _nutrition_reply(tool_results, language)
     if owned:
         return owned
@@ -289,7 +327,30 @@ def grounded_provider_reply(user_id, language, text):
     return ground_provider_reply(user_id, language, text)[0]
 
 
-def ground_provider_reply(user_id, language, text):
+def ground_provider_reply(user_id, language, text, note=""):
+    """Ground the reply; a meal staged in this turn adds the server's question.
+
+    The question is server-owned state, so no prose rule can remove it, and
+    "nothing was changed or saved" copy never stands in for a waiting meal: a
+    rejected claim simply leaves the question alone. ``note`` follows prose
+    that is kept next to a question.
+    """
+    question = staged_meal_question(language)
+    if question is None:
+        return _ground_prose(user_id, language, text)
+    prose, kind = _without_meal_save_prose(text), REPLY_MODEL
+    if prose:
+        prose, kind = _ground_prose(user_id, language, prose)
+    if kind == REPLY_REJECTED and (
+            coach_plan_tools.capability_request.requested_this_turn(user_id) is None):
+        prose = ""
+    if prose and note and kind in (REPLY_MODEL, REPLY_MODEL_TRIMMED):
+        prose = f"{prose}\n\n{note}"
+    return _with_meal_question(prose, question), (
+        REPLY_MODEL_TRIMMED if prose else REPLY_SERVER)
+
+
+def _ground_prose(user_id, language, text):
     """Ground no-tool plan replies in server-owned state and evidence.
 
     The bounded partial-ADD recovery reads only the raw user turn and creates
@@ -633,13 +694,22 @@ def blocked_plan_mutation_payload():
 def canonical_pending_prompt(user_id, language="tr"):
     """User-facing propose copy for a pending created this turn.
 
-    Future tense until persistence succeeds. Meal staging keeps model prose
-    (nutrition path is otherwise unchanged).
+    Future tense until persistence succeeds. Meal staging keeps model prose;
+    its question is added by ``ground_provider_reply``.
     """
     if coach_plan_tools.proposal_created_this_turn():
         pending = _plan_pending(user_id)
         if pending is not None:
             return bind_proposal(_format_plan_proposal(pending, language), pending.public_id)
+    pending = _log_staged_this_turn("log_workout")
+    if pending is None or not log_pending_actionable(user_id, pending):
+        return None
+    return _format_workout_proposal(pending.payload or {}, language)
+
+
+def _log_staged_this_turn(action_type):
+    """This turn's latest staged log row (the one a "yes" saves) if it is one
+    of ``action_type``."""
     try:
         staged_ids = getattr(g, "_coach_staged_ids", None) or set()
     except RuntimeError:
@@ -655,10 +725,81 @@ def canonical_pending_prompt(user_id, language="tr"):
         )
     except Exception:
         return None
-    if (pending is None or pending.action_type != "log_workout"
-            or not log_pending_actionable(user_id, pending)):
+    return pending if pending is not None and pending.action_type == action_type else None
+
+
+def staged_meal_question(language="tr"):
+    """Server-owned save question for the meal staged in this turn, or ``None``.
+
+    Not while a plan proposal of this turn also waits: a "yes" would then be
+    ambiguous and save nothing.
+    """
+    pending = _log_staged_this_turn("log_meal")
+    if (pending is None or coach_plan_tools.proposal_created_this_turn()
+            or not log_pending_actionable(pending.user_id, pending)):
         return None
-    return _format_workout_proposal(pending.payload or {}, language)
+    return _format_meal_proposal(pending, language)
+
+
+@display_only_reply
+def _format_meal_proposal(pending, language):
+    from app.services.nutrition_pipeline import clamp_serving_macros
+    payload = pending.payload or {}
+    # The same portion ceiling the commit applies: the calories that are saved.
+    kcal = clamp_serving_macros(*(payload.get(key) for key in (
+        "calories", "protein", "carbs", "fat")))[0]
+    grams = str(payload.get("serving_size") or "").removesuffix(" g")
+    if language == "tr":
+        grams = grams.replace(".", ",")
+    question = t("coach.confirm.propose_meal", locale=language, grams=grams, kcal=round(kcal),
+                 food=" ".join(str(payload.get("food_name") or "").split()))
+    if pending.id not in getattr(g, "_coach_assumed_weight_ids", ()):
+        return question
+    return t("coach.confirm.meal_weight_assumed", locale=language, grams=grams) + "\n" + question
+
+
+def _with_meal_question(prose, question):
+    """``question`` last, once. Display-only like every proposal copy, so the
+    staged food name and weight are never replayed to a model."""
+    reply = DisplayOnlyReply(f"{prose}\n\n{question}" if prose else question)
+    reply.display_kind = "proposal"
+    return reply
+
+
+def _without_meal_save_prose(text):
+    """The model's prose without its own save question or "saved" claim.
+
+    Values in the same sentence are kept ("That's 90 kcal, shall I log it?").
+    A claim that names a plan or training is left to ``_ground_prose``.
+    """
+    kept = []
+    for sentence in _MEAL_SENTENCE_RE.findall(text or ""):
+        if not _saves_meal(sentence):
+            kept.append(sentence)
+            continue
+        for match in reversed(list(_CLAUSE_BREAK_RE.finditer(sentence))):
+            values = sentence[:match.start()]
+            clause = _CLAUSE_BREAK_RE.split(values)[-1]
+            if any(char.isdigit() for char in clause) and not _saves_meal(values):
+                kept.append(values + ".")
+                break
+        if sentence.endswith("\n"):
+            kept.append("\n")
+    prose = re.sub(r"[ \t]+\n", "\n", "".join(kept))
+    prose = re.sub(r"\n{3,}", "\n\n", prose).strip()
+    return prose if any(char.isalnum() for char in prose) else ""
+
+
+def _saves_meal(sentence):
+    plain = re.sub(r"[*_\"“”]", "", sentence.replace("’", "'"))
+    normalized = _normalized(plain).strip()
+    asks = "?" in sentence or _matches(_OFFER_PATTERNS, normalized)
+    if asks and _matches(_SAVE_WORDS + _SAVE_ACTS, normalized):
+        return True
+    if _PLAN_WORDS.search(normalized) or _TRAINING_TERMS.search(normalized):
+        return False
+    return _matches(_SAVE_ACTS + _PENDING_CLAIM_PATTERNS, normalized) or (
+        asks and re.search(r"\bekle\w*", normalized) is not None)
 
 
 def active_log_pending(user_id):
