@@ -3,6 +3,7 @@
 Hermetic: no live Bedrock/OpenAI. Provider invocation is always a spy.
 """
 import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -449,6 +450,19 @@ def test_removed_style_is_unknown_and_never_another_style(token):
         assert exc.value.http_status == 422
     with pytest.raises(PreferenceContractError):
         canonical_style(token)
+
+
+def test_removed_style_is_named_in_no_served_file():
+    """Templates, locale files, scripts and training assets never name it again."""
+    root = Path(__file__).resolve().parents[1]
+    removed = re.compile(r"cross[-_ ]?fit", re.IGNORECASE)
+    files = [path for folder in ("templates", "locales", "static", "app/services/training_assets")
+             for path in (root / folder).rglob("*")
+             if path.suffix in {".html", ".json", ".js", ".css", ".txt"}]
+    assert {root / "locales" / "en.json", root / "locales" / "tr.json",
+            root / "templates" / "plan.html"} <= set(files)
+    assert [str(path.relative_to(root)) for path in files
+            if removed.search(path.name) or removed.search(path.read_text(encoding="utf-8"))] == []
 
 
 def test_every_style_can_be_generated_with_some_equipment():
