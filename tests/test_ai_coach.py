@@ -46,6 +46,29 @@ def test_extract_grams():
     assert _extract_grams(None) is None
 
 
+@pytest.mark.parametrize("text, grams", [
+    ("150 g chicken", 150.0), ("150g tavuk", 150.0), ("150 gr tavuk", 150.0),
+    ("150 gram tavuk", 150.0), ("150 gram chicken", 150.0),
+    ("150 grams of chicken", 150.0), ("chicken, 150 Grams", 150.0),
+    ("150 gramlık tavuk", 150.0), ("150 GRAMLIK TAVUK", 150.0),
+    ("tavuğun 150 gramı", 150.0), ("1,5 grams of salt", 1.5),
+    ("0.5 kg chicken", 500.0), ("0,5 kg tavuk", 500.0), ("1,5 kg tavuk", 1500.0),
+    ("1 kg rice", 1000.0), ("1kg pirinç", 1000.0), ("2 KG et", 2000.0),
+    ("5 kg pirinç", 5000.0),
+])
+def test_extract_grams_reads_written_units_in_both_languages(text, grams):
+    assert _extract_grams(text) == pytest.approx(grams)
+
+
+@pytest.mark.parametrize("text", [
+    "500 mg caffeine", "80 kg", "5.1 kg pirinç", "9999 grams of rice", "0 kg pirinç",
+    "2 eggs", "2 haşlanmış yumurta", "a bowl of rice", "bir kase pilav",
+    "2 kgs", "3 graham crackers", "2 grapes",
+])
+def test_extract_grams_leaves_other_text_and_out_of_range_weights_unread(text):
+    assert _extract_grams(text) is None
+
+
 def _search_chain(monkeypatch, fatsecret=None, english="", static=None, llm=None):
     monkeypatch.setattr(ai_coach, "_food_search_fatsecret",
                         lambda q: (fatsecret or {}).get(q))
@@ -121,6 +144,17 @@ def test_stage_meal_scales_by_grams_and_replaces_previous(auth_user, monkeypatch
     pendings = PendingAction.query.filter_by(user_id=auth_user.id).all()
     assert len(pendings) == 1
     assert pendings[0].payload["calories"] == 165.0
+
+
+@pytest.mark.parametrize("query, serving, kcal", [
+    ("300 grams of chicken", "300 g", 495.0),
+    ("300 gram tavuk", "300 g", 495.0),
+    ("0.5 kg chicken", "500 g", 825.0),
+    ("0,5 kg tavuk", "500 g", 825.0),
+])
+def test_stage_meal_scales_by_the_written_unit(auth_user, monkeypatch, query, serving, kcal):
+    staged = _stage_meal(monkeypatch, auth_user, query)["staged_food"]
+    assert (staged["serving_size"], staged["calories"]) == (serving, kcal)
 
 
 def test_stage_meal_with_profile_returns_evaluation(auth_user, monkeypatch):
