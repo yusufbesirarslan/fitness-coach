@@ -71,16 +71,18 @@ from app.timeutil import app_today, day_key, utc_day_bounds
 
 
 _GRAMS_RE = re.compile(
-    r"(\d+(?:[.,]\d+)?)\s*(kg|gram(?:s|l[ıi]k|[ıi])?|gr|g)\b", re.IGNORECASE)
+    r"(\d+(?:[.,]\d+)?|\byar[ıi]m)\s*"
+    r"(kg|kilo(?:gram(?:s|[ıi])?)?|gram(?:s|l[ıi]k|[ıi])?|gr|g)\b", re.IGNORECASE)
 
 
 def _extract_grams(text):
-    """Sorgudan gram miktarını yakala ('300g tavuk' → 300.0, '0,5 kg' → 500.0). Yoksa None."""
+    """Sorgudan gram miktarını yakala ('300g tavuk' → 300.0, '0,5 kg' / 'yarım kilo' → 500.0). Yoksa None."""
     m = _GRAMS_RE.search(text or "")
     if m:
         try:
-            val = float(m.group(1).replace(",", "."))
-            if m.group(2).lower() == "kg":
+            number = m.group(1).replace(",", ".")
+            val = float(number) if number[0].isdigit() else 0.5
+            if m.group(2).lower().startswith("k"):
                 val *= 1000
             if 0 < val <= 5000:
                 return val
@@ -151,7 +153,7 @@ def _today_nutrition_totals(user_id):
 
 
 _WEIGHT_LEAD_RE = re.compile(
-    r"^(?:(?:about|approximately|around|roughly|of|the)\s+)+", re.IGNORECASE)
+    r"^(?:(?:about|approximately|around|roughly|of|the)(?:\s+|$))+", re.IGNORECASE)
 
 
 def _food_words(query):
@@ -167,14 +169,14 @@ def _food_words(query):
     text = query
     if _extract_grams(query) is not None:
         weight = _GRAMS_RE.search(query)
-        if weight.group(2).lower() in ("gramı", "grami"):
+        if weight.group(2).lower().endswith(("gramı", "grami")):
             return None
         text = f"{query[:weight.start()]} {query[weight.end():]}"
     if _GRAMS_RE.search(text) or re.search(r"[<>{}\[\]\n]", text):
         return None
     text = re.sub(r"\(\s*\)", " ", text)
     text = re.sub(r"\s*([,;:])(?:\s*[,;:])*", r"\1", text)
-    text = " ".join(re.sub(r"([,;:])(?=\S)", r"\1 ", text).split()).strip(" ,;:.-–—~≈")
+    text = " ".join(re.sub(r"([,;:])(?=\S)", r"\1 ", text).split()).strip(" ,;:.-–—~≈/&+")
     text = _WEIGHT_LEAD_RE.sub("", text)
     return text if sum(char.isalpha() for char in text) >= 2 else None
 

@@ -151,10 +151,24 @@ def test_stage_meal_scales_by_grams_and_replaces_previous(auth_user, monkeypatch
     ("300 gram tavuk", "300 g", 495.0),
     ("0.5 kg chicken", "500 g", 825.0),
     ("0,5 kg tavuk", "500 g", 825.0),
+    ("1 kilo chicken", "1000 g", 1650.0),
+    ("2 kilograms of rice", "2000 g", 3300.0),
+    ("Yarım kilo tavuk", "500 g", 825.0),
 ])
 def test_stage_meal_scales_by_the_written_unit(auth_user, monkeypatch, query, serving, kcal):
     staged = _stage_meal(monkeypatch, auth_user, query)["staged_food"]
     assert (staged["serving_size"], staged["calories"]) == (serving, kcal)
+
+
+@pytest.mark.parametrize("text, grams", [
+    ("1 kilo chicken", 1000.0), ("1 kilogram rice", 1000.0), ("2 kilograms of rice", 2000.0),
+    ("1,5 kilo tavuk", 1500.0), ("yarım kilo tavuk", 500.0), ("Yarım kilo tavuk", 500.0),
+    ("YARIM KİLO TAVUK", 500.0), ("yarim kilo tavuk", 500.0), ("yarım kilogram pirinç", 500.0),
+    ("80 kilo", None), ("3 kilometre", None), ("200 kilokalori", None), ("1 kiloluk tavuk", None),
+    ("kilo", None), ("yarım elma", None),
+])
+def test_extract_grams_reads_written_kilos(text, grams):
+    assert ai_coach._extract_grams(text) == grams
 
 
 def test_stage_meal_with_profile_returns_evaluation(auth_user, monkeypatch):

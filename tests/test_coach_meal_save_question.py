@@ -135,6 +135,7 @@ def test_the_question_is_added_when_the_model_wrote_none(
      "That's about 90 kcal, 1.2 g protein and 0.6 g fat."),
     ("tr", "Bu yaklaşık 90 kcal ve 0,6 g yağ, günlüğüne kaydedeyim mi?",
      "Bu yaklaşık 90 kcal ve 0,6 g yağ."),
+    ("en", "It fits. I've logged it: 90 kcal, shall I save it?", "It fits."),
     ("en", "- 90 kcal\n- 1.2 g protein\n\nShall I log it?", "- 90 kcal\n- 1.2 g protein"),
     ("en", "Your diary shows 900 kcal so far today, so it fits. Can I log it?",
      "Your diary shows 900 kcal so far today, so it fits."),
@@ -204,6 +205,8 @@ def _question(language, food, grams, kcal):
     ("en", "12.5 g mango", "mango", "12.5", "8", False),
     ("tr", "12,5 g mango", "Mango (taze)", "12,5", "8", False),
     ("en", "100 g mango", "mango", "100", "60", False),
+    ("en", "1 kilo mango", "mango", "1000", "600", False),
+    ("tr", "yarım kilo mango", "Mango (taze)", "500", "300", False),
     ("en", "2 eggs", "2 eggs", "100", "60", True),
     ("tr", "2 yumurta", "Mango (taze)", "100", "60", True),
     ("en", "8 oz mango", "8 oz mango", "100", "60", True),
@@ -226,6 +229,9 @@ def test_the_question_shows_the_staged_food_weight_and_calories(
     ("about 150 g of the mango", "mango"), ("mango: 150 g.", "mango"),
     ("150 g mango and 100 g yogurt", "Mango (taze)"), ("150 g - x", "Mango (taze)"),
     ("<b>mango</b> 150 g", "Mango (taze)"),
+    ("150 g of", "Mango (taze)"), ("150g/5oz mango", "5oz mango"), ("150 g & mango", "mango"),
+    ("1 kilo chicken", "chicken"), ("2 kilograms of rice", "rice"), ("yarım kilo tavuk", "tavuk"),
+    ("tavuğun 1 kilogramı", "Mango (taze)"),
 ])
 def test_question_answer_and_diary_use_the_same_food_name(
         app, auth_user, monkeypatch, query, food):
