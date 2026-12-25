@@ -631,7 +631,8 @@ def test_contract_rejection_never_enters_repair(monkeypatch):
         generate_training_plan_payload(
             SimpleNamespace(user_metadata={}, id=1),
             SimpleNamespace(),
-            {"gun_sayisi": 3, "sure": 45, "antrenman_tarzi": "crossfit"},
+            {"gun_sayisi": 3, "sure": 45, "antrenman_tarzi": "powerlifting",
+             "ekipman": "ev"},
             chat_fn=fake,
         )
     assert calls == []
@@ -1205,7 +1206,8 @@ def test_pr2_contract_still_runs_before_provider(monkeypatch):
     with pytest.raises(PreferenceContractError) as exc:
         generate_training_plan_payload(
             SimpleNamespace(user_metadata={}, id=1), SimpleNamespace(),
-            {"gun_sayisi": 3, "sure": 45, "antrenman_tarzi": "crossfit"},
+            {"gun_sayisi": 3, "sure": 45, "antrenman_tarzi": "powerlifting",
+             "ekipman": "ev"},
             chat_fn=lambda **kwargs: calls.append(kwargs) or "{}",
         )
     assert exc.value.public_code == CODE_UNSUPPORTED

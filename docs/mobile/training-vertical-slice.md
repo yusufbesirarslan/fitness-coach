@@ -122,14 +122,13 @@ The canonical request schema is:
 | `kardiyo_gun` | integer | `0..6`; default `0` |
 | `kardiyo_sure` | integer | `15,20,30,45`; default `20` |
 | `kardiyo_yogunluk` | token | `dusuk,orta,yuksek,karisik`; default `orta` |
-| `antrenman_tarzi` | token | general aliases, `fonksiyonel`, `bodybuilding`, `powerlifting`, `crossfit`, `calisthenics`; default `genel` |
+| `antrenman_tarzi` | token | general aliases, `fonksiyonel`, `bodybuilding`, `powerlifting`, `calisthenics`; default `genel` |
 | `odak_hedef` | token | `genel,guc,kondisyon,kas_kutlesi,yag_yakimi,esneklik`; default `genel` |
 | `injuries` | string | posted value, otherwise stored profile injury text |
 
-Known capability outcomes are: CrossFit is unsupported by the current seven-day
-schema; powerlifting requires gym equipment; cardio days without a cardio type
-conflict; and training plus cardio allocation cannot exceed seven days. These
-decisions remain server-owned.
+Known capability outcomes are: powerlifting requires gym equipment; cardio days
+without a cardio type conflict; and training plus cardio allocation cannot exceed
+seven days. These decisions remain server-owned.
 
 Flutter has no Training-preference or generation model, interface, repository,
 controller, or production screen. It therefore does not currently match or
@@ -379,8 +378,8 @@ response has exactly `contract_version`, `fields`, and `capability_constraints`.
 keys from the Training preference schema; each closed field publishes `type`,
 `default`, and deterministically sorted `choices`, while `injuries` publishes
 `{"type":"string","default":""}`. Capability constraints publish only closed
-`status`, `reason`, and typed `when_any` alternatives for CrossFit unsupported,
-powerlifting equipment, cardio days without a type, and weekly allocation over
+`status`, `reason`, and typed `when_any` alternatives for powerlifting
+equipment, cardio days without a type, and weekly allocation over
 seven days. Each alternative is an AND of field-to-allowed-value lists; the
 ordered constraint list uses first-match semantics, matching the canonical
 evaluator's precedence. Values and bounded weekly-overflow combinations are

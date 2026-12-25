@@ -321,8 +321,8 @@
           "state": "rest"
         }
       ],
-      "streak_days": null,
-      "streak_status": "unavailable",
+      "streak_days": 0,
+      "streak_status": "verified",
       "week_days": [
         false,
         false,

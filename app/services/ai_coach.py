@@ -70,15 +70,20 @@ from app.services.response_formatter import (  # noqa: F401 (re-export)
 from app.timeutil import app_today, day_key, utc_day_bounds
 
 
-_GRAMS_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:g|gr|gram)\b", re.IGNORECASE)
+_GRAMS_RE = re.compile(
+    r"(\d+(?:[.,]\d+)?|\byar[ıi]m)\s*"
+    r"(kg|kilo(?:gram(?:s|[ıi])?)?|gram(?:s|l[ıi]k|[ıi])?|gr|g)\b", re.IGNORECASE)
 
 
 def _extract_grams(text):
-    """Sorgudan gram miktarını yakala (ör. '300g tavuk' → 300.0). Yoksa None."""
+    """Sorgudan gram miktarını yakala ('300g tavuk' → 300.0, '0,5 kg' / 'yarım kilo' → 500.0). Yoksa None."""
     m = _GRAMS_RE.search(text or "")
     if m:
         try:
-            val = float(m.group(1).replace(",", "."))
+            number = m.group(1).replace(",", ".")
+            val = float(number) if number[0].isdigit() else 0.5
+            if m.group(2).lower().startswith("k"):
+                val *= 1000
             if 0 < val <= 5000:
                 return val
         except ValueError:
@@ -147,6 +152,35 @@ def _today_nutrition_totals(user_id):
     }
 
 
+_WEIGHT_LEAD_RE = re.compile(
+    r"^(?:(?:about|approximately|around|roughly|of|the)(?:\s+|$))+", re.IGNORECASE)
+
+
+def _food_words(query):
+    """English chat: the food text without the weight that was read from it.
+
+    The estimate names foods in Turkish; an English chat shows and saves the
+    asked food instead. ``None`` keeps the estimate's name: another language,
+    nothing usable left, a second weight, or a Turkish possessive ("tavuğun
+    150 gramı") that would leave half a phrase.
+    """
+    if getattr(g, "_coach_turn_language", None) != "en":
+        return None
+    text = query
+    if _extract_grams(query) is not None:
+        weight = _GRAMS_RE.search(query)
+        if weight.group(2).lower().endswith(("gramı", "grami")):
+            return None
+        text = f"{query[:weight.start()]} {query[weight.end():]}"
+    if _GRAMS_RE.search(text) or re.search(r"[<>{}\[\]\n]", text):
+        return None
+    text = re.sub(r"\(\s*\)", " ", text)
+    text = re.sub(r"\s*([,;:])(?:\s*[,;:])*", r"\1", text)
+    text = " ".join(re.sub(r"([,;:])(?=\S)", r"\1 ", text).split()).strip(" ,;:.-–—~≈/&+")
+    text = _WEIGHT_LEAD_RE.sub("", text)
+    return text if sum(char.isalpha() for char in text) >= 2 else None
+
+
 def _remaining_macros_for_user(user_id):
     """Kullanicinin bugun KALAN gunluk makro butcesi.
 
@@ -191,8 +225,10 @@ def _today_workout_totals(user_id):
 # gönderdiği sonraki turda mümkündür. İşaret g'de yaşar (istek-kapsamlı; koç
 # araç döngüsü tek HTTP isteğinde koşar).
 
-def _begin_coach_turn(user_message="", history=None, user_id=None):
+def _begin_coach_turn(user_message="", history=None, user_id=None, language=None):
+    g._coach_turn_language = language
     g._coach_staged_ids = set()
+    g._coach_assumed_weight_ids = set()
     coach_confirmation.reset_turn_evidence()
     # PR3: the plan-mutation budget is per turn, and "a turn" is defined here so
     # the blocking and streaming paths cannot drift into two different answers.
@@ -246,12 +282,13 @@ def _tool_fetch_nutrition_and_stage_log(user_id, food_query):
 
     top = results[0]
     per_100g = top.get("per_100g") or top.get("macros") or {}
-    grams = _extract_grams(food_query) or 100.0
+    written_grams = _extract_grams(food_query)
+    grams = written_grams or 100.0
     scale = grams / 100.0
     payload = {
         # B5: get(..., 0) açık None değerinde 0 vermez → float(None) TypeError.
         # `or 0` ile None/boş değerleri de 0'a indir.
-        "food_name": (top.get("name") or food_query)[:200],
+        "food_name": (_food_words(food_query) or top.get("name") or food_query)[:200],
         "calories": round(float(per_100g.get("calories") or 0) * scale, 1),
         "protein": round(float(per_100g.get("protein") or 0) * scale, 1),
         "carbs": round(float(per_100g.get("carbs") or 0) * scale, 1),
@@ -295,6 +332,8 @@ def _tool_fetch_nutrition_and_stage_log(user_id, food_query):
     db.session.add(staged_row)
     db.session.commit()
     _mark_staged_this_turn(staged_row.id)
+    # One meal waits at a time, so only the latest one's weight matters.
+    g._coach_assumed_weight_ids = {staged_row.id} if written_grams is None else set()
 
     return json.dumps(fatsecret_boundary.attest("tool-result", user_id, {
         "status": "staged",
@@ -1137,7 +1176,8 @@ def _coach_tool_fallback(language, kind="tool"):
         return texts["tool_plan_saved"]
     if coach_plan_tools.proposal_created_this_turn():
         return texts["tool_plan_confirmation_pending"]
-    return texts[kind]
+    # A meal staged before the failure is waiting: ask, never "try again".
+    return coach_confirmation.staged_meal_question(language) or texts[kind]
 
 
 class _BedrockFallback(Exception):
@@ -1226,7 +1266,7 @@ def _run_coach_conversation(user_id, question, context, client_history=None,
             history = []  # unproven legacy cookie history is display-only
         history = history[-COACH_HISTORY_LIMIT:]
 
-    _begin_coach_turn(question, history=history, user_id=user_id)
+    _begin_coach_turn(question, history=history, user_id=user_id, language=language)
     resolved = _resolve_first_party_coach_turn(user_id, language)
     if resolved is not None:
         if prepared_history is None and client_history is None:
@@ -1268,13 +1308,7 @@ def _run_coach_conversation(user_id, question, context, client_history=None,
     if _adaptive_plan_context_enabled():
         from app.services.moderation import leaks_internal_coach_term
         if leaks_internal_coach_term(final_text):
-            from app.services.response_formatter import error_fallback
-            final_text = (
-                _coach_tool_fallback(language)
-                if (coach_plan_tools.plan_changed_this_turn()
-                    or coach_plan_tools.proposal_created_this_turn())
-                else error_fallback(language)
-            )
+            final_text = _coach_tool_fallback(language, "error")
     is_error_fallback = is_coach_error_fallback(final_text)
 
     # Geçmiş client'ta (widget sessionStorage) tutuluyor; client modunda session'a
@@ -1532,16 +1566,20 @@ def bounded_coach_reply(user_id, language, text, *, tool_call_cut=False,
     outcome = "incomplete"
     reply = None
     if useful:
+        from app.i18n import t
+        from app.services.coach_memory_provenance import DisplayOnlyReply
+        note = t("coach.reply_shortened", locale=language)
         grounded, kind = coach_confirmation.ground_provider_reply(
-            user_id, language, kept)
+            user_id, language, kept, note=note)
         if kind == coach_confirmation.REPLY_SERVER:
             # The guard replaced the text with server-owned copy: that copy
             # is complete on its own and carries no shortening marker.
             outcome, reply = "server_copy", grounded
         elif kind != coach_confirmation.REPLY_REJECTED:
-            from app.i18n import t
             outcome = "shortened"
-            reply = grounded + "\n\n" + t("coach.reply_shortened", locale=language)
+            # Next to a meal question the note is already in place.
+            reply = (grounded if isinstance(grounded, DisplayOnlyReply)
+                     else grounded + "\n\n" + note)
     current_app.logger.warning(
         "[COACH] output ceiling reached outcome=%s tool_round=%s tool_call_cut=%s",
         outcome, tool_round, bool(tool_call_cut))

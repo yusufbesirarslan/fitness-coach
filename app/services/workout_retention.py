@@ -38,6 +38,21 @@ def stage_schedule(owner, plan, *, starts_plan=False):
     )
 
 
+def _is_first_plan_day(today, coverage):
+    """Whether today is provably the day the owner's first plan was stored.
+
+    Only the start row ``stage_schedule(starts_plan=True)`` writes qualifies: it
+    is today's, carries neither a schedule nor a lineage, and is the owner's
+    whole coverage history up to today. No scheduled day has existed yet, so the
+    streak is a known 0. A missing or unreadable row, or any earlier coverage,
+    stays ``unavailable``.
+    """
+    if len(coverage) != 1:
+        return False
+    row = coverage[0]
+    return row.effective_date == today and row.schedule is None and row.lineage_id is None
+
+
 def _streak(today, first, coverage, canonical, has_plan):
     if not has_plan:
         return "no_plan", None
@@ -46,7 +61,8 @@ def _streak(today, first, coverage, canonical, has_plan):
     if active is None:
         return "unavailable", None
     if active.schedule is None:
-        return "unavailable", None
+        return (("verified", 0) if _is_first_plan_day(today, coverage)
+                else ("unavailable", None))
     count = 0
     day = today
     while day >= first:

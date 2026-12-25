@@ -50,23 +50,6 @@
     "deload": "Every 4-6 weeks reduce volume 30-50% and intensity 10-15%.",
     "fatigue_rule": "Do not peak squat and deadlift in the same week; monitor deadlift CNS fatigue."
   },
-  "crossfit": {
-    "directive": "CrossFit must be structured energy system training: strength, skill, gymnastics, conditioning, and controlled chaos.",
-    "coverage": ["squat", "hinge", "push", "pull", "olympic_lift_pattern", "gymnastics", "conditioning"],
-    "volume": {
-      "beginner": "50-70% WOD volume, lighter load, longer rest",
-      "intermediate": "Full WOD standard with moderate load",
-      "advanced": "Higher density, barbell cycling, and advanced gymnastics"
-    },
-    "intensity": {
-      "beginner": "Technique before intensity, metcon RPE 7-8",
-      "intermediate": "Strength RPE 7-9, metcon RPE 8-9",
-      "advanced": "Metcon RPE 8-10 with recovery days mandatory"
-    },
-    "progression": "Increase density or complexity only after movement quality is stable.",
-    "deload": "Every 4-6 weeks reduce WOD volume and high-intensity density.",
-    "fatigue_rule": "Never place two high-intensity days back to back."
-  },
   "calisthenics": {
     "directive": "Calisthenics must use progression tree logic for neural and mechanical skill acquisition.",
     "coverage": ["vertical_push", "horizontal_push", "vertical_pull", "horizontal_pull", "core_anti_extension", "core_dynamic", "unilateral_leg_work", "skill_exposure"],

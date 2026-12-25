@@ -149,7 +149,6 @@ def test_recovery_factor_scales_down_for_age_frequency_fatigue_and_sleep():
 @pytest.mark.parametrize("style,expected", [
     ("bodybuilding", "hipertrofi"),
     ("powerlifting", "ana kaldırış"),
-    ("crossfit", "energy system"),
     ("calisthenics", "progression tree"),
     ("fonksiyonel", "movement pattern"),
     ("genel", "full body"),

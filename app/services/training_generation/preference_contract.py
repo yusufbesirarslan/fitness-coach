@@ -69,7 +69,6 @@ STYLE_INPUT_ALIASES = {
     "functional": "fonksiyonel",
     "bodybuilding": "bodybuilding",
     "powerlifting": "powerlifting",
-    "crossfit": "crossfit",
     "calisthenics": "calisthenics",
 }
 
@@ -78,7 +77,6 @@ STYLE_RULE_KEYS = {
     "fonksiyonel": "functional",
     "bodybuilding": "bodybuilding",
     "powerlifting": "powerlifting",
-    "crossfit": "crossfit",
     "calisthenics": "calisthenics",
 }
 

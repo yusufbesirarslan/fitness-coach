@@ -30,14 +30,13 @@ STATUS_UNSUPPORTED = "unsupported"
 STATUS_CONFLICTING = "conflicting"
 
 # Styles the current 7-day {gun, tip, egzersizler} schema can actually express.
-# CrossFit WODs / mixed-modality structure are not first-class fields.
+# A style it cannot express does not belong here or in the preference contract.
 SUPPORTED_EQUIPMENT_BY_STYLE = {
     "general_fitness": frozenset({"spor_salonu", "ev", "minimal"}),
     "bodybuilding": frozenset({"spor_salonu", "ev", "minimal"}),
     "powerlifting": frozenset({"spor_salonu"}),
     "calisthenics": frozenset({"spor_salonu", "ev", "minimal"}),
     "functional": frozenset({"spor_salonu", "ev", "minimal"}),
-    "crossfit": frozenset(),
 }
 
 
@@ -66,11 +65,6 @@ def public_capability_constraints(*, sessions: bool = False) -> list[dict]:
             token for token, target in STYLE_RULE_KEYS.items() if target == rule
         )
     constraints = [
-        {
-            "status": STATUS_UNSUPPORTED,
-            "reason": "CROSSFIT_SCHEMA_UNSUPPORTED",
-            "when_any": [{"antrenman_tarzi": styles("crossfit")}],
-        },
         {
             "status": STATUS_UNSUPPORTED,
             "reason": "POWERLIFTING_REQUIRES_GYM_EQUIPMENT",
@@ -116,8 +110,6 @@ def evaluate_capability(
 ) -> CapabilityResult:
     style = canonical_style(preferences.antrenman_tarzi)
     allowed_equipment = SUPPORTED_EQUIPMENT_BY_STYLE.get(style, frozenset())
-    if style == "crossfit" or not allowed_equipment:
-        return CapabilityResult(STATUS_UNSUPPORTED, "CROSSFIT_SCHEMA_UNSUPPORTED")
     if preferences.ekipman not in allowed_equipment:
         if style == "powerlifting":
             return CapabilityResult(

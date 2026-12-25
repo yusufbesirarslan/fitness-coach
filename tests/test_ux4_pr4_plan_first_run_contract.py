@@ -33,7 +33,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # generator-input regression, not a presentation change.
 FIELD_OPTIONS = {
     "gun_sayisi": ["3", "4", "5", "6"],
-    "antrenman_tarzi": ["genel", "crossfit", "calisthenics", "powerlifting",
+    "antrenman_tarzi": ["genel", "calisthenics", "powerlifting",
                         "bodybuilding", "fonksiyonel"],
     "odak_hedef": ["genel", "guc", "kondisyon", "kas_kutlesi", "yag_yakimi", "esneklik"],
     "ekipman": ["spor_salonu", "ev", "minimal"],

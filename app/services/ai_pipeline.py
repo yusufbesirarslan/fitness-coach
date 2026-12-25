@@ -23,12 +23,10 @@ from app.services.coach_memory_provenance import DisplayOnlyReply
 
 
 def _public_reply_fallback(language):
-    """Preserve truthful plan-write status if an unsafe reply follows a tool."""
+    """Truthful copy for an unsafe reply: a saved or waiting plan change and a
+    waiting meal keep their own text, anything else is the error fallback."""
     from app.services import ai_coach
-    if (ai_coach.coach_plan_tools.plan_changed_this_turn()
-            or ai_coach.coach_plan_tools.proposal_created_this_turn()):
-        return ai_coach._coach_tool_fallback(language)
-    return response_formatter.error_fallback(language)
+    return ai_coach._coach_tool_fallback(language, "error")
 
 
 def _maybe_enqueue_summarize(conversation):
@@ -337,7 +335,9 @@ def _generate_in_conversation(user_id, question, client_history, language, hando
         if (current_app.config.get("AI_ADAPTIVE_PLAN_CONTEXT", False)
                 and moderation.leaks_internal_coach_term(answer)):
             answer = _public_reply_fallback(language)
-            is_fallback = True
+            marker_kind = _display_kind(answer)  # a waiting meal's question
+            is_fallback = marker_kind is None
+            assistant_memory_eligible = False
         answer = moderation.moderate_reply(answer)
     except Exception:
         _emit_metrics("blocking", is_error=True)
@@ -464,7 +464,8 @@ def _stream_answer(user_id, question, client_history=None, language="tr", handof
                 if hold_for_public_check:
                     if moderation.leaks_internal_coach_term(answer):
                         answer = _public_reply_fallback(language)
-                        is_fallback = True
+                        is_fallback = not isinstance(answer, DisplayOnlyReply)
+                        assistant_memory_eligible = False
                     # Adaptive turns are held until validation. Tool calls and
                     # provider calls are unchanged; only visible deltas wait.
                 answer = moderation.moderate_reply(answer)
