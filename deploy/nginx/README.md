@@ -453,6 +453,36 @@ same virtual hosts after the edit.
   keep query strings until they expire or are purged. Production nginx
   format, logrotate and log-group retention are unverified (LEGAL-PRIV-01 F-06).
 
+## Answer of a refused renewal
+
+`limit_req` (30 requests a second per address, burst 60) refuses with nginx's own
+503 page. A mobile client cannot read that page as an answer to
+`POST /api/v1/auth/refresh`. For exactly that request the refusal is now a 429
+with `Retry-After: 2` and the app's error form (`axisai-renewal-limit.json`,
+`code` `AUTH_RATE_LIMITED`). The limit, every other path and method, and every
+answer of the app server (its own 429 and 5xx included) are unchanged.
+
+The shape is deliberate. The route helper accepts `axisai_web` only in
+`location /`, and the ingress admission of a deploy refuses other `return`
+codes, so a separate location with its own `proxy_pass` or `return 429` would
+stop every deploy. The edit therefore sets `error_page` in an `if` inside
+`location /` and serves a static file from `/etc/nginx/axisai/`. Both guards
+accept it unchanged (`tests/test_nginx_renewal_answer.py`); the behaviour is
+proven on a real nginx (`tests/test_nginx_renewal_answer_integration.py`).
+
+A deploy never installs this. It needs its own approval and no running deploy:
+
+1. `sudo /usr/bin/python3 -I scripts/axisai_nginx_renewal_answer.py check`
+   prints the site's sha256 and must say `edit=possible`.
+2. `... apply <that sha256>` takes the route lock, runs `nginx -t`, writes a
+   root-only backup to `/root/axisai-renewal-answer/`, installs both files,
+   runs `nginx -t` again and reloads gracefully. A failure puts the previous
+   file back and reloads it.
+3. `sudo axisai-switch-web-slot status` must still name the active slot.
+4. Way back: `... undo <backup path>` (refuses if the site was edited since).
+
+The answer file stays after an undo; nothing refers to it then.
+
 ## Historical pre-R6-02B production audit snapshot (read-only, 2026-10-08 18:41Z)
 
 This snapshot predates the completed 2026-10-09 bootstrap and does not describe
