@@ -197,6 +197,69 @@ def test_controller_accepts_a_full_lowercase_sha():
     assert staging_control.resolve_revision(["staging_control.py", sha]) == sha
 
 
+def _run_controller(monkeypatch, cli):
+    """Runs the controller with a made-up AWS CLI and records what it uses."""
+    from scripts import staging_control
+
+    seen = {"sessions": [], "commands": []}
+
+    class Session:
+        def __init__(self, **kwargs):
+            seen["sessions"].append(kwargs)
+
+        def client(self, name):
+            raise RuntimeError(f"reached {name}")
+
+    def run(command, **_kwargs):
+        seen["commands"].append(command)
+        return cli(command)
+
+    monkeypatch.setattr(staging_control.boto3, "Session", Session)
+    monkeypatch.setattr(staging_control.subprocess, "run", run)
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "left-over-key")
+    monkeypatch.setenv("AWS_PROFILE", "something-else")
+    monkeypatch.setenv("AXISAI_STAGING_INSTANCE_ID", "i-086fdd5d201cbf1a5")
+    monkeypatch.setenv("AXISAI_PRODUCTION_INSTANCE_ID", PRODUCTION_INSTANCE_ID)
+    monkeypatch.setattr(staging_control.sys, "argv", ["staging_control.py", "a" * 40])
+    return staging_control, seen
+
+
+def test_controller_uses_only_the_named_staging_profile(monkeypatch):
+    controller, seen = _run_controller(
+        monkeypatch, lambda command: subprocess.CompletedProcess(command, 0, (
+            '{"Version": 1, "AccessKeyId": "k", "SecretAccessKey": "s",'
+            ' "SessionToken": "t"}'), ""))
+    with pytest.raises(RuntimeError, match="reached ssm"):
+        controller.main()
+    assert seen["commands"] == [[
+        "aws", "configure", "export-credentials",
+        "--profile", "axisai-staging", "--format", "process"]]
+    (session,) = seen["sessions"]
+    assert session["aws_access_key_id"] == "k"
+    assert session["aws_session_token"] == "t"
+
+
+@pytest.mark.parametrize("failure", ["exit", "missing", "slow", "empty", "partial"])
+def test_controller_sends_nothing_without_that_sign_in(
+        monkeypatch, capsys, failure):
+    def cli(command):
+        if failure == "exit":
+            raise subprocess.CalledProcessError(255, command, output="hidden")
+        if failure == "missing":
+            raise FileNotFoundError("aws")
+        if failure == "slow":
+            raise subprocess.TimeoutExpired(command, 60)
+        output = "" if failure == "empty" else '{"AccessKeyId": "hidden"}'
+        return subprocess.CompletedProcess(command, 0, output, "")
+
+    controller, seen = _run_controller(monkeypatch, cli)
+    assert controller.main() == 2
+    assert seen["sessions"] == []
+    printed = capsys.readouterr()
+    assert "axisai-staging" in printed.err
+    assert "hidden" not in printed.out + printed.err
+
+
 def test_staging_host_script_refuses_branch_names_independently():
     """The host script re-checks the revision shape.
 

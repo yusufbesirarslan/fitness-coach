@@ -28,9 +28,11 @@ Usage:
 from __future__ import annotations
 
 import base64
+import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
 import time
 
@@ -49,6 +51,9 @@ for _stream in (sys.stdout, sys.stderr):
         pass
 
 REGION = os.environ.get("AWS_REGION", "eu-central-1")
+# Named here so this tool never runs with whatever sign-in the workstation's
+# default profile, or a left-over exported key, happens to hold.
+PROFILE = "axisai-staging"
 SHA_PATTERN = re.compile(r"^[0-9a-f]{40}$")
 INSTANCE_PATTERN = re.compile(r"^i-[0-9a-f]{8,17}$")
 # Every value interpolated into the remote command is validated, including this
@@ -152,16 +157,40 @@ sudo -u axisai -H \
 """
 
 
+def staging_session() -> boto3.Session:
+    """A session with the credentials of PROFILE and nothing else.
+
+    The AWS CLI resolves them, because the pinned boto3 cannot read an
+    `aws login` session without an extra dependency.
+    """
+    try:
+        completed = subprocess.run(
+            ["aws", "configure", "export-credentials",
+             "--profile", PROFILE, "--format", "process"],
+            capture_output=True, text=True, timeout=60, check=True)
+        values = json.loads(completed.stdout)
+        return boto3.Session(
+            aws_access_key_id=values["AccessKeyId"],
+            aws_secret_access_key=values["SecretAccessKey"],
+            aws_session_token=values["SessionToken"],
+            region_name=REGION)
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError):
+        # `from None`: the original error can carry the command's output.
+        raise Refused(
+            f"no usable AWS sign-in for profile {PROFILE}") from None
+
+
 def main() -> int:
     try:
         revision = resolve_revision(sys.argv)
         staging_id, production_id = resolve_target()
         staging_root = resolve_staging_root()
+        session = staging_session()
     except Refused as refusal:
         print(f"staging-control: refused: {refusal}", file=sys.stderr)
         return 2
 
-    ssm = boto3.client("ssm", region_name=REGION)
+    ssm = session.client("ssm")
     print(f"staging-control: deploying {revision} to {staging_id} in {REGION}")
     sent = ssm.send_command(
         InstanceIds=[staging_id],

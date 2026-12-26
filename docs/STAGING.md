@@ -100,6 +100,10 @@ export AXISAI_PRODUCTION_INSTANCE_ID=i-0c6f5352fc214e68d   # required, so the tw
 python scripts/staging_control.py <40-hex-sha>
 ```
 
+It always signs in with the AWS profile `axisai-staging`, never with the default
+profile or exported keys, and refuses to send anything when that profile has no
+sign-in.
+
 `scripts/staging_control.py` runs from a workstation, ships
 `scripts/staging_deploy.sh` and `docker-compose.staging.yml` inside an
 `AWS-RunShellScript` SSM command, and runs the helper on the host as the
