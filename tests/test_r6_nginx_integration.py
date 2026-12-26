@@ -705,3 +705,76 @@ def test_v1_adoption_covers_public_redirect_default_and_alias_vhosts(
                     assert code == 404
                 assert "cache-control" not in headers
     assert backends["fatsecret"].requests == []
+
+
+# --- renewal answers the app can read ----------------------------------------------
+
+REFRESH = "/api/v1/auth/refresh"
+
+
+def _site_with_readable_refresh_errors():
+    """The live-shaped site plus the two blocks of the shipped nginx.conf."""
+    source = (ROOT / "nginx.conf").read_bytes()
+    rule = re.search(rb"        if \(\$uri = /api/v1/auth/refresh\) \{[^}]*\}\n", source)
+    answer = re.search(rb"    location @auth_refresh_unavailable \{.*?\n    \}\n", source, re.S)
+    assert rule and answer
+    site = boot.transform(LIVE, sw.INCLUDE_PATH, 5000)
+    marker = b"        proxy_pass http://axisai_web;\n"
+    assert site.count(marker) == 1
+    site = site.replace(marker, marker + rule.group(0), 1)
+    root = b"    location / {\n"
+    assert site.count(root) == 1
+    return site.replace(root, answer.group(0) + root, 1)
+
+
+def _assert_readable(answer):
+    status, headers, body = answer
+    assert status == 503
+    assert headers["content-type"] == "application/json"
+    assert headers["cache-control"] == "no-store"
+    assert headers["retry-after"] == "5"
+    error = json.loads(body)["error"]
+    assert set(error) == {"code", "message", "retryable", "request_id"}
+    assert error["code"] == "AUTH_TEMPORARILY_UNAVAILABLE"
+    assert error["retryable"] is True
+    assert re.fullmatch(r"[0-9a-f]{32}", error["request_id"])
+
+
+def test_a_renewal_gets_a_readable_answer_while_the_app_is_down(nginx, backends):
+    site = _site_with_readable_refresh_errors()
+    assert sw.classify_site(site, sw.INCLUDE_PATH, 5000).kind == sw.TOPOLOGY_MIGRATED
+    nginx.write_include(free_port())                 # nothing listens there
+    nginx.write_site(site)
+    nginx.start()
+    _assert_readable(request(nginx, "POST", REFRESH, b'{"refresh_credential": "x"}'))
+    status, headers, _ = request(nginx, "POST", "/api/v1/auth/login", b"{}")
+    assert (status, headers["content-type"]) == (502, "text/html")
+
+
+def test_a_renewal_over_the_nginx_limit_gets_a_readable_answer(nginx, backends):
+    nginx.write_include(nginx.ports["blue"])
+    nginx.write_site(_site_with_readable_refresh_errors().replace(
+        b"limit_req zone=perip burst=60 nodelay;", b"limit_req zone=perip;", 1))
+    nginx.start()
+    answers = [request(nginx, "POST", REFRESH, b"{}") for _ in range(12)]
+    refused = [answer for answer in answers if answer[0] != 200]
+    assert refused and len(refused) < len(answers)
+    for answer in refused:
+        _assert_readable(answer)
+
+
+def test_a_renewal_reaches_the_app_unchanged(nginx, backends):
+    nginx.write_include(nginx.ports["blue"])
+    body = b'{"refresh_credential": "x"}'
+    seen = []
+    for site in (boot.transform(LIVE, sw.INCLUDE_PATH, 5000),
+                 _site_with_readable_refresh_errors()):
+        nginx.write_site(site)
+        nginx.start()
+        status, _, answer = request(nginx, "POST", REFRESH + "?a=1", body,
+                                    {"Content-Type": "application/json"})
+        assert status == 200
+        seen.append(json.loads(answer))
+        nginx.stop()
+    assert seen[0] == seen[1]
+    assert seen[1]["body_sha"] == hashlib.sha256(body).hexdigest()

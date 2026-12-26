@@ -1,5 +1,6 @@
 """Versioned JSON API for opaque mobile authentication."""
 
+import time
 from datetime import timezone
 
 from flask import Blueprint, current_app, g, jsonify, request
@@ -66,6 +67,10 @@ def _login_username_key():
     return f"mobile-login-user:{username}" if username else get_remote_address()
 
 
+def _login_refused(response):
+    return response.status_code in (401, 403)
+
+
 def _refresh_credential_key():
     data = _json_object() or {}
     credential = data.get("refresh_credential")
@@ -93,11 +98,19 @@ def _run_issuance(operation, *args, refresh_context=False):
             retry_after=exc.retry_after)
 
 
+# The address budgets are wide because a mobile carrier or a gym puts many people
+# behind one address. Password guessing is bounded by the username budget and by
+# the address budget for refused sign-ins.
 @bp.post("/auth/login")
-@limiter.limit("10 per minute; 50 per hour", key_func=get_remote_address)
+@limiter.limit(
+    lambda: current_app.config["MOBILE_AUTH_LOGIN_IP_RATELIMIT"],
+    key_func=get_remote_address)
+@limiter.limit(
+    lambda: current_app.config["MOBILE_AUTH_LOGIN_IP_FAILURE_RATELIMIT"],
+    key_func=get_remote_address, deduct_when=_login_refused)
 @limiter.limit(
     "15 per 15 minutes", key_func=_login_username_key,
-    deduct_when=lambda response: response.status_code in (401, 403))
+    deduct_when=_login_refused)
 def login():
     data = _json_object()
     submitted_username = data.get("username") if data else None
@@ -121,7 +134,7 @@ def login():
 
 @bp.post("/auth/refresh")
 @limiter.limit(
-    lambda: current_app.config["MOBILE_AUTH_REFRESH_RATELIMIT"],
+    lambda: current_app.config["MOBILE_AUTH_REFRESH_IP_RATELIMIT"],
     key_func=get_remote_address)
 @limiter.limit(
     lambda: current_app.config["MOBILE_AUTH_REFRESH_RATELIMIT"],
@@ -161,9 +174,21 @@ def logout():
     return "", 204
 
 
+def _seconds_until_allowed(error):
+    """Time left in the breached window; its full length when that is unknown."""
+    window = error.limit.limit.get_expiry()
+    try:
+        breached = limiter.current_limit
+        if breached is None or not breached.breached:
+            return window
+        return min(window, max(1, breached.reset_at - int(time.time())))
+    except Exception:  # the limit store can fail between the two reads
+        return window
+
+
 @bp.errorhandler(429)
 def rate_limited(error):
-    retry_after = error.limit.limit.get_expiry()
+    retry_after = _seconds_until_allowed(error)
     if request.endpoint and request.endpoint.startswith("mobile_api.subscription_"):
         return mobile_error("SUBSCRIPTION_RATE_LIMITED", "Too many requests.", 429, True,
                             retry_after=retry_after)

@@ -212,6 +212,13 @@ def validate_mobile_auth_config(app) -> None:
         MOBILE_AUTH_DERIVATION_KEY_RETENTION_BUFFER_SECONDS=retention,
         MOBILE_AUTH_REFRESH_RATELIMIT=os.environ.get(
             'MOBILE_AUTH_REFRESH_RATELIMIT', '30 per minute; 300 per hour'),
+        MOBILE_AUTH_REFRESH_IP_RATELIMIT=os.environ.get(
+            'MOBILE_AUTH_REFRESH_IP_RATELIMIT', '600 per minute; 6000 per hour'),
+        MOBILE_AUTH_LOGIN_IP_RATELIMIT=os.environ.get(
+            'MOBILE_AUTH_LOGIN_IP_RATELIMIT', '60 per minute; 600 per hour'),
+        MOBILE_AUTH_LOGIN_IP_FAILURE_RATELIMIT=os.environ.get(
+            'MOBILE_AUTH_LOGIN_IP_FAILURE_RATELIMIT',
+            '30 per minute; 200 per hour'),
         MOBILE_AUTH_LOGOUT_RATELIMIT=os.environ.get(
             'MOBILE_AUTH_LOGOUT_RATELIMIT', '30 per minute'),
         MOBILE_AUTH_ACTIVE_DERIVATION_KEY_VERSION=active_version,

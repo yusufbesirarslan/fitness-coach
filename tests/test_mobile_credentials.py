@@ -156,6 +156,9 @@ def test_mobile_auth_config_loads_approved_defaults(monkeypatch):
     assert 'MOBILE_AUTH_VALIDATION_CLOCK_SKEW_SECONDS' not in app.config
     assert app.config['MOBILE_AUTH_DERIVATION_KEY_RETENTION_BUFFER_SECONDS'] == 300
     assert app.config['MOBILE_AUTH_REFRESH_RATELIMIT'] == '30 per minute; 300 per hour'
+    assert app.config['MOBILE_AUTH_REFRESH_IP_RATELIMIT'] == '600 per minute; 6000 per hour'
+    assert app.config['MOBILE_AUTH_LOGIN_IP_RATELIMIT'] == '60 per minute; 600 per hour'
+    assert app.config['MOBILE_AUTH_LOGIN_IP_FAILURE_RATELIMIT'] == '30 per minute; 200 per hour'
     assert app.config['MOBILE_AUTH_LOGOUT_RATELIMIT'] == '30 per minute'
     assert app.config['MOBILE_AUTH_DERIVATION_KEYRING'] == {'v1': ROOT_KEY}
 
