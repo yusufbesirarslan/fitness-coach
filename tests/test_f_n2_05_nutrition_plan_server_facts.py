@@ -151,7 +151,8 @@ def test_a_plan_saved_before_the_fix_is_read_with_server_facts(
 
 # The model may still send energy, totals and names of its own: none is read.
 STATED = {"plans": [{"kahvalti": {"F2": 100, "F3": 200}, "ogle": {"F1": 200, "F3": 300, "F4": 10},
-                     "aksam": {"F1": 200, "F3": 200, "F4": 10}, "ara_ogun": {"F2": 100}}] * 3,
+                     "aksam": {"F1": 200, "F3": 200, "F4": 10}, "ara_ogun": {snack: 100}}
+                    for snack in ("F2", "F1", "F3")],
           "planlar": [PLAN_A], "toplam_kalori": 1, "isim": "Plan X"}
 
 

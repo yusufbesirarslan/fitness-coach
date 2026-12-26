@@ -18,9 +18,11 @@ and plan name a user reads (`app/services/nutrition_plan_calculation.py`).
    600 g per day.
 6. At most two provider calls. The second runs only if no plan passed, the
    first call used one attempt and there is time left; it has one attempt.
-7. If no plan passes, the answer is `NUTRITION_PLAN_GENERATION_FAILED` and the
+7. A plan with the same foods and amounts in every meal as an earlier one is not
+   shown again, so an answer can hold one, two or three plans.
+8. If no plan passes, the answer is `NUTRITION_PLAN_GENERATION_FAILED` and the
    allowance is released.
-8. Coach refuses an edit that takes the day below the minimum, or further below
+9. Coach refuses an edit that takes the day below the minimum, or further below
    it. Raising such a plan and undo stay possible. An unknown day total refuses
    nothing.
 

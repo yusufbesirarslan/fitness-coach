@@ -249,6 +249,12 @@ def build_option(option, foods, limits, language):
     return document
 
 
+def same_plan(one, other):
+    """The same foods and amounts in every meal, whatever the order of the lines."""
+    return all(sorted(one[meal]["yemekler"]) == sorted(other[meal]["yemekler"])
+               for meal in MEAL_KEYS)
+
+
 def name_option(document, index, limits, language):
     """The plan says which daily number it was made for."""
     name = t("nutrition.plan.made_for", locale=language,

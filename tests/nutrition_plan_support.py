@@ -17,7 +17,11 @@ def offered_ids(prompt):
 
 
 def model_answer(prompt, *, grams=150, options=2, custom=None):
-    """``options`` equal plans with every offered food in every meal."""
+    """Every offered food in every meal; a later plan leaves one food out of one
+    meal, because the server shows no plan twice."""
     foods = dict.fromkeys([*offered_ids(prompt), *(custom or ())], grams)
-    return json.dumps({"custom": custom or {},
-                       "plans": [dict.fromkeys(MEAL_KEYS, foods)] * options})
+    plans = [{meal: dict(foods) for meal in MEAL_KEYS} for _ in range(options)]
+    for index in range(1, options):
+        if len(foods) > 1:
+            plans[index][MEAL_KEYS[index % len(MEAL_KEYS)]].popitem()
+    return json.dumps({"custom": custom or {}, "plans": plans})

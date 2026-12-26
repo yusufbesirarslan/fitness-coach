@@ -284,6 +284,21 @@ def test_one_good_option_beside_bad_ones_needs_no_second_call():
     assert len(model.prompts) == 1
 
 
+def test_the_same_plan_is_never_shown_twice():
+    def answer(prompt):
+        one, other = json.loads(model_answer(prompt))["plans"]
+        turned = {meal: dict(reversed(foods.items())) for meal, foods in one.items()}
+        doubled = {meal: {k: 2 * g for k, g in foods.items()} for meal, foods in one.items()}
+        return json.dumps({"plans": [one, turned, other]}) if len(model.prompts) == 1 else json.dumps(
+            {"plans": [one, doubled, one]})
+    model = Model(answer)
+    first = generate(model)
+    assert [d["isim"][:6] for d in first.documents] == ["Plan A", "Plan B"]
+    assert not calculation.same_plan(*first.documents) and len(model.prompts) == 1
+    second = generate(model)  # proportional amounts scale to the same plan
+    assert len(second.documents) == 1 and len(model.prompts) == 2
+
+
 def test_no_second_call_when_the_first_used_two_attempts():
     model = Model("bad", model_answer, attempts=2)
     with pytest.raises(generation.NoUsablePlan):

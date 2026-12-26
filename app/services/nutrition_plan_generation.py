@@ -267,7 +267,10 @@ def _one_call(chat_fn, lang, goal, limits, foods, typed, previous=()):
             available = {**foods, **{
                 food_id: calculation.custom_food(typed[food_id], custom.get(food_id), lang)
                 for food_id in used & set(typed)}}
-            documents.append(calculation.build_option(option, available, limits, lang))
+            document = calculation.build_option(option, available, limits, lang)
+            if any(calculation.same_plan(document, earlier) for earlier in documents):
+                raise calculation.OptionRejected("duplicate")
+            documents.append(document)
         except calculation.OptionRejected as error:
             rejected.append(error.reason)
     _log.info("nutrition_plan event=options_checked call=%d passed=%d rejected=%s",
