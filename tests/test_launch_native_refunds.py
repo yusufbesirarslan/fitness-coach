@@ -66,6 +66,28 @@ def test_native_nutrition_rejects_unusable_options_and_refunds(
     assert len(calls) == 2  # one answer and one bounded second try, then never again
 
 
+def test_native_nutrition_foods_that_cannot_reach_the_target_use_nothing(
+        app, native, bearer, synthetic_ai_layer, ready, monkeypatch):
+    app.config["AI_ALLOWANCE_POLICY"] = replace(launch_policy.LAUNCH_V1_POLICY,
+        version="synthetic-native-unreachable")
+    user = db.session.get(User, ready)
+    set_target(ready, 3200)
+    calls = []
+    monkeypatch.setattr(ai, "_heavy_chat", lambda *args, **kwargs: calls.append(True))
+    few = {"proteins": ["Yoğurt"], "carbs": ["Elma"], "fats": ["Badem"]}
+    for key in ("native-nutrition-few-foods-1", "native-nutrition-few-foods-2",
+                "native-nutrition-few-foods-3"):
+        response = native.post("/api/v1/nutrition/plan/generate", json=few,
+                               headers=bearer(user, **{"Idempotency-Key": key}))
+        assert response.status_code == 503
+        assert response.get_json()["error"]["code"] == "NUTRITION_PLAN_GENERATION_FAILED"
+    assert calls == []
+    rows = AiUsageReservation.query.all()
+    assert [(row.state, row.physical_attempts) for row in rows] == [("RELEASED", 0)] * 3
+    bucket = AiAllowanceBucket.query.one()
+    assert (bucket.used, bucket.reserved) == (0, 0)
+
+
 @pytest.mark.parametrize("answers, attempts", [(["good"], 1), (["bad", "good"], 2)])
 def test_native_nutrition_success_uses_the_allowance_exactly_once(
         app, native, bearer, synthetic_ai_layer, ready, monkeypatch, answers, attempts):

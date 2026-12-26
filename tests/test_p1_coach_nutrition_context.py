@@ -97,6 +97,15 @@ def planned(app, native, bearer, make_user, generator, synthetic_ai_layer):  # n
     return user.id, headers
 
 
+def planned_facts(native, headers, index=0):
+    """What the saved plan states for one meal: the server made these numbers."""
+    facts = native.get(PLAN, headers=headers).get_json()["plan"]["meals"][index]["nutrition"]
+    values = tuple(facts[key] for key in (
+        "energy_kcal", "protein_g", "carbohydrate_g", "fat_g"))
+    assert all(value > 0 for value in values)
+    return values
+
+
 def log_planned(native, headers, index=0, key="p1-planned-key-1"):
     plan = native.get(PLAN, headers=headers).get_json()["plan"]
     response = native.post(
@@ -156,8 +165,9 @@ def test_founder_question_sees_meals_logged_from_the_ai_plan(native, planned, co
     header, (day,) = diary_block(coach_context(user_id, FOUNDER_QUESTION))
     assert "AI nutrition plan" in header and "estimates" in header
     assert day["status"] == "available" and day["totals_estimated"] is True
-    assert day["logged_totals"] == {
-        "calories": 800.0, "protein_g": 76.0, "carbs_g": 63.0, "fat_g": 23.0}
+    totals = [sum(pair) for pair in zip(*(planned_facts(native, headers, i) for i in (0, 1)))]
+    assert day["logged_totals"] == dict(zip(
+        ("calories", "protein_g", "carbs_g", "fat_g"), map(pytest.approx, totals)))
     assert [entry["estimated"] for entry in day["entries"]] == [True, True]
 
 
@@ -176,7 +186,7 @@ def test_typed_and_planned_meals_combine_and_only_the_estimate_is_labelled(
     typed(user_id)
     _, (day,) = diary_block(coach_context(user_id, FOUNDER_QUESTION))
     assert day["status"] == "available" and day["totals_estimated"] is True
-    assert day["logged_totals"]["calories"] == 720.0
+    assert day["logged_totals"]["calories"] == planned_facts(native, headers)[0] + 300
     assert sorted("estimated" in entry for entry in day["entries"]) == [False, True]
 
 
@@ -293,7 +303,7 @@ def test_the_marked_row_reads_deletes_and_replays_as_before(native, planned):
     row = MealLog.query.filter_by(user_id=user_id).one()
     assert not provider_retention.is_due(row)
     assert provider_retention.editable_portion(row) is None
-    assert provider_retention.display(row)[1] == (420.0, 28.0, 35.0, 18.0)
+    assert provider_retention.display(row)[1] == planned_facts(native, headers)
     diary = native.get("/api/v1/nutrition/diary/today", headers=headers).get_json()
     assert [entry["id"] for entry in diary["meals"]] == [meal["id"]]
     assert "origin" not in json.dumps(diary)
