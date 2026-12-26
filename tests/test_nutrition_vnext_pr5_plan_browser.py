@@ -1,8 +1,8 @@
 """NUTR-PR5 — Nutrition → Plan in a real browser.
 
 The real rendered page and shipped scripts run against the authenticated
-Flask client (`training_page`). Only the AI provider behind POST
-/nutrition-plan is replaced (`generator`), so generation, save, validation
+Flask client (`training_page`). Only the plan options behind POST
+/nutrition-plan are replaced (`generator`), so the route, save, validation
 and the active read are the real routes and the real NutritionPlan table.
 A failure or an ambiguous answer is injected per request with a browser
 route; every "the plan did / did not change" claim is read back from the
@@ -47,16 +47,21 @@ OPTIONS = [option('Option Alpha', 450, 'Eggs'), option('Option Beta', 500, 'Oats
 
 @pytest.fixture
 def generator(monkeypatch):
-    """The AI provider behind the real POST /nutrition-plan route."""
+    """The plan options behind the real POST /nutrition-plan route.
+
+    How the server makes and checks an option is proven in
+    test_nutrition_plan_calculation; here an option may be anything, so the page
+    and the save route can be shown markup and a document outside the schema.
+    """
     from app.blueprints.nutrition import plan as plan_module
     state = {'calls': 0, 'plans': OPTIONS, 'fail': False}
 
-    def provider(**kwargs):
+    def generate_plan_options(_chat_fn, _lang, target_calories, *_args, **_kwargs):
         state['calls'] += 1
         if state['fail']:
             raise RuntimeError('provider unavailable')
-        return json.dumps({'planlar': state['plans']}, ensure_ascii=False)
-    monkeypatch.setattr(plan_module, '_heavy_chat', provider)
+        return plan_module.generation.PlanOptions(tuple(state['plans']), target_calories)
+    monkeypatch.setattr(plan_module.generation, 'generate_plan_options', generate_plan_options)
     return state
 
 

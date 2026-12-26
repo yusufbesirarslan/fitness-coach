@@ -86,6 +86,9 @@ def test_real_edit_confirm_and_undo_neither_grant_nor_lose_the_proof(
         c2, alice, bearer, mobile, monkeypatch, provider_tripwire, model, origin):  # noqa: F811
     owner = c2["owner"]
     row = _row(owner)
+    # A realistic day: the edited total stays above the app's daily minimum.
+    before = dict(DOCUMENT, aksam=dict(DOCUMENT["aksam"], kalori=1400), toplam_kalori=1800)
+    row.plan_data = json.dumps(before)
     row.lineage_id = {
         "verified": tokens.issue_ai_plan_lineage(current_app.config["SECRET_KEY"], owner),
         "legacy": secrets.token_urlsafe(32), "no_lineage": None}[origin]
@@ -100,7 +103,7 @@ def test_real_edit_confirm_and_undo_neither_grant_nor_lose_the_proof(
     assert document["kahvalti"]["yemekler"] == ["Chicken - 100 g", "Bread - 60 g"]
     assert [document["kahvalti"][key] for key in ("kalori", "protein", "karb", "yag")] == [
         325, 36, 30, 6]
-    assert document["aksam"] == DOCUMENT["aksam"]
+    assert document["aksam"] == before["aksam"]
     record = Record.query.filter_by(user_id=owner).one()
     assert record.nutrient_source == "independent_whole_meal_estimate"
     assert _verified(owner) is verified
@@ -117,7 +120,7 @@ def test_real_edit_confirm_and_undo_neither_grant_nor_lose_the_proof(
     with Turn(c2, "undo my last nutrition change") as turn:
         result, _ = turn.call(nutrition.UNDO_TOOL, {})
     assert result["status"] == "applied"
-    assert json.loads(_row(owner).plan_data) == DOCUMENT
+    assert json.loads(_row(owner).plan_data) == before
     assert _verified(owner) is verified
     assert len(model) == 1 and provider_tripwire == []
 

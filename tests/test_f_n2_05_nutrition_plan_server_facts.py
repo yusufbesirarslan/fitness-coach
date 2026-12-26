@@ -55,11 +55,11 @@ PLAN_C = {"isim": "Plan C",
 
 
 class Generator:
-    def __init__(self, options):
-        self.options = options
+    def __init__(self, answer):
+        self.answer = answer
 
     def __call__(self, messages, system_prompt=None, **kwargs):
-        return json.dumps({"planlar": self.options}, ensure_ascii=False)
+        return json.dumps(self.answer, ensure_ascii=False)
 
 
 @pytest.fixture
@@ -149,42 +149,43 @@ def test_a_plan_saved_before_the_fix_is_read_with_server_facts(
 # ── native contract (proposal → save → read) ───────────────────────────────
 
 
+# The model may still send energy, totals and names of its own: none is read.
+STATED = {"plans": [{"kahvalti": {"F2": 100, "F3": 200}, "ogle": {"F1": 200, "F3": 300, "F4": 10},
+                     "aksam": {"F1": 200, "F3": 200, "F4": 10}, "ara_ogun": {snack: 100}}
+                    for snack in ("F2", "F1", "F3")],
+          "planlar": [PLAN_A], "toplam_kalori": 1, "isim": "Plan X"}
+
+
 @pytest.mark.usefixtures("synthetic_ai_layer")
 def test_generated_proposals_carry_server_facts(proposals):
-    _, _, offered = proposals([PLAN_A, PLAN_B, PLAN_C], "fn205-gen")
-    a, b, c = (p["plan"] for p in offered)
-    assert by_slot(a)["ara_ogun"] == UNKNOWN
-    assert by_slot(a)["kahvalti"] == {"energy_kcal": 835, "protein_g": 40,
-                                      "carbohydrate_g": 95, "fat_g": 30}
-    assert a["totals"] == UNKNOWN                 # incomplete, never "0 kcal"
-    assert all(n == UNKNOWN for n in by_slot(b).values()) and b["totals"] == UNKNOWN
-    assert c["totals"] == {"energy_kcal": 870.5, "protein_g": 66,
-                           "carbohydrate_g": 21, "fat_g": 38}
-    assert by_slot(c)["kahvalti"]["carbohydrate_g"] == 0
+    _, _, offered = proposals(STATED, "fn205-gen")
+    assert [p["plan"]["name"] for p in offered] == [
+        "Plan %s, 2000 kcal için hazırlandı" % letter for letter in "ABC"]
+    for plan in (p["plan"] for p in offered):
+        assert 1800 <= plan["totals"]["energy_kcal"] <= 2200
+        for wire, value in plan["totals"].items():
+            assert value == sum(meal["nutrition"][wire] for meal in plan["meals"])
 
 
 @pytest.mark.usefixtures("synthetic_ai_layer")
-@pytest.mark.parametrize("index, name", [(0, "Plan A"), (2, "Plan C")])
-def test_saving_a_corrected_proposal_round_trips(native, proposals, index, name):
-    user, headers, offered = proposals([PLAN_A, PLAN_B, PLAN_C], "fn205-save-%d" % index)
+@pytest.mark.parametrize("index, letter", [(0, "A"), (2, "C")])
+def test_saving_a_proposal_round_trips(native, proposals, index, letter):
+    user, headers, offered = proposals(STATED, "fn205-save-%d" % index)
     response = native.put(PLAN, headers=dict(headers, **{"If-None-Match": "*"}), json={
         "plan": offered[index]["plan"], "proposal_token": offered[index]["proposal_token"]})
     assert response.status_code == 200, response.get_data(as_text=True)
     saved = response.get_json()["plan"]
-    assert saved["name"] == name and saved["totals"] == offered[index]["plan"]["totals"]
+    assert saved["name"] == "Plan %s, 2000 kcal için hazırlandı" % letter
+    assert saved["totals"] == offered[index]["plan"]["totals"]
     assert by_slot(saved) == by_slot(offered[index]["plan"])
+    assert all(meal["loggable"] for meal in saved["meals"])
     stored = json.loads(NutritionPlan.query.filter_by(user_id=user.id).one().plan_data)
-    if index == 0:
-        assert stored["ara_ogun"] == {"yemekler": ["Badem - 30g"]}
-        assert not any(key.startswith("toplam_") for key in stored)
-        assert {m["slot"]: m["loggable"] for m in saved["meals"]}["ara_ogun"] is False
-    else:
-        assert stored["toplam_kalori"] == 870.5
+    assert stored["toplam_kalori"] == saved["totals"]["energy_kcal"]
 
 
 @pytest.mark.usefixtures("synthetic_ai_layer")
-def test_a_provider_total_cannot_be_reintroduced_at_save(native, proposals):
-    _, headers, offered = proposals([PLAN_C], "fn205-tamper")
+def test_a_changed_total_cannot_be_saved(native, proposals):
+    _, headers, offered = proposals(STATED, "fn205-tamper")
     plan = json.loads(json.dumps(offered[0]["plan"]))
     plan["totals"]["energy_kcal"] = 1
     response = native.put(PLAN, headers=dict(headers, **{"If-None-Match": "*"}), json={
@@ -216,28 +217,6 @@ def test_only_the_complete_all_zero_tuple_is_unsupported(macros, kept):
     assert ("protein" in out["ara_ogun"]) is kept and out["ara_ogun"]["kalori"] == 52
 
 
-@pytest.mark.usefixtures("synthetic_ai_layer")
-def test_energy_only_meal_through_generation_save_read_and_logging(native, proposals):
-    user, headers, offered = proposals([ENERGY_ONLY], "fn205-energy")
-    plan = offered[0]["plan"]
-    assert by_slot(plan)["kahvalti"] == {"energy_kcal": 300, "protein_g": None,
-                                         "carbohydrate_g": None, "fat_g": None}
-    assert plan["totals"] == {"energy_kcal": 550, "protein_g": None,
-                              "carbohydrate_g": None, "fat_g": None}
-    saved = native.put(PLAN, headers=dict(headers, **{"If-None-Match": "*"}), json={
-        "plan": plan, "proposal_token": offered[0]["proposal_token"]})
-    assert saved.status_code == 200, saved.get_data(as_text=True)
-    read = native.get(PLAN, headers=headers).get_json()["plan"]
-    assert read["totals"] == plan["totals"] and by_slot(read) == by_slot(plan)
-    breakfast = next(m for m in read["meals"] if m["slot"] == "kahvalti")
-    assert breakfast["loggable"] is False
-    logged = native.post(PLAN + "/meals/%s/log" % breakfast["id"], headers=dict(
-        headers, **{"If-Match": quoted(read["revision"]), "Idempotency-Key": "k-fn205-2"}))
-    assert logged.status_code == 422
-    assert logged.get_json()["error"]["code"] == "PLANNED_MEAL_NOT_LOGGABLE"
-    assert MealLog.query.filter_by(user_id=user.id).count() == 0
-
-
 def test_ir_p2_saved_energy_only_meal_is_never_logged_with_zero_macros(
         app, native, bearer, make_user, no_provider):
     """IR_PATH_A_01 P2 on 9ae6b5e2: a saved meal at 300 kcal with P/K/Y all 0
@@ -251,6 +230,8 @@ def test_ir_p2_saved_energy_only_meal_is_never_logged_with_zero_macros(
     plan = native.get(PLAN, headers=headers).get_json()["plan"]
     meals = {m["slot"]: m for m in plan["meals"]}
     assert meals["kahvalti"]["nutrition"]["energy_kcal"] == 300
+    assert plan["totals"] == {"energy_kcal": 550, "protein_g": None,
+                              "carbohydrate_g": None, "fat_g": None}
     assert meals["kahvalti"]["loggable"] is False
     assert meals["ogle"]["loggable"] is True and meals["ogle"]["nutrition"]["carbohydrate_g"] == 0
     response = native.post(PLAN + "/meals/%s/log" % meals["kahvalti"]["id"], headers=dict(

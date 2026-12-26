@@ -979,6 +979,7 @@
   "coach.nutrition.unchanged": "Bu zaten Beslenme Planınla aynı, bu yüzden hiçbir şey değişmedi.",
   "coach.nutrition.confirm_unavailable": "Bu Beslenme Planı değişikliği artık geçerli değil, bu yüzden hiçbir şey kaydedilmedi.",
   "coach.nutrition.confirm_failed": "Beslenme Planı değişikliği şu anda tamamlanamadı. Yeni bir şey kaydedilmedi — lütfen tekrar dene.",
+  "coach.nutrition.below_minimum": "Bu değişikliği hazırlamadım, çünkü kayıtlı planın günde {minimum} kcal altında kalırdı. Bu, AxisAI'ın bir plan için kullandığı en düşük miktar. Planın değişmedi. Günlük toplam en az {minimum} kcal olduğu sürece farklı bir yiyecek seçebilir veya başka bir öğünü değiştirebilirsin.",
   "coach.confirm.clarify": "Onay bekleyen bir değişiklik var. Onaylamak için evet, iptal için hayır yaz.",
   "coach.confirm.ambiguous": "Birden fazla bekleyen onay var, bu yüzden hiçbir şey değişmedi. Tek bir değişiklik kalınca evet veya hayır yaz, ya da iptal et.",
   "coach.confirm.propose_workout": "Antrenman özeti\n• Egzersiz: {exercise}\n• Set: {sets}\n• Tekrar: {reps}\n\nBu antrenmanı kaydedeyim mi?",
@@ -1649,5 +1650,12 @@
   "eligibility.denied": "AxisAI, desteklenen ülkelerdeki 18 yaş ve üzeri yetişkinler içindir. Bu bilgilerle hesap kaydı kullanılamıyor.",
   "eligibility.note": "AxisAI 18 yaş ve üzeri yetişkinler içindir. Doğum tarihiniz yaşınızı kontrol etmek için kullanılır. Bu, yaş beyanıdır; sağlık bilgisi işleme veya yapay zekâ ile paylaşma izni değildir.",
   "eligibility.privacy": "Gizlilik Politikası",
-  "eligibility.feature_unavailable": "Bu özellik bu hesap için kullanılamıyor."
+  "eligibility.feature_unavailable": "Bu özellik bu hesap için kullanılamıyor.",
+  "nutrition.plan.made_for": "{name}, {kcal} kcal için hazırlandı",
+  "nutrition.plan.piece": "{count} adet",
+  "nutrition.plan.pieces": "{count} adet",
+  "nutrition.food_state.raw": "çiğ",
+  "nutrition.food_state.dry": "kuru",
+  "nutrition.food_state.cooked": "pişmiş",
+  "nutrition.food_state.ready": "yemeye hazır"
 }

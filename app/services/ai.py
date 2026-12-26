@@ -333,6 +333,8 @@ def _heavy_complete(messages, system_prompt=None, max_tokens=1024, temperature=0
             # A refusal is an answer; another model is not asked the same thing.
             raise
         except Exception as e:
+            if ai_recovery.single_attempt_active():
+                raise
             fallback_used = True
             logger.warning("Bedrock/Claude çağrısı başarısız, %s düşülüyor: %s",
                            "hafif modele" if ai_model_policy.claude55() else "OpenAI'ya",

@@ -960,6 +960,7 @@
   "coach.nutrition.unchanged": "That already matches your Nutrition Plan, so nothing was changed.",
   "coach.nutrition.confirm_unavailable": "That Nutrition Plan change is no longer valid, so nothing was saved.",
   "coach.nutrition.confirm_failed": "The Nutrition Plan change couldn't be completed right now. Nothing new was saved — please try again.",
+  "coach.nutrition.below_minimum": "I didn't prepare this change, because your saved plan would then be below {minimum} kcal a day. That is the lowest amount AxisAI uses for a plan. Your plan hasn't changed. You can choose a different food or change another meal, as long as the daily total is at least {minimum} kcal.",
   "coach.confirm.clarify": "There's a change waiting for your confirmation. Reply yes to confirm or no to cancel.",
   "coach.confirm.ambiguous": "There's more than one pending confirmation, so nothing was changed. Reply yes or no when only one change is waiting, or cancel.",
   "coach.confirm.propose_workout": "Workout Summary\n• Exercise: {exercise}\n• Sets: {sets}\n• Reps: {reps}\n\nLog this workout?",
@@ -1649,5 +1650,12 @@
   "eligibility.denied": "AxisAI is for adults aged 18 and over in supported countries. Account registration is not available for these details.",
   "eligibility.note": "AxisAI is for adults aged 18 and over. Your date of birth is used to check your age. This is an age declaration, not permission to process health information or share it with AI.",
   "eligibility.privacy": "Privacy Policy",
-  "eligibility.feature_unavailable": "This feature is not available for this account."
+  "eligibility.feature_unavailable": "This feature is not available for this account.",
+  "nutrition.plan.made_for": "{name}, made for {kcal} kcal",
+  "nutrition.plan.piece": "{count} piece",
+  "nutrition.plan.pieces": "{count} pieces",
+  "nutrition.food_state.raw": "raw",
+  "nutrition.food_state.dry": "dry",
+  "nutrition.food_state.cooked": "cooked",
+  "nutrition.food_state.ready": "ready to eat"
 }

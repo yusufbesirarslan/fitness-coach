@@ -25,30 +25,32 @@ from app.services import nutrition_plan_generation as generation
 DEFAULT_LOCALE = "tr"
 
 # English UI labels for each canonical (Turkish) food name.
-_ENGLISH = {
-    "Tavuk Göğsü": "Chicken Breast",
-    "Yumurta": "Eggs",
-    "Ton Balığı": "Tuna",
-    "Kırmızı Et": "Red Meat",
-    "Yoğurt": "Yogurt",
-    "Somon": "Salmon",
-    "Mercimek": "Lentils",
-    "Nohut": "Chickpeas",
-    "Tofu": "Tofu",
-    "Kinoa": "Quinoa",
-    "Edamame": "Edamame",
-    "Yulaf Ezmesi": "Oats",
-    "Pirinç": "Rice",
-    "Bulgur": "Bulgur",
-    "Tatlı Patates": "Sweet Potato",
-    "Tam Buğday Ekmeği": "Whole Wheat Bread",
-    "Muz": "Banana",
-    "Elma": "Apple",
-    "Zeytinyağı": "Olive Oil",
-    "Avokado": "Avocado",
-    "Badem": "Almonds",
-    "Ceviz": "Walnuts",
-    "Fındık": "Hazelnuts",
+# canonical name → (English name, English state, Turkish state). The state is the
+# one the table's values per 100 g are for; users weigh the food in that state.
+_NAMES = {
+    "Tavuk Göğsü": ("Chicken Breast", "cooked", "pişmiş"),
+    "Yumurta": ("Eggs", "boiled", "haşlanmış"),
+    "Ton Balığı": ("Tuna", "cooked", "pişmiş"),
+    "Kırmızı Et": ("Red Meat", "cooked", "pişmiş"),
+    "Yoğurt": ("Yogurt", "strained, fat-free", "süzme, yağsız"),
+    "Somon": ("Salmon", "raw weight", "çiğ ağırlık"),
+    "Mercimek": ("Lentils", "cooked", "pişmiş"),
+    "Nohut": ("Chickpeas", "cooked", "pişmiş"),
+    "Tofu": ("Tofu", "raw weight", "çiğ ağırlık"),
+    "Kinoa": ("Quinoa", "cooked", "pişmiş"),
+    "Edamame": ("Edamame", "cooked", "pişmiş"),
+    "Yulaf Ezmesi": ("Oats", "dry", "kuru"),
+    "Pirinç": ("Rice", "cooked", "pişmiş"),
+    "Bulgur": ("Bulgur", "cooked", "pişmiş"),
+    "Tatlı Patates": ("Sweet Potato", "raw weight", "çiğ ağırlık"),
+    "Tam Buğday Ekmeği": ("Whole Wheat Bread", "as sold", "satıldığı gibi"),
+    "Muz": ("Banana", "raw, peeled", "çiğ, soyulmuş"),
+    "Elma": ("Apple", "raw", "çiğ"),
+    "Zeytinyağı": ("Olive Oil", "as sold", "satıldığı gibi"),
+    "Avokado": ("Avocado", "raw, flesh only", "çiğ, yenen kısmı"),
+    "Badem": ("Almonds", "raw, shelled", "çiğ, kabuksuz"),
+    "Ceviz": ("Walnuts", "raw, shelled", "çiğ, kabuksuz"),
+    "Fındık": ("Hazelnuts", "raw, shelled", "çiğ, kabuksuz"),
 }
 
 
@@ -58,9 +60,8 @@ class CatalogueContractError(RuntimeError):
 
 def _build():
     labels = {
-        # The canonical names ARE the Turkish labels.
-        "tr": {name: name for name in generation.FOOD_NAMES},
-        "en": dict(_ENGLISH),
+        "tr": {name: f"{name} ({states[2]})" for name, states in _NAMES.items()},
+        "en": {name: f"{states[0]} ({states[1]})" for name, states in _NAMES.items()},
     }
     if set(labels) != set(AVAILABLE_LOCALES):
         raise CatalogueContractError("locales")
@@ -75,6 +76,12 @@ def _build():
                 raise CatalogueContractError(f"empty {locale} label")
             if canonical.setdefault(label, name) != name:
                 raise CatalogueContractError(f"ambiguous label {label!r}")
+    # A picker loaded before the labels named the state still submits the bare
+    # names: accepted as input, never displayed.
+    for name, states in _NAMES.items():
+        for bare in (name, states[0]):
+            if canonical.setdefault(bare, name) != name:
+                raise CatalogueContractError(f"ambiguous label {bare!r}")
     return (MappingProxyType({locale: MappingProxyType(mapping)
                               for locale, mapping in labels.items()}),
             MappingProxyType(canonical))

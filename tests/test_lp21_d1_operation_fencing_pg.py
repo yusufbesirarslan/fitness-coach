@@ -205,7 +205,9 @@ def nutrition_proposals(rig, owner):
     from app.services import ai
     from app.services.nutrition_native import plan
     from app.services.ai_spend_guard import subject_scope
-    rig.text = json.dumps({"planlar": [OPTION]}, ensure_ascii=False)
+    meal = {"F1": 150, "F2": 250, "F3": 10}
+    rig.text = json.dumps({"plans": [dict.fromkeys(
+        ("kahvalti", "ogle", "aksam", "ara_ogun"), meal)]})
     with subject_scope(owner):  # the native route's g.mobile_user
         return plan.generate_proposals(db.session.get(User, owner), SECRET,
                                        dict(NUTRITION_REQUEST), ai._heavy_chat, False)
@@ -816,7 +818,7 @@ def test_r07_nutrition_save_wins_then_revoke(rig):
     writer = write_first(rig, owner, rig.nutrition, 1, lambda: nutrition_save(owner, made))
     assert writer.error is None, writer.error
     with rig.app.app_context():
-        assert nutrition_rows(owner) == ["Plan A"]
+        assert nutrition_rows(owner) == ["Plan A, 2100 kcal için hazırlandı"]
 
 
 def test_r07_control_without_the_write_fence_a_revoked_save_lands(rig):
@@ -831,7 +833,7 @@ def test_r07_control_without_the_write_fence_a_revoked_save_lands(rig):
                           nutrition_plan_store, "lock_plan_owner")
     assert writer.error is None
     with rig.app.app_context():
-        assert nutrition_rows(owner) == ["Plan A"]
+        assert nutrition_rows(owner) == ["Plan A, 2100 kcal için hazırlandı"]
 
 
 # ── Nutrition generation: publication decision ─────────────────────────────

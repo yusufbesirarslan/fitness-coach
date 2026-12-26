@@ -14,12 +14,13 @@ Six different things bound AI use, and none of them is the bill:
 The ceilings bound the maximum; the usage events measure what happened; only
 the invoices are the bill.
 
-Four layers protect the AI paths, from cheapest to most specific. All are
+Five layers protect the AI paths, from cheapest to most specific. All are
 per-user (keyed by user id when authenticated, else client IP).
 
 | Layer | Where | Limit / trigger | Response |
 |---|---|---|---|
 | Sustained rate | `AI_RATELIMIT` | 30 / hour on `/ask*` | 429 |
+| Refused food choice | `REFUSED_FOOD_CHOICE_RATELIMIT` | 60 / hour: a Nutrition Plan request refused before any AI call; not counted in the AI limits | 429 |
 | Burst | `AI_BURST_RATELIMIT` | 5 / minute on `/ask*` | 429 |
 | Weekly quota | `premium.reserve_ai_quota` | `FREE_WEEKLY_AI_CHATS` (free tier; premium unlimited) | 402 `premium_required` |
 | Failure cooldown | `ai_recovery` | `AI_FAILURE_THRESHOLD` consecutive AI failures | 429 + `Retry-After` |

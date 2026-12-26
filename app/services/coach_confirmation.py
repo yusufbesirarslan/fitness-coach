@@ -287,7 +287,7 @@ def reply_after_tools(user_id, language="tr", tool_results=None):
 
 
 def _reply_after_settled_tools(user_id, language, tool_results):
-    owned = _nutrition_reply(tool_results, language)
+    owned = _nutrition_reply(tool_results, language, user_id)
     if owned:
         return owned
     applied = []
@@ -1164,8 +1164,8 @@ def _resolve_nutrition(user_id, proposal_id, decision, language):
     return t("coach.nutrition.confirm_failed", locale=language)
 
 
-def _nutrition_reply(tool_results, language):
-    """Server-owned copy for a Nutrition proposal/undo made this turn."""
+def _nutrition_reply(tool_results, language, user_id):
+    """Server-owned copy for a Nutrition proposal, undo or minimum refusal."""
     for payload in reversed(list(tool_results or ())):
         if (not isinstance(payload, dict)
                 or payload.get("domain") != coach_plan_tools.nutrition.DOMAIN):
@@ -1180,6 +1180,9 @@ def _nutrition_reply(tool_results, language):
             return _format_nutrition_applied(payload, language)
         if status == results.STATUS_NO_OP:
             return t("coach.nutrition.unchanged", locale=language)
+        if payload.get("error") == "BELOW_MINIMUM":
+            return t("coach.nutrition.below_minimum", locale=language,
+                     minimum=coach_plan_tools.nutrition.service.plan_minimum(user_id))
     return None
 
 
