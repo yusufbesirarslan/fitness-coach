@@ -24,6 +24,12 @@ and plan name a user reads (`app/services/nutrition_plan_calculation.py`).
    it. Raising such a plan and undo stay possible. An unknown day total refuses
    nothing.
 
+Some choices cannot reach the range inside these limits (one protein, one carb
+and one fat with a high target). They are refused before any provider call; the
+server never adds a food that was not chosen. Share of refused choices, male or
+not stated: 1+1+1 foods 15 % at 2,000 kcal, 39 % at 2,480, 83 % at 3,200; 2+2+1
+foods none at 2,000, 0.3 % at 2,480, 4 % at 3,200.
+
 Plans saved earlier are read, logged and edited as before and are not rewritten.
 
 ## Foods
@@ -33,26 +39,26 @@ values, not medical advice.
 
 | English | Turkish | kcal | Per meal | Per day |
 |---|---|---|---|---|
-| Chicken Breast (cooked) | Tavuk Göğsü (pişmiş) | 165 | 75-250 | 500 |
-| Eggs (boiled) | Yumurta (haşlanmış) | 155 | 50-200 | 300 |
+| Chicken Breast (cooked) | Tavuk Göğsü (pişmiş) | 165 | 75-300 | 600 |
+| Eggs (boiled) | Yumurta (haşlanmış) | 155 | 50-200 | 400 |
 | Tuna (cooked) | Ton Balığı (pişmiş) | 132 | 50-200 | 300 |
 | Red Meat (cooked) | Kırmızı Et (pişmiş) | 250 | 75-250 | 400 |
-| Yogurt (strained, fat-free) | Yoğurt (süzme, yağsız) | 61 | 100-400 | 800 |
-| Salmon (raw) | Somon (çiğ) | 208 | 100-250 | 400 |
-| Lentils (cooked) | Mercimek (pişmiş) | 116 | 75-350 | 700 |
-| Chickpeas (cooked) | Nohut (pişmiş) | 164 | 50-300 | 600 |
-| Tofu (raw) | Tofu (çiğ) | 76 | 75-300 | 600 |
-| Quinoa (cooked) | Kinoa (pişmiş) | 120 | 75-350 | 800 |
+| Yogurt (strained, fat-free) | Yoğurt (süzme, yağsız) | 61 | 100-400 | 1000 |
+| Salmon (raw weight) | Somon (çiğ ağırlık) | 208 | 100-250 | 400 |
+| Lentils (cooked) | Mercimek (pişmiş) | 116 | 75-400 | 900 |
+| Chickpeas (cooked) | Nohut (pişmiş) | 164 | 50-350 | 800 |
+| Tofu (raw weight) | Tofu (çiğ ağırlık) | 76 | 75-300 | 600 |
+| Quinoa (cooked) | Kinoa (pişmiş) | 120 | 75-400 | 1000 |
 | Edamame (cooked) | Edamame (pişmiş) | 121 | 50-250 | 400 |
-| Oats (dry) | Yulaf Ezmesi (kuru) | 389 | 30-150 | 250 |
-| Rice (cooked) | Pirinç (pişmiş) | 130 | 75-400 | 1000 |
-| Bulgur (cooked) | Bulgur (pişmiş) | 83 | 75-400 | 1000 |
-| Sweet Potato (raw) | Tatlı Patates (çiğ) | 86 | 100-400 | 800 |
-| Whole Wheat Bread (as sold) | Tam Buğday Ekmeği (satıldığı gibi) | 247 | 25-200 | 400 |
-| Banana (raw, peeled) | Muz (çiğ, soyulmuş) | 89 | 60-250 | 400 |
+| Oats (dry) | Yulaf Ezmesi (kuru) | 389 | 30-150 | 300 |
+| Rice (cooked) | Pirinç (pişmiş) | 130 | 75-450 | 1400 |
+| Bulgur (cooked) | Bulgur (pişmiş) | 83 | 75-450 | 1400 |
+| Sweet Potato (raw weight) | Tatlı Patates (çiğ ağırlık) | 86 | 100-450 | 1200 |
+| Whole Wheat Bread (as sold) | Tam Buğday Ekmeği (satıldığı gibi) | 247 | 25-200 | 500 |
+| Banana (raw, peeled) | Muz (çiğ, soyulmuş) | 89 | 60-250 | 500 |
 | Apple (raw) | Elma (çiğ) | 52 | 100-250 | 500 |
-| Olive Oil (as sold) | Zeytinyağı (satıldığı gibi) | 884 | 5-30 | 60 |
+| Olive Oil (as sold) | Zeytinyağı (satıldığı gibi) | 884 | 5-30 | 80 |
 | Avocado (raw, flesh only) | Avokado (çiğ, yenen kısmı) | 160 | 40-200 | 300 |
-| Almonds (raw, shelled) | Badem (çiğ, kabuksuz) | 579 | 10-50 | 80 |
-| Walnuts (raw, shelled) | Ceviz (çiğ, kabuksuz) | 654 | 10-50 | 80 |
-| Hazelnuts (raw, shelled) | Fındık (çiğ, kabuksuz) | 628 | 10-50 | 80 |
+| Almonds (raw, shelled) | Badem (çiğ, kabuksuz) | 579 | 10-50 | 120 |
+| Walnuts (raw, shelled) | Ceviz (çiğ, kabuksuz) | 654 | 10-50 | 100 |
+| Hazelnuts (raw, shelled) | Fındık (çiğ, kabuksuz) | 628 | 10-50 | 100 |

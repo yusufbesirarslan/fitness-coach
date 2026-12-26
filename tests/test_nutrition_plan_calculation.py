@@ -7,6 +7,8 @@ No provider. The stand-in answers like the model would, rightly and wrongly.
 import json
 import random
 import re
+from itertools import combinations, product
+from pathlib import Path
 
 import pytest
 
@@ -15,6 +17,8 @@ from app.models import UserSession
 from app.services import ai, ai_provider_call, ai_recovery
 from app.services import nutrition_plan_calculation as calculation
 from app.services import nutrition_plan_generation as generation
+from app.services.nutrition_native import generation_labels as labels
+from app.services.nutrition_native import plan
 from app.services.nutrition_plan_schema import MEAL_KEYS
 
 from nutrition_plan_support import model_answer
@@ -303,6 +307,26 @@ def test_the_second_call_starts_only_in_time(monkeypatch, seconds, calls):
 def test_too_many_foods_for_a_low_day_are_refused_not_shrunk_below_a_portion():
     with pytest.raises(generation.NoUsablePlan):
         generate(Model(model_answer), target=1200, gender="female")
+
+
+def test_two_proteins_two_carbs_and_a_fat_always_reach_an_ordinary_day():
+    groups = plan._catalogue_groups()
+    foods, _ = generation.select_foods([*groups["proteins"], *groups["carbs"], *groups["fats"]], [], "en")
+    by_label = {food.label: food for food in foods.values()}
+    named = {group: [by_label[labels.display_label(name, "en")] for name in groups[group]]
+             for group in ("proteins", "carbs", "fats")}
+    limits = calculation.day_range(2000, "male")
+    for proteins, carbs, fat in product(combinations(named["proteins"], 2),
+                                        combinations(named["carbs"], 2), named["fats"]):
+        assert calculation.reachable([*proteins, *carbs, fat], limits)
+
+
+def test_the_documented_food_table_is_the_one_in_the_code():
+    text = (Path(__file__).resolve().parents[1] / "docs/NUTRITION_PLAN_CALCULATION.md").read_text(encoding="utf-8")
+    for name, facts in calculation.FACTS.items():
+        assert "| %s | %s | %d | %d-%d | %d |" % (
+            labels.display_label(name, "en"), labels.display_label(name, "tr"),
+            ROWS[name]["kalori"], facts.meal_min, facts.meal_max, facts.day_max) in text
 
 
 def test_foods_that_cannot_reach_the_range_are_never_sent():
