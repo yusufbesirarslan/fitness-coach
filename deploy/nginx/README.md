@@ -180,19 +180,6 @@ Not proven there: WebSocket upgrades kept across a reload (the app serves
 none today) and behaviour beyond `worker_shutdown_timeout` (unset in
 production, so old workers wait for in-flight requests).
 
-## Readable errors for the session renewal
-
-nginx answers with its own HTML page when the web app is down (502/504) or when
-`limit_req` refuses a request (503). The mobile app can't read those pages, and
-two in a row during `POST /api/v1/auth/refresh` can end a sign-in. For that one
-address, `nginx.conf` returns a 503 in the app's error format instead. Answers
-from Flask pass through unchanged.
-
-The rule sits inside `location /` on purpose: the route helper refuses a site
-that proxies to `axisai_web` from any other location. The host has its own site
-file, so the live site gets this rule only in a separately authorized
-maintenance step, not through a deploy.
-
 ## Privilege model
 
 The `ubuntu` deploy user has passwordless sudo. Root-owned helper, mapping and

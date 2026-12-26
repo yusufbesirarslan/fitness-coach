@@ -163,6 +163,19 @@ def test_mobile_auth_config_loads_approved_defaults(monkeypatch):
     assert app.config['MOBILE_AUTH_DERIVATION_KEYRING'] == {'v1': ROOT_KEY}
 
 
+@pytest.mark.parametrize('name', [
+    'MOBILE_AUTH_REFRESH_RATELIMIT', 'MOBILE_AUTH_REFRESH_IP_RATELIMIT',
+    'MOBILE_AUTH_LOGIN_IP_RATELIMIT', 'MOBILE_AUTH_LOGIN_IP_FAILURE_RATELIMIT',
+    'MOBILE_AUTH_LOGOUT_RATELIMIT'])
+@pytest.mark.parametrize('value', ['', '60/minut', '60 per minute; 600 per hor'])
+def test_a_limit_the_limiter_cannot_read_stops_the_start(monkeypatch, name, value):
+    _valid_mobile_env(monkeypatch)
+    monkeypatch.setenv(name, value)
+    with pytest.raises(
+            mobile_credentials.CredentialConfigurationError, match=name):
+        mobile_credentials.validate_mobile_auth_config(Flask(__name__))
+
+
 @pytest.mark.parametrize(('name', 'value'), [
     ('MOBILE_AUTH_ACCESS_TTL_SECONDS', '0'),
     ('MOBILE_AUTH_REFRESH_ABSOLUTE_DAYS', '0'),

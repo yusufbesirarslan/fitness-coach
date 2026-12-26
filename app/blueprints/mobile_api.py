@@ -60,11 +60,22 @@ def _json_object():
     return data if isinstance(data, dict) else None
 
 
+# A sign-in name can also be an e-mail address.
+MAX_LOGIN_NAME_CHARS = 254
+
+
 def _login_username_key():
     data = _json_object() or {}
     submitted = data.get("username")
     username = submitted.strip().lower() if isinstance(submitted, str) else ""
-    return f"mobile-login-user:{username}" if username else get_remote_address()
+    if not username or len(username) > MAX_LOGIN_NAME_CHARS:
+        return get_remote_address()
+    return f"mobile-login-user:{username}"
+
+
+def _login_refused_address_key():
+    # Own prefix: with equal values the two address limits would share a counter.
+    return f"mobile-login-refused:{get_remote_address()}"
 
 
 def _login_refused(response):
@@ -107,7 +118,7 @@ def _run_issuance(operation, *args, refresh_context=False):
     key_func=get_remote_address)
 @limiter.limit(
     lambda: current_app.config["MOBILE_AUTH_LOGIN_IP_FAILURE_RATELIMIT"],
-    key_func=get_remote_address, deduct_when=_login_refused)
+    key_func=_login_refused_address_key, deduct_when=_login_refused)
 @limiter.limit(
     "15 per 15 minutes", key_func=_login_username_key,
     deduct_when=_login_refused)
@@ -121,7 +132,8 @@ def login():
             "AUTH_INVALID_REQUEST", "Invalid request.", 400, False)
     username = submitted_username.strip()
     password = submitted_password
-    if not username or not password:
+    if (not username or not password
+            or len(username) > MAX_LOGIN_NAME_CHARS):
         return mobile_error(
             "AUTH_INVALID_REQUEST", "Invalid request.", 400, False)
     if (current_app.config.get("LOGIN_FAIL_CLOSED", True)
@@ -175,13 +187,28 @@ def logout():
 
 
 def _seconds_until_allowed(error):
-    """Time left in the breached window; its full length when that is unknown."""
+    """Time until every full window of this route has room again.
+
+    The limiter stops at the first full window, so an hour that is also used up
+    is looked up here. The breached window's full length when that is unknown.
+    """
     window = error.limit.limit.get_expiry()
     try:
         breached = limiter.current_limit
         if breached is None or not breached.breached:
             return window
-        return min(window, max(1, breached.reset_at - int(time.time())))
+        now = int(time.time())
+        waits = [min(window, breached.reset_at - now)]
+        _, route_limits = limiter.limit_manager.resolve_limits(
+            current_app, request.endpoint)
+        for route_limit in route_limits:
+            stats = limiter.limiter.get_window_stats(
+                route_limit.limit, route_limit.key_func(),
+                route_limit.scope_for(request.endpoint, request.method))
+            if stats.remaining < 1:
+                waits.append(min(route_limit.limit.get_expiry(),
+                                 int(stats.reset_time) - now))
+        return max(1, *waits)
     except Exception:  # the limit store can fail between the two reads
         return window
 

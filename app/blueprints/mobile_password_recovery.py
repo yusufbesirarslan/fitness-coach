@@ -37,13 +37,14 @@ from app.services import account_recovery
 from app.services.account_recovery import Outcome, RecoveryFailure
 
 
-# Per-IP budgets are the browser routes' budgets. The per-identifier budgets
-# add what an IP key alone cannot: a reset-mail flood aimed at one inbox from
-# many addresses, and a distributed guesser spreading attempts on one
-# account's reset code. They are always stacked on an IP limit, never alone.
-FORGOT_IP_LIMIT = "5 per 15 minutes"
+# Per-IP budgets are wide because a mobile carrier or a gym puts many people
+# behind one address; the daily one bounds the e-mails one address can cause.
+# The per-identifier budgets stay tight: they stop a reset-mail flood at one inbox
+# and code guessing on one account, also from many addresses. They are always
+# stacked on an IP limit, never alone.
+FORGOT_IP_LIMIT = "30 per 15 minutes; 300 per day"
 FORGOT_IDENTIFIER_LIMIT = "3 per 15 minutes"
-RESET_IP_LIMIT = "10 per 15 minutes"
+RESET_IP_LIMIT = "60 per 15 minutes"
 # Charged on wrong/expired codes only. Kept at or below the provider's own
 # per-account failure threshold so OUR answer — identical for every account —
 # is normally the first wall a guesser meets.

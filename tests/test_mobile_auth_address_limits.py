@@ -144,3 +144,43 @@ def test_the_full_window_is_named_when_the_limit_store_fails(
     response = _refresh(raw_client, new())
     assert response.status_code == 429
     assert response.headers["Retry-After"] == "3600"
+
+
+def test_the_longest_full_window_is_named(raw_client, limits):
+    """Minute and hour used up: a minute of waiting would only be refused again."""
+    limits["MOBILE_AUTH_REFRESH_IP_RATELIMIT"] = "2 per minute; 2 per hour"
+    new = mobile_credentials.generate_credential
+    for _ in range(2):
+        assert _refresh(raw_client, new()).status_code == 401
+    response = _refresh(raw_client, new())
+    assert response.status_code == 429
+    assert 3590 <= int(response.headers["Retry-After"]) <= 3600
+
+
+def test_a_window_with_room_does_not_lengthen_the_wait(raw_client, limits):
+    limits["MOBILE_AUTH_REFRESH_IP_RATELIMIT"] = "2 per minute; 50 per hour"
+    new = mobile_credentials.generate_credential
+    for _ in range(2):
+        _refresh(raw_client, new())
+    assert int(_refresh(raw_client, new()).headers["Retry-After"]) <= 60
+
+
+def test_equal_values_for_the_two_address_limits_stay_separate(raw_client, limits):
+    limits["MOBILE_AUTH_LOGIN_IP_RATELIMIT"] = "10 per minute"
+    limits["MOBILE_AUTH_LOGIN_IP_FAILURE_RATELIMIT"] = "10 per minute"
+    codes = _codes(_login(raw_client, f"user{n}") for n in range(11))
+    assert codes == [401] * 10 + [429]
+
+
+def test_accepted_sign_ins_never_lock_a_username(raw_client, limits):
+    codes = _codes(_login(raw_client, "often", "right", {
+        "REMOTE_ADDR": f"198.51.100.{n}"}) for n in range(20))
+    assert 429 not in codes
+
+
+def test_an_overlong_username_is_refused_and_never_stored(
+        app, raw_client, limits, monkeypatch):
+    monkeypatch.setattr(mobile_auth, "login", lambda *_: pytest.fail("called"))
+    assert _login(raw_client, "x" * 255).status_code == 400
+    with app.test_request_context(json={"username": "x" * 255}):
+        assert len(mobile_api._login_username_key()) < 64
