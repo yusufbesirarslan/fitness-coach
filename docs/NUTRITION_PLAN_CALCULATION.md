@@ -25,12 +25,19 @@ and plan name a user reads (`app/services/nutrition_plan_calculation.py`).
 9. Coach refuses an edit that takes the day below the minimum, or further below
    it. Raising such a plan and undo stay possible. An unknown day total refuses
    nothing.
+10. The name says what the plan was made for ("Plan A, made for 2480 kcal").
+    A later Coach edit changes a meal and the totals, not the name.
 
 Some choices cannot reach the range inside these limits (one protein, one carb
 and one fat with a high target). They are refused before any provider call; the
 server never adds a food that was not chosen. Share of refused choices, male or
 not stated: 1+1+1 foods 15 % at 2,000 kcal, 39 % at 2,480, 83 % at 3,200; 2+2+1
 foods none at 2,000, 0.3 % at 2,480, 4 % at 3,200.
+
+Such a refused choice does not count against the two AI request limits. It has
+its own limit, `REFUSED_FOOD_CHOICE_RATELIMIT` (60 an hour per account), with
+the same answer `NUTRITION_PLAN_RATE_LIMITED`. Every request that goes on to the
+provider counts against the AI limits, also when no plan comes out.
 
 Plans saved earlier are read, logged and edited as before and are not rewritten.
 

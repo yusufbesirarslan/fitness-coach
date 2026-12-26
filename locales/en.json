@@ -1651,7 +1651,7 @@
   "eligibility.note": "AxisAI is for adults aged 18 and over. Your date of birth is used to check your age. This is an age declaration, not permission to process health information or share it with AI.",
   "eligibility.privacy": "Privacy Policy",
   "eligibility.feature_unavailable": "This feature is not available for this account.",
-  "nutrition.plan.made_for": "{name}, for {kcal} kcal",
+  "nutrition.plan.made_for": "{name}, made for {kcal} kcal",
   "nutrition.plan.piece": "{count} piece",
   "nutrition.plan.pieces": "{count} pieces",
   "nutrition.food_state.raw": "raw",

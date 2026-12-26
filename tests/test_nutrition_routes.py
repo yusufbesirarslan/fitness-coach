@@ -1138,7 +1138,7 @@ def test_nutrition_plan_scores_selection_and_returns_plans(client, auth_user, mo
     body = client.post("/nutrition-plan",
                        json={**PLAN_REQUEST, "custom_foods": ["kefir"]}).get_json()
     assert [plan["isim"] for plan in body["planlar"]] == [
-        "Plan A, 2300 kcal için", "Plan B, 2300 kcal için"]
+        "Plan A, 2300 kcal için hazırlandı", "Plan B, 2300 kcal için hazırlandı"]
     assert all(2100 <= plan["toplam_kalori"] <= 2500 for plan in body["planlar"])
     assert body["target_calories"] == 2300
     # Tavuk(8,9,10) + Pirinç(6,8,10) + Zeytinyağı(9,9,10) → 8.8 → "İyi"

@@ -1651,7 +1651,7 @@
   "eligibility.note": "AxisAI 18 yaş ve üzeri yetişkinler içindir. Doğum tarihiniz yaşınızı kontrol etmek için kullanılır. Bu, yaş beyanıdır; sağlık bilgisi işleme veya yapay zekâ ile paylaşma izni değildir.",
   "eligibility.privacy": "Gizlilik Politikası",
   "eligibility.feature_unavailable": "Bu özellik bu hesap için kullanılamıyor.",
-  "nutrition.plan.made_for": "{name}, {kcal} kcal için",
+  "nutrition.plan.made_for": "{name}, {kcal} kcal için hazırlandı",
   "nutrition.plan.piece": "{count} adet",
   "nutrition.plan.pieces": "{count} adet",
   "nutrition.food_state.raw": "çiğ",

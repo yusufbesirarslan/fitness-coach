@@ -112,6 +112,9 @@ LOGIN_FAIL_CLOSED = os.getenv("LOGIN_FAIL_CLOSED", "1") == "1"
 # Sonnet (Bedrock) pahalı olduğundan, ağır ÜRETKEN Sonnet route'larına AI_RATELIMIT
 # üstüne binen, daha sıkı kullanıcı-başı ikinci tavan. Env ile ayarlanabilir.
 BEDROCK_RATELIMIT = os.getenv("BEDROCK_RATELIMIT", "10 per hour")
+# A Nutrition Plan request the server refuses before any AI call (the chosen foods
+# cannot reach the target) counts here, not against the two AI limits above.
+REFUSED_FOOD_CHOICE_RATELIMIT = "60 per hour"
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
 # ── Bedrock (Claude Sonnet 4.5 — ağır görevler) ──
 # Kimlik bilgisi EC2 IAM Instance Profile'dan gelir (S3 ile aynı); kodda/.env'de anahtar yok.

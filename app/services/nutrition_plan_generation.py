@@ -124,6 +124,17 @@ def select_foods(names, custom_foods, language):
     return foods, typed
 
 
+def _can_reach(foods, typed, limits):
+    """A typed-in food has no server values yet, so it is never refused here."""
+    return bool(typed) or calculation.reachable(foods.values(), limits)
+
+
+def choice_reachable(names, custom_foods, language, target_calories, gender):
+    """Whether this choice goes on to the provider (the rule used below)."""
+    return _can_reach(*select_foods(names, custom_foods, language),
+                      calculation.day_range(target_calories, gender))
+
+
 def build_prompts(planned_kcal, goal, foods, typed, rejected=()):
     """(prompt, system_prompt). The answer carries ids and grams only, so one
     prompt serves every locale and no text of the model reaches a plan."""
@@ -194,7 +205,7 @@ def generate_plan_options(chat_fn, lang, target_calories, goal, selected_protein
     limits = calculation.day_range(target_calories, gender)
     foods, typed = select_foods(
         [*selected_proteins, *selected_carbs, *selected_fats], custom_foods, lang)
-    if not typed and not calculation.reachable(foods.values(), limits):
+    if not _can_reach(foods, typed, limits):
         # No realistic amount of these foods reaches the range: do not pay for
         # an answer that must fail.
         _log.info("nutrition_plan event=options_unreachable")

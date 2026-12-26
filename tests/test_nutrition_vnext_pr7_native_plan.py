@@ -161,7 +161,7 @@ def test_generation_returns_proposals_and_saves_nothing(
     assert generator.calls[0]["feature"] == "nutrition_plan"
     assert body["target"] == {"value": 2000, "unit": "kcal"}
     assert [p["plan"]["name"] for p in body["proposals"]] == [
-        "Plan A, 2000 kcal için", "Plan B, 2000 kcal için"]
+        "Plan A, 2000 kcal için hazırlandı", "Plan B, 2000 kcal için hazırlandı"]
     assert all(p["proposal_token"] for p in body["proposals"])
     assert plans(user.id) == []
     assert read(native, bearer(user))["plan"]["state"] == "absent"
@@ -258,7 +258,7 @@ def test_create_with_if_none_match_then_read_converges(
     response = save(native, headers, proposal, if_none_match="*")
     assert response.status_code == 200, response.get_data(as_text=True)
     saved = response.get_json()["plan"]
-    assert saved["state"] == "active" and saved["name"] == "Plan A, 2100 kcal için"
+    assert saved["state"] == "active" and saved["name"] == "Plan A, 2100 kcal için hazırlandı"
     assert read(native, headers)["plan"] == saved
     row = plans(user.id)[0]
     assert json.loads(row.plan_data) == native_plan.canonical_from_native(proposal["plan"])
@@ -276,7 +276,7 @@ def test_replace_with_the_revision_actually_read(app, native, bearer, make_user,
     response = save(native, headers, proposal, if_match=quoted(current))
     assert response.status_code == 200
     assert [json.loads(r.plan_data)["isim"] for r in plans(user.id)] == [
-        "Plan B, 2100 kcal için"]
+        "Plan B, 2100 kcal için hazırlandı"]
 
 
 @pytest.mark.parametrize("headers, status, code", [
@@ -328,7 +328,7 @@ def test_two_devices_from_one_revision_cannot_both_succeed(
     late = save(native, headers, second, if_match=quoted(revision))
     assert late.status_code == 412
     assert [json.loads(r.plan_data)["isim"] for r in plans(user.id)] == [
-        "Plan A, 2100 kcal için"]
+        "Plan A, 2100 kcal için hazırlandı"]
 
 
 @pytest.mark.usefixtures("synthetic_ai_layer")

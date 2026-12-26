@@ -429,6 +429,21 @@ def _generation_target(user_id):
     return target, goal
 
 
+def choice_can_reach_target(user, request):
+    """False only for a choice ``generate_proposals`` refuses before any AI call.
+
+    Without a usable target the answer is True: that request keeps counting as an
+    ordinary one and is refused by ``generate_proposals`` itself.
+    """
+    try:
+        target, _goal = _generation_target(user.id)
+    except errors.TargetRequired:
+        return True
+    return generation.choice_reachable(
+        [*request["proteins"], *request["carbs"], *request["fats"]],
+        request["custom_foods"], user.language or "tr", target, user.gender)
+
+
 def generate_proposals(user, secret, request, chat_fn, quota_enabled, logger=None):
     """One explicit generation → validated PROPOSALS. Never writes a plan.
 

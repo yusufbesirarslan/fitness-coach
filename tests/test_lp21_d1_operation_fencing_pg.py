@@ -818,7 +818,7 @@ def test_r07_nutrition_save_wins_then_revoke(rig):
     writer = write_first(rig, owner, rig.nutrition, 1, lambda: nutrition_save(owner, made))
     assert writer.error is None, writer.error
     with rig.app.app_context():
-        assert nutrition_rows(owner) == ["Plan A, 2100 kcal için"]
+        assert nutrition_rows(owner) == ["Plan A, 2100 kcal için hazırlandı"]
 
 
 def test_r07_control_without_the_write_fence_a_revoked_save_lands(rig):
@@ -833,7 +833,7 @@ def test_r07_control_without_the_write_fence_a_revoked_save_lands(rig):
                           nutrition_plan_store, "lock_plan_owner")
     assert writer.error is None
     with rig.app.app_context():
-        assert nutrition_rows(owner) == ["Plan A, 2100 kcal için"]
+        assert nutrition_rows(owner) == ["Plan A, 2100 kcal için hazırlandı"]
 
 
 # ── Nutrition generation: publication decision ─────────────────────────────

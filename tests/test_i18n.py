@@ -429,7 +429,7 @@ def test_nutrition_plan_prompt_localized(app, client, make_user, login, monkeypa
     r = client.post("/nutrition-plan", json=payload)
     assert r.status_code == 200, r.get_data(as_text=True)
     plan = r.get_json()["planlar"][0]                 # JSON anahtarları TR (kontrat)
-    assert plan["isim"] == "Plan A, for 2000 kcal"
+    assert plan["isim"] == "Plan A, made for 2000 kcal"
     assert [line.split(" - ")[0] for line in plan["kahvalti"]["yemekler"]] == [
         "Chicken Breast (cooked)", "Rice (cooked)", "Olive Oil (as sold)"]
     assert "Türkçe" not in (cap["system"] or "")
@@ -454,7 +454,7 @@ def test_nutrition_plan_prompt_turkish_for_tr_user(app, client, make_user, login
                                              "carbs": ["Pirinç"], "fats": ["Zeytinyağı"]})
     assert r.status_code == 200
     plan = r.get_json()["planlar"][0]
-    assert plan["isim"] == "Plan A, 2000 kcal için"
+    assert plan["isim"] == "Plan A, 2000 kcal için hazırlandı"
     assert [line.split(" - ")[0] for line in plan["kahvalti"]["yemekler"]] == [
         "Tavuk Göğsü (pişmiş)", "Pirinç (pişmiş)", "Zeytinyağı (satıldığı gibi)"]
 

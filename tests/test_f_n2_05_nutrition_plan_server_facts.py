@@ -160,7 +160,7 @@ STATED = {"plans": [{"kahvalti": {"F2": 100, "F3": 200}, "ogle": {"F1": 200, "F3
 def test_generated_proposals_carry_server_facts(proposals):
     _, _, offered = proposals(STATED, "fn205-gen")
     assert [p["plan"]["name"] for p in offered] == [
-        "Plan %s, 2000 kcal için" % letter for letter in "ABC"]
+        "Plan %s, 2000 kcal için hazırlandı" % letter for letter in "ABC"]
     for plan in (p["plan"] for p in offered):
         assert 1800 <= plan["totals"]["energy_kcal"] <= 2200
         for wire, value in plan["totals"].items():
@@ -175,7 +175,7 @@ def test_saving_a_proposal_round_trips(native, proposals, index, letter):
         "plan": offered[index]["plan"], "proposal_token": offered[index]["proposal_token"]})
     assert response.status_code == 200, response.get_data(as_text=True)
     saved = response.get_json()["plan"]
-    assert saved["name"] == "Plan %s, 2000 kcal için" % letter
+    assert saved["name"] == "Plan %s, 2000 kcal için hazırlandı" % letter
     assert saved["totals"] == offered[index]["plan"]["totals"]
     assert by_slot(saved) == by_slot(offered[index]["plan"])
     assert all(meal["loggable"] for meal in saved["meals"])

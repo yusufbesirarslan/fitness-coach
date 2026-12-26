@@ -22,6 +22,7 @@ from app.services.nutrition_native import plan
 from app.services.nutrition_plan_schema import MEAL_KEYS
 
 from nutrition_plan_support import model_answer
+from test_mobile_registration_api import throttled  # noqa: F401  (pytest fixture)
 from nutrition_pr7_support import (  # noqa: F401  (pytest fixtures)
     bearer, native, no_provider, set_target,
 )
@@ -238,14 +239,14 @@ def test_a_good_answer_needs_one_call_and_names_the_plans():
     options = generate(model, target=2480)
     assert len(model.prompts) == 1
     assert [d["isim"] for d in options.documents] == [
-        "Plan A, for 2480 kcal", "Plan B, for 2480 kcal", "Plan C, for 2480 kcal"]
+        "Plan A, made for 2480 kcal", "Plan B, made for 2480 kcal", "Plan C, made for 2480 kcal"]
 
 
 def test_the_plan_below_the_minimum_names_the_minimum():
     options = generate(Model(model_answer), target=1010, gender="female", language="tr",
                        names=FEW)
     assert options.planned_kcal == 1200
-    assert options.documents[0]["isim"] == "Plan A, 1200 kcal için"
+    assert options.documents[0]["isim"] == "Plan A, 1200 kcal için hazırlandı"
     assert 1200 <= options.documents[0]["toplam_kalori"] <= 1320
 
 
@@ -280,7 +281,7 @@ def test_one_good_option_beside_bad_ones_needs_no_second_call():
         return json.dumps({"plans": [{"ogle": {}}, good, "x"]})
     model = Model(answer)
     options = generate(model)
-    assert [d["isim"] for d in options.documents] == ["Plan A, for 2000 kcal"]
+    assert [d["isim"] for d in options.documents] == ["Plan A, made for 2000 kcal"]
     assert len(model.prompts) == 1
 
 
@@ -379,7 +380,7 @@ def test_a_single_attempt_scope_stops_retries_and_ends():
 
 @pytest.mark.usefixtures("synthetic_ai_layer")
 @pytest.mark.parametrize("language, name", [
-    ("en", "Plan A, for 1200 kcal"), ("tr", "Plan A, 1200 kcal için")])
+    ("en", "Plan A, made for 1200 kcal"), ("tr", "Plan A, 1200 kcal için hazırlandı")])
 def test_the_route_answers_with_the_number_the_plan_was_made_for(
         app, native, bearer, make_user, monkeypatch, no_provider, language, name):
     monkeypatch.setattr(ai, "_heavy_chat", Model(model_answer))
@@ -406,3 +407,83 @@ def test_the_route_answers_the_existing_failure_when_no_plan_passes(
     response = native.post(GENERATE, headers=bearer(user), json=CHOICE)
     assert response.status_code == 503 and len(model.prompts) == 2
     assert response.get_json()["error"]["code"] == "NUTRITION_PLAN_GENERATION_FAILED"
+
+
+# ── the two request limits ────────────────────────────────────────────────
+
+FEW_FOODS = {"proteins": ["Yoğurt"], "carbs": ["Elma"], "fats": ["Badem"]}
+
+
+def ask(native, headers, choice):
+    response = native.post(GENERATE, headers=headers, json=choice)
+    body = response.get_json()
+    return response.status_code, (body.get("error") or {}).get("code")
+
+
+REFUSED = (503, "NUTRITION_PLAN_GENERATION_FAILED")
+LIMITED = (429, "NUTRITION_PLAN_RATE_LIMITED")
+
+
+@pytest.mark.usefixtures("synthetic_ai_layer")
+def test_a_refused_choice_has_its_own_limit_and_never_uses_the_ai_one(
+        app, native, bearer, make_user, monkeypatch, no_provider, throttled):  # noqa: F811
+    model = Model(model_answer)
+    monkeypatch.setattr(ai, "_heavy_chat", model)
+    user, other = make_user("limit-few"), make_user("limit-other")
+    for owner in (user, other):
+        set_target(owner.id, 3200)
+    headers = bearer(user)
+    assert [ask(native, headers, FEW_FOODS) for _ in range(60)] == [REFUSED] * 60
+    # The 61st stops at the limit: nothing after it runs.
+    started = []
+    real = plan.generate_proposals
+    monkeypatch.setattr(plan, "generate_proposals",
+                        lambda *args, **kwargs: started.append(1) or real(*args, **kwargs))
+    limited = native.post(GENERATE, headers=headers, json=FEW_FOODS)
+    assert (limited.status_code, limited.get_json()["error"]["code"]) == LIMITED
+    # As on the AI limit: the whole window, so a retry is never announced too early.
+    assert limited.headers["Retry-After"] == "3600"
+    assert started == [] and model.prompts == []
+    # Foods that work still get all ten requests of the AI limit.
+    assert [ask(native, headers, CHOICE) for _ in range(10)] == [(200, None)] * 10
+    assert ask(native, headers, CHOICE) == LIMITED and len(model.prompts) == 10
+    assert ask(native, bearer(other), FEW_FOODS) == REFUSED
+
+
+@pytest.mark.usefixtures("synthetic_ai_layer")
+def test_a_request_that_reached_the_provider_counts_even_without_a_plan(
+        app, native, bearer, make_user, monkeypatch, no_provider, throttled):  # noqa: F811
+    model = Model("bad")
+    monkeypatch.setattr(ai, "_heavy_chat", model)
+    user = make_user("limit-bad")
+    set_target(user.id, 3200)
+    headers = bearer(user)
+    assert [ask(native, headers, CHOICE) for _ in range(10)] == [REFUSED] * 10
+    calls = len(model.prompts)
+    assert calls == 20 and ask(native, headers, CHOICE) == LIMITED
+    assert len(model.prompts) == calls
+    # The AI limit is used up; a refused choice still has its own.
+    assert ask(native, headers, FEW_FOODS) == REFUSED
+
+
+@pytest.mark.usefixtures("synthetic_ai_layer")
+def test_a_request_without_a_target_still_counts(
+        app, native, bearer, make_user, no_provider, throttled):  # noqa: F811
+    headers = bearer(make_user("limit-no-target"))
+    assert [ask(native, headers, FEW_FOODS)[1] for _ in range(11)] == (
+        ["NUTRITION_TARGET_REQUIRED"] * 10 + ["NUTRITION_PLAN_RATE_LIMITED"])
+
+
+@pytest.mark.parametrize("fields, refusal", [
+    ({"health_consent": False}, "HEALTH_CONSENT"), ({}, "AI_CONSENT")])
+def test_a_missing_permission_is_answered_before_the_foods_are_looked_at(
+        app, native, bearer, make_user, monkeypatch, no_provider, fields, refusal):
+    """Neither fixture that allows AI is used here: these are the real checks."""
+    looked = []
+    for name in ("choice_can_reach_target", "_generation_target"):
+        monkeypatch.setattr(plan, name, lambda *_args: looked.append(1))
+    user = make_user("limit-permission", **fields)
+    set_target(user.id, 3200)
+    answers = [ask(native, bearer(user), choice) for choice in (CHOICE, FEW_FOODS)]
+    assert answers[0] == answers[1] and looked == []
+    assert answers[0][0] == 403 and answers[0][1].startswith(refusal)
