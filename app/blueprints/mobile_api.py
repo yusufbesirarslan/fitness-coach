@@ -1,5 +1,6 @@
 """Versioned JSON API for opaque mobile authentication."""
 
+import time
 from datetime import timezone
 
 from flask import Blueprint, current_app, g, jsonify, request
@@ -59,11 +60,36 @@ def _json_object():
     return data if isinstance(data, dict) else None
 
 
+# A sign-in name can also be an e-mail address.
+MAX_LOGIN_NAME_CHARS = 254
+
+
+def limit_key_text(submitted):
+    """Submitted text as part of a limit key.
+
+    JSON can carry a lone surrogate. Redis can't store it, and the limiter would
+    take that error for an outage and continue on empty in-memory counters.
+    """
+    if not isinstance(submitted, str):
+        return ""
+    return submitted.strip().lower().encode("utf-8", "replace").decode("utf-8")
+
+
 def _login_username_key():
     data = _json_object() or {}
-    submitted = data.get("username")
-    username = submitted.strip().lower() if isinstance(submitted, str) else ""
-    return f"mobile-login-user:{username}" if username else get_remote_address()
+    username = limit_key_text(data.get("username"))
+    if not username or len(username) > MAX_LOGIN_NAME_CHARS:
+        return get_remote_address()
+    return f"mobile-login-user:{username}"
+
+
+def _login_refused_address_key():
+    # Own prefix: with equal values the two address limits would share a counter.
+    return f"mobile-login-refused:{get_remote_address()}"
+
+
+def _login_refused(response):
+    return response.status_code in (401, 403)
 
 
 def _refresh_credential_key():
@@ -93,11 +119,19 @@ def _run_issuance(operation, *args, refresh_context=False):
             retry_after=exc.retry_after)
 
 
+# The address budgets are wide because a mobile carrier or a gym puts many people
+# behind one address. Password guessing is bounded by the username budget and by
+# the address budget for refused sign-ins.
 @bp.post("/auth/login")
-@limiter.limit("10 per minute; 50 per hour", key_func=get_remote_address)
+@limiter.limit(
+    lambda: current_app.config["MOBILE_AUTH_LOGIN_IP_RATELIMIT"],
+    key_func=get_remote_address)
+@limiter.limit(
+    lambda: current_app.config["MOBILE_AUTH_LOGIN_IP_FAILURE_RATELIMIT"],
+    key_func=_login_refused_address_key, deduct_when=_login_refused)
 @limiter.limit(
     "15 per 15 minutes", key_func=_login_username_key,
-    deduct_when=lambda response: response.status_code in (401, 403))
+    deduct_when=_login_refused)
 def login():
     data = _json_object()
     submitted_username = data.get("username") if data else None
@@ -108,7 +142,8 @@ def login():
             "AUTH_INVALID_REQUEST", "Invalid request.", 400, False)
     username = submitted_username.strip()
     password = submitted_password
-    if not username or not password:
+    if (not username or not password
+            or len(username) > MAX_LOGIN_NAME_CHARS):
         return mobile_error(
             "AUTH_INVALID_REQUEST", "Invalid request.", 400, False)
     if (current_app.config.get("LOGIN_FAIL_CLOSED", True)
@@ -121,7 +156,7 @@ def login():
 
 @bp.post("/auth/refresh")
 @limiter.limit(
-    lambda: current_app.config["MOBILE_AUTH_REFRESH_RATELIMIT"],
+    lambda: current_app.config["MOBILE_AUTH_REFRESH_IP_RATELIMIT"],
     key_func=get_remote_address)
 @limiter.limit(
     lambda: current_app.config["MOBILE_AUTH_REFRESH_RATELIMIT"],
@@ -161,9 +196,39 @@ def logout():
     return "", 204
 
 
+def _seconds_until_allowed(error):
+    """Time until every full window of this route has room again.
+
+    The limiter stops at the first full window, so an hour that is also used up
+    is looked up here. The breached window's full length when that is unknown.
+    """
+    window = error.limit.limit.get_expiry()
+    try:
+        breached = limiter.current_limit
+        if breached is None or not breached.breached:
+            return window
+        now = int(time.time())
+        waits = [min(window, breached.reset_at - now)]
+    except Exception:  # the limit store can fail between the two reads
+        return window
+    try:
+        _, route_limits = limiter.limit_manager.resolve_limits(
+            current_app, request.endpoint)
+        for route_limit in route_limits:
+            stats = limiter.limiter.get_window_stats(
+                route_limit.limit, route_limit.key_func(),
+                route_limit.scope_for(request.endpoint, request.method))
+            if stats.remaining < 1:
+                waits.append(min(route_limit.limit.get_expiry(),
+                                 int(stats.reset_time) - now))
+    except Exception:
+        current_app.logger.warning("[RATE-LIMIT] other windows unreadable")
+    return max(1, *waits)
+
+
 @bp.errorhandler(429)
 def rate_limited(error):
-    retry_after = error.limit.limit.get_expiry()
+    retry_after = _seconds_until_allowed(error)
     if request.endpoint and request.endpoint.startswith("mobile_api.subscription_"):
         return mobile_error("SUBSCRIPTION_RATE_LIMITED", "Too many requests.", 429, True,
                             retry_after=retry_after)

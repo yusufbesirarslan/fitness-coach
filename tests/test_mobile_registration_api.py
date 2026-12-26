@@ -16,13 +16,19 @@ import logging
 import threading
 
 import pytest
+from limits import parse
 
 from app.blueprints import mobile_registration
 from app.extensions import db, limiter
 from app.models import (
     MobileAccessCredential, MobileAuthSession, MobileRefreshCredential, User,
 )
-from app.services import ai_gate, cognito_service, mobile_auth
+from app.services import (
+    account_registration, ai_gate, cognito_service, mobile_auth,
+)
+from app.services.account_registration import (
+    Outcome, Phase, RegisteredAccount, RegistrationFailure,
+)
 from app.services.cognito_service import CognitoServiceError, _ERROR_MESSAGES
 from rewards_release import reward  # noqa: E402  (founder 12-22: release config)
 
@@ -570,7 +576,7 @@ def _assert_rate_limited(response):
 
 def test_register_per_ip_budget(raw_client, provider, throttled):
     ip = {"REMOTE_ADDR": "198.51.100.10"}
-    for i in range(5):
+    for i in range(30):
         response = raw_client.post(
             "/api/v1/auth/register", json={"username": f"x{i}"},
             environ_base=ip)
@@ -580,6 +586,131 @@ def test_register_per_ip_budget(raw_client, provider, throttled):
     other = raw_client.post("/api/v1/auth/register", json={"username": "x"},
                             environ_base={"REMOTE_ADDR": "198.51.100.11"})
     assert other.status_code == 400
+
+
+def _sign_up(client, monkeypatch, n, address, email=None, failure=None,
+             phase=Phase.VALIDATION):
+    """One sign-up through the real route; only the registration service is fake."""
+    def register_account(username, *_args, **_kwargs):
+        if failure:
+            raise RegistrationFailure(failure, phase)
+        return RegisteredAccount(username=username)
+    monkeypatch.setattr(
+        account_registration, "register_account", register_account)
+    return client.post("/api/v1/auth/register", environ_base={
+        "REMOTE_ADDR": address}, json={
+            "username": f"person{n}", "email": email or f"p{n}@example.com",
+            "password": PASSWORD})
+
+
+def test_many_people_behind_one_address_can_create_accounts(
+        raw_client, provider, monkeypatch, throttled):
+    codes = [_sign_up(raw_client, monkeypatch, n, "198.51.100.20").status_code
+             for n in range(30)]
+    assert codes == [201] * 30
+
+
+def test_wrong_input_never_uses_up_the_budget_for_new_accounts(
+        raw_client, provider, monkeypatch, throttled):
+    ip = "198.51.100.21"
+    for n in range(20):
+        assert _sign_up(raw_client, monkeypatch, n, ip,
+                        failure=Outcome.PASSWORD_INVALID).status_code == 400
+    created = limiter.limiter.get_window_stats(
+        parse("60 per hour"), f"mobile-register-created:{ip}",
+        "mobile_api.register")
+    assert created.remaining == 60
+    assert _sign_up(raw_client, monkeypatch, 99, ip).status_code == 201
+
+
+@pytest.mark.parametrize("window", ["60 per hour", "300 per day"])
+def test_new_accounts_per_address_are_bounded(
+        raw_client, provider, monkeypatch, throttled, window):
+    ip = "198.51.100.22"
+    limiter.limiter.hit(
+        parse(window), f"mobile-register-created:{ip}", "mobile_api.register",
+        cost=parse(window).amount - 1)
+    assert _sign_up(raw_client, monkeypatch, 1, ip).status_code == 201
+    _assert_rate_limited(_sign_up(raw_client, monkeypatch, 2, ip))
+    assert _sign_up(raw_client, monkeypatch, 3, "198.51.100.23").status_code == 201
+
+
+def test_probing_for_taken_names_is_bounded_per_address(
+        raw_client, provider, monkeypatch, throttled):
+    ip, taken = "198.51.100.24", Outcome.IDENTITY_UNAVAILABLE
+    limiter.limiter.hit(
+        parse("60 per hour"), f"mobile-register-taken:{ip}",
+        "mobile_api.register", cost=59)
+    assert _sign_up(raw_client, monkeypatch, 1, ip, failure=taken).status_code == 409
+    _assert_rate_limited(_sign_up(raw_client, monkeypatch, 2, ip, failure=taken))
+
+
+def _budget(key, window):
+    return parse(window).amount - limiter.limiter.get_window_stats(
+        parse(window), key, "mobile_api.register").remaining
+
+
+@pytest.mark.parametrize("failure, phase, created, taken", [
+    (None, None, 1, 0),
+    (Outcome.IDENTITY_UNAVAILABLE, Phase.VALIDATION, 0, 1),
+    (Outcome.IDENTITY_UNAVAILABLE, Phase.PROVIDER, 0, 1),
+    # The provider created the account and sent its e-mail; our own row failed.
+    (Outcome.IDENTITY_UNAVAILABLE, Phase.PERSISTENCE, 1, 1),
+    (Outcome.STORAGE_FAILED, Phase.PERSISTENCE, 1, 0),
+    (Outcome.EMAIL_INVALID, Phase.VALIDATION, 0, 0),
+])
+def test_each_answer_charges_only_its_own_budget(
+        raw_client, provider, monkeypatch, throttled, failure, phase, created,
+        taken):
+    ip = "198.51.100.40"
+    _sign_up(raw_client, monkeypatch, 1, ip, failure=failure, phase=phase)
+    assert _budget(f"mobile-register-created:{ip}", "60 per hour") == created
+    assert _budget(f"mobile-register-created:{ip}", "300 per day") == created
+    assert _budget(f"mobile-register-taken:{ip}", "60 per hour") == taken
+
+
+def test_one_email_is_bounded_across_addresses(
+        raw_client, provider, monkeypatch, throttled):
+    for n in range(5):
+        assert _sign_up(raw_client, monkeypatch, n, f"198.18.5.{n + 1}",
+                        "victim@example.com").status_code == 201
+    _assert_rate_limited(_sign_up(
+        raw_client, monkeypatch, 11, "198.18.5.99", " VICTIM@example.com "))
+    assert _sign_up(raw_client, monkeypatch, 12, "198.18.5.99",
+                    "other@example.com").status_code == 201
+
+
+def test_taken_names_never_lock_an_email(
+        raw_client, provider, monkeypatch, throttled):
+    for n in range(20):
+        assert _sign_up(raw_client, monkeypatch, n, "198.18.6.1",
+                        "someone@example.com",
+                        Outcome.IDENTITY_UNAVAILABLE).status_code == 409
+    assert _sign_up(raw_client, monkeypatch, 99, "198.18.6.1",
+                    "someone@example.com").status_code == 201
+
+
+def test_the_email_itself_is_never_part_of_a_limit_key(app):
+    with app.test_request_context(json={"email": "someone@example.com"}):
+        assert "someone" not in mobile_registration._register_email_key()
+
+
+def test_resent_codes_per_address_are_bounded_per_day(
+        raw_client, provider, throttled):
+    ip = "192.0.2.77"
+    limiter.limiter.hit(
+        parse("300 per day"), ip, "mobile_api.verify_resend", cost=299)
+    assert _resend(raw_client, username="a1", environ_base={
+        "REMOTE_ADDR": ip}).status_code == 202
+    _assert_rate_limited(_resend(raw_client, username="a2", environ_base={
+        "REMOTE_ADDR": ip}))
+
+
+def test_many_people_behind_one_address_can_pass_the_age_check(
+        raw_client, throttled):
+    codes = [raw_client.post("/api/v1/auth/eligibility", json={}, environ_base={
+        "REMOTE_ADDR": "198.51.100.30"}).status_code for _ in range(301)]
+    assert 429 not in codes[:300] and codes[300] == 429
 
 
 def test_verify_brute_force_is_bounded_per_username_across_ips(
@@ -606,20 +737,20 @@ def test_verify_successes_do_not_consume_the_username_budget(
 
 def test_verify_per_ip_budget(raw_client, provider, throttled):
     ip = {"REMOTE_ADDR": "203.0.113.50"}
-    for i in range(10):
+    for i in range(100):
         assert _verify(raw_client, username=f"user{i}",
                        environ_base=ip).status_code == 200
-    _assert_rate_limited(_verify(raw_client, username="user99",
+    _assert_rate_limited(_verify(raw_client, username="user999",
                                  environ_base=ip))
 
 
 def test_resend_per_ip_and_per_username_budgets(raw_client, provider,
                                                 throttled):
     ip = {"REMOTE_ADDR": "192.0.2.10"}
-    for i in range(3):
+    for i in range(30):
         assert _resend(raw_client, username=f"user{i}",
                        environ_base=ip).status_code == 202
-    _assert_rate_limited(_resend(raw_client, username="user9", environ_base=ip))
+    _assert_rate_limited(_resend(raw_client, username="user99", environ_base=ip))
 
     for i in range(3):
         assert _resend(raw_client, username="victim", environ_base={
