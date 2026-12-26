@@ -18,6 +18,7 @@ import threading
 from datetime import datetime, timedelta
 
 import pytest
+from limits import parse
 
 from app.blueprints import mobile_password_recovery
 from app.extensions import db, limiter
@@ -598,12 +599,23 @@ def _assert_rate_limited(response):
 
 def test_forgot_per_ip_budget(raw_client, provider, throttled):
     ip = {"REMOTE_ADDR": "198.51.100.10"}
-    for i in range(5):
+    for i in range(30):
         assert _forgot(raw_client, f"user{i}",
                        environ_base=ip).status_code == 202
-    _assert_rate_limited(_forgot(raw_client, "user9", environ_base=ip))
+    _assert_rate_limited(_forgot(raw_client, "user99", environ_base=ip))
     assert _forgot(raw_client, "user9", environ_base={
         "REMOTE_ADDR": "198.51.100.11"}).status_code == 202
+
+
+def test_reset_mails_per_address_are_bounded_per_day(
+        raw_client, provider, throttled):
+    ip = "198.51.100.12"
+    limiter.limiter.hit(
+        parse("300 per day"), ip, "mobile_api.password_forgot", cost=299)
+    assert _forgot(raw_client, "a1", environ_base={
+        "REMOTE_ADDR": ip}).status_code == 202
+    _assert_rate_limited(_forgot(raw_client, "a2", environ_base={
+        "REMOTE_ADDR": ip}))
 
 
 def test_forgot_per_identifier_budget_across_ips(raw_client, provider,
@@ -632,10 +644,10 @@ def test_forgot_identifier_budget_is_identical_for_known_and_unknown(
 
 def test_reset_per_ip_budget(raw_client, provider, throttled):
     ip = {"REMOTE_ADDR": "203.0.113.50"}
-    for i in range(10):
+    for i in range(60):
         assert _reset(raw_client, identifier=f"user{i}",
                       environ_base=ip).status_code == 200
-    _assert_rate_limited(_reset(raw_client, identifier="user99",
+    _assert_rate_limited(_reset(raw_client, identifier="user999",
                                 environ_base=ip))
 
 

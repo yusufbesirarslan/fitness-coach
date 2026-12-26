@@ -201,10 +201,11 @@ Residual, documented rather than hidden:
 
 | Route | Per IP | Per identifier | Notes |
 |---|---|---|---|
-| forgot | 5 / 15 min | 3 / 15 min, every request | stops a reset-mail flood at one inbox from many IPs |
-| reset | 10 / 15 min | 5 / 15 min, charged only on `AUTH_VERIFICATION_CODE_INVALID` | fails closed (503) when the distributed throttle store is unreachable and `LOGIN_FAIL_CLOSED` is on — code guessing is credential guessing |
+| forgot | 30 / 15 min, 300 / day | 3 / 15 min, every request | stops a reset-mail flood at one inbox from many IPs |
+| reset | 60 / 15 min | 5 / 15 min, charged only on `AUTH_VERIFICATION_CODE_INVALID` | fails closed (503) when the distributed throttle store is unreachable and `LOGIN_FAIL_CLOSED` is on — code guessing is credential guessing |
 
-Per-IP budgets are the browser routes' budgets. The identifier key is
+Per-IP budgets are wide because many people can share one address; the daily one
+bounds the e-mails one address can cause. The identifier key is
 `strip().lower()` of the submitted value and falls back to the IP when absent
 or over-long; it is always stacked on an IP limit, never alone, and it is keyed
 on what was submitted, never on a lookup — so its answer is identical for

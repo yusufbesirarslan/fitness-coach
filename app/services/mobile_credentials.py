@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from limits import parse_many
 
 from app.feature_flags import FeatureFlagConfigurationError, parse_bool_flag
 
@@ -159,6 +160,15 @@ def _integer_setting(name: str, default: int, *, positive: bool,
     return value
 
 
+_RATELIMIT_DEFAULTS = {
+    'MOBILE_AUTH_REFRESH_RATELIMIT': '30 per minute; 300 per hour',
+    'MOBILE_AUTH_REFRESH_IP_RATELIMIT': '600 per minute; 6000 per hour',
+    'MOBILE_AUTH_LOGIN_IP_RATELIMIT': '60 per minute; 600 per hour',
+    'MOBILE_AUTH_LOGIN_IP_FAILURE_RATELIMIT': '30 per minute; 200 per hour',
+    'MOBILE_AUTH_LOGOUT_RATELIMIT': '30 per minute',
+}
+
+
 def validate_mobile_auth_config(app) -> None:
     # Shares app/feature_flags.py's parser so there is ONE definition of what a
     # flag value means, but keeps allow_empty=False and its own exception type:
@@ -204,16 +214,25 @@ def validate_mobile_auth_config(app) -> None:
     if active_version not in keyring:
         raise CredentialConfigurationError('active derivation key unavailable')
 
+    # The limiter skips a limit it can't read, so a typo would switch it off.
+    ratelimits = {
+        name: os.environ.get(name, default)
+        for name, default in _RATELIMIT_DEFAULTS.items()}
+    for name, value in ratelimits.items():
+        try:
+            readable = all(limit.amount > 0 for limit in parse_many(value))
+        except ValueError:
+            readable = False
+        if not readable:
+            raise CredentialConfigurationError(f'invalid {name}')
+
     app.config.update(
+        **ratelimits,
         MOBILE_AUTH_ACCESS_TTL_SECONDS=access_ttl,
         MOBILE_AUTH_REFRESH_ABSOLUTE_DAYS=absolute_days,
         MOBILE_AUTH_REFRESH_RETRY_GRACE_SECONDS=grace,
         MOBILE_AUTH_COGNITO_EXPIRY_LEEWAY_SECONDS=leeway,
         MOBILE_AUTH_DERIVATION_KEY_RETENTION_BUFFER_SECONDS=retention,
-        MOBILE_AUTH_REFRESH_RATELIMIT=os.environ.get(
-            'MOBILE_AUTH_REFRESH_RATELIMIT', '30 per minute; 300 per hour'),
-        MOBILE_AUTH_LOGOUT_RATELIMIT=os.environ.get(
-            'MOBILE_AUTH_LOGOUT_RATELIMIT', '30 per minute'),
         MOBILE_AUTH_ACTIVE_DERIVATION_KEY_VERSION=active_version,
         MOBILE_AUTH_DERIVATION_KEYRING=keyring,
     )

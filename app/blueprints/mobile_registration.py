@@ -26,31 +26,44 @@ every resend for a well-formed username answers the same 202 unless the
 provider or our capacity is genuinely unavailable. Details:
 docs/MOBILE_REGISTRATION.md §5.
 """
-from flask import current_app, jsonify
+import hashlib
+
+from flask import current_app, g, jsonify
 from flask_limiter.util import get_remote_address
 
-from app.blueprints.mobile_api import _json_object, bp, mobile_error
+from app.blueprints.mobile_api import (
+    _json_object, bp, limit_key_text, mobile_error,
+)
 from app.config import COGNITO_ENABLED
 from app.extensions import limiter, login_throttle_available
 from app.i18n import AVAILABLE_LOCALES
 from app.mobile_auth_middleware import _safe_message
 from app.services import account_registration
-from app.services.account_registration import Outcome, RegistrationFailure
+from app.services.account_registration import (
+    Outcome, Phase, RegistrationFailure,
+)
 
 
-# Per-IP budgets are the browser routes' budgets. The per-username budgets add
-# what an IP key alone cannot: a distributed guesser spreading attempts on one
-# account's code across many addresses, and a resend flood aimed at one inbox.
-REGISTER_IP_LIMIT = "5 per hour"
-VERIFY_IP_LIMIT = "10 per 15 minutes"
+# Per-IP budgets are wide because a mobile carrier or a gym puts many people
+# behind one address. The daily ones bound how many e-mails one address can
+# cause. The per-username and per-e-mail budgets stay tight: they stop code
+# guessing on one account and mail floods at one inbox, also from many addresses.
+REGISTER_IP_LIMIT = "30 per minute; 300 per hour"
+# Charged when the provider created an account, which always sends an e-mail.
+REGISTER_IP_CREATED_LIMIT = "60 per hour; 300 per day"
+# A taken username or e-mail answers 409, so this bounds probing for accounts.
+REGISTER_IP_TAKEN_LIMIT = "60 per hour"
+REGISTER_EMAIL_LIMIT = "5 per hour"
+VERIFY_IP_LIMIT = "100 per 15 minutes"
 VERIFY_USERNAME_LIMIT = "10 per 15 minutes"
-RESEND_IP_LIMIT = "3 per 15 minutes"
+RESEND_IP_LIMIT = "30 per 15 minutes; 300 per day"
 RESEND_USERNAME_LIMIT = "3 per 15 minutes"
 
 # Transport bounds checked before any provider work. Register fields are
 # bounded by the canonical validators themselves.
 MAX_USERNAME_CHARS = 128
 MAX_CODE_CHARS = 64
+MAX_EMAIL_CHARS = 254
 
 CAPACITY_RETRY_AFTER_SECONDS = 15
 
@@ -101,8 +114,7 @@ def _failure_response(failure):
 
 def _submitted_username_key(prefix):
     data = _json_object() or {}
-    submitted = data.get("username")
-    username = submitted.strip().lower() if isinstance(submitted, str) else ""
+    username = limit_key_text(data.get("username"))
     if not username or len(username) > MAX_USERNAME_CHARS:
         return get_remote_address()
     return f"{prefix}:{username}"
@@ -116,6 +128,28 @@ def _resend_username_key():
     return _submitted_username_key("mobile-resend-user")
 
 
+def _register_created_key():
+    return f"mobile-register-created:{get_remote_address()}"
+
+
+def _register_taken_key():
+    return f"mobile-register-taken:{get_remote_address()}"
+
+
+def _register_email_key():
+    data = _json_object() or {}
+    email = limit_key_text(data.get("email"))
+    if not email or len(email) > MAX_EMAIL_CHARS:
+        return get_remote_address()
+    digest = hashlib.sha256(email.encode("utf-8")).hexdigest()
+    return f"mobile-register-email:{digest}"
+
+
+def _account_created(response):
+    """Also true when our own row failed after the provider created the account."""
+    return response.status_code == 201 or g.get("provider_account_created", False)
+
+
 def _bounded_string(data, key, max_chars):
     value = data.get(key)
     if not isinstance(value, str) or len(value) > max_chars:
@@ -125,6 +159,15 @@ def _bounded_string(data, key, max_chars):
 
 @bp.post("/auth/register")
 @limiter.limit(REGISTER_IP_LIMIT, key_func=get_remote_address)
+@limiter.limit(
+    REGISTER_IP_CREATED_LIMIT, key_func=_register_created_key,
+    deduct_when=_account_created)
+@limiter.limit(
+    REGISTER_IP_TAKEN_LIMIT, key_func=_register_taken_key,
+    deduct_when=lambda response: response.status_code == 409)
+@limiter.limit(
+    REGISTER_EMAIL_LIMIT, key_func=_register_email_key,
+    deduct_when=_account_created)
 def register():
     data = _json_object()
     if data is None:
@@ -144,6 +187,7 @@ def register():
             eligibility_token=data.get("eligibility_token"),
             minor_notice=data.get("minor_notice_version"))
     except RegistrationFailure as failure:
+        g.provider_account_created = failure.phase == Phase.PERSISTENCE
         return _failure_response(failure)
     response = jsonify({"registration": {
         "status": "verification_required",
