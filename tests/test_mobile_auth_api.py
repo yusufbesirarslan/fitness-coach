@@ -364,3 +364,28 @@ def test_raw_mobile_storage_failure_is_normalized_as_json_503(
     assert response.json["error"]["code"] == "AUTH_TEMPORARILY_UNAVAILABLE"
     assert response.json["error"]["retryable"] is True
     assert "request_id" in response.json["error"]
+
+
+@pytest.mark.parametrize("body, seen", [
+    ({}, None), ({"repeat_key": None}, None), ({"repeat_key": 7}, 7),
+    ({"repeat_key": ["x"]}, ["x"]), ({"repeat_key": "k" * 43}, "k" * 43)])
+def test_refresh_hands_the_optional_repeat_key_on_and_never_returns_it(
+        raw_client, monkeypatch, body, seen):
+    calls = []
+
+    def refresh(credential, repeat_key):
+        calls.append((credential, repeat_key))
+        return mobile_auth.IssuedSession(
+            "a", "r", datetime(2026, 7, 29), datetime(2026, 7, 30))
+
+    monkeypatch.setattr(mobile_auth, "refresh", refresh)
+    credential = mobile_credentials.generate_credential()
+    response = raw_client.post(
+        "/api/v1/auth/refresh", json={"refresh_credential": credential, **body})
+    assert response.status_code == 200
+    assert calls == [(credential, seen)]
+    assert set(response.get_json()) == {"session"}
+    assert set(response.get_json()["session"]) == {
+        "type", "token_type", "access_credential", "refresh_credential",
+        "access_expires_at", "refresh_expires_at"}
+    assert "k" * 43 not in response.get_data(as_text=True)

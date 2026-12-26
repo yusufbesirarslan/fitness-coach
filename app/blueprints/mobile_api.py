@@ -133,7 +133,8 @@ def refresh():
         return mobile_error(
             "AUTH_INVALID_REQUEST", "Invalid request.", 400, False)
     return _run_issuance(
-        mobile_auth.refresh, credential, refresh_context=True)
+        mobile_auth.refresh, credential, data.get("repeat_key"),
+        refresh_context=True)
 
 
 @bp.post("/auth/logout")

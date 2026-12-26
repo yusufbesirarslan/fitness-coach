@@ -218,7 +218,9 @@ Cognito token or provider metadata is exposed.
 The first successful use of refresh generation N returns a new access
 credential and refresh credential for exactly one child generation N+1.
 Refresh credentials are one-time members of a session family, subject only to
-idempotent replay of that committed response during the grace window.
+idempotent replay of that committed response: for everybody during the grace
+window, and for the client that sent a `repeat_key` as long as Lost answers
+below allows.
 
 The refresh transaction locks the session family and presented credential row
 with `SELECT ... FOR UPDATE` on PostgreSQL and also uses an optimistic version
@@ -258,6 +260,94 @@ created, no credential is returned, and the response is retryable
 ID, family identifier, key version where applicable, and a redacted failure
 category.
 
+### Lost answers (amended 2026-12-26)
+
+A client may send an optional `repeat_key` next to `refresh_credential`: 32
+secure random bytes as unpadded base64url, exactly 43 characters. It creates one
+value per refresh credential, saves it before the first send, sends the same
+value with every repeat of that credential and drops it once the new pair is
+saved. The server stores only a SHA-256 of it under its own label
+(`MobileRefreshCredential.repeat_key_hash`, on the consumed parent) and never
+returns or logs the value or the hash. A missing or malformed value is not an
+error; the renewal then follows the short grace below.
+
+Every consumed parent returns its one replacement for
+`MOBILE_AUTH_REFRESH_RETRY_GRACE_SECONDS` after the renewal. This deadline is
+never moved. After it, only a presentation with the same `repeat_key` is
+answered, and only
+
+- while the replacement is unused: `MobileAuthSession.used_generation` equals
+  the parent's generation and the child is unconsumed; or
+- up to the same short grace after `used_at`, the first use of the replacement,
+  for copies already on their way.
+
+Everything else is reuse and revokes the family. It is always the one existing
+pair; no second pair is ever created. When less than half an access lifetime is
+left on an unused replacement, a presentation with the same `repeat_key` gives
+the same access row a new full lifetime, never past the family's absolute
+expiry, after the usual provider coverage check. The provider call holds no
+lock; the write revalidates the family version and the rule under the family
+and parent locks. A repeat that loses this race is `refresh_conflict`
+(retryable), never reuse.
+
+`used_generation` is the newest generation this build knows somebody has
+presented since the last renewal with a `repeat_key`. It says nothing about who
+that was. NULL means nothing is recorded: the last renewal carried no
+`repeat_key`, or an operator closed the late repeats. Uses served by an earlier
+build are missing. A renewal with a `repeat_key` records the presented parent. Presenting a newer access credential records it in its own commit after
+the revocation and absolute-expiry checks and before the access-expiry and
+provider checks; presenting a newer refresh credential records it before the
+provider call. A request that is refused after that point still counts as a use.
+One that is refused before it does not: a rate limit (429), an unknown route or
+method, a route without mobile sign-in, or a renewal while the stored provider
+expiry is missing. If the use cannot be saved, the answer is retryable
+`AUTH_TEMPORARILY_UNAVAILABLE`. After it is saved the session is read again, so
+one that ended at that moment is refused as ended.
+
+A renewal without a `repeat_key` sets both columns to NULL. A client that never
+sends one causes no additional write; after a renewal that carried one, the
+first use is still recorded. When the first use is itself a renewal without a
+`repeat_key`, there is no short grace after it: the older credential is reuse at
+once.
+
+Logout, credential change, account deletion and the absolute expiry end the
+window at once.
+
+Security effect. A stolen consumed credential without its `repeat_key` has the
+short grace after the renewal and nothing more, as before this amendment. If a
+thief and the device hold the same current credential, the first renewal
+decides the `repeat_key`: the later renewal by the other holder ends the family
+once the short grace has passed, whoever was first and whether or not the new
+pair was used. Two holders that both renew inside the short grace receive the
+same pair and are not told apart by that renewal; this is also as before. The
+`repeat_key` protects nothing against somebody who can read the device's
+storage, because it is kept next to the credential. Every repeat answered after
+the short grace logs `refresh_late_repeat` with the family identifier.
+
+Builds from before this amendment ignore the columns and record neither a use
+nor a `repeat_key`.
+
+- While both run, a replacement that only an earlier build has served can still
+  look unused, to the client that knows its `repeat_key` and to nobody else.
+  After the last process of the earlier build has stopped,
+  `flask mobile-auth-close-repeats --apply` returns live sessions to the short
+  grace until their next renewal. A device whose renewal answer was just lost
+  and which repeats it after that must sign in again. At the first release no
+  session has a `repeat_key` yet, so there is nothing to change.
+- After an earlier build renewed an unused replacement, the start check may keep
+  asking for the older derivation key, at most until the family's absolute
+  expiry. That is only stricter than necessary.
+- Going back: a process of the earlier build that is already running keeps
+  working, but a new web process of it does not start on the migrated database, neither in
+  the read-only mode (`unknown_revision`) nor in the self-migrating one ("Can't
+  locate revision"). The preferred way back is a new commit that undoes the code
+  and keeps the migration file. Otherwise stop every process of this build, run
+  `FITX_SKIP_DB_INIT=1 flask --app starter db downgrade 8cd4850fe042` with THIS
+  build's image, then start the earlier one. The downgrade drops only the three
+  columns: sessions stay signed in and have the short grace.
+
+### Repeats
+
 A concurrent or repeated presentation of the same parent inside grace waits for
 the family and parent locks. It then observes the committed child, recomputes the
 same access/refresh pair, verifies both SHA-256 hashes in constant time against
@@ -267,8 +357,9 @@ creation, access creation, or Cognito renewal. A missing derivation key, missing
 child, or hash mismatch returns retryable `AUTH_TEMPORARILY_UNAVAILABLE`, emits a
 redacted high-severity event, and never issues a different or untracked pair.
 
-Use of a consumed credential after grace or any known revoked refresh credential
-is credential reuse. The entire affected local session family is irreversibly
+Use of a consumed credential after grace, except a repeat with its `repeat_key`
+as described under Lost answers, or of any known revoked refresh credential is
+credential reuse. The entire affected local session family is irreversibly
 revoked, its Cognito ciphertext is cleared, and the response is
 `AUTH_REFRESH_FAILED`. An unknown random credential cannot be associated with a
 family and therefore returns the same error without affecting other sessions.
@@ -308,8 +399,28 @@ allowance represented by
 active key and every configured retained key. Startup/readiness preflight rejects
 a deployment if a replayable parent references a missing version. A key version
 cannot be removed until the last referencing grace deadline plus the retention
-buffer has passed. Replays always use the recorded version, while new first-use
-rotations use the active version.
+buffer has passed. For a parent with a `repeat_key` it is also needed while the
+replacement is unused, at most until the family's absolute expiry, and for the
+short grace plus the buffer after the first use. Replays always use the recorded
+version, while new first-use rotations use the active version.
+
+To remove a version sooner, make another version active in every process first,
+then run `flask mobile-auth-retire-key VERSION` (it counts) and again with
+`--apply` (it ends the sessions that still need the version; those users sign in
+again), and remove the version last. Sessions that need another version are not
+touched; this is asked again under the family lock before each one. Within the
+short grace plus the buffer after the switch the start check can still find a
+new reference; run the command again then.
+
+For a version that leaked this is not enough: with an old refresh credential and
+the family identifier, which is in the logs, it also gives credentials that are
+already in use. `--leaked` therefore ends every live session that ever got a
+credential from that version. Sessions that never did are not touched.
+
+Every session is ended in its own commit and then signed out at the provider
+before the next one. A storage failure stops the command with the number done so
+far; running it again continues with the rest. Only a process killed between
+those two steps can leave one provider sign-in to expire by itself.
 
 ## Cognito Token Renewal
 
@@ -355,10 +466,10 @@ failure: the transaction rolls back without consuming the parent or issuing
 opaque credentials and emits a safe structured event without provider text or
 token material.
 
-Because consumed-parent grace replay is recognized before provider-expiry
-evaluation, only the first locked N-to-N+1 transition may renew Cognito. Replays
-return the already committed opaque pair and provider state without a second
-provider call.
+A replay inside grace, or of an unused replacement with enough access lifetime
+left, returns the already committed opaque pair without a provider call. Only
+the first N-to-N+1 transition and the lifetime extension of an unused
+replacement may renew Cognito.
 
 The current Cognito app client uses `REFRESH_TOKEN_AUTH` according to repository
 configuration. PR4 does not enable or assume Cognito refresh-token rotation.

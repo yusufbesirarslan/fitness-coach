@@ -34,7 +34,7 @@ def test_upgrade_and_rerun_one_head():
     assert len(heads) == 1, f"expected one head, found {heads}"
     assert m.revision == "e3f4a5b6c7d8"
     assert m.down_revision == "e2f3a4b5c6d7"
-    assert heads == ["8cd4850fe042"]
+    assert heads == ["d4b7e19c5a26"]
     assert m.expand_contract=='expand'
 
 

@@ -5,12 +5,16 @@ only one phase-two transaction may persist its provider material and child.
 """
 
 import calendar
+import importlib.util
 import os
 import threading
 import time
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from flask import Flask
 import sqlalchemy as sa
 
@@ -573,3 +577,200 @@ def test_a_credential_change_waits_for_a_committing_login_and_then_revokes_it(
                 issued.access_credential, now=NOW + timedelta(seconds=20))
         assert exc.value.code == "AUTH_SESSION_EXPIRED"
         db.session.remove()
+
+
+REPEAT_KEY = "r" * 42 + "o"
+
+
+def _in_thread(app, outcomes, name, call):
+    def run():
+        with app.app_context():
+            try:
+                outcomes[name] = ("ok", call())
+            except mobile_auth.MobileAuthFailure as exc:
+                outcomes[name] = ("failed", exc.code, exc.reason)
+            except Exception as exc:  # pragma: no cover - surfaced by assertions
+                outcomes[name] = ("unexpected", type(exc).__name__, str(exc))
+            finally:
+                db.session.remove()
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    return thread
+
+
+def _hold_the_family_lock_in(
+        monkeypatch, function, entered, release, call=1):
+    """Stop inside the numbered call of a function that runs under the lock."""
+    original, calls = getattr(mobile_auth, function), []
+
+    def held(*args, **kwargs):
+        calls.append(1)
+        if len(calls) != call:
+            return original(*args, **kwargs)
+        entered.set()
+        assert release.wait(timeout=20)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(mobile_auth, function, held)
+
+
+@pytest.mark.parametrize("repeat_after, expected", [
+    (15, "ok"), (16, "refresh_reuse")])
+def test_a_late_repeat_waits_for_a_first_use_being_saved(
+        pg_app, monkeypatch, repeat_after, expected):
+    """The repeat must see the use another request is committing right now."""
+    app, counter = pg_app
+    with app.app_context():
+        old = mobile_auth.login("pg-mobile-race", "correct", now=NOW)
+        new = mobile_auth.refresh(
+            old.refresh_credential, REPEAT_KEY, now=NOW)
+        db.session.remove()
+    entered, release, outcomes = threading.Event(), threading.Event(), {}
+    _hold_the_family_lock_in(
+        monkeypatch, "_is_first_use", entered, release, call=2)
+
+    use = _in_thread(app, outcomes, "use", lambda: (
+        mobile_auth.authenticate_access(
+            new.access_credential, now=NOW + timedelta(seconds=5)).user.id))
+    assert entered.wait(timeout=10), outcomes
+    repeat = _in_thread(app, outcomes, "repeat", lambda: mobile_auth.refresh(
+        old.refresh_credential, REPEAT_KEY,
+        now=NOW + timedelta(seconds=repeat_after)))
+    with app.app_context():
+        assert _wait_for_a_backend_blocked_on_a_row_lock()
+        db.session.remove()
+    release.set()
+    use.join(timeout=30), repeat.join(timeout=30)
+
+    assert outcomes["use"][0] == "ok", outcomes
+    if expected == "ok":
+        assert outcomes["repeat"] == ("ok", new)
+    else:
+        assert outcomes["repeat"] == ("failed", "AUTH_REFRESH_FAILED", expected)
+    with app.app_context():
+        family = MobileAuthSession.query.one()
+        assert family.used_generation == 1
+        assert (family.revoked_at is None) == (expected == "ok")
+    assert counter["calls"] == 0
+
+
+def test_a_first_use_waits_for_a_late_repeat_being_saved(pg_app, monkeypatch):
+    """Neither the longer access life nor the first use is lost."""
+    app, counter = pg_app
+    with app.app_context():
+        old = mobile_auth.login("pg-mobile-race", "correct", now=NOW)
+        new = mobile_auth.refresh(
+            old.refresh_credential, REPEAT_KEY, now=NOW)
+        db.session.remove()
+    counter["provider_barrier"] = threading.Barrier(1)
+    counter["winner_at_provider"] = threading.Event()
+    entered, release, outcomes = threading.Event(), threading.Event(), {}
+    _hold_the_family_lock_in(
+        monkeypatch, "_derive_replacement", entered, release)
+    when = NOW + timedelta(minutes=8)
+
+    def repeat_call():
+        counter["thread_state"].contender = "winner"
+        return mobile_auth.refresh(
+            old.refresh_credential, REPEAT_KEY, now=when)
+
+    repeat = _in_thread(app, outcomes, "repeat", repeat_call)
+    assert entered.wait(timeout=10), outcomes
+    use = _in_thread(app, outcomes, "use", lambda: (
+        mobile_auth.authenticate_access(new.access_credential, now=when).user.id))
+    with app.app_context():
+        assert _wait_for_a_backend_blocked_on_a_row_lock()
+        db.session.remove()
+    release.set()
+    use.join(timeout=30), repeat.join(timeout=30)
+
+    assert outcomes["use"][0] == "ok", outcomes
+    assert outcomes["repeat"][0] == "ok", outcomes
+    repeated = outcomes["repeat"][1]
+    assert (repeated.access_credential, repeated.refresh_credential) == (
+        new.access_credential, new.refresh_credential)
+    with app.app_context():
+        family = MobileAuthSession.query.one()
+        assert (family.version, family.used_generation) == (3, 1)
+        assert session_store.decrypt_token(
+            family.cognito_access_token) == "pg-provider-new-winner"
+        assert MobileAccessCredential.query.filter_by(
+            generation=1).one().expires_at == when + timedelta(minutes=15)
+        assert MobileRefreshCredential.query.count() == 2
+    assert counter["calls"] == 1
+
+
+@pytest.mark.parametrize("leaked", [False, True])
+def test_retiring_a_key_waits_for_a_first_use_and_asks_again(
+        pg_app, monkeypatch, leaked):
+    """The use being saved may free the session from the key: leave it alone.
+
+    A leaked key ends it all the same.
+    """
+    app, counter = pg_app
+    app.config["MOBILE_AUTH_DERIVATION_KEY_RETENTION_BUFFER_SECONDS"] = 300
+    with app.app_context():
+        old = mobile_auth.login("pg-mobile-race", "correct", now=NOW)
+        new = mobile_auth.refresh(old.refresh_credential, REPEAT_KEY, now=NOW)
+        db.session.remove()
+        app.config["MOBILE_AUTH_DERIVATION_KEYRING"] = {
+            "pg-v1": b"p" * 32, "pg-v2": b"q" * 32}
+        app.config["MOBILE_AUTH_ACTIVE_DERIVATION_KEY_VERSION"] = "pg-v2"
+        used = NOW + timedelta(minutes=2)
+        when = NOW + timedelta(minutes=8)
+        listed, = mobile_auth.sessions_with_key("pg-v1", leaked, when)
+        db.session.remove()
+    entered, release, outcomes = threading.Event(), threading.Event(), {}
+    _hold_the_family_lock_in(
+        monkeypatch, "_is_first_use", entered, release, call=2)
+
+    use = _in_thread(app, outcomes, "use", lambda: (
+        mobile_auth.authenticate_access(
+            new.access_credential, now=used).user.id))
+    assert entered.wait(timeout=10), outcomes
+    retire = _in_thread(
+        app, outcomes, "retire", lambda: mobile_auth.end_session_with_key(
+            listed, "pg-v1", leaked, when))
+    with app.app_context():
+        assert _wait_for_a_backend_blocked_on_a_row_lock()
+        db.session.remove()
+    release.set()
+    use.join(timeout=30), retire.join(timeout=30)
+
+    assert outcomes["retire"][0] == "ok", outcomes
+    ended = outcomes["retire"][1]
+    with app.app_context():
+        family = MobileAuthSession.query.one()
+        assert (ended is not None) == (family.revoked_at is not None) == leaked
+        assert family.used_generation == 1
+    if not leaked:
+        assert outcomes["use"][0] == "ok", outcomes
+    assert counter["calls"] == 0
+
+
+@pytest.mark.parametrize("column, accepted", [
+    ("used_at TIMESTAMP", True), ("used_at TIMESTAMPTZ", False),
+    ("used_at TIMESTAMP DEFAULT now()", False), ("used_at DATE", False),
+    ("used_generation INTEGER", True), ("used_generation BIGINT", False),
+    ("used_generation INTEGER DEFAULT 0", False)])
+def test_the_migration_accepts_only_its_own_columns(pg_app, column, accepted):
+    path = (Path(__file__).resolve().parents[1] / "migrations" / "versions"
+            / "d4b7e19c5a26_mobile_auth_repeat_key.py")
+    spec = importlib.util.spec_from_file_location("repeat_key_pg", path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    app, _ = pg_app
+    with app.app_context(), db.engine.connect() as connection:
+        connection.execute(sa.text(
+            "ALTER TABLE mobile_auth_session DROP COLUMN "
+            + column.split()[0]))
+        connection.execute(sa.text(
+            f"ALTER TABLE mobile_auth_session ADD COLUMN {column}"))
+        with Operations.context(MigrationContext.configure(connection)):
+            if accepted:
+                migration.upgrade()
+            else:
+                with pytest.raises(RuntimeError, match="schema mismatch"):
+                    migration.upgrade()
+        connection.rollback()
