@@ -3,6 +3,8 @@ kayıtta dil kalıcılığı ve koç sistem promptunun dile göre değişmesi.""
 
 import pytest
 
+from nutrition_plan_support import model_answer
+
 import json
 import os
 import re
@@ -406,8 +408,8 @@ def test_premium_features_localized(app, client, make_user, login):
 
 @pytest.mark.usefixtures("synthetic_ai_layer")
 def test_nutrition_plan_prompt_localized(app, client, make_user, login, monkeypatch):
-    """EN kullanıcıda beslenme planı prompt'u İngilizce içerik ister; JSON ANAHTARLARI
-    (planlar/kahvalti/...) her dilde TR kalır (frontend kontratı)."""
+    """EN kullanıcı yiyecekleri İngilizce adlarıyla görür (satırları sunucu yazar);
+    JSON ANAHTARLARI (planlar/kahvalti/...) her dilde TR kalır (frontend kontratı)."""
     from app.extensions import db
     from app.models import UserSession
     import app.blueprints.nutrition.plan as planmod
@@ -416,7 +418,7 @@ def test_nutrition_plan_prompt_localized(app, client, make_user, login, monkeypa
     def fake_heavy(messages, system_prompt=None, **kw):
         cap["prompt"] = messages[0]["content"]
         cap["system"] = system_prompt
-        return '{"planlar": []}'
+        return model_answer(messages[0]["content"])
     monkeypatch.setattr(planmod, "_heavy_chat", fake_heavy)
 
     u = make_user("nutplanen", language="en")
@@ -426,8 +428,10 @@ def test_nutrition_plan_prompt_localized(app, client, make_user, login, monkeypa
     payload = {"proteins": ["Tavuk Göğsü"], "carbs": ["Pirinç"], "fats": ["Zeytinyağı"]}
     r = client.post("/nutrition-plan", json=payload)
     assert r.status_code == 200, r.get_data(as_text=True)
-    assert "ENGLISH" in cap["prompt"]                 # içerik dili EN
-    assert '"planlar"' in cap["prompt"]               # JSON anahtarları TR (kontrat)
+    plan = r.get_json()["planlar"][0]                 # JSON anahtarları TR (kontrat)
+    assert plan["isim"] == "Plan A, for 2000 kcal"
+    assert [line.split(" - ")[0] for line in plan["kahvalti"]["yemekler"]] == [
+        "Chicken Breast (cooked)", "Rice (cooked)", "Olive Oil (as sold)"]
     assert "Türkçe" not in (cap["system"] or "")
 
 
@@ -440,7 +444,8 @@ def test_nutrition_plan_prompt_turkish_for_tr_user(app, client, make_user, login
     cap = {}
     monkeypatch.setattr(planmod, "_heavy_chat",
                         lambda messages, system_prompt=None, **kw: cap.update(
-                            prompt=messages[0]["content"]) or '{"planlar": []}')
+                            prompt=messages[0]["content"])
+                        or model_answer(messages[0]["content"]))
     u = make_user("nutplantr", language="tr")
     login("nutplantr")
     db.session.add(UserSession(user_id=u.id, target_calories=2000, goal="kilo verme"))
@@ -448,7 +453,10 @@ def test_nutrition_plan_prompt_turkish_for_tr_user(app, client, make_user, login
     r = client.post("/nutrition-plan", json={"proteins": ["Tavuk Göğsü"],
                                              "carbs": ["Pirinç"], "fats": ["Zeytinyağı"]})
     assert r.status_code == 200
-    assert "Türkçe yaz" in cap["prompt"] and "ENGLISH" not in cap["prompt"]
+    plan = r.get_json()["planlar"][0]
+    assert plan["isim"] == "Plan A, 2000 kcal için"
+    assert [line.split(" - ")[0] for line in plan["kahvalti"]["yemekler"]] == [
+        "Tavuk Göğsü (pişmiş)", "Pirinç (pişmiş)", "Zeytinyağı (satıldığı gibi)"]
 
 
 @pytest.mark.usefixtures("synthetic_ai_layer")

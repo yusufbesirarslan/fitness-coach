@@ -10,6 +10,7 @@ from app.models import AiAllowanceBucket, AiUsageReservation, User
 from app.services import ai
 from app.services.ai_allowances import execution as meter
 from physical_budget_support import before_attempt
+from nutrition_plan_support import model_answer
 from nutrition_pr7_support import native, bearer, set_target
 from test_premium_allowance_execution import ready
 from test_d1_launch_integration import contracts
@@ -51,7 +52,7 @@ def test_native_nutrition_rejects_unusable_options_and_refunds(
     def generate(**kwargs):
         before_attempt(ready, "nutrition_plan")
         calls.append(True)
-        return json.dumps({"planlar": options})
+        return json.dumps({"plans": options})
 
     monkeypatch.setattr(ai, "_heavy_chat", generate)
     headers = bearer(user, **{"Idempotency-Key": "native-nutrition-unusable-key"})
@@ -59,9 +60,30 @@ def test_native_nutrition_rejects_unusable_options_and_refunds(
     response = native.post("/api/v1/nutrition/plan/generate", json=command, headers=headers)
     assert response.status_code == 503
     row = AiUsageReservation.query.one()
-    assert (row.state, row.physical_attempts, row.billing_evidence) == ("RELEASED", 1, "UNKNOWN")
+    assert (row.state, row.physical_attempts, row.billing_evidence) == ("RELEASED", 2, "UNKNOWN")
     assert (AiAllowanceBucket.query.one().used, AiAllowanceBucket.query.one().reserved) == (0, 0)
     assert native.post("/api/v1/nutrition/plan/generate", json=command, headers=headers).status_code == 409
-    assert len(calls) == 1
+    assert len(calls) == 2  # one answer and one bounded second try, then never again
 
 
+@pytest.mark.parametrize("answers, attempts", [(["good"], 1), (["bad", "good"], 2)])
+def test_native_nutrition_success_uses_the_allowance_exactly_once(
+        app, native, bearer, synthetic_ai_layer, ready, monkeypatch, answers, attempts):
+    app.config["AI_ALLOWANCE_POLICY"] = replace(launch_policy.LAUNCH_V1_POLICY,
+        version="synthetic-native-success")
+    user = db.session.get(User, ready)
+    set_target(ready)
+    turn = iter(answers)
+
+    def generate(messages, **kwargs):
+        before_attempt(ready, "nutrition_plan")
+        return model_answer(messages[0]["content"]) if next(turn) == "good" else "no plan"
+
+    monkeypatch.setattr(ai, "_heavy_chat", generate)
+    headers = bearer(user, **{"Idempotency-Key": "native-nutrition-success-key"})
+    command = {"proteins": ["Tavuk Göğsü"], "carbs": ["Pirinç"], "fats": ["Zeytinyağı"]}
+    response = native.post("/api/v1/nutrition/plan/generate", json=command, headers=headers)
+    assert response.status_code == 200, response.get_data(as_text=True)
+    row = AiUsageReservation.query.one()
+    assert (row.state, row.physical_attempts) == ("COMMITTED", attempts)
+    assert (AiAllowanceBucket.query.one().used, AiAllowanceBucket.query.one().reserved) == (1, 0)

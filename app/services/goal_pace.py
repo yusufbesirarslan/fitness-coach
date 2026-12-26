@@ -112,6 +112,11 @@ def _floor(gender):
     return CALORIE_FLOOR_KCAL.get(gender, max(CALORIE_FLOOR_KCAL.values()))
 
 
+def calorie_minimum(gender):
+    """The lowest daily energy the app plans for this stored gender value."""
+    return _floor(gender.strip().lower() if isinstance(gender, str) else None)
+
+
 def pace_target(pace, *, tdee, weight, height, gender, target_weight=None):
     """The `PaceOutcome` of `pace` for this body. `pace` must be in `PACES`.
 

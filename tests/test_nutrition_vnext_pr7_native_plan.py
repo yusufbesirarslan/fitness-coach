@@ -15,6 +15,7 @@ from app.models import NutritionPlan, User
 from app.services import ai
 from app.services.nutrition_native import plan as native_plan
 
+from nutrition_plan_support import model_answer
 from nutrition_pr7_support import (  # noqa: F401  (pytest fixtures)
     PLAN_DOC, StatementCounter, bearer, error_of, native, no_provider, quoted,
     save_plan_row, set_target,
@@ -24,27 +25,20 @@ PLAN = "/api/v1/nutrition/plan"
 GENERATE = "/api/v1/nutrition/plan/generate"
 CHOICE = {"proteins": ["Tavuk Göğsü", "Yumurta"], "carbs": ["Pirinç"],
           "fats": ["Zeytinyağı"]}
-OPTION_A = {"isim": "Plan A",
-            "kahvalti": {"yemekler": ["Yumurta - 3 adet"], "kalori": 420,
-                         "protein": 28, "karb": 35, "yag": 18},
-            "ogle": {"yemekler": ["Tavuk göğsü - 150g", "Pirinç - 100g"],
-                     "kalori": 380, "protein": 48, "karb": 28, "yag": 5},
-            "toplam_kalori": 800, "toplam_protein": 76, "toplam_karb": 63,
-            "toplam_yag": 23}
-OPTION_B = dict(OPTION_A, isim="Plan B")
-
 
 class Generator:
     def __init__(self, options=None, fail=None):
         self.calls = []
-        self.options = [OPTION_A, OPTION_B] if options is None else options
+        self.options = options
         self.fail = fail
 
     def __call__(self, messages, system_prompt=None, **kwargs):
         self.calls.append({"prompt": messages[0]["content"], **kwargs})
         if self.fail:
             raise self.fail
-        return json.dumps({"planlar": self.options}, ensure_ascii=False)
+        if self.options is not None:
+            return json.dumps({"plans": self.options}, ensure_ascii=False)
+        return model_answer(messages[0]["content"])
 
 
 @pytest.fixture
@@ -88,7 +82,7 @@ def test_absent_plan_is_a_typed_state_not_null(app, native, bearer, make_user, n
     assert body["plan"]["state"] == "absent"
     assert body["plan"]["revision"] is None and body["plan"]["meals"] is None
     assert body["plan"] is not None
-    assert "Tavuk Göğsü" in body["generation_options"]["proteins"]
+    assert "Tavuk Göğsü (pişmiş)" in body["generation_options"]["proteins"]
 
 
 def test_active_plan_projects_the_saved_row(app, native, bearer, make_user, no_provider):
@@ -166,7 +160,8 @@ def test_generation_returns_proposals_and_saves_nothing(
     assert len(generator.calls) == 1
     assert generator.calls[0]["feature"] == "nutrition_plan"
     assert body["target"] == {"value": 2000, "unit": "kcal"}
-    assert [p["plan"]["name"] for p in body["proposals"]] == ["Plan A", "Plan B"]
+    assert [p["plan"]["name"] for p in body["proposals"]] == [
+        "Plan A, 2000 kcal için", "Plan B, 2000 kcal için"]
     assert all(p["proposal_token"] for p in body["proposals"])
     assert plans(user.id) == []
     assert read(native, bearer(user))["plan"]["state"] == "absent"
@@ -178,9 +173,9 @@ def test_generation_uses_the_shared_prompt_authority(app, native, bearer, make_u
     user = make_user("gen-prompt", language="en")
     set_target(user.id, 2000, goal="kilo verme")
     generate(native, bearer(user))
-    expected, _system = generation.build_prompts(
-        "en", 2000, "kilo verme", CHOICE["proteins"], CHOICE["carbs"],
-        CHOICE["fats"], [])
+    foods, typed = generation.select_foods(
+        [*CHOICE["proteins"], *CHOICE["carbs"], *CHOICE["fats"]], [], "en")
+    expected, _system = generation.build_prompts(2000, "kilo verme", foods, typed)
     assert generator.calls[0]["prompt"] == expected
 
 
@@ -212,7 +207,7 @@ def test_generation_request_is_closed_and_bounded(
 
 @pytest.mark.parametrize("fail, options", [
     (RuntimeError("provider down"), None),
-    (None, [{"isim": "bad", "kahvalti": "not an object"}]),
+    (None, [{"kahvalti": "not an object"}]),
     (None, []),
 ])
 @pytest.mark.usefixtures("synthetic_ai_layer")
@@ -263,10 +258,10 @@ def test_create_with_if_none_match_then_read_converges(
     response = save(native, headers, proposal, if_none_match="*")
     assert response.status_code == 200, response.get_data(as_text=True)
     saved = response.get_json()["plan"]
-    assert saved["state"] == "active" and saved["name"] == "Plan A"
+    assert saved["state"] == "active" and saved["name"] == "Plan A, 2100 kcal için"
     assert read(native, headers)["plan"] == saved
     row = plans(user.id)[0]
-    assert json.loads(row.plan_data) == OPTION_A
+    assert json.loads(row.plan_data) == native_plan.canonical_from_native(proposal["plan"])
     assert row.score == response.get_json()["plan"]["food_rating"]
 
 
@@ -280,7 +275,8 @@ def test_replace_with_the_revision_actually_read(app, native, bearer, make_user,
     proposal = _proposals(native, headers)[1]
     response = save(native, headers, proposal, if_match=quoted(current))
     assert response.status_code == 200
-    assert [json.loads(r.plan_data)["isim"] for r in plans(user.id)] == ["Plan B"]
+    assert [json.loads(r.plan_data)["isim"] for r in plans(user.id)] == [
+        "Plan B, 2100 kcal için"]
 
 
 @pytest.mark.parametrize("headers, status, code", [
@@ -331,7 +327,8 @@ def test_two_devices_from_one_revision_cannot_both_succeed(
     assert save(native, headers, first, if_match=quoted(revision)).status_code == 200
     late = save(native, headers, second, if_match=quoted(revision))
     assert late.status_code == 412
-    assert [json.loads(r.plan_data)["isim"] for r in plans(user.id)] == ["Plan A"]
+    assert [json.loads(r.plan_data)["isim"] for r in plans(user.id)] == [
+        "Plan A, 2100 kcal için"]
 
 
 @pytest.mark.usefixtures("synthetic_ai_layer")

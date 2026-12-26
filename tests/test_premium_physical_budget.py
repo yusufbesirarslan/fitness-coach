@@ -324,22 +324,22 @@ def test_real_coach_prompts_and_tool_loop_complete_synthetic_workflow(
 def test_real_nutrition_prompts_parse_complete_synthetic_options(door,monkeypatch,language):
     from types import SimpleNamespace as Obj
     from app.services import ai, nutrition_plan_generation as N
-    plans = [{'ad': f'Option {p+1}', 'ogunler': [
-        {'ad':meal,'yiyecekler':'grilled chicken, rice and vegetables','kalori':650,
-         'protein':45,'karbonhidrat':70,'yag':20} for meal in ['Breakfast','Lunch','Dinner']]}
-        for p in range(3)]
+    from nutrition_plan_support import model_answer
+    yogurt = {'state': 'ready', 'kcal': 62, 'protein': 3.5, 'carbs': 4.7, 'fat': 3.3}
     calls = []
     def sdk(**kw):
         calls.append(kw)
         return Obj(stop_reason='end_turn',usage=None,
-            content=[Obj(type='text',text=json.dumps({'planlar':plans}))])
+            content=[Obj(type='text',text=model_answer(
+                kw['messages'][0]['content'], options=3, custom={'C1': yogurt}))])
     monkeypatch.setattr(ai,'BEDROCK_ENABLED',True)
     monkeypatch.setattr(ai,'bedrock_client',Obj(messages=Obj(create=sdk)))
     with E.logical_action(door,'nutrition_generation',{},key='nutrition-real-prompts') as action:
         for _ in range(2):  # initial output and a bounded correction/repair
             result = N.generate_plan_options(ai._heavy_chat,language,2200,'kas kazanma',
-                ['chicken','lentils'],['rice','oats'],['olive oil'],['yogurt'])
-            assert len(result)==3 and all(len(p['ogunler'])==3 for p in result)
+                ['Tavuk Göğsü','Mercimek'],['Pirinç','Yulaf Ezmesi'],['Zeytinyağı'],['yogurt'])
+            assert result.planned_kcal == 2200 and len(result.documents) == 3
+            assert all(2000 <= p['toplam_kalori'] <= 2400 for p in result.documents)
         action.success()
     assert [c['max_tokens'] for c in calls] == [2000,2000]
     assert Hold.query.one().physical_attempts == 2
