@@ -220,9 +220,11 @@ def validate_mobile_auth_config(app) -> None:
         for name, default in _RATELIMIT_DEFAULTS.items()}
     for name, value in ratelimits.items():
         try:
-            parse_many(value)
+            readable = all(limit.amount > 0 for limit in parse_many(value))
         except ValueError:
-            raise CredentialConfigurationError(f'invalid {name}') from None
+            readable = False
+        if not readable:
+            raise CredentialConfigurationError(f'invalid {name}')
 
     app.config.update(
         **ratelimits,

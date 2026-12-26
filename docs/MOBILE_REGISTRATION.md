@@ -164,8 +164,8 @@ address. The daily ones bound the e-mails one address can cause.
 |---|---|---|---|
 | eligibility | 300 / hour | — | no provider call |
 | register, every request | 30 / min, 300 / hour | — | wrong input counts only here |
-| register, account created (201) | 60 / hour, 300 / day | 10 / hour per e-mail | one code e-mail each |
-| register, name or e-mail taken (409) | 60 / hour | same 10 / hour per e-mail | bounds probing; the e-mail key is a hash |
+| register, provider created the account | 60 / hour, 300 / day | 5 / hour per e-mail | one code e-mail each; also charged when our own row fails afterwards |
+| register, name or e-mail taken (409) | 60 / hour | — | bounds probing |
 | verify | 100 / 15 min | 10 / 15 min, charged on 400 only | fails closed (503) when the distributed throttle store is unreachable and `LOGIN_FAIL_CLOSED` is on — code guessing is credential guessing |
 | resend | 30 / 15 min, 300 / day | 3 / 15 min, every request | stops a resend flood at one inbox from many IPs |
 

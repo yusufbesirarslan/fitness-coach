@@ -588,11 +588,12 @@ def test_register_per_ip_budget(raw_client, provider, throttled):
     assert other.status_code == 400
 
 
-def _sign_up(client, monkeypatch, n, address, email=None, failure=None):
+def _sign_up(client, monkeypatch, n, address, email=None, failure=None,
+             phase=Phase.VALIDATION):
     """One sign-up through the real route; only the registration service is fake."""
     def register_account(username, *_args, **_kwargs):
         if failure:
-            raise RegistrationFailure(failure, Phase.VALIDATION)
+            raise RegistrationFailure(failure, phase)
         return RegisteredAccount(username=username)
     monkeypatch.setattr(
         account_registration, "register_account", register_account)
@@ -644,18 +645,49 @@ def test_probing_for_taken_names_is_bounded_per_address(
     _assert_rate_limited(_sign_up(raw_client, monkeypatch, 2, ip, failure=taken))
 
 
-@pytest.mark.parametrize("failure, code", [
-    (None, 201), (Outcome.IDENTITY_UNAVAILABLE, 409)])
+def _budget(key, window):
+    return parse(window).amount - limiter.limiter.get_window_stats(
+        parse(window), key, "mobile_api.register").remaining
+
+
+@pytest.mark.parametrize("failure, phase, created, taken", [
+    (None, None, 1, 0),
+    (Outcome.IDENTITY_UNAVAILABLE, Phase.VALIDATION, 0, 1),
+    (Outcome.IDENTITY_UNAVAILABLE, Phase.PROVIDER, 0, 1),
+    # The provider created the account and sent its e-mail; our own row failed.
+    (Outcome.IDENTITY_UNAVAILABLE, Phase.PERSISTENCE, 1, 1),
+    (Outcome.STORAGE_FAILED, Phase.PERSISTENCE, 1, 0),
+    (Outcome.EMAIL_INVALID, Phase.VALIDATION, 0, 0),
+])
+def test_each_answer_charges_only_its_own_budget(
+        raw_client, provider, monkeypatch, throttled, failure, phase, created,
+        taken):
+    ip = "198.51.100.40"
+    _sign_up(raw_client, monkeypatch, 1, ip, failure=failure, phase=phase)
+    assert _budget(f"mobile-register-created:{ip}", "60 per hour") == created
+    assert _budget(f"mobile-register-created:{ip}", "300 per day") == created
+    assert _budget(f"mobile-register-taken:{ip}", "60 per hour") == taken
+
+
 def test_one_email_is_bounded_across_addresses(
-        raw_client, provider, monkeypatch, throttled, failure, code):
-    """The same answer for a new and for a taken e-mail: no existence oracle."""
-    for n in range(10):
+        raw_client, provider, monkeypatch, throttled):
+    for n in range(5):
         assert _sign_up(raw_client, monkeypatch, n, f"198.18.5.{n + 1}",
-                        "victim@example.com", failure).status_code == code
+                        "victim@example.com").status_code == 201
     _assert_rate_limited(_sign_up(
-        raw_client, monkeypatch, 11, "198.18.5.99", " VICTIM@example.com ", failure))
+        raw_client, monkeypatch, 11, "198.18.5.99", " VICTIM@example.com "))
     assert _sign_up(raw_client, monkeypatch, 12, "198.18.5.99",
                     "other@example.com").status_code == 201
+
+
+def test_taken_names_never_lock_an_email(
+        raw_client, provider, monkeypatch, throttled):
+    for n in range(20):
+        assert _sign_up(raw_client, monkeypatch, n, "198.18.6.1",
+                        "someone@example.com",
+                        Outcome.IDENTITY_UNAVAILABLE).status_code == 409
+    assert _sign_up(raw_client, monkeypatch, 99, "198.18.6.1",
+                    "someone@example.com").status_code == 201
 
 
 def test_the_email_itself_is_never_part_of_a_limit_key(app):

@@ -3,9 +3,14 @@
 The sign-in limits per address must let them through, while password guessing
 stays bounded per username and per address.
 """
+import time
+from types import SimpleNamespace
+
 import pytest
 
-from app.blueprints import mobile_api
+from app.blueprints import (
+    mobile_api, mobile_password_recovery, mobile_registration,
+)
 from app.extensions import limiter
 from app.services import mobile_auth, mobile_credentials
 
@@ -184,3 +189,52 @@ def test_an_overlong_username_is_refused_and_never_stored(
     assert _login(raw_client, "x" * 255).status_code == 400
     with app.test_request_context(json={"username": "x" * 255}):
         assert len(mobile_api._login_username_key()) < 64
+
+
+@pytest.mark.parametrize("field, key", [
+    ("username", lambda: mobile_api._login_username_key()),
+    ("username", lambda: mobile_registration._verify_username_key()),
+    ("username", lambda: mobile_registration._resend_username_key()),
+    ("email", lambda: mobile_registration._register_email_key()),
+    ("identifier", lambda: mobile_password_recovery._forgot_identifier_key()),
+    ("identifier", lambda: mobile_password_recovery._reset_identifier_key()),
+])
+def test_a_broken_character_still_gives_a_key_redis_can_store(app, field, key):
+    """Else the limiter takes the error for an outage and starts empty counters."""
+    body = '{"%s": "a\\ud800"}' % field
+    with app.test_request_context(
+            data=body, method="POST", content_type="application/json"):
+        assert key().encode("utf-8")
+        assert key() != mobile_api.get_remote_address()
+
+
+def test_the_wait_is_never_shorter_than_one_second(
+        raw_client, limits, monkeypatch):
+    limits["MOBILE_AUTH_REFRESH_IP_RATELIMIT"] = "1 per hour"
+    new = mobile_credentials.generate_credential
+    _refresh(raw_client, new())
+    # Only the handler's clock is ahead; the limit store still refuses.
+    ahead = SimpleNamespace(time=lambda: time.time() + 3700)
+    monkeypatch.setattr(mobile_api, "time", ahead)
+    assert _refresh(raw_client, new()).headers["Retry-After"] == "1"
+
+
+def test_the_first_window_is_named_when_the_others_cannot_be_read(
+        raw_client, limits, monkeypatch):
+    limits["MOBILE_AUTH_REFRESH_IP_RATELIMIT"] = "1 per minute; 9 per hour"
+    new = mobile_credentials.generate_credential
+    _refresh(raw_client, new())
+
+    real = limiter.limiter.get_window_stats
+    reads = []
+
+    def second_read_fails(*args):
+        reads.append(args)
+        if len(reads) > 1:
+            raise ConnectionError("limit store unavailable")
+        return real(*args)
+
+    monkeypatch.setattr(limiter.limiter, "get_window_stats", second_read_fails)
+    halfway = SimpleNamespace(time=lambda: time.time() + 30)
+    monkeypatch.setattr(mobile_api, "time", halfway)
+    assert 25 <= int(_refresh(raw_client, new()).headers["Retry-After"]) <= 31

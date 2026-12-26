@@ -64,10 +64,20 @@ def _json_object():
 MAX_LOGIN_NAME_CHARS = 254
 
 
+def limit_key_text(submitted):
+    """Submitted text as part of a limit key.
+
+    JSON can carry a lone surrogate. Redis can't store it, and the limiter would
+    take that error for an outage and continue on empty in-memory counters.
+    """
+    if not isinstance(submitted, str):
+        return ""
+    return submitted.strip().lower().encode("utf-8", "replace").decode("utf-8")
+
+
 def _login_username_key():
     data = _json_object() or {}
-    submitted = data.get("username")
-    username = submitted.strip().lower() if isinstance(submitted, str) else ""
+    username = limit_key_text(data.get("username"))
     if not username or len(username) > MAX_LOGIN_NAME_CHARS:
         return get_remote_address()
     return f"mobile-login-user:{username}"
@@ -199,6 +209,9 @@ def _seconds_until_allowed(error):
             return window
         now = int(time.time())
         waits = [min(window, breached.reset_at - now)]
+    except Exception:  # the limit store can fail between the two reads
+        return window
+    try:
         _, route_limits = limiter.limit_manager.resolve_limits(
             current_app, request.endpoint)
         for route_limit in route_limits:
@@ -208,9 +221,9 @@ def _seconds_until_allowed(error):
             if stats.remaining < 1:
                 waits.append(min(route_limit.limit.get_expiry(),
                                  int(stats.reset_time) - now))
-        return max(1, *waits)
-    except Exception:  # the limit store can fail between the two reads
-        return window
+    except Exception:
+        current_app.logger.warning("[RATE-LIMIT] other windows unreadable")
+    return max(1, *waits)
 
 
 @bp.errorhandler(429)

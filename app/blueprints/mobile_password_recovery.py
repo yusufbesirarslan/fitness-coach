@@ -29,7 +29,9 @@ unknown-account code identically. Details: docs/MOBILE_PASSWORD_RECOVERY.md §5.
 from flask import current_app, jsonify
 from flask_limiter.util import get_remote_address
 
-from app.blueprints.mobile_api import _json_object, bp, mobile_error
+from app.blueprints.mobile_api import (
+    _json_object, bp, limit_key_text, mobile_error,
+)
 from app.config import COGNITO_ENABLED
 from app.extensions import limiter, login_throttle_available
 from app.mobile_auth_middleware import _safe_message
@@ -100,8 +102,7 @@ def _failure_response(failure):
 
 def _submitted_identifier_key(prefix):
     data = _json_object() or {}
-    submitted = data.get("identifier")
-    identifier = submitted.strip().lower() if isinstance(submitted, str) else ""
+    identifier = limit_key_text(data.get("identifier"))
     if not identifier or len(identifier) > MAX_IDENTIFIER_CHARS:
         return get_remote_address()
     return f"{prefix}:{identifier}"

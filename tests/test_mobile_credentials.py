@@ -167,7 +167,7 @@ def test_mobile_auth_config_loads_approved_defaults(monkeypatch):
     'MOBILE_AUTH_REFRESH_RATELIMIT', 'MOBILE_AUTH_REFRESH_IP_RATELIMIT',
     'MOBILE_AUTH_LOGIN_IP_RATELIMIT', 'MOBILE_AUTH_LOGIN_IP_FAILURE_RATELIMIT',
     'MOBILE_AUTH_LOGOUT_RATELIMIT'])
-@pytest.mark.parametrize('value', ['', '60/minut', '60 per minute; 600 per hor'])
+@pytest.mark.parametrize('value', ['', '60/minut', '60 per minute; 600 per hor', '0 per minute'])
 def test_a_limit_the_limiter_cannot_read_stops_the_start(monkeypatch, name, value):
     _valid_mobile_env(monkeypatch)
     monkeypatch.setenv(name, value)
