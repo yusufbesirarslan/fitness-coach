@@ -318,6 +318,7 @@ jobs:
           tests/test_priv_log_01_nginx_integration.py tests/test_priv_log_01_nginx_access_log.py
           tests/test_priv_log_01_r1.py tests/test_priv_log_01_hf01.py
           tests/test_priv_log_01_hf01_nginx.py
+          tests/test_nginx_renewal_answer.py tests/test_nginx_renewal_answer_integration.py
 
   migration-drift:
     name: schema-drift guard
