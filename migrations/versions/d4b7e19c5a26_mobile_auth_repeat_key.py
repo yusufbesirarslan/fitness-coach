@@ -32,16 +32,16 @@ COLUMNS = (
 
 
 def upgrade():
-    inspector = sa.inspect(op.get_bind())
+    bind = op.get_bind()
+    inspector = sa.inspect(bind)
     for table, name, kind in COLUMNS:
         existing = {column["name"]: column
                     for column in inspector.get_columns(table)}.get(name)
         if existing is None:
             op.add_column(table, sa.Column(name, kind, nullable=True))
-        elif (not existing["nullable"]
-                or not isinstance(existing["type"], type(kind))
-                or (isinstance(kind, sa.String)
-                    and existing["type"].length != kind.length)):
+        elif (not existing["nullable"] or existing["default"] is not None
+                or existing["type"].compile(dialect=bind.dialect)
+                != kind.compile(dialect=bind.dialect)):
             raise RuntimeError(f"{table}.{name} schema mismatch")
 
 

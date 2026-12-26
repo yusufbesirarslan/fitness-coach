@@ -455,12 +455,15 @@ def _is_first_use(family, generation):
             and family.used_generation < generation)
 
 
-def _record_first_use(family_id, generation, now):
+def _record_first_use(family_id, access_id, generation, now):
     """Commit that a renewed credential is being used, before anything else.
 
     From this commit its consumed parent is no longer repeatable, whatever
     becomes of the request. If it cannot be saved the request fails as
     retryable: a used replacement must never look unused.
+
+    Returns the family and access rows read again after the commit released
+    the lock, so a session ended at that moment is refused as ended.
     """
     try:
         family = (MobileAuthSession.query.filter_by(id=family_id)
@@ -471,13 +474,17 @@ def _record_first_use(family_id, generation, now):
             db.session.commit()
         else:
             db.session.rollback()
+        family = db.session.get(MobileAuthSession, family_id)
+        row = db.session.get(MobileAccessCredential, access_id)
     except Exception as exc:
         db.session.rollback()
         raise _failure(
             "AUTH_TEMPORARILY_UNAVAILABLE", 503, True,
             "storage_unavailable") from exc
-    if not live:
+    if (family is None or row is None or family.revoked_at is not None
+            or row.revoked_at is not None):
         raise _failure("AUTH_SESSION_EXPIRED", 401, False, "access_expired")
+    return family, row
 
 
 def authenticate_access(raw_access, now=None):
@@ -506,7 +513,8 @@ def authenticate_access(raw_access, now=None):
         raise _failure("AUTH_SESSION_EXPIRED", 401, False, "access_expired")
     # Whoever presents it holds it, also when this request is refused below.
     if _is_first_use(family, row.generation):
-        _record_first_use(family.id, row.generation, now)
+        family, row = _record_first_use(
+            family.id, row.id, row.generation, now)
     if row.expires_at <= now:
         raise _failure("AUTH_SESSION_EXPIRED", 401, False, "access_expired")
     try:
@@ -1097,13 +1105,16 @@ def prepare_logout(access_credential=None, refresh_credential=None, now=None):
 
 
 def best_effort_provider_revoke(result):
+    """Sign out at the provider; False when that was tried and failed."""
     if not result.provider_refresh_token:
-        return
+        return True
     try:
         cognito_service.revoke_token(result.provider_refresh_token)
+        return True
     except Exception:
         _security_event(
             "provider_revoke_failed", result.family_id or "-", "provider")
+        return False
 
 
 def _fence_credential_change(user_id):
@@ -1136,33 +1147,36 @@ def _fence_credential_change(user_id):
     return fenced
 
 
-def _revoke_families(family_ids, reason, now):
-    """Lock, end and commit each family on its own; see the callers."""
-    revoked = []
-    for family_id in family_ids:
+def _end_live_family(family_id, reason, now, still_due=None):
+    """Lock, end and commit one family; None when there is nothing to end.
+
+    `still_due` is asked again under the family lock, for a caller whose list
+    may be out of date by now.
+    """
+    try:
+        family = (MobileAuthSession.query.filter_by(id=family_id)
+                  .with_for_update().one_or_none())
+        due = (family is not None and family.revoked_at is None
+               and (still_due is None or still_due()))
+    except Exception as exc:
+        db.session.rollback()
+        raise _failure(
+            "AUTH_TEMPORARILY_UNAVAILABLE", 503, True,
+            "storage_unavailable") from exc
+    if not due:
+        db.session.rollback()
+        return None
+    provider_refresh = None
+    if family.cognito_refresh_token:
         try:
-            family = (MobileAuthSession.query.filter_by(id=family_id)
-                      .with_for_update().one_or_none())
-        except Exception as exc:
-            db.session.rollback()
-            raise _failure(
-                "AUTH_TEMPORARILY_UNAVAILABLE", 503, True,
-                "storage_unavailable") from exc
-        if family is None or family.revoked_at is not None:
-            db.session.rollback()
-            continue
-        provider_refresh = None
-        if family.cognito_refresh_token:
-            try:
-                provider_refresh = session_store.decrypt_token(
-                    family.cognito_refresh_token)
-            except Exception:
-                provider_refresh = None
-        public_family_id = family.family_id
-        _revoke_family_and_commit(family, reason, now)
-        _security_event(reason, public_family_id, "credential")
-        revoked.append(LogoutResult(public_family_id, provider_refresh))
-    return revoked
+            provider_refresh = session_store.decrypt_token(
+                family.cognito_refresh_token)
+        except Exception:
+            provider_refresh = None
+    public_family_id = family.family_id
+    _revoke_family_and_commit(family, reason, now)
+    _security_event(reason, public_family_id, "credential")
+    return LogoutResult(public_family_id, provider_refresh)
 
 
 def _revoke_live_families_for_user(user_id, reason, now):
@@ -1196,7 +1210,9 @@ def _revoke_live_families_for_user(user_id, reason, now):
         raise _failure(
             "AUTH_TEMPORARILY_UNAVAILABLE", 503, True,
             "storage_unavailable") from exc
-    return _revoke_families(candidate_ids, reason, now)
+    ended = (_end_live_family(family_id, reason, now)
+             for family_id in candidate_ids)
+    return [result for result in ended if result is not None]
 
 
 def revoke_all_for_user(user_id, reason=CREDENTIAL_CHANGE_REASON, now=None):
@@ -1285,34 +1301,66 @@ def validate_derivation_key_readiness(now=None):
             + ",".join(sorted(missing)))
 
 
-def end_sessions_needing_key(key_version, now=None, apply=False):
-    """End every session that keeps `key_version` from being removed.
+def _sessions_with_key(key_version, leaked, now):
+    """Live sessions that need `key_version`, or with `leaked` ever used it."""
+    if leaked:
+        rows = db.session.query(MobileAuthSession.id).join(
+            MobileRefreshCredential,
+            MobileRefreshCredential.session_id == MobileAuthSession.id,
+        ).filter(MobileAuthSession.revoked_at.is_(None)).distinct()
+    else:
+        rows = _replayable_parents(
+            [MobileAuthSession.id], _derivation_key_cutoff(now))
+    return rows.filter(
+        MobileRefreshCredential.replacement_key_version == key_version)
 
-    For a key that must go before its retention has passed. Returns
-    ``(sessions found, results of the ended ones)``; changes nothing unless
-    `apply` is set. The key must no longer be the active one, or new sessions
-    would need it again at once.
+
+def sessions_with_key(key_version, leaked=False, now=None):
+    """Return the ids of the sessions to end before `key_version` goes.
+
+    By default those that still need the key for a repeat. That is not enough
+    when the key leaked: together with an old refresh credential and the family
+    identifier it gives the credentials derived from it, used or not. `leaked`
+    therefore selects every live session that ever got a credential from it.
+
+    The key must no longer be the active one, or new sessions would need it
+    again at once.
     """
     if key_version == current_app.config[
             "MOBILE_AUTH_ACTIVE_DERIVATION_KEY_VERSION"]:
         raise mobile_credentials.CredentialConfigurationError(
             "the active derivation key version cannot be retired")
+    try:
+        return [row[0] for row in _sessions_with_key(
+            key_version, leaked, now or datetime.utcnow())]
+    except Exception as exc:
+        raise _failure(
+            "AUTH_TEMPORARILY_UNAVAILABLE", 503, True,
+            "storage_unavailable") from exc
+    finally:
+        db.session.rollback()
+
+
+def end_session_with_key(family_id, key_version, leaked=False, now=None):
+    """End one session of `sessions_with_key`; None when it is no longer one.
+
+    Each session is its own commit, so a run can stop anywhere and be repeated.
+    The caller signs out at the provider before it takes the next one.
+    """
     now = now or datetime.utcnow()
-    found = [row[0] for row in _replayable_parents(
-        [MobileAuthSession.id], _derivation_key_cutoff(now)).filter(
-            MobileRefreshCredential.replacement_key_version == key_version)]
-    db.session.rollback()
-    if not apply:
-        return len(found), []
-    return len(found), _revoke_families(found, KEY_RETIRED_REASON, now)
+    return _end_live_family(
+        family_id, KEY_RETIRED_REASON, now,
+        still_due=lambda: _sessions_with_key(key_version, leaked, now).filter(
+            MobileAuthSession.id == family_id).first() is not None)
 
 
 def close_late_repeats(apply=False):
     """Give every live session the short grace only, until its next renewal.
 
     An earlier build does not record first uses. After the last process of it
-    has stopped, what it served could still look unused. Returns the number of
-    sessions; changes nothing unless `apply` is set.
+    has stopped, what it served could still look unused. A device that has just
+    lost a renewal answer and repeats it after this must sign in again. Returns
+    the number of sessions; changes nothing unless `apply` is set.
     """
     open_sessions = MobileAuthSession.query.filter(
         MobileAuthSession.revoked_at.is_(None),

@@ -5,12 +5,16 @@ only one phase-two transaction may persist its provider material and child.
 """
 
 import calendar
+import importlib.util
 import os
 import threading
 import time
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from flask import Flask
 import sqlalchemy as sa
 
@@ -695,3 +699,78 @@ def test_a_first_use_waits_for_a_late_repeat_being_saved(pg_app, monkeypatch):
             generation=1).one().expires_at == when + timedelta(minutes=15)
         assert MobileRefreshCredential.query.count() == 2
     assert counter["calls"] == 1
+
+
+@pytest.mark.parametrize("leaked", [False, True])
+def test_retiring_a_key_waits_for_a_first_use_and_asks_again(
+        pg_app, monkeypatch, leaked):
+    """The use being saved may free the session from the key: leave it alone.
+
+    A leaked key ends it all the same.
+    """
+    app, counter = pg_app
+    app.config["MOBILE_AUTH_DERIVATION_KEY_RETENTION_BUFFER_SECONDS"] = 300
+    with app.app_context():
+        old = mobile_auth.login("pg-mobile-race", "correct", now=NOW)
+        new = mobile_auth.refresh(old.refresh_credential, REPEAT_KEY, now=NOW)
+        db.session.remove()
+        app.config["MOBILE_AUTH_DERIVATION_KEYRING"] = {
+            "pg-v1": b"p" * 32, "pg-v2": b"q" * 32}
+        app.config["MOBILE_AUTH_ACTIVE_DERIVATION_KEY_VERSION"] = "pg-v2"
+        used = NOW + timedelta(minutes=2)
+        when = NOW + timedelta(minutes=8)
+        listed, = mobile_auth.sessions_with_key("pg-v1", leaked, when)
+        db.session.remove()
+    entered, release, outcomes = threading.Event(), threading.Event(), {}
+    _hold_the_family_lock_in(
+        monkeypatch, "_is_first_use", entered, release, call=2)
+
+    use = _in_thread(app, outcomes, "use", lambda: (
+        mobile_auth.authenticate_access(
+            new.access_credential, now=used).user.id))
+    assert entered.wait(timeout=10), outcomes
+    retire = _in_thread(
+        app, outcomes, "retire", lambda: mobile_auth.end_session_with_key(
+            listed, "pg-v1", leaked, when))
+    with app.app_context():
+        assert _wait_for_a_backend_blocked_on_a_row_lock()
+        db.session.remove()
+    release.set()
+    use.join(timeout=30), retire.join(timeout=30)
+
+    assert outcomes["retire"][0] == "ok", outcomes
+    ended = outcomes["retire"][1]
+    with app.app_context():
+        family = MobileAuthSession.query.one()
+        assert (ended is not None) == (family.revoked_at is not None) == leaked
+        assert family.used_generation == 1
+    if not leaked:
+        assert outcomes["use"][0] == "ok", outcomes
+    assert counter["calls"] == 0
+
+
+@pytest.mark.parametrize("column, accepted", [
+    ("used_at TIMESTAMP", True), ("used_at TIMESTAMPTZ", False),
+    ("used_at TIMESTAMP DEFAULT now()", False), ("used_at DATE", False),
+    ("used_generation INTEGER", True), ("used_generation BIGINT", False),
+    ("used_generation INTEGER DEFAULT 0", False)])
+def test_the_migration_accepts_only_its_own_columns(pg_app, column, accepted):
+    path = (Path(__file__).resolve().parents[1] / "migrations" / "versions"
+            / "d4b7e19c5a26_mobile_auth_repeat_key.py")
+    spec = importlib.util.spec_from_file_location("repeat_key_pg", path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    app, _ = pg_app
+    with app.app_context(), db.engine.connect() as connection:
+        connection.execute(sa.text(
+            "ALTER TABLE mobile_auth_session DROP COLUMN "
+            + column.split()[0]))
+        connection.execute(sa.text(
+            f"ALTER TABLE mobile_auth_session ADD COLUMN {column}"))
+        with Operations.context(MigrationContext.configure(connection)):
+            if accepted:
+                migration.upgrade()
+            else:
+                with pytest.raises(RuntimeError, match="schema mismatch"):
+                    migration.upgrade()
+        connection.rollback()

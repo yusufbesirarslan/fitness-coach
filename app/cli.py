@@ -1307,29 +1307,58 @@ def _require_mobile_auth_enabled():
 
 
 @click.argument("key_version")
+@click.option("--leaked", is_flag=True,
+              help="The key is known to others: take every live session that "
+                   "ever used it, not only those that still need it.")
 @click.option("--apply", is_flag=True, help="End the sessions; default only counts.")
-def mobile_auth_retire_key_cmd(key_version, apply):
-    """End the mobile sessions that still need one derivation key version."""
+def mobile_auth_retire_key_cmd(key_version, leaked, apply):
+    """End the mobile sessions that still need one derivation key version.
+
+    Those users sign in again. Can be stopped and run again at any point.
+    """
     from app.services import mobile_auth, mobile_credentials
     _require_mobile_auth_enabled()
     if key_version not in current_app.config["MOBILE_AUTH_DERIVATION_KEYRING"]:
         raise click.ClickException("unknown key version")
+    found, ended, provider_failed = [], 0, 0
+
+    def summary():
+        text = f"sessions found: {len(found)}, ended: {ended}"
+        return text + (f", provider sign-out failed: {provider_failed}"
+                       if provider_failed else "")
+
     try:
-        found, ended = mobile_auth.end_sessions_needing_key(
-            key_version, apply=apply)
+        found = mobile_auth.sessions_with_key(key_version, leaked=leaked)
+        for family_id in found if apply else ():
+            result = mobile_auth.end_session_with_key(
+                family_id, key_version, leaked=leaked)
+            if result is not None:
+                ended += 1
+                if not mobile_auth.best_effort_provider_revoke(result):
+                    provider_failed += 1
     except mobile_credentials.CredentialConfigurationError as exc:
         raise click.ClickException(str(exc)) from None
-    for result in ended:
-        mobile_auth.best_effort_provider_revoke(result)
-    click.echo(f"sessions found: {found}, ended: {len(ended)}")
+    except mobile_auth.MobileAuthFailure as exc:
+        raise click.ClickException(
+            f"stopped: {exc.reason}. {summary()}. "
+            "Run the same command again.") from None
+    click.echo(summary())
 
 
 @click.option("--apply", is_flag=True, help="Change them; default only counts.")
 def mobile_auth_close_repeats_cmd(apply):
-    """Give live mobile sessions the short retry grace until they renew."""
+    """Give live mobile sessions the short retry grace until they renew.
+
+    A device that has just lost a renewal answer and repeats it after this must
+    sign in again.
+    """
     from app.services import mobile_auth
     _require_mobile_auth_enabled()
-    count = mobile_auth.close_late_repeats(apply=apply)
+    try:
+        count = mobile_auth.close_late_repeats(apply=apply)
+    except mobile_auth.MobileAuthFailure as exc:
+        raise click.ClickException(
+            f"stopped: {exc.reason}. Run the same command again.") from None
     click.echo(f"sessions {'changed' if apply else 'found'}: {count}")
 
 

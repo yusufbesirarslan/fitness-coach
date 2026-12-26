@@ -398,16 +398,25 @@ Use this staged production rollout order:
 
 Deploy a new key alongside old keys, make it active in a later deployment, and
 remove an old key only after the retention window has drained. That can take 7
-days. To remove a key sooner, for example a leaked one:
+days. To remove a key sooner:
 
 1. Make the new key active in every web and worker process and stop the old ones.
 2. `flask mobile-auth-retire-key OLD_VERSION` counts the sessions that still
    need the old key; with `--apply` it ends them, and those users sign in again.
+   **If the key leaked, add `--leaked`:** that takes every live session that
+   ever used the key. Without it, sessions whose current credentials come from
+   the leaked key stay alive.
 3. Remove the old key from the keyring and restart.
 
-A deployment that replaces a build from before `repeat_key` runs
-`flask mobile-auth-close-repeats --apply` once after the last old process has
-stopped (without `--apply` it only counts). See docs/adr/0001, Lost answers.
+The command ends one session at a time, here and at Cognito. If it stops, it
+prints how many are done; run the same command again.
+
+`flask mobile-auth-close-repeats --apply` is for a build from before
+`repeat_key` that ran next to or after this one, for example after a rollback:
+run it once after the last old process has stopped (without `--apply` it only
+counts). At the first release no session has a `repeat_key` and there is nothing
+to change. It signs out a user whose renewal answer was just lost and whose
+device repeats that renewal afterwards. See docs/adr/0001, Lost answers.
 `COGNITO_TOKEN_ENC_KEY` remains a separate mandatory Fernet key outside
 development/test and must never be reused as a derivation root. This task does
 not change live production configuration.

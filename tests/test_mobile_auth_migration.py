@@ -173,7 +173,9 @@ def test_repeat_key_columns_are_nullable_reentrant_and_reversible(tmp_path):
 
 @pytest.mark.parametrize('column', [
     'repeat_key_hash INTEGER', 'repeat_key_hash VARCHAR(32)',
-    "repeat_key_hash VARCHAR(64) NOT NULL DEFAULT ''"])
+    "repeat_key_hash VARCHAR(64) NOT NULL DEFAULT ''",
+    "repeat_key_hash VARCHAR(64) DEFAULT 'x'", 'repeat_key_hash CHAR(64)',
+    'repeat_key_hash TEXT'])
 def test_repeat_key_refuses_a_mismatched_column(tmp_path, column):
     engine = sa.create_engine(f"sqlite:///{tmp_path / 'repeat-bad.db'}")
     with engine.begin() as connection:
