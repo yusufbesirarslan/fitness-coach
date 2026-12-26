@@ -15,6 +15,8 @@ Logs carry an event name, an exception TYPE and the request id only.
 
 Contract: docs/NUTRITION_VNEXT_PR7.md
 """
+import json
+
 from flask import current_app, g, jsonify, request
 from flask_limiter.errors import RateLimitExceeded
 
@@ -47,7 +49,12 @@ def _secret():
 
 
 def _render(error):
-    return mobile_error(error.code, error.message, error.status, error.retryable)
+    response = mobile_error(error.code, error.message, error.status, error.retryable)
+    if error.details:
+        body = response.get_json()
+        body["error"].update(error.details)
+        response.set_data(json.dumps(body))
+    return response
 
 
 def _failure(event, error, unavailable):

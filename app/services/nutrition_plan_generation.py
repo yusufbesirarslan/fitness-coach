@@ -101,7 +101,8 @@ _SYSTEM = ("You are a nutrition expert. Return ONLY valid JSON, nothing else. "
            "Choose foods and amounts; the server calculates all energy and macros.")
 
 
-def _rows():
+def catalogue_rows():
+    """Canonical food name to its table row."""
     return {item["isim"]: item for category in FOOD_DATABASE.values()
             for items in (category.values() if isinstance(category, dict) else (category,))
             for item in items}
@@ -114,7 +115,7 @@ def select_foods(names, custom_foods, language):
     know has no server values and is handled like a typed-in food.
     """
     from app.services.nutrition_native.generation_labels import display_label
-    rows, foods, typed = _rows(), {}, {}
+    rows, foods, typed = catalogue_rows(), {}, {}
     for name in dict.fromkeys([*names, *(custom_foods or ())]):
         if name in rows:
             foods["F%d" % (len(foods) + 1)] = calculation.table_food(
@@ -194,6 +195,15 @@ class NoUsablePlan(ValueError):
     """No option passed the server check. Nothing is shown or saved."""
 
 
+class FoodChoiceTooSmall(NoUsablePlan):
+    """Refused before any provider call; ``missing_kcal`` is what the chosen
+    foods lack, in their largest realistic amounts, to reach the range."""
+
+    def __init__(self, missing_kcal):
+        super().__init__("unreachable")
+        self.missing_kcal = missing_kcal
+
+
 def generate_plan_options(chat_fn, lang, target_calories, goal, selected_proteins,
                           selected_carbs, selected_fats, custom_foods, *, gender=None):
     """At most two provider calls → plans the server calculated and checked.
@@ -209,7 +219,8 @@ def generate_plan_options(chat_fn, lang, target_calories, goal, selected_protein
         # No realistic amount of these foods reaches the range: do not pay for
         # an answer that must fail.
         _log.info("nutrition_plan event=options_unreachable")
-        raise NoUsablePlan("unreachable")
+        raise FoodChoiceTooSmall(
+            limits.low - sum(map(calculation.most_energy, foods.values())))
     from app.services.ai_allowances import execution as meter
     from app.services.ai_spend_guard import current_subject
     if not meter.enabled():

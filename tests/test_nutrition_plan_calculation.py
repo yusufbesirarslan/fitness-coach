@@ -27,7 +27,7 @@ from nutrition_pr7_support import (  # noqa: F401  (pytest fixtures)
     bearer, native, no_provider, set_target,
 )
 
-ROWS = generation._rows()
+ROWS = generation.catalogue_rows()
 GENERATE = "/api/v1/nutrition/plan/generate"
 CHOICE = {"proteins": ["Tavuk Göğsü", "Yumurta"], "carbs": ["Pirinç", "Yulaf Ezmesi"],
           "fats": ["Zeytinyağı"]}
