@@ -34,6 +34,7 @@ from datetime import datetime
 from app.extensions import db
 from app.models import MealLog, UserSession
 from app.services import meal_idempotency, ai, ai_consent
+from app.services import nutrition_plan_calculation as calculation
 from app.services import nutrition_plan_generation as generation
 from app.services.mobile_log_food import response_meal
 from app.services.nutrition_pipeline import clamp_serving_macros
@@ -82,8 +83,10 @@ TOTALS = (("energy_kcal", "toplam_kalori"), ("protein_g", "toplam_protein"),
 PROPOSAL_TTL_SECONDS = 24 * 60 * 60
 PROPOSAL_CLOCK_SKEW_SECONDS = 300
 
+FOOD_CHOICE_TOO_SMALL = "food_choice_too_small"
 MAX_FOODS_PER_GROUP = 10
 MAX_CUSTOM_FOODS = 10
+MAX_FOODS_TO_ADD = 3
 CUSTOM_FOOD_MAX = 60
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _DIGEST = re.compile(r"[0-9a-f]{64}")
@@ -444,6 +447,48 @@ def choice_can_reach_target(user, request):
         request["custom_foods"], user.language or "tr", target, user.gender)
 
 
+def foods_to_add(request, missing_kcal):
+    """The fewest extra proteins and carbs that fill ``missing_kcal`` whichever
+    foods the user then picks, e.g. ``{"proteins": 1, "carbs": 1}``.
+
+    Of several answers the one that evens out the two groups; on a tie, carbs.
+    Never more than the picker still allows. ``None`` when ``MAX_FOODS_TO_ADD``
+    is not enough. Fats are never named.
+    """
+    foods = {food: calculation.most_energy(calculation.table_food(row, food))
+             for food, row in generation.catalogue_rows().items()}
+    groups = _catalogue_groups()
+    chosen = {group: len(request[group]) for group in ("proteins", "carbs")}
+    # The smallest energy that adding 0, 1, 2 ... foods of a group brings.
+    sure = {}
+    for group, count in chosen.items():
+        left = sorted(foods[name] for name in groups[group] if name not in request[group])
+        most = min(MAX_FOODS_TO_ADD, MAX_FOODS_PER_GROUP - count, len(left))
+        sure[group] = [sum(left[:extra]) for extra in range(most + 1)]
+    enough = [(proteins + carbs,
+               abs(chosen["proteins"] + proteins - chosen["carbs"] - carbs), proteins, carbs)
+              for proteins, from_proteins in enumerate(sure["proteins"])
+              for carbs, from_carbs in enumerate(sure["carbs"])
+              if proteins + carbs <= MAX_FOODS_TO_ADD
+              and from_proteins + from_carbs > missing_kcal]
+    if not enough:
+        return None
+    _total, _difference, proteins, carbs = min(enough)
+    return {group: extra for group, extra in (("proteins", proteins), ("carbs", carbs))
+            if extra}
+
+
+def _generation_failure(error, request):
+    """The one typed failure; a refused food choice also says what to add."""
+    failure = errors.GenerationFailed()
+    if isinstance(error, generation.FoodChoiceTooSmall):
+        failure.details = {"reason": FOOD_CHOICE_TOO_SMALL}
+        extra = foods_to_add(request, error.missing_kcal)
+        if extra:
+            failure.details["add_foods"] = extra
+    return failure
+
+
 def generate_proposals(user, secret, request, chat_fn, quota_enabled, logger=None):
     """One explicit generation → validated PROPOSALS. Never writes a plan.
 
@@ -505,7 +550,7 @@ def _generate_authorized_proposals(user, secret, request, chat_fn, quota_enabled
                 type(error).__name__)
         if isinstance(error, ai_consent.ConsentDenied):
             raise
-        raise errors.GenerationFailed from None
+        raise _generation_failure(error, request) from None
     rating = generation.food_rating(
         request["proteins"] + request["carbs"] + request["fats"])
     issued = time.time()

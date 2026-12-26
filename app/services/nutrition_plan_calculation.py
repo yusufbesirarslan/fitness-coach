@@ -142,11 +142,14 @@ def custom_food(name, raw, language):
     return Food(label, kcal, protein, carbs, fat, Facts(raw["state"], *CUSTOM_LIMITS))
 
 
+def most_energy(food):
+    """The energy of the largest realistic amount of one food in a day."""
+    return min(food.facts.day_max, len(MEAL_KEYS) * food.facts.meal_max) * food.kcal / 100
+
+
 def reachable(foods, limits):
     """Whether realistic portions of these foods can reach the allowed range at all."""
-    return limits.low <= sum(
-        min(food.facts.day_max, len(MEAL_KEYS) * food.facts.meal_max) * food.kcal / 100
-        for food in foods)
+    return limits.low <= sum(most_energy(food) for food in foods)
 
 
 def _portions(option, foods):

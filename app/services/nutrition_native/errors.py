@@ -13,6 +13,9 @@ class NativeNutritionError(Exception):
     status = 503
     retryable = True
     message = "Nutrition data is temporarily unavailable."
+    #: Closed extra ``error`` fields of one raised error; shipped clients read
+    #: ``code`` and ``retryable`` only.
+    details = None
 
 
 def _error(name, code, status, retryable, message):

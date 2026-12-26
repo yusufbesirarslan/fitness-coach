@@ -135,7 +135,7 @@ unknown ≠ 0 (null), failed read ≠ empty (typed 503), no active plan (`absent
 | `NUTRITION_PLAN_RATE_LIMITED` | 429 | true | wait Retry-After |
 | `NUTRITION_PLAN_QUOTA_EXCEEDED` | 402 | false | weekly allowance used |
 | `NUTRITION_PLAN_GENERATION_BUSY` | 503 | true | AI gate full, Retry-After 15 |
-| `NUTRITION_PLAN_GENERATION_FAILED` | 503 | true | provider/parse failure, allowance refunded |
+| `NUTRITION_PLAN_GENERATION_FAILED` | 503 | true | provider/parse failure, allowance refunded; `error.reason` = `food_choice_too_small` when the foods were refused before any provider call, see [the calculation](NUTRITION_PLAN_CALCULATION.md#a-refused-food-choice) |
 | `PLANNED_MEAL_NOT_FOUND` | 404 | false | refresh plan |
 | `PLANNED_MEAL_NOT_LOGGABLE` | 422 | false | meal lacks values |
 | `INVALID_PLANNED_MEAL_COMMAND` | 400 | false | body must be empty or `{}` |

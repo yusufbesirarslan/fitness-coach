@@ -39,6 +39,33 @@ its own limit, `REFUSED_FOOD_CHOICE_RATELIMIT` (60 an hour per account), with
 the same answer `NUTRITION_PLAN_RATE_LIMITED`. Every request that goes on to the
 provider counts against the AI limits, also when no plan comes out.
 
+### A refused food choice
+
+The answer is the ordinary failure plus `reason`, and `add_foods` when a small
+addition is enough:
+
+```json
+{"error": {
+  "code": "NUTRITION_PLAN_GENERATION_FAILED",
+  "message": "Plan generation is temporarily unavailable.",
+  "retryable": true,
+  "request_id": "...",
+  "reason": "food_choice_too_small",
+  "add_foods": {"proteins": 1, "carbs": 1}
+}}
+```
+
+- `add_foods` holds `proteins`, `carbs` or both, each a whole number from 1 to 3
+  and at most 3 together. A group that needs nothing is left out.
+- It is the smallest addition that makes the range reachable whichever foods of
+  those groups are then picked. Of several, the one that evens out the two
+  groups; on a tie, carbs. The picker's limit of 10 per group holds.
+- Without such an addition `add_foods` is missing and `reason` stays.
+- Fats are never named. No food name or energy value is in the answer.
+- No other failure has a `reason`. The status, the code, the limits and the
+  released allowance are the same with and without these fields.
+- It says the range can be reached, not that a plan will pass.
+
 Plans saved earlier are read, logged and edited as before and are not rewritten.
 
 ## Foods
