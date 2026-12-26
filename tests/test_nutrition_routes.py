@@ -13,6 +13,8 @@ import json
 
 import pytest
 
+from nutrition_plan_support import model_answer
+
 from app.blueprints import nutrition as nutrition_bp
 from app.blueprints.nutrition.diary import _claim_diary_meal
 from app.blueprints.nutrition import meallog as nutrition_meallog
@@ -1098,7 +1100,6 @@ def test_review_ai_failure_falls_back(client, auth_user, monkeypatch):
 # ---------------------------------------------------------------------------
 
 PLAN_REQUEST = {"proteins": ["Tavuk Göğsü"], "carbs": ["Pirinç"], "fats": ["Zeytinyağı"]}
-PLAN_RESPONSE = {"planlar": [{"isim": "Plan A", "toplam_kalori": 2000}]}
 
 
 @pytest.mark.usefixtures("synthetic_ai_layer")
@@ -1132,11 +1133,13 @@ def test_nutrition_plan_scores_selection_and_returns_plans(client, auth_user, mo
                                goal="kas kazanma"))
     db.session.commit()
     monkeypatch.setattr(nutrition_plan, "_heavy_chat",
-                        lambda **kw: json.dumps(PLAN_RESPONSE, ensure_ascii=False))
+                        lambda messages, **kw: model_answer(messages[0]["content"]))
 
     body = client.post("/nutrition-plan",
                        json={**PLAN_REQUEST, "custom_foods": ["kefir"]}).get_json()
-    assert body["planlar"] == PLAN_RESPONSE["planlar"]
+    assert [plan["isim"] for plan in body["planlar"]] == [
+        "Plan A, 2300 kcal için hazırlandı", "Plan B, 2300 kcal için hazırlandı"]
+    assert all(2100 <= plan["toplam_kalori"] <= 2500 for plan in body["planlar"])
     assert body["target_calories"] == 2300
     # Tavuk(8,9,10) + Pirinç(6,8,10) + Zeytinyağı(9,9,10) → 8.8 → "İyi"
     assert body["overall_score"] == 8.8

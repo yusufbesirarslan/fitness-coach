@@ -18,9 +18,13 @@ import json
 import re
 import secrets
 
+from sqlalchemy import select
+
 from app.extensions import db
-from app.models import NutritionPlanEditOperation as Operation, NutritionPlanMutationRecord as Record, TrainingPlanConfirmationProposal as Proposal
+from app.models import User, NutritionPlanEditOperation as Operation, NutritionPlanMutationRecord as Record, TrainingPlanConfirmationProposal as Proposal
 from app.services import ai_consent, coach_conversation_scope as conversation_scope, nutrition_plan_store as store
+from app.services.goal_pace import calorie_minimum
+from app.services.nutrition_plan_schema import validate_nutrition_plan_for_save, with_server_facts
 from app.services.plan_owner_lock import lock_plan_owner
 from app.services.plan_mutation.context import validate_context
 from app.services.plan_confirmation import has_pending, lock_proposal, pending_public_id
@@ -29,6 +33,7 @@ from .access import Authorities
 from .document import Edit, EditError, finish_edit, parse_snapshot, target_edit
 
 COMMAND = "nutrition_plan_edit"
+BELOW_MINIMUM = "below_minimum"
 SOURCE = "independent_whole_meal_estimate"
 ESTIMATE_NOTICE = ("Recalculated nutrients are estimates. Estimates for unchanged foods "
                    "in the affected meal may also change.")
@@ -222,6 +227,33 @@ def _retire_unusable_quote(owner, public_id):
     db.session.flush()
 
 
+def plan_minimum(owner):
+    """The lowest daily energy the app plans for this account."""
+    return int(calorie_minimum(db.session.execute(
+        select(User.gender).where(User.id == owner)).scalar_one_or_none()))
+
+
+def _day_energy(snapshot):
+    """The day total every view shows for this snapshot; ``None`` when unknown."""
+    return with_server_facts(validate_nutrition_plan_for_save(
+        json.loads(snapshot.raw))).get("toplam_kalori")
+
+
+def _require_minimum(owner, prepared):
+    """An edit may not take the day below the minimum, or further below it.
+
+    A plan that is already below it can still be raised. An unknown day total
+    proves nothing and refuses nothing. Undo restores a plan the owner already
+    had and is not checked here.
+    """
+    after = _day_energy(prepared.after)
+    if after is None or after >= plan_minimum(owner):
+        return
+    before = _day_energy(prepared.before)
+    if before is None or after < before:
+        raise EditError(BELOW_MINIMUM)
+
+
 def prepare_edit(owner, edit, context, *, authorities):
     """Read canonical state, claim key, estimate outside tx, persist one quote.
 
@@ -293,19 +325,20 @@ def prepare_edit(owner, edit, context, *, authorities):
             nutrients = estimation.estimate_meal(target.items, target.edited)
         prepared = finish_edit(target, nutrients)
         return _publish(owner, public_id, prepared)
-    except Exception:
+    except Exception as error:
         db.session.rollback()
-        _fail(owner, public_id)
+        _fail(owner, public_id, BELOW_MINIMUM if str(error) == BELOW_MINIMUM
+              and isinstance(error, EditError) else "estimate_unavailable")
         raise
 
 
-def _fail(owner, public_id):
+def _fail(owner, public_id, code):
     # Failure bookkeeping cannot publish content or revive a cancelled claim.
     try:
         lock_plan_owner(owner)
         op = _operation(owner, public_id=public_id)
         if op is not None and op.status == "estimating":
-            op.status, op.failure_code = "failed", "estimate_unavailable"
+            op.status, op.failure_code = "failed", code
         db.session.commit()
     except Exception:
         db.session.rollback()
@@ -324,6 +357,7 @@ def _publish(owner, public_id, prepared):
         plan = _plan(owner)
         if not _bound(plan, op) or prepared.before.raw != op.before_snapshot:
             raise EditError("plan_stale")
+        _require_minimum(owner, prepared)
         if has_pending(owner):
             raise EditError("pending_change_exists")
         proposal = Proposal(user_id=owner, plan_lineage_id=op.plan_lineage_id,

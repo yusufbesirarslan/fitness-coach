@@ -429,6 +429,21 @@ def _generation_target(user_id):
     return target, goal
 
 
+def choice_can_reach_target(user, request):
+    """False only for a choice ``generate_proposals`` refuses before any AI call.
+
+    Without a usable target the answer is True: that request keeps counting as an
+    ordinary one and is refused by ``generate_proposals`` itself.
+    """
+    try:
+        target, _goal = _generation_target(user.id)
+    except errors.TargetRequired:
+        return True
+    return generation.choice_reachable(
+        [*request["proteins"], *request["carbs"], *request["fats"]],
+        request["custom_foods"], user.language or "tr", target, user.gender)
+
+
 def generate_proposals(user, secret, request, chat_fn, quota_enabled, logger=None):
     """One explicit generation → validated PROPOSALS. Never writes a plan.
 
@@ -468,19 +483,8 @@ def _generate_authorized_proposals(user, secret, request, chat_fn, quota_enabled
         with ai_consent.operation_scope(authority):
             options = generation.generate_plan_options(
                 chat_fn, user.language or "tr", target, goal, request["proteins"],
-                request["carbs"], request["fats"], request["custom_foods"])
-        documents = []
-        if isinstance(options, list):
-            for option in options:
-                try:
-                    # Facts and totals are the server's (F-N2-05), fixed before
-                    # the proposal token is issued so the save round-trips.
-                    documents.append(with_server_facts(
-                        validate_nutrition_plan_for_save(option)))
-                except NutritionPlanInvalid:
-                    continue
-        if not documents:
-            raise errors.GenerationFailed
+                request["carbs"], request["fats"], request["custom_foods"],
+                gender=user.gender)
         # Publication decision, serialized against revoke on the account lock:
         # a withdrawal acknowledged first withholds every proposal.
         db.session.rollback()
@@ -507,13 +511,15 @@ def _generate_authorized_proposals(user, secret, request, chat_fn, quota_enabled
     issued = time.time()
     return {
         "contract_version": CONTRACT_VERSION,
-        "target": {"value": round(target), "unit": "kcal"},
+        # The number the plans were made for (the daily minimum when the stored
+        # target is below it); the stored target itself is not changed.
+        "target": {"value": options.planned_kcal, "unit": "kcal"},
         "food_rating": rating,
         "proposals": [
             {"plan": native_document(document),
              "proposal_token": issue_proposal_token(
                  secret, user.id, document, rating, authority, now=issued)}
-            for document in documents
+            for document in options.documents
         ],
     }
 

@@ -17,11 +17,14 @@ keser. Redis yoksa (lokal/test) soğuma no-op'tur.
 
 Sağlayıcı istisna metni ASLA kullanıcıya sızmaz; her şey loglanır (+Sentry).
 """
+import contextvars
 import hashlib
 import json
 import logging
 import random
 import time
+
+from contextlib import contextmanager
 
 from app.config import (
     AI_FAILURE_COOLDOWN_SECONDS,
@@ -34,6 +37,25 @@ from app.config import (
 )
 
 _log = logging.getLogger(__name__)
+
+
+_single_attempt = contextvars.ContextVar("ai_single_attempt", default=False)
+
+
+@contextmanager
+def single_attempt():
+    """Calls made here reach a provider at most once: no transport retry, no
+    recovery retry and no fallback model. For a bounded second call inside one
+    metered action, whose physical budget has exactly one attempt left."""
+    token = _single_attempt.set(True)
+    try:
+        yield
+    finally:
+        _single_attempt.reset(token)
+
+
+def single_attempt_active():
+    return _single_attempt.get()
 
 
 class TransientAIError(RuntimeError):
@@ -86,7 +108,7 @@ def call_with_recovery(fn, *, feature, retryable=(TransientAIError,), attempts=N
 
     AI_RECOVERY_ENABLED=0 iken tek deneme (retry devre dışı)."""
     total = attempts if attempts is not None else AI_RETRY_ATTEMPTS
-    if not AI_RECOVERY_ENABLED:
+    if not AI_RECOVERY_ENABLED or single_attempt_active():
         total = 1
     total = max(1, total)
     for i in range(total):

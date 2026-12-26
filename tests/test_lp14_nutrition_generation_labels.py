@@ -8,7 +8,6 @@ label (either locale, so a stale picker after a language switch still works)
 canonical catalogue, the wire shape and the generated-plan language contract
 are unchanged.
 """
-import json
 import threading
 from types import MappingProxyType
 
@@ -21,6 +20,7 @@ from app.services.nutrition_native import generation_labels as labels
 from app.services.nutrition_native import plan as native_plan
 from app.services.nutrition_native import errors
 
+from nutrition_plan_support import model_answer
 from nutrition_pr7_support import (  # noqa: F401  (pytest fixtures)
     StatementCounter, bearer, error_of, native, no_provider, set_target,
 )
@@ -48,32 +48,44 @@ EN_CHOICE = {"proteins": ["Chicken Breast", "Eggs"], "carbs": ["Oats"],
 TR_CHOICE = {"proteins": ["Tavuk Göğsü", "Yumurta"], "carbs": ["Yulaf Ezmesi"],
              "fats": ["Zeytinyağı"]}
 CANONICAL_CHOICE = TR_CHOICE
-
-EN_OPTION = {"isim": "Plan A",
-             "kahvalti": {"yemekler": ["Oats - 60g", "Eggs - 3 pieces"],
-                          "kalori": 420, "protein": 28, "karb": 35, "yag": 18},
-             "toplam_kalori": 420, "toplam_protein": 28, "toplam_karb": 35,
-             "toplam_yag": 18}
-TR_OPTION = {"isim": "Plan A",
-             "kahvalti": {"yemekler": ["Yulaf ezmesi - 60g", "Yumurta - 3 adet"],
-                          "kalori": 420, "protein": 28, "karb": 35, "yag": 18},
-             "toplam_kalori": 420, "toplam_protein": 28, "toplam_karb": 35,
-             "toplam_yag": 18}
+# What each account sees: the food AND the state its values are for.
+SHOWN = {
+    "en": {
+        "proteins": ["Chicken Breast (cooked)", "Eggs (boiled)", "Tuna (cooked)",
+                     "Red Meat (cooked)", "Yogurt (strained, fat-free)", "Salmon (raw weight)",
+                     "Lentils (cooked)", "Chickpeas (cooked)", "Tofu (raw weight)",
+                     "Quinoa (cooked)", "Edamame (cooked)"],
+        "carbs": ["Oats (dry)", "Rice (cooked)", "Bulgur (cooked)", "Sweet Potato (raw weight)",
+                  "Whole Wheat Bread (as sold)", "Banana (raw, peeled)", "Apple (raw)"],
+        "fats": ["Olive Oil (as sold)", "Avocado (raw, flesh only)",
+                 "Almonds (raw, shelled)", "Walnuts (raw, shelled)",
+                 "Hazelnuts (raw, shelled)"]},
+    "tr": {
+        "proteins": ["Tavuk Göğsü (pişmiş)", "Yumurta (haşlanmış)", "Ton Balığı (pişmiş)",
+                     "Kırmızı Et (pişmiş)", "Yoğurt (süzme, yağsız)", "Somon (çiğ ağırlık)",
+                     "Mercimek (pişmiş)", "Nohut (pişmiş)", "Tofu (çiğ ağırlık)", "Kinoa (pişmiş)",
+                     "Edamame (pişmiş)"],
+        "carbs": ["Yulaf Ezmesi (kuru)", "Pirinç (pişmiş)", "Bulgur (pişmiş)",
+                  "Tatlı Patates (çiğ ağırlık)", "Tam Buğday Ekmeği (satıldığı gibi)",
+                  "Muz (çiğ, soyulmuş)", "Elma (çiğ)"],
+        "fats": ["Zeytinyağı (satıldığı gibi)", "Avokado (çiğ, yenen kısmı)",
+                 "Badem (çiğ, kabuksuz)", "Ceviz (çiğ, kabuksuz)",
+                 "Fındık (çiğ, kabuksuz)"]},
+}
 
 
 class Provider:
-    def __init__(self, option):
+    def __init__(self):
         self.calls = []
-        self.option = option
 
     def __call__(self, messages, system_prompt=None, **kwargs):
         self.calls.append({"prompt": messages[0]["content"],
                            "system": system_prompt})
-        return json.dumps({"planlar": [self.option]}, ensure_ascii=False)
+        return model_answer(messages[0]["content"], options=1)
 
 
-def _provider(monkeypatch, option):
-    fake = Provider(option)
+def _provider(monkeypatch):
+    fake = Provider()
     monkeypatch.setattr(ai, "_heavy_chat", fake)
     return fake
 
@@ -96,17 +108,15 @@ def test_english_account_reads_english_food_options(app, native, bearer, make_us
     """PRE-FIX: failed on 72d565e — the chips were canonical Turkish names."""
     user = make_user("lp14-en", language="en")
     options = _options(native, bearer(user))
-    assert options["proteins"][:3] == ["Chicken Breast", "Eggs", "Tuna"]
-    assert {key: options[key] for key in ENGLISH} == ENGLISH
+    assert {key: options[key] for key in ENGLISH} == SHOWN["en"]
     shown = set(options["proteins"] + options["carbs"] + options["fats"])
-    turkish_only = generation.FOOD_NAMES - set(sum(ENGLISH.values(), []))
-    assert shown.isdisjoint(turkish_only)
+    assert shown.isdisjoint(sum(SHOWN["tr"].values(), []))
 
 
 def test_turkish_account_reads_turkish_food_options(app, native, bearer, make_user, no_provider):
     user = make_user("lp14-tr", language="tr")
     options = _options(native, bearer(user))
-    assert {key: options[key] for key in CANONICAL} == CANONICAL
+    assert {key: options[key] for key in CANONICAL} == SHOWN["tr"]
 
 
 def test_options_wire_shape_is_unchanged(app, native, bearer, make_user, no_provider):
@@ -127,12 +137,10 @@ def test_options_wire_shape_is_unchanged(app, native, bearer, make_user, no_prov
 def test_picker_and_generator_resolve_language_from_one_partition(stored, english):
     """Picker language == generated-plan language for every stored value."""
     picker = native_plan.generation_options(stored)
-    assert (picker["proteins"][0] == "Chicken Breast") is english
+    assert (picker["proteins"][0] == "Chicken Breast (cooked)") is english
     # The generator receives ``user.language or "tr"`` (generate_proposals).
-    prompt, _system = generation.build_prompts(
-        stored or "tr", 2000, "kilo verme", ["Tavuk Göğsü"], ["Pirinç"],
-        ["Zeytinyağı"], [])
-    assert prompt.startswith("You are a nutrition expert") is english
+    foods, _typed = generation.select_foods(["Tavuk Göğsü"], [], stored or "tr")
+    assert foods["F1"].label == picker["proteins"][0]
 
 
 # ── catalogue contract ─────────────────────────────────────────────────────
@@ -152,10 +160,10 @@ def test_every_canonical_food_has_exactly_one_label_per_locale(locale):
     assert all(isinstance(v, str) and v.strip() == v and v for v in mapping.values())
 
 
-def test_english_labels_are_the_reviewed_translations():
-    expected = dict(zip(sum(CANONICAL.values(), []), sum(ENGLISH.values(), [])))
-    assert dict(labels.LABELS["en"]) == expected
-    assert dict(labels.LABELS["tr"]) == {name: name for name in generation.FOOD_NAMES}
+def test_labels_are_the_reviewed_names_with_the_state_of_their_values():
+    for locale in ("en", "tr"):
+        assert dict(labels.LABELS[locale]) == dict(
+            zip(sum(CANONICAL.values(), []), sum(SHOWN[locale].values(), [])))
     assert set(labels.LABELS) == {"en", "tr"}
 
 
@@ -168,20 +176,19 @@ def test_no_label_identifies_two_canonical_foods():
 
 
 def test_catalogue_validation_refuses_a_missing_or_ambiguous_label(monkeypatch):
-    missing = dict(labels._ENGLISH)
-    missing.pop("Somon")
-    monkeypatch.setattr(labels, "_ENGLISH", missing)
-    with pytest.raises(labels.CatalogueContractError):
-        labels._build()
-    ambiguous = dict(labels._ENGLISH, Somon="Tuna")
-    monkeypatch.setattr(labels, "_ENGLISH", ambiguous)
-    with pytest.raises(labels.CatalogueContractError):
-        labels._build()
-    # Cross-locale: an English label equal to ANOTHER food's Turkish name.
-    crossed = dict(labels._ENGLISH, Somon="Ceviz")
-    monkeypatch.setattr(labels, "_ENGLISH", crossed)
-    with pytest.raises(labels.CatalogueContractError):
-        labels._build()
+    real = dict(labels._NAMES)
+
+    def refused(names):
+        monkeypatch.setattr(labels, "_NAMES", names)
+        with pytest.raises(labels.CatalogueContractError):
+            labels._build()
+
+    refused({name: value for name, value in real.items() if name != "Somon"})
+    # The same shown label, the same bare name in another state, and a name
+    # that is another food's Turkish name.
+    refused(dict(real, Somon=real["Ton Balığı"]))
+    refused(dict(real, Somon=("Tuna", "raw", "çiğ")))
+    refused(dict(real, Somon=("Ceviz", "raw", "çiğ")))
 
 
 def test_catalogue_is_immutable_static_data():
@@ -207,6 +214,16 @@ def test_turkish_selection_parses_to_the_same_canonical_names():
     en = native_plan.parse_generation_request(EN_CHOICE)
     tr = native_plan.parse_generation_request(TR_CHOICE)
     assert en == tr
+
+
+@pytest.mark.parametrize("locale", ["en", "tr"])
+def test_every_shown_label_and_every_earlier_bare_name_parses(locale):
+    bare = ENGLISH if locale == "en" else CANONICAL
+    for group, names in CANONICAL.items():
+        for name, shown, old in zip(names, SHOWN[locale][group], bare[group]):
+            for sent in (shown, old):
+                body = dict(EN_CHOICE, **{group: [sent]})
+                assert native_plan.parse_generation_request(body)[group] == [name]
 
 
 def test_mixed_locale_labels_parse_in_order():
@@ -260,42 +277,44 @@ def _generate(native, headers, body, **kwargs):
 @pytest.mark.usefixtures("synthetic_ai_layer")
 def test_english_account_english_chips_generate_from_canonical_names(
         app, native, bearer, make_user, no_provider, monkeypatch):
-    provider = _provider(monkeypatch, EN_OPTION)
+    provider = _provider(monkeypatch)
     user = make_user("lp14-gen-en", language="en")
     set_target(user.id, 2000, goal="kilo verme")
     response = _generate(native, bearer(user), EN_CHOICE)
     assert response.status_code == 200, response.get_data(as_text=True)
-    expected, system = generation.build_prompts(
-        "en", 2000, "kilo verme", CANONICAL_CHOICE["proteins"],
-        CANONICAL_CHOICE["carbs"], CANONICAL_CHOICE["fats"], [])
+    foods, typed = generation.select_foods(
+        sum(CANONICAL_CHOICE.values(), []), [], "en")
+    expected, system = generation.build_prompts(2000, "kilo verme", foods, typed)
     assert provider.calls[0]["prompt"] == expected
     assert provider.calls[0]["system"] == system
-    body = response.get_json()
-    assert body["proposals"][0]["plan"]["meals"][0]["items"] == [
-        "Oats - 60g", "Eggs - 3 pieces"]
+    items = response.get_json()["proposals"][0]["plan"]["meals"][0]["items"]
+    assert [item.split(" - ")[0] for item in items] == [
+        "Chicken Breast (cooked)", "Eggs (boiled)", "Oats (dry)", "Olive Oil (as sold)"]
 
 
 @pytest.mark.usefixtures("synthetic_ai_layer")
 def test_turkish_account_turkish_chips_generate_turkish(
         app, native, bearer, make_user, no_provider, monkeypatch):
-    provider = _provider(monkeypatch, TR_OPTION)
+    provider = _provider(monkeypatch)
     user = make_user("lp14-gen-tr", language="tr")
     set_target(user.id, 2000, goal="kilo verme")
     response = _generate(native, bearer(user), TR_CHOICE)
     assert response.status_code == 200, response.get_data(as_text=True)
-    expected, system = generation.build_prompts(
-        "tr", 2000, "kilo verme", CANONICAL_CHOICE["proteins"],
-        CANONICAL_CHOICE["carbs"], CANONICAL_CHOICE["fats"], [])
+    foods, typed = generation.select_foods(
+        sum(CANONICAL_CHOICE.values(), []), [], "tr")
+    expected, system = generation.build_prompts(2000, "kilo verme", foods, typed)
     assert provider.calls[0]["prompt"] == expected
     assert provider.calls[0]["system"] == system
-    assert response.get_json()["proposals"][0]["plan"]["meals"][0]["items"] == [
-        "Yulaf ezmesi - 60g", "Yumurta - 3 adet"]
+    items = response.get_json()["proposals"][0]["plan"]["meals"][0]["items"]
+    assert [item.split(" - ")[0] for item in items] == [
+        "Tavuk Göğsü (pişmiş)", "Yumurta (haşlanmış)", "Yulaf Ezmesi (kuru)",
+        "Zeytinyağı (satıldığı gibi)"]
 
 
 @pytest.mark.usefixtures("synthetic_ai_layer")
 def test_food_rating_is_locale_invariant(
         app, native, bearer, make_user, no_provider, monkeypatch):
-    _provider(monkeypatch, EN_OPTION)
+    _provider(monkeypatch)
     en_user = make_user("lp14-rate-en", language="en")
     tr_user = make_user("lp14-rate-tr", language="tr")
     for user in (en_user, tr_user):
@@ -312,12 +331,13 @@ def test_food_rating_is_locale_invariant(
 @pytest.mark.usefixtures("synthetic_ai_layer")
 def test_legacy_canonical_selection_accepted_for_english_account(
         app, native, bearer, make_user, no_provider, monkeypatch):
-    provider = _provider(monkeypatch, EN_OPTION)
+    provider = _provider(monkeypatch)
     user = make_user("lp14-legacy", language="en")
     set_target(user.id, 2000)
     response = _generate(native, bearer(user), TR_CHOICE)
     assert response.status_code == 200, response.get_data(as_text=True)
-    assert "Protein sources: Tavuk Göğsü, Yumurta" in provider.calls[0]["prompt"]
+    prompt = provider.calls[0]["prompt"]
+    assert "F1 | Chicken Breast (cooked) |" in prompt and "F2 | Eggs (boiled) |" in prompt
 
 
 @pytest.mark.parametrize("first, second, stale", [
@@ -327,24 +347,26 @@ def test_legacy_canonical_selection_accepted_for_english_account(
 @pytest.mark.usefixtures("synthetic_ai_layer")
 def test_stale_picker_selection_survives_a_language_switch(
         app, native, bearer, make_user, no_provider, monkeypatch, first, second, stale):
-    provider = _provider(monkeypatch, EN_OPTION if second == "en" else TR_OPTION)
+    provider = _provider(monkeypatch)
     user = make_user(f"lp14-switch-{first}", language=first)
     set_target(user.id, 2000)
     headers = bearer(user)
     loaded = _options(native, headers)
-    assert set(stale["proteins"]) <= set(loaded["proteins"])
+    stale = {group: [shown for shown in loaded[group]
+                     if shown.split(" (")[0] in names] for group, names in stale.items()}
+    assert [len(names) for names in stale.values()] == [2, 1, 1]
     _set_language(user, second)
     response = _generate(native, headers, stale)
     assert response.status_code == 200, response.get_data(as_text=True)
     prompt = provider.calls[0]["prompt"]
-    assert "Tavuk Göğsü, Yumurta" in prompt and "Chicken Breast" not in prompt
-    assert prompt.startswith("You are a nutrition expert") is (second == "en")
+    assert ("F1 | %s |" % SHOWN[second]["proteins"][0]) in prompt
+    assert SHOWN[first]["proteins"][0] not in prompt
 
 
 @pytest.mark.usefixtures("synthetic_ai_layer")
 def test_unknown_label_is_refused_through_the_route(
         app, native, bearer, make_user, no_provider, monkeypatch):
-    provider = _provider(monkeypatch, EN_OPTION)
+    provider = _provider(monkeypatch)
     user = make_user("lp14-unknown", language="en")
     set_target(user.id)
     for body in (dict(EN_CHOICE, proteins=["Chicken"]),
@@ -361,7 +383,8 @@ def test_unknown_label_is_refused_through_the_route(
 def test_request_cannot_choose_the_picker_language(app, native, bearer, make_user, no_provider):
     en_user = make_user("lp14-auth-en", language="en")
     tr_user = make_user("lp14-auth-tr", language="tr")
-    for user, first in ((en_user, "Chicken Breast"), (tr_user, "Tavuk Göğsü")):
+    for user, first in ((en_user, "Chicken Breast (cooked)"),
+                        (tr_user, "Tavuk Göğsü (pişmiş)")):
         other = "tr" if user is en_user else "en"
         options = _options(
             native, dict(bearer(user), **{"Accept-Language": other,
@@ -374,14 +397,14 @@ def test_request_cannot_choose_the_picker_language(app, native, bearer, make_use
 @pytest.mark.usefixtures("synthetic_ai_layer")
 def test_request_cannot_choose_the_generation_language(
         app, native, bearer, make_user, no_provider, monkeypatch):
-    provider = _provider(monkeypatch, EN_OPTION)
+    provider = _provider(monkeypatch)
     user = make_user("lp14-auth-gen", language="en")
     set_target(user.id)
     headers = dict(bearer(user), **{"Accept-Language": "tr"})
     response = _generate(native, headers, EN_CHOICE,
                          query_string={"lang": "tr"})
     assert response.status_code == 200
-    assert provider.calls[0]["prompt"].startswith("You are a nutrition expert")
+    assert "F1 | Chicken Breast (cooked) |" in provider.calls[0]["prompt"]
     refused = _generate(native, headers, dict(EN_CHOICE, language="tr"))
     assert refused.status_code == 400
 
@@ -389,9 +412,9 @@ def test_request_cannot_choose_the_generation_language(
 def test_account_language_isolation(app, native, bearer, make_user, no_provider):
     a = make_user("lp14-iso-a", language="en")
     b = make_user("lp14-iso-b", language="tr")
-    assert _options(native, bearer(a))["carbs"][0] == "Oats"
-    assert _options(native, bearer(b))["carbs"][0] == "Yulaf Ezmesi"
-    assert _options(native, bearer(a))["carbs"][0] == "Oats"
+    assert _options(native, bearer(a))["carbs"][0] == "Oats (dry)"
+    assert _options(native, bearer(b))["carbs"][0] == "Yulaf Ezmesi (kuru)"
+    assert _options(native, bearer(a))["carbs"][0] == "Oats (dry)"
 
 
 def test_concurrent_en_and_tr_reads_do_not_leak(app):
@@ -406,7 +429,7 @@ def test_concurrent_en_and_tr_reads_do_not_leak(app):
                 errors_seen.append((language, got))
 
     threads = [threading.Thread(target=worker, args=pair) for pair in
-               [("en", "Olive Oil"), ("tr", "Zeytinyağı")] * 4]
+               [("en", "Olive Oil (as sold)"), ("tr", "Zeytinyağı (satıldığı gibi)")] * 4]
     for t in threads:
         t.start()
     for t in threads:
@@ -422,7 +445,7 @@ def test_read_issues_no_account_query_and_stays_no_store(
     with StatementCounter() as counter:
         response = native.get(PLAN, headers=headers)
     assert response.status_code == 200
-    assert response.get_json()["generation_options"]["fats"][0] == "Olive Oil"
+    assert response.get_json()["generation_options"]["fats"][0] == "Olive Oil (as sold)"
     user_reads = [s for s in counter.selects() if 'FROM "user"' in s or "FROM user" in s]
     assert user_reads == []
     assert counter.writes() == []
@@ -434,4 +457,3 @@ def test_web_generator_does_not_use_the_native_labels():
     from app.blueprints.nutrition import plan as web_plan
     source = inspect.getsource(web_plan)
     assert "generation_labels" not in source
-    assert "generation_labels" not in inspect.getsource(generation)

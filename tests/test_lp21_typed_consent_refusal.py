@@ -96,7 +96,7 @@ def test_nutrition_final_refusal_preserved_and_quota_refunded(app, monkeypatch, 
     monkeypatch.setattr(nutrition, 'refund_ai_quota', refund)
     error = deny('AI_CONSENT_CHANGED')
     monkeypatch.setattr(nutrition.generation, 'generate_plan_options', Mock(side_effect=error))
-    user = SimpleNamespace(id=7, language='en')
+    user = SimpleNamespace(id=7, language='en', gender=None)
     request = dict(proteins=[], carbs=[], fats=[], custom_foods=[])
     with pytest.raises(ai_consent.ConsentDenied) as caught:
         nutrition.generate_proposals(user, 'synthetic', request, Mock(), quota_enabled)

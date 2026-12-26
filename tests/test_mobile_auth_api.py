@@ -184,7 +184,7 @@ def test_mobile_refresh_limit_uses_mobile_error_envelope(raw_client, app):
         assert first.status_code != 429
         assert second.status_code == 429
         assert second.json["error"]["code"] == "AUTH_RATE_LIMITED"
-        assert second.headers["Retry-After"] == "60"
+        assert 1 <= int(second.headers["Retry-After"]) <= 60
         assert set(second.json["error"]) == {
             "code", "message", "retryable", "request_id"}
     finally:
@@ -193,7 +193,7 @@ def test_mobile_refresh_limit_uses_mobile_error_envelope(raw_client, app):
 
 
 def test_mobile_refresh_has_stacked_per_ip_budget(raw_client, app):
-    app.config["MOBILE_AUTH_REFRESH_RATELIMIT"] = "1 per minute"
+    app.config["MOBILE_AUTH_REFRESH_IP_RATELIMIT"] = "1 per minute"
     limiter.reset()
     limiter.enabled = True
     try:

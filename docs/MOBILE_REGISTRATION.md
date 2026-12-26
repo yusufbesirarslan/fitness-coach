@@ -157,11 +157,17 @@ Residual, documented rather than hidden:
 
 ## 6. Rate limits and capacity
 
-| Route | Per IP | Per username | Notes |
+Per-IP budgets are wide: a mobile carrier or a gym puts many people behind one
+address. The daily ones bound the e-mails one address can cause.
+
+| Route | Per IP | Per username or e-mail | Notes |
 |---|---|---|---|
-| register | 5 / hour | — | same as web |
-| verify | 10 / 15 min | 10 / 15 min, charged on 400 only | fails closed (503) when the distributed throttle store is unreachable and `LOGIN_FAIL_CLOSED` is on — code guessing is credential guessing |
-| resend | 3 / 15 min | 3 / 15 min, every request | stops a resend flood at one inbox from many IPs |
+| eligibility | 300 / hour | — | no provider call |
+| register, every request | 30 / min, 300 / hour | — | wrong input counts only here |
+| register, provider created the account | 60 / hour, 300 / day | 5 / hour per e-mail | one code e-mail each; also charged when our own row fails afterwards |
+| register, name or e-mail taken (409) | 60 / hour | — | bounds probing |
+| verify | 100 / 15 min | 10 / 15 min, charged on 400 only | fails closed (503) when the distributed throttle store is unreachable and `LOGIN_FAIL_CLOSED` is on — code guessing is credential guessing |
+| resend | 30 / 15 min, 300 / day | 3 / 15 min, every request | stops a resend flood at one inbox from many IPs |
 
 The username key is `strip().lower()` of the submitted value (like login), and
 falls back to the IP when absent or over-long; it is always stacked on an IP

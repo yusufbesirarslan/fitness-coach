@@ -315,7 +315,9 @@ def test_generator_formatted_siblings_do_not_block_an_edit(c2):
     """#547 WS-B Q7 (account N): an off-grammar sibling no longer blocks the meal."""
     doc = dict(DOCUMENT, kahvalti={"yemekler": [
         "Yulaf ezmesi - 100g", "Yumurta - 4 adet", "Avokado - yarım adet (75g)"],
-        "kalori": 700, "protein": 35, "karb": 70, "yag": 30})
+        "kalori": 700, "protein": 35, "karb": 70, "yag": 30},
+        # A realistic day: the edited total stays above the app's daily minimum.
+        aksam=dict(DOCUMENT["aksam"], kalori=1200))
     row = nutrition_plan_store.newest_plan(c2["owner"])
     row.plan_data = json.dumps(doc)
     db.session.commit()

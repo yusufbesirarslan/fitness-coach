@@ -19,7 +19,9 @@ from flask import current_app, g, jsonify, request
 from flask_limiter.errors import RateLimitExceeded
 
 from app.blueprints.mobile_api import bp, mobile_error
-from app.config import AI_RATELIMIT, BEDROCK_RATELIMIT
+from app.config import (
+    AI_RATELIMIT, BEDROCK_RATELIMIT, REFUSED_FOOD_CHOICE_RATELIMIT,
+)
 from app.extensions import db, limiter
 from app.mobile_auth_middleware import require_mobile_auth
 from app.observability import current_request_id
@@ -103,6 +105,10 @@ def _owner_key():
     return str(g.mobile_user.id)
 
 
+def _refused_choice_key():
+    return "refused-choice:%s" % g.mobile_user.id
+
+
 # ── A. day view ────────────────────────────────────────────────────────────
 
 
@@ -142,8 +148,14 @@ def nutrition_plan_generate_native():
         command = plan.parse_generation_request(
             _json_body(errors.InvalidGenerationRequest))
         try:
-            with limiter.limit(AI_RATELIMIT, key_func=_owner_key):
-                with limiter.limit(BEDROCK_RATELIMIT, key_func=_owner_key):
+            if plan.choice_can_reach_target(g.mobile_user, command):
+                with limiter.limit(AI_RATELIMIT, key_func=_owner_key):
+                    with limiter.limit(BEDROCK_RATELIMIT, key_func=_owner_key):
+                        pass
+            else:
+                # Refused below without an AI call, so it has its own budget.
+                with limiter.limit(REFUSED_FOOD_CHOICE_RATELIMIT,
+                                   key_func=_refused_choice_key):
                     pass
         except RateLimitExceeded as error:
             return mobile_error(

@@ -41,7 +41,7 @@ from contextlib import contextmanager
 
 from app.config import BEDROCK_MAX_RETRIES, OPENAI_MAX_RETRIES
 from app.services import (ai_input_budget, ai_model_policy, ai_spend_guard,
-                          ai_usage, ai_consent)
+                          ai_usage, ai_consent, ai_recovery)
 from app.services.ai_gate import model_concurrency_slot
 
 _log = logging.getLogger(__name__)
@@ -331,7 +331,7 @@ class Admission:
         from app.services.ai_allowances import execution as allowance_execution
         # A comparison's one attempt already uses its unit's image ceiling: a
         # transport retry could only turn a transient failure into a refusal.
-        attempts = 1 if self.feature in {"coach_weekly_review", "coach_weekly_review_workouts", "vision_comparison"} else _max_attempts(self.family)
+        attempts = 1 if self.feature in {"coach_weekly_review", "coach_weekly_review_workouts", "vision_comparison"} or ai_recovery.single_attempt_active() else _max_attempts(self.family)
         for attempt in range(1, attempts + 1):
             allowance_execution.check_provider(self.subject, self.feature)
             if attempt > 1 and self._charge:

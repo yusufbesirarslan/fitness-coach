@@ -105,10 +105,12 @@ def test_frozen_final_sdk_capture_positive_and_revoked_negative(pg_app, recipien
 
 def test_actual_nutrition_builder_to_openai_sdk_excludes_social_profile(pg_app, monkeypatch):
     from app.services.nutrition_plan_generation import generate_plan_options
+    from nutrition_plan_support import model_answer
     captured = []
     def sdk(**kwargs):
         captured.append(copy.deepcopy(kwargs))
-        return SimpleNamespace(choices=[SimpleNamespace(finish_reason='stop', message=SimpleNamespace(content='{"planlar": []}'))], usage=None)
+        return SimpleNamespace(choices=[SimpleNamespace(finish_reason='stop', message=SimpleNamespace(
+            content=model_answer(kwargs['messages'][-1]['content'])))], usage=None)
     monkeypatch.setattr(ai, 'openai_client', SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=sdk))))
     with pg_app.app_context(), ai_spend_guard.subject_scope(1):
         user = db.session.get(User, 1)
@@ -117,7 +119,7 @@ def test_actual_nutrition_builder_to_openai_sdk_excludes_social_profile(pg_app, 
         user.user_metadata = dict(user.user_metadata or {}, friend='THIRD_PARTY_SOCIAL_CANARY')
         db.session.commit()
         consent.mutate(1, command('nutrition_plan'))
-        assert generate_plan_options(ai._openai_chat, 'en', 2100, 'fitness', ['eggs'], ['rice'], ['olive oil'], []) == []
+        assert generate_plan_options(ai._openai_chat, 'en', 2100, 'fitness', ['Yumurta'], ['Pirinç'], ['Zeytinyağı'], []).documents
         frozen = repr(captured)
         assert 'THIRD_PARTY_SOCIAL_CANARY' not in frozen and 'EXCLUDED_OWNER_IDENTITY' not in frozen
         assert '2100' in frozen

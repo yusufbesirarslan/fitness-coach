@@ -130,6 +130,9 @@ def test_plan_v2_flag_is_absent_from_env_example():
     'MOBILE_AUTH_COGNITO_EXPIRY_LEEWAY_SECONDS=60',
     'MOBILE_AUTH_DERIVATION_KEY_RETENTION_BUFFER_SECONDS=300',
     'MOBILE_AUTH_REFRESH_RATELIMIT=30 per minute; 300 per hour',
+    'MOBILE_AUTH_REFRESH_IP_RATELIMIT=600 per minute; 6000 per hour',
+    'MOBILE_AUTH_LOGIN_IP_RATELIMIT=60 per minute; 600 per hour',
+    'MOBILE_AUTH_LOGIN_IP_FAILURE_RATELIMIT=30 per minute; 200 per hour',
     'MOBILE_AUTH_LOGOUT_RATELIMIT=30 per minute',
 ])
 def test_mobile_auth_defaults_are_documented(setting):

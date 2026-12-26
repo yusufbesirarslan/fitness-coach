@@ -12,7 +12,7 @@ bp.register_error_handler(EligibilityDenied, failure)
 
 
 @bp.post("/auth/eligibility")
-@limiter.limit("30 per hour", key_func=get_remote_address)
+@limiter.limit("300 per hour", key_func=get_remote_address)
 def eligibility_preview():
     return preview()
 

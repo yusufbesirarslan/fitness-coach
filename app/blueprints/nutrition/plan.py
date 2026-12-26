@@ -137,16 +137,16 @@ def nutrition_plan_generate():
     lang = current_locale()
 
     try:
-        planlar = generation.generate_plan_options(
+        options = generation.generate_plan_options(
             _heavy_chat, lang, target_calories, goal, selected_proteins,
-            selected_carbs, selected_fats, custom_foods)
+            selected_carbs, selected_fats, custom_foods, gender=current_user.gender)
 
         return jsonify({
-            "planlar"      : planlar,
+            "planlar"      : list(options.documents),
             "overall_score": overall_score,
             "score_label"  : score_label,
             "score_color"  : score_color,
-            "target_calories": round(target_calories)
+            "target_calories": options.planned_kcal
         })
 
     except json.JSONDecodeError:
