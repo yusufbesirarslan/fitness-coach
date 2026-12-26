@@ -383,8 +383,10 @@ unchanged. Enabled startup requires a valid independent keyring and active
 version and performs the read-only database preflight for derivation-key
 rotation. Every key version referenced by a still-replayable consumed parent
 must remain in `MOBILE_AUTH_DERIVATION_KEYRING` through its grace deadline plus
-`MOBILE_AUTH_DERIVATION_KEY_RETENTION_BUFFER_SECONDS`; enabled startup fails
-closed if a referenced version was removed too early. There is no default key.
+`MOBILE_AUTH_DERIVATION_KEY_RETENTION_BUFFER_SECONDS`. A renewal that carried a
+`repeat_key` needs its version longer: until its replacement is used, at most
+until the session's absolute expiry (7 days). Enabled startup fails closed if a
+referenced version was removed too early. There is no default key.
 
 Use this staged production rollout order:
 
@@ -395,7 +397,17 @@ Use this staged production rollout order:
 5. Enable mobile authentication in a controlled deployment.
 
 Deploy a new key alongside old keys, make it active in a later deployment, and
-remove an old key only after the retention window has drained.
+remove an old key only after the retention window has drained. That can take 7
+days. To remove a key sooner, for example a leaked one:
+
+1. Make the new key active in every web and worker process and stop the old ones.
+2. `flask mobile-auth-retire-key OLD_VERSION` counts the sessions that still
+   need the old key; with `--apply` it ends them, and those users sign in again.
+3. Remove the old key from the keyring and restart.
+
+A deployment that replaces a build from before `repeat_key` runs
+`flask mobile-auth-close-repeats --apply` once after the last old process has
+stopped (without `--apply` it only counts). See docs/adr/0001, Lost answers.
 `COGNITO_TOKEN_ENC_KEY` remains a separate mandatory Fernet key outside
 development/test and must never be reused as a derivation root. This task does
 not change live production configuration.

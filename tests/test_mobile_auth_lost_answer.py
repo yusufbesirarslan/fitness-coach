@@ -1,11 +1,14 @@
-"""A renewal whose answer never arrived stays repeatable until it is used.
+"""A renewal whose answer never arrived can be repeated by whoever made it.
 
-The consumed credential returns its ONE replacement as long as nothing from
-that replacement was used. The first use, by a request or by a renewal, closes
-this; repeats then have the short grace and afterwards end the session.
+The client sends a random repeat key with each renewal. With the same key the
+consumed credential returns its ONE replacement as long as nobody has used it;
+the first use leaves the short grace. Without the key, or with another one, a
+repeat has the short grace after the renewal and then ends the session.
 """
 
 import calendar
+import inspect
+import logging
 from datetime import datetime, timedelta
 
 import pytest
@@ -32,13 +35,15 @@ def at(**kwargs):
 def provider(app, make_user, monkeypatch):
     """Provider tokens live one hour from the moment `clock` they are made."""
     make_user("lost-answer", cognito_sub="sub-lost")
-    state = {"clock": NOW, "calls": 0, "hook": None}
+    state = {"clock": NOW, "calls": 0, "hook": None, "keys_down": False}
 
     def token():
         expiry = calendar.timegm((state["clock"] + timedelta(hours=1)).timetuple())
         return f"provider-access-{expiry}"
 
     def validate(value, expected_use, leeway_seconds=0):
+        if state["keys_down"]:
+            raise cognito_jwt.TokenValidationError("jwks_unavailable")
         if expected_use == "id":
             return {"sub": "sub-lost", "email": "lost@example.com",
                     "email_verified": True}
@@ -59,12 +64,30 @@ def provider(app, make_user, monkeypatch):
     return state
 
 
+OWN = object()
+
+
 @pytest.fixture
 def renew(provider):
-    def call(issued, when):
+    """Renews like the app: one repeat key per refresh credential.
+
+    ``key=None`` is a client that sends none; any other value is sent as is.
+    """
+    keys = {}
+
+    def call(issued, when, key=OWN):
         provider["clock"] = when
-        return mobile_auth.refresh(issued.refresh_credential, now=when)
+        if key is OWN:
+            key = keys.setdefault(issued.refresh_credential,
+                                  mobile_credentials.generate_credential())
+        return mobile_auth.refresh(
+            issued.refresh_credential, repeat_key=key, now=when)
+    call.keys = keys
     return call
+
+
+def another_key():
+    return mobile_credentials.generate_credential()
 
 
 @pytest.fixture
@@ -165,7 +188,7 @@ def test_a_request_with_the_new_sign_in_starts_the_short_grace(lost, renew):
     old, new = lost
     used = at(minutes=3)
     use(new, used)
-    assert family().proven_generation == 1
+    assert family().used_generation == 1
     assert credentials(
         renew(old, used + timedelta(seconds=10))) == credentials(new)
     assert family().revoked_at is None
@@ -188,19 +211,53 @@ def test_a_renewal_with_the_new_sign_in_starts_the_short_grace(lost, renew):
 def test_only_the_first_use_writes(lost):
     _, new = lost
     use(new, at(seconds=1))
-    grace = MobileRefreshCredential.query.filter_by(
-        generation=0).one().grace_expires_at
     use(new, at(seconds=9))
+    assert family().used_at == at(seconds=1)
     assert MobileRefreshCredential.query.filter_by(
-        generation=0).one().grace_expires_at == grace
+        generation=0).one().grace_expires_at == at(seconds=10)
 
 
-def test_a_refused_request_is_not_a_use(lost, renew):
-    old, new = lost
-    refused(lambda: use(new, at(minutes=16)), "access_expired",
+def _expired(provider, renew, new, when):
+    refused(lambda: use(new, when), "access_expired",
             code="AUTH_SESSION_EXPIRED")
-    assert family().proven_generation == 0
-    assert credentials(renew(old, at(minutes=17))) == credentials(new)
+
+
+def _provider_keys_unreachable(provider, renew, new, when):
+    provider["keys_down"] = True
+    refused(lambda: use(new, when), "jwks_unavailable",
+            code="AUTH_TEMPORARILY_UNAVAILABLE", retryable=True)
+    provider["keys_down"] = False
+
+
+def _renewal_fails_at_the_provider(provider, renew, new, when):
+    def down():
+        raise cognito_service.CognitoServiceError("down", "InternalErrorException")
+
+    provider["hook"] = down
+    refused(lambda: renew(new, when), "provider_renewal_failed",
+            code="AUTH_TEMPORARILY_UNAVAILABLE", retryable=True)
+    provider["hook"] = None
+
+
+@pytest.mark.parametrize("presented, when", [
+    (_expired, at(minutes=16)),
+    (_provider_keys_unreachable, at(minutes=5)),
+    (_renewal_fails_at_the_provider, at(hours=2))])
+def test_presenting_the_new_sign_in_is_a_use_even_when_it_is_refused(
+        lost, renew, provider, presented, when):
+    old, new = lost
+    presented(provider, renew, new, when)
+    assert (family().used_generation, family().used_at) == (1, when)
+    assert credentials(renew(old, when + timedelta(seconds=10))) == credentials(new)
+    refused(lambda: renew(old, when + timedelta(seconds=11)), "refresh_reuse")
+
+
+def test_a_failed_renewal_can_be_tried_again(lost, renew, provider):
+    _, new = lost
+    _renewal_fails_at_the_provider(provider, renew, new, at(hours=2))
+    newest = renew(new, at(hours=3))
+    assert use(newest, at(hours=3)).family.revoked_at is None
+    assert credentials(renew(new, at(hours=3, seconds=5))) == credentials(newest)
 
 
 def test_a_first_use_that_cannot_be_saved_fails_closed(
@@ -212,41 +269,80 @@ def test_a_first_use_that_cannot_be_saved_fails_closed(
     refused(lambda: use(new, at(seconds=5)), "storage_unavailable",
             code="AUTH_TEMPORARILY_UNAVAILABLE", retryable=True)
     monkeypatch.setattr(db.session, "commit", commit)
-    assert family().proven_generation == 0
+    assert family().used_generation == 0
     assert credentials(renew(old, at(seconds=20))) == credentials(new)
     use(new, at(seconds=21))
-    assert family().proven_generation == 1
+    assert family().used_generation == 1
 
 
 # ── Stolen sign-ins ─────────────────────────────────────────────────────────
 
-def test_thief_repeats_first_then_the_real_app(lost, renew):
-    old, _ = lost
-    stolen = renew(old, at(hours=1))
-    use(stolen, at(hours=1, seconds=1))
-    refused(lambda: renew(old, at(hours=2)), "refresh_reuse")
-    refused(lambda: use(stolen, at(hours=2)), "access_expired",
+THIEF_KEYS = pytest.mark.parametrize("thief_key", [
+    None, "not-a-key", another_key()], ids=["none", "malformed", "own"])
+
+
+@THIEF_KEYS
+@pytest.mark.parametrize("thief_uses_it", [False, True])
+def test_thief_renews_first_then_the_app_late(lost, renew, thief_key, thief_uses_it):
+    """The thief holds the CURRENT sign-in. Waiting quietly must not help."""
+    _, current = lost
+    use(current, at(seconds=1))
+    stolen = renew(current, at(hours=1), key=thief_key)
+    if thief_uses_it:
+        use(stolen, at(hours=1, seconds=1))
+    refused(lambda: renew(current, at(hours=1, seconds=11)), "refresh_reuse")
+    assert family().revoked_reason == "refresh_reuse"
+    refused(lambda: use(stolen, at(hours=1, seconds=12)), "access_expired",
             code="AUTH_SESSION_EXPIRED")
-    refused(lambda: renew(stolen, at(hours=2)), "refresh_revoked")
+    refused(lambda: renew(stolen, at(hours=1, seconds=12), key=thief_key),
+            "refresh_revoked")
 
 
-def test_real_app_repeats_first_then_the_thief(lost, renew):
-    old, _ = lost
-    real = renew(old, at(hours=1))
-    use(real, at(hours=1, seconds=1))
-    refused(lambda: renew(old, at(hours=2)), "refresh_reuse")
-    refused(lambda: renew(real, at(hours=2)), "refresh_revoked")
+@THIEF_KEYS
+@pytest.mark.parametrize("app_uses_it", [False, True])
+def test_app_renews_first_then_the_thief_late(lost, renew, thief_key, app_uses_it):
+    _, current = lost
+    use(current, at(seconds=1))
+    real = renew(current, at(hours=1))
+    if app_uses_it:
+        use(real, at(hours=1, seconds=1))
+    refused(lambda: renew(current, at(hours=1, seconds=11), key=thief_key),
+            "refresh_reuse")
+    assert family().revoked_reason == "refresh_reuse"
+    refused(lambda: use(real, at(hours=1, seconds=12)), "access_expired",
+            code="AUTH_SESSION_EXPIRED")
+
+
+@THIEF_KEYS
+def test_a_stolen_old_sign_in_gets_nothing_after_a_lost_answer(
+        lost, renew, thief_key):
+    old, new = lost
+    refused(lambda: renew(old, at(seconds=11), key=thief_key), "refresh_reuse")
+    refused(lambda: use(new, at(seconds=12)), "access_expired",
+            code="AUTH_SESSION_EXPIRED")
+
+
+def test_a_thief_never_extends_the_access_life(lost, renew):
+    """Inside the short grace everybody gets the pair, but as it is."""
+    old, new = lost
+    parent = MobileRefreshCredential.query.filter_by(generation=0).one()
+    parent.replacement_access_expires_at = at(seconds=30)
+    db.session.commit()
+    version = family().version
+    assert renew(old, at(seconds=9), key=None).access_expires_at == at(seconds=30)
+    assert family().version == version
+    assert renew(old, at(seconds=9)).access_expires_at == at(seconds=9) + TTL
 
 
 def test_two_holders_of_the_same_new_sign_in_end_at_the_next_renewal(
         lost, renew):
     old, _ = lost
-    real, thief = renew(old, at(hours=1)), renew(old, at(hours=1))
+    real, thief = renew(old, at(seconds=5)), renew(old, at(seconds=6), key=None)
     assert real == thief
-    use(real, at(hours=1, seconds=1))
-    use(thief, at(hours=1, seconds=2))
-    use(renew(real, at(hours=1, minutes=14)), at(hours=1, minutes=14, seconds=1))
-    refused(lambda: renew(thief, at(hours=1, minutes=15)), "refresh_reuse")
+    use(real, at(seconds=7))
+    use(thief, at(seconds=8))
+    renew(real, at(minutes=14))
+    refused(lambda: renew(thief, at(minutes=15), key=None), "refresh_reuse")
     assert family().revoked_reason == "refresh_reuse"
 
 
@@ -256,6 +352,123 @@ def test_an_older_sign_in_is_reuse_even_while_the_newest_is_unused(lost, renew):
     renew(new, at(minutes=14))
     refused(lambda: renew(old, at(minutes=15)), "refresh_reuse")
     assert family().revoked_reason == "refresh_reuse"
+
+
+def test_an_old_sign_in_reaches_no_further_than_ten_seconds_after_the_next(
+        lost, renew):
+    """The app renewed the pair it never used; a slow copy arrives after it."""
+    old, new = lost
+    newest = renew(new, at(hours=1))
+    assert credentials(renew(old, at(hours=1, seconds=10))) == credentials(new)
+    refused(lambda: use(new, at(hours=1, seconds=10)), "access_expired",
+            code="AUTH_SESSION_EXPIRED")
+    assert use(newest, at(hours=1, seconds=10)).family.revoked_at is None
+    refused(lambda: renew(old, at(hours=1, seconds=11)), "refresh_reuse")
+
+
+# ── Clients that send no repeat key ─────────────────────────────────────────
+
+@pytest.mark.parametrize("key", [
+    None, "", "short", 7, True, [], {}, "A" * 44, "\ud800" * 43, "é" * 43,
+    "_" * 43])
+def test_without_a_valid_key_the_short_grace_is_the_whole_rule(
+        lost, renew, key):
+    _, current = lost
+    use(current, at(seconds=1))
+    pair = renew(current, at(minutes=14), key=key)
+    assert MobileRefreshCredential.query.filter_by(
+        generation=1).one().repeat_key_hash is None
+    assert renew(current, at(minutes=14, seconds=10), key=key) == pair
+    refused(lambda: renew(current, at(minutes=14, seconds=11), key=key),
+            "refresh_reuse")
+
+
+def test_without_a_key_nothing_is_recorded_and_requests_write_nothing(
+        provider, renew, monkeypatch):
+    old = mobile_auth.login("lost-answer", "correct", now=NOW)
+    new = renew(old, RENEWED, key=None)
+    assert (family().used_generation, family().used_at) == (None, None)
+    monkeypatch.setattr(db.session, "commit", lambda: pytest.fail("write"))
+    assert use(new, at(seconds=1)).user.username == "lost-answer"
+    refused(lambda: use(new, at(minutes=15)), "access_expired",
+            code="AUTH_SESSION_EXPIRED")
+
+
+def test_a_key_sent_only_with_the_repeat_changes_nothing(provider, renew):
+    old = mobile_auth.login("lost-answer", "correct", now=NOW)
+    renew(old, RENEWED, key=None)
+    refused(lambda: renew(old, at(seconds=11)), "refresh_reuse")
+
+
+def test_a_renewal_without_a_key_ends_the_recording(lost, renew):
+    old, new = lost
+    renew(new, at(minutes=14), key=None)
+    assert (family().used_generation, family().used_at) == (None, None)
+    refused(lambda: renew(new, at(minutes=15), key=None), "refresh_reuse")
+
+
+# ── The key itself ──────────────────────────────────────────────────────────
+
+def test_only_a_hash_of_the_key_is_stored(lost, renew):
+    old, _ = lost
+    key = renew.keys[old.refresh_credential]
+    stored = MobileRefreshCredential.query.filter_by(
+        generation=0).one().repeat_key_hash
+    assert stored == mobile_credentials.hash_repeat_key(key)
+    assert len(stored) == 64 and key not in stored
+    for model in (MobileAuthSession, MobileAccessCredential,
+                  MobileRefreshCredential):
+        for row in model.query.all():
+            for column in model.__table__.columns:
+                assert key not in str(getattr(row, column.name))
+    # Never the plain hash that finds a credential.
+    assert stored != mobile_credentials.hash_credential(key)
+
+
+def test_the_key_never_reaches_a_log_or_an_error(lost, renew, provider, caplog):
+    old, new = lost
+    key = renew.keys[old.refresh_credential]
+    caplog.set_level(logging.DEBUG)
+    renew(old, at(minutes=5)), renew(old, at(minutes=20))
+    _renewal_fails_at_the_provider(provider, renew, new, at(hours=2))
+    with pytest.raises(mobile_auth.MobileAuthFailure) as exc:
+        renew(old, at(hours=3))
+    with pytest.raises(mobile_auth.MobileAuthFailure):
+        renew(old, at(hours=4), key=another_key())
+    secrets = {*renew.keys.values()}
+    secrets |= {mobile_credentials.hash_repeat_key(item) for item in secrets}
+    assert key in secrets
+    text = caplog.text + repr(exc.value) + "".join(
+        str(record.__dict__) for record in caplog.records)
+    assert "refresh_reuse" in text and not any(item in text for item in secrets)
+
+
+def test_a_prepared_renewal_does_not_print_the_key(lost, renew):
+    old, _ = lost
+    hashed = mobile_credentials.hash_repeat_key(renew.keys[old.refresh_credential])
+    fields = mobile_auth._RefreshSnapshot.__dataclass_fields__
+    assert fields["repeat_key_hash"].repr is False
+    assert "repeat_key" in inspect.signature(mobile_auth.refresh).parameters
+    assert hashed != renew.keys[old.refresh_credential]
+
+
+# ── Late repeats leave a trace ──────────────────────────────────────────────
+
+@pytest.mark.parametrize("later, used_before, lines", [
+    (timedelta(seconds=10), False, 0),
+    (timedelta(seconds=11), False, 1),   # answered as it is
+    (timedelta(minutes=5), False, 1),
+    (timedelta(minutes=30), False, 1),   # longer access life
+    (timedelta(minutes=5), True, 1),     # shortly after the first use
+])
+def test_every_repeat_after_the_short_grace_is_logged_once(
+        lost, renew, caplog, later, used_before, lines):
+    old, new = lost
+    if used_before:
+        use(new, RENEWED + later - timedelta(seconds=3))
+    renew(old, RENEWED + later)
+    assert sum("event=refresh_late_repeat" in record.getMessage()
+               for record in caplog.records) == lines
 
 
 # ── Sign-out, password change and deletion while it is open ─────────────────
@@ -298,17 +511,16 @@ def test_a_deliberate_end_during_the_provider_call_wins(
 def test_a_sign_out_during_the_first_use_refuses_that_request(
         lost, monkeypatch):
     old, new = lost
-    validate = mobile_auth._validate_provider
+    record = mobile_auth._record_first_use
 
     def sign_out_meanwhile(*args):
-        claims = validate(*args)
         _sign_out(old)
-        return claims
+        return record(*args)
 
-    monkeypatch.setattr(mobile_auth, "_validate_provider", sign_out_meanwhile)
+    monkeypatch.setattr(mobile_auth, "_record_first_use", sign_out_meanwhile)
     refused(lambda: use(new, at(seconds=5)), "access_expired",
             code="AUTH_SESSION_EXPIRED")
-    assert family().proven_generation == 0
+    assert family().used_generation == 0
 
 
 @pytest.mark.parametrize("during_provider_call", [False, True])
@@ -393,45 +605,136 @@ def test_two_slow_repeats_return_the_same_pair(lost, renew, provider):
     assert credentials(seen[0]) == credentials(new)
 
 
-# ── Sessions and builds without the new column ──────────────────────────────
+# ── An earlier build next to this one ───────────────────────────────────────
 
-def test_a_session_with_unknown_state_keeps_the_short_grace(lost, renew):
-    old, new = lost
-    family().proven_generation = None
+def _renewed_by_an_earlier_build(renew, issued, when):
+    """It neither reads nor writes the new columns."""
+    before = family().used_generation, family().used_at
+    renewed = renew(issued, when, key=None)
+    row = family()
+    row.used_generation, row.used_at = before
     db.session.commit()
-    use(new, at(seconds=1))
-    assert family().proven_generation is None
-    assert credentials(renew(old, at(seconds=10))) == credentials(new)
-    refused(lambda: renew(old, at(seconds=11)), "refresh_reuse")
+    return renewed
 
 
-def test_the_next_renewal_protects_a_session_with_unknown_state(lost, renew):
+@pytest.mark.parametrize("key", [None, "short", OWN], ids=["none", "malformed", "own"])
+@pytest.mark.parametrize("used_here_before", [False, True])
+def test_a_renewal_by_an_earlier_build_keeps_the_short_grace(
+        lost, renew, used_here_before, key):
     _, new = lost
-    family().proven_generation = None
-    db.session.commit()
-    second = renew(new, at(minutes=14))
-    assert credentials(renew(new, at(hours=3))) == credentials(second)
-
-
-def test_a_renewal_by_an_earlier_build_keeps_the_short_grace(lost, renew):
-    """An earlier build renews without moving `proven_generation`."""
-    _, new = lost
-    use(new, at(seconds=1))
-    renew(new, at(minutes=14))
-    family().proven_generation = 0
-    db.session.commit()
-    refused(lambda: renew(new, at(minutes=15)), "refresh_reuse")
+    if used_here_before:
+        use(new, at(seconds=1))
+    newest = _renewed_by_an_earlier_build(renew, new, at(minutes=14))
+    assert family().used_generation == (1 if used_here_before else 0)
+    assert credentials(renew(new, at(minutes=14, seconds=10), key=key)) == credentials(newest)
+    refused(lambda: renew(new, at(minutes=15), key=key), "refresh_reuse")
 
 
 def test_a_replacement_renewed_by_an_earlier_build_counts_as_used(lost, renew):
     old, new = lost
-    renew(new, at(minutes=14))
-    family().proven_generation = 0
-    db.session.commit()
+    _renewed_by_an_earlier_build(renew, new, at(minutes=14))
     refused(lambda: renew(old, at(minutes=15)), "refresh_reuse")
 
 
+def test_the_next_renewal_here_protects_the_session_again(lost, renew):
+    _, new = lost
+    newest = _renewed_by_an_earlier_build(renew, new, at(minutes=14))
+    use(newest, at(minutes=15))
+    third = renew(newest, at(minutes=28))
+    assert credentials(renew(newest, at(hours=3))) == credentials(third)
+
+
+def test_closing_late_repeats_returns_live_sessions_to_the_short_grace(
+        lost, renew):
+    old, new = lost
+    assert mobile_auth.close_late_repeats() == 1
+    assert family().used_generation == 0
+    assert mobile_auth.close_late_repeats(apply=True) == 1
+    assert (family().used_generation, family().used_at) == (None, None)
+    assert mobile_auth.close_late_repeats(apply=True) == 0
+    # The sign-in itself goes on, and its next renewal is protected again.
+    use(new, at(minutes=1))
+    newest = renew(new, at(minutes=14))
+    assert credentials(renew(new, at(hours=3))) == credentials(newest)
+    assert mobile_auth.close_late_repeats(apply=True) == 1
+    refused(lambda: renew(new, at(hours=4)), "refresh_reuse")
+
+
 # ── Derivation keys ─────────────────────────────────────────────────────────
+
+def test_a_key_can_be_retired_by_ending_the_sessions_that_need_it(
+        app, lost, renew, provider):
+    old, _ = lost
+    provider["clock"] = at(hours=1)
+    untouched = mobile_auth.login("lost-answer", "correct", now=at(hours=1))
+    keyring = app.config["MOBILE_AUTH_DERIVATION_KEYRING"]
+    version = app.config["MOBILE_AUTH_ACTIVE_DERIVATION_KEY_VERSION"]
+    with pytest.raises(mobile_credentials.CredentialConfigurationError):
+        mobile_auth.end_sessions_needing_key(version, apply=True)
+    app.config["MOBILE_AUTH_DERIVATION_KEYRING"] = {**keyring, "next-v1": b"n" * 32}
+    app.config["MOBILE_AUTH_ACTIVE_DERIVATION_KEY_VERSION"] = "next-v1"
+    when = at(hours=1)
+    assert mobile_auth.end_sessions_needing_key(version, now=when) == (1, [])
+    assert MobileAuthSession.query.filter_by(revoked_at=None).count() == 2
+    newer = renew(untouched, when)   # needs the new key, not the old one
+    found, ended = mobile_auth.end_sessions_needing_key(
+        version, now=when, apply=True)
+    assert found == len(ended) == 1
+    assert ended[0].provider_refresh_token == "provider-refresh"
+    assert MobileAuthSession.query.filter(
+        MobileAuthSession.revoked_at.is_not(None)).one(
+        ).revoked_reason == "derivation_key_retired"
+    refused(lambda: renew(old, when), "refresh_revoked")
+    _remove_key(app)
+    mobile_auth.validate_derivation_key_readiness(now=when)
+    assert use(newer, when).family.revoked_at is None
+
+
+def test_a_key_is_needed_shortly_after_the_first_use(app, lost):
+    """The buffer counts from the last moment the pair can be derived."""
+    _, new = lost
+    use(new, at(minutes=10))
+    _remove_key(app)
+    buffer = app.config["MOBILE_AUTH_DERIVATION_KEY_RETENTION_BUFFER_SECONDS"]
+    last = at(minutes=10, seconds=10 + buffer)
+    with pytest.raises(mobile_credentials.CredentialConfigurationError):
+        mobile_auth.validate_derivation_key_readiness(now=last)
+    mobile_auth.validate_derivation_key_readiness(
+        now=last + timedelta(seconds=1))
+
+
+def test_without_a_repeat_key_a_key_is_needed_as_long_as_before(
+        app, provider, renew):
+    renew(mobile_auth.login("lost-answer", "correct", now=NOW), RENEWED, key=None)
+    _remove_key(app)
+    with pytest.raises(mobile_credentials.CredentialConfigurationError):
+        mobile_auth.validate_derivation_key_readiness(now=at(minutes=5))
+    mobile_auth.validate_derivation_key_readiness(now=at(minutes=6))
+
+
+def test_a_renewal_by_an_earlier_build_needs_its_key_no_longer_than_before(
+        app, lost, renew):
+    _, new = lost
+    use(new, at(seconds=1))
+    _renewed_by_an_earlier_build(renew, new, at(minutes=14))
+    _remove_key(app)
+    mobile_auth.validate_derivation_key_readiness(now=at(hours=1))
+
+
+def test_the_operator_commands_count_first_and_print_no_session(app, lost):
+    runner = app.test_cli_runner()
+    public_id = family().family_id
+    active = app.config["MOBILE_AUTH_ACTIVE_DERIVATION_KEY_VERSION"]
+    for command, code, text in (
+            (["mobile-auth-close-repeats"], 0, "sessions found: 1"),
+            (["mobile-auth-retire-key", active], 1, "active"),
+            (["mobile-auth-retire-key", "unknown"], 1, "unknown key version"),
+            (["mobile-auth-close-repeats", "--apply"], 0, "sessions changed: 1")):
+        result = runner.invoke(args=command)
+        assert result.exit_code == code and text in result.output, result.output
+        assert public_id not in result.output
+    assert MobileAuthSession.query.filter_by(revoked_at=None).count() == 1
+
 
 def _remove_key(app):
     app.config["MOBILE_AUTH_DERIVATION_KEYRING"] = {"next-v1": b"n" * 32}
@@ -453,6 +756,16 @@ def test_a_key_is_released_after_the_first_use(app, lost):
     with pytest.raises(mobile_credentials.CredentialConfigurationError):
         mobile_auth.validate_derivation_key_readiness(now=at(minutes=5))
     mobile_auth.validate_derivation_key_readiness(now=at(minutes=7))
+
+
+def test_a_revoked_access_part_is_never_made_valid_again(lost, renew):
+    old, _ = lost
+    MobileAccessCredential.query.filter_by(generation=1).one().revoked_at = at(hours=1)
+    db.session.commit()
+    refused(lambda: renew(old, at(hours=2)), "refresh_replay_unavailable",
+            code="AUTH_TEMPORARILY_UNAVAILABLE", retryable=True)
+    row = MobileAccessCredential.query.filter_by(generation=1).one()
+    assert row.revoked_at == at(hours=1) and row.expires_at == RENEWED + TTL
 
 
 def test_a_repeat_without_its_key_is_retryable_and_changes_nothing(

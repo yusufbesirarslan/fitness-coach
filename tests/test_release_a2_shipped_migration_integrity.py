@@ -37,8 +37,8 @@ SERVING_TREE = "664ed4b80d51f25110bc99e0bfb948a9c8053def"
 SUPPORT_STORE = "61e59cfd56b0"
 FD4 = "b4e32c7d9a61"
 V12_10 = "8cd4850fe042"  # V12-10 split preference (expand, after FD4)
-PROVEN = "d4b7e19c5a26"  # mobile session proven generation (expand, after V12-10)
-HEAD = PROVEN
+REPEAT_KEY = "d4b7e19c5a26"  # mobile renewal repeat key (expand, after V12-10)
+HEAD = REPEAT_KEY
 COLUMN = "health_consent_version"
 
 SHIPPED_AT_SERVING = {
@@ -190,7 +190,7 @@ def _serving_tree(tmp_path):
 def test_the_deploy_overlap_gate_admits_this_candidate(tmp_path):
     delta, problems = tx.classify_migration_delta(_serving_tree(tmp_path), VERSIONS, mec)
     assert problems == []
-    assert delta == {FD4: "expand", V12_10: "expand", PROVEN: "expand"}
+    assert delta == {FD4: "expand", V12_10: "expand", REPEAT_KEY: "expand"}
 
 
 def test_the_deploy_overlap_gate_still_refuses_the_release_a_edit(tmp_path):

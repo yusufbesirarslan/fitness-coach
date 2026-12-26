@@ -496,7 +496,7 @@ def test_stale_provider_rejection_does_not_revoke_refresh_race_winner(
         family.cognito_refresh_token) == "race-provider-refresh-winner"
 
 
-def test_post_grace_stale_success_repeats_the_unused_winner_pair(
+def test_post_grace_stale_success_conflicts_without_revoking_race_winner(
         app, mobile_user, provider, monkeypatch):
     from app.services import mobile_auth, session_store
 
@@ -519,7 +519,12 @@ def test_post_grace_stale_success_repeats_the_unused_winner_pair(
     family = MobileAuthSession.query.one()
     parent = MobileRefreshCredential.query.filter_by(generation=0).one()
     assert outcomes["winner"][0] == "issued", outcomes
-    assert outcomes["stale"] == outcomes["winner"]
+    assert outcomes["stale"] == (
+        "failed",
+        "AUTH_TEMPORARILY_UNAVAILABLE",
+        "refresh_conflict",
+        True,
+    )
     assert parent.consumed_at == winner_phase_two
     assert parent.grace_expires_at == winner_phase_two + timedelta(seconds=10)
     assert family.version == 2
@@ -556,7 +561,12 @@ def test_post_grace_stale_provider_rejection_does_not_revoke_race_winner(
     family = MobileAuthSession.query.one()
     parent = MobileRefreshCredential.query.filter_by(generation=0).one()
     assert outcomes["winner"][0] == "issued", outcomes
-    assert outcomes["stale"] == outcomes["winner"]
+    assert outcomes["stale"] == (
+        "failed",
+        "AUTH_TEMPORARILY_UNAVAILABLE",
+        "refresh_conflict",
+        True,
+    )
     assert parent.consumed_at == winner_phase_two
     assert parent.grace_expires_at == winner_phase_two + timedelta(seconds=10)
     assert family.version == 2
@@ -677,10 +687,8 @@ def test_post_grace_reuse_revokes_only_affected_family(
 
     first_family = mobile_auth.login("mobile-service", "correct", now=NOW)
     mobile_auth.login("mobile-service", "correct", now=NOW)
-    rotated = mobile_auth.refresh(
+    mobile_auth.refresh(
         first_family.refresh_credential, now=NOW + timedelta(seconds=1))
-    mobile_auth.authenticate_access(
-        rotated.access_credential, now=NOW + timedelta(seconds=1))
     with pytest.raises(mobile_auth.MobileAuthFailure) as exc:
         mobile_auth.refresh(
             first_family.refresh_credential, now=NOW + timedelta(seconds=12))
@@ -919,10 +927,8 @@ def test_derivation_key_readiness_rejects_missing_replay_version_until_buffer(
     from app.services import mobile_auth
 
     original = mobile_auth.login("mobile-service", "correct", now=NOW)
-    rotated = mobile_auth.refresh(
+    mobile_auth.refresh(
         original.refresh_credential, now=NOW + timedelta(seconds=1))
-    mobile_auth.authenticate_access(
-        rotated.access_credential, now=NOW + timedelta(seconds=1))
     app.config["MOBILE_AUTH_DERIVATION_KEYRING"] = {"next-v1": b"n" * 32}
     app.config["MOBILE_AUTH_ACTIVE_DERIVATION_KEY_VERSION"] = "next-v1"
     with pytest.raises(mobile_credentials.CredentialConfigurationError):
@@ -1065,10 +1071,8 @@ def test_post_grace_reuse_revoke_commit_failure_is_typed_retryable(
     from app.services import mobile_auth
 
     original = mobile_auth.login("mobile-service", "correct", now=NOW)
-    rotated = mobile_auth.refresh(
+    mobile_auth.refresh(
         original.refresh_credential, now=NOW + timedelta(seconds=1))
-    mobile_auth.authenticate_access(
-        rotated.access_credential, now=NOW + timedelta(seconds=1))
     _fail_revocation_commit(monkeypatch)
 
     with pytest.raises(mobile_auth.MobileAuthFailure) as exc:

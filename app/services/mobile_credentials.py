@@ -23,6 +23,7 @@ _SUBKEY_LABEL = b'axisai/mobile-auth/replacement-subkey/v1'
 _ACCESS_LABEL = b'axisai/mobile-auth/access/v1'
 _REFRESH_LABEL = b'axisai/mobile-auth/refresh/v1'
 _RATE_LIMIT_LABEL = b'axisai/mobile-auth/rate-limit/v1'
+_REPEAT_KEY_LABEL = b'axisai/mobile-auth/repeat-key/v1'
 
 
 class InvalidMobileCredential(ValueError):
@@ -62,6 +63,15 @@ def generate_credential() -> str:
 def hash_credential(value: str) -> str:
     canonical_credential(value)
     return hashlib.sha256(value.encode('ascii')).hexdigest()
+
+
+def hash_repeat_key(value) -> str | None:
+    """Hash of a client's repeat key; ``None`` for a missing or malformed one."""
+    try:
+        raw = canonical_credential(value)
+    except InvalidMobileCredential:
+        return None
+    return hashlib.sha256(_REPEAT_KEY_LABEL + b'\0' + raw).hexdigest()
 
 
 def _unique_object(pairs):

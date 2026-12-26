@@ -22,7 +22,7 @@ retired, see app/retired_revisions.py):
         -> 61e59cfd56b0 (in-app support message store)
         -> b4e32c7d9a61 (Support health-consent version, FD-4)
         -> 8cd4850fe042 (V12-10 split preference, two nullable columns)
-        -> d4b7e19c5a26 (mobile session proven generation, one nullable column)
+        -> d4b7e19c5a26 (mobile renewal repeat key, three nullable columns)
 
 Each migration has its own isolated test on synthetic tables. This module is
 the CHAIN qualification on a database built only by the real Alembic history:
@@ -790,7 +790,7 @@ def test_a_lock_on_the_third_migration_rolls_back_the_whole_chain_then_rerun_com
                        lambda app: str(trees["previous_dir"]))
         scoped.delenv("FITX_SKIP_DB_INIT", raising=False)
         scoped.setenv("FITX_STARTUP_MODE", "read-only")
-        # This process runs the candidate's code. Its key check reads a column
+        # This process runs the candidate's code. Its key check reads columns
         # the previous build neither has nor selects (d4b7e19c5a26).
         scoped.setattr("app.services.mobile_auth.validate_derivation_key_readiness",
                        lambda: None)

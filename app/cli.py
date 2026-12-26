@@ -1301,7 +1301,41 @@ def support_inbox_reapply_cmd(restore_point, quiesced_at, confirm_offline):
     click.echo(json.dumps({"reapplied": removed, "mailbox_reconciled": True}))
 
 
+def _require_mobile_auth_enabled():
+    if not current_app.config["MOBILE_AUTH_ENABLED"]:
+        raise click.ClickException("MOBILE_AUTH_ENABLED is off")
+
+
+@click.argument("key_version")
+@click.option("--apply", is_flag=True, help="End the sessions; default only counts.")
+def mobile_auth_retire_key_cmd(key_version, apply):
+    """End the mobile sessions that still need one derivation key version."""
+    from app.services import mobile_auth, mobile_credentials
+    _require_mobile_auth_enabled()
+    if key_version not in current_app.config["MOBILE_AUTH_DERIVATION_KEYRING"]:
+        raise click.ClickException("unknown key version")
+    try:
+        found, ended = mobile_auth.end_sessions_needing_key(
+            key_version, apply=apply)
+    except mobile_credentials.CredentialConfigurationError as exc:
+        raise click.ClickException(str(exc)) from None
+    for result in ended:
+        mobile_auth.best_effort_provider_revoke(result)
+    click.echo(f"sessions found: {found}, ended: {len(ended)}")
+
+
+@click.option("--apply", is_flag=True, help="Change them; default only counts.")
+def mobile_auth_close_repeats_cmd(apply):
+    """Give live mobile sessions the short retry grace until they renew."""
+    from app.services import mobile_auth
+    _require_mobile_auth_enabled()
+    count = mobile_auth.close_late_repeats(apply=apply)
+    click.echo(f"sessions {'changed' if apply else 'found'}: {count}")
+
+
 def register_cli(app):
+    app.cli.command("mobile-auth-retire-key")(mobile_auth_retire_key_cmd)
+    app.cli.command("mobile-auth-close-repeats")(mobile_auth_close_repeats_cmd)
     app.cli.add_command(support_inbox_cmd)
     app.cli.add_command(completion_floor_cmd)
     app.cli.command("ai-allowance-sweep")(ai_allowance_sweep_cmd)

@@ -231,8 +231,8 @@ def test_before_migration_the_previous_writer_still_boots(pg_url, monkeypatch, t
                         lambda app: str(trees["previous_dir"]))
     monkeypatch.delenv("FITX_SKIP_DB_INIT", raising=False)
     monkeypatch.setenv("FITX_STARTUP_MODE", "read-only")
-    # The previous build has its own key check. This one's reads a column that
-    # only exists after the migration.
+    # The previous build has its own key check. This one's reads columns that
+    # only exist after the migration.
     monkeypatch.setattr("app.services.mobile_auth.validate_derivation_key_readiness",
                         lambda now=None: None)
     from app import create_app

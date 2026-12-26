@@ -415,9 +415,10 @@ class MobileAuthSession(db.Model):
     revoked_reason = db.Column(db.String(40), nullable=True)
     version = db.Column(
         db.Integer, nullable=False, default=1, server_default='1')
-    # Newest credential generation known to have reached the device. NULL: not
-    # renewed since this column exists, so nothing is known.
-    proven_generation = db.Column(db.Integer, nullable=True)
+    # Newest credential generation somebody has used, and since when. NULL: the
+    # last renewal carried no repeat key, so nothing is recorded.
+    used_generation = db.Column(db.Integer, nullable=True)
+    used_at = db.Column(db.DateTime, nullable=True)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     last_used_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     updated_at = db.Column(
@@ -487,6 +488,9 @@ class MobileRefreshCredential(db.Model):
     expires_at = db.Column(db.DateTime, nullable=False)
     consumed_at = db.Column(db.DateTime, nullable=True)
     grace_expires_at = db.Column(db.DateTime, nullable=True)
+    # SHA-256 of the client's random value for the renewal that consumed this
+    # row; the value itself is never stored.
+    repeat_key_hash = db.Column(db.String(64), nullable=True)
     replacement_key_version = db.Column(db.String(32), nullable=True)
     replacement_generation = db.Column(db.Integer, nullable=True)
     replacement_access_id = db.Column(

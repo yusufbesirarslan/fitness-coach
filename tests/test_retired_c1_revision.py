@@ -34,7 +34,7 @@ FENCE = "7c22e53a6fbc"  # analytics restore fence (#547 c7351386168)
 SUPPORT = "61e59cfd56b0"  # in-app support message store (Support MVP)
 FD4 = "b4e32c7d9a61"  # Support health-consent version (FD-4)
 SPLIT = "8cd4850fe042"  # V12-10 workout split preference
-HEAD = "d4b7e19c5a26"  # mobile session proven generation
+HEAD = "d4b7e19c5a26"  # mobile renewal repeat key
 OPT_IN = {rr.RECONCILE_ENV: RETIRED}
 
 

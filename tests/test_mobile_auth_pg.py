@@ -575,6 +575,9 @@ def test_a_credential_change_waits_for_a_committing_login_and_then_revokes_it(
         db.session.remove()
 
 
+REPEAT_KEY = "r" * 42 + "o"
+
+
 def _in_thread(app, outcomes, name, call):
     def run():
         with app.app_context():
@@ -592,10 +595,15 @@ def _in_thread(app, outcomes, name, call):
     return thread
 
 
-def _hold_the_family_lock_in(monkeypatch, function, entered, release):
-    original = getattr(mobile_auth, function)
+def _hold_the_family_lock_in(
+        monkeypatch, function, entered, release, call=1):
+    """Stop inside the numbered call of a function that runs under the lock."""
+    original, calls = getattr(mobile_auth, function), []
 
     def held(*args, **kwargs):
+        calls.append(1)
+        if len(calls) != call:
+            return original(*args, **kwargs)
         entered.set()
         assert release.wait(timeout=20)
         return original(*args, **kwargs)
@@ -611,18 +619,20 @@ def test_a_late_repeat_waits_for_a_first_use_being_saved(
     app, counter = pg_app
     with app.app_context():
         old = mobile_auth.login("pg-mobile-race", "correct", now=NOW)
-        new = mobile_auth.refresh(old.refresh_credential, now=NOW)
+        new = mobile_auth.refresh(
+            old.refresh_credential, REPEAT_KEY, now=NOW)
         db.session.remove()
     entered, release, outcomes = threading.Event(), threading.Event(), {}
     _hold_the_family_lock_in(
-        monkeypatch, "_start_late_duplicate_grace", entered, release)
+        monkeypatch, "_is_first_use", entered, release, call=2)
 
     use = _in_thread(app, outcomes, "use", lambda: (
         mobile_auth.authenticate_access(
             new.access_credential, now=NOW + timedelta(seconds=5)).user.id))
     assert entered.wait(timeout=10), outcomes
     repeat = _in_thread(app, outcomes, "repeat", lambda: mobile_auth.refresh(
-        old.refresh_credential, now=NOW + timedelta(seconds=repeat_after)))
+        old.refresh_credential, REPEAT_KEY,
+        now=NOW + timedelta(seconds=repeat_after)))
     with app.app_context():
         assert _wait_for_a_backend_blocked_on_a_row_lock()
         db.session.remove()
@@ -636,7 +646,7 @@ def test_a_late_repeat_waits_for_a_first_use_being_saved(
         assert outcomes["repeat"] == ("failed", "AUTH_REFRESH_FAILED", expected)
     with app.app_context():
         family = MobileAuthSession.query.one()
-        assert family.proven_generation == 1
+        assert family.used_generation == 1
         assert (family.revoked_at is None) == (expected == "ok")
     assert counter["calls"] == 0
 
@@ -646,7 +656,8 @@ def test_a_first_use_waits_for_a_late_repeat_being_saved(pg_app, monkeypatch):
     app, counter = pg_app
     with app.app_context():
         old = mobile_auth.login("pg-mobile-race", "correct", now=NOW)
-        new = mobile_auth.refresh(old.refresh_credential, now=NOW)
+        new = mobile_auth.refresh(
+            old.refresh_credential, REPEAT_KEY, now=NOW)
         db.session.remove()
     counter["provider_barrier"] = threading.Barrier(1)
     counter["winner_at_provider"] = threading.Event()
@@ -657,7 +668,8 @@ def test_a_first_use_waits_for_a_late_repeat_being_saved(pg_app, monkeypatch):
 
     def repeat_call():
         counter["thread_state"].contender = "winner"
-        return mobile_auth.refresh(old.refresh_credential, now=when)
+        return mobile_auth.refresh(
+            old.refresh_credential, REPEAT_KEY, now=when)
 
     repeat = _in_thread(app, outcomes, "repeat", repeat_call)
     assert entered.wait(timeout=10), outcomes
@@ -676,7 +688,7 @@ def test_a_first_use_waits_for_a_late_repeat_being_saved(pg_app, monkeypatch):
         new.access_credential, new.refresh_credential)
     with app.app_context():
         family = MobileAuthSession.query.one()
-        assert (family.version, family.proven_generation) == (3, 1)
+        assert (family.version, family.used_generation) == (3, 1)
         assert session_store.decrypt_token(
             family.cognito_access_token) == "pg-provider-new-winner"
         assert MobileAccessCredential.query.filter_by(

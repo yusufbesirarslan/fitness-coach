@@ -51,7 +51,7 @@ def test_alembic_migrations_have_single_head():
     # G4 (#530) records independent cardio-session outcomes after C1.
     # Product analytics v2 consent/outbox/erasure tables follow PD6; retention + PD6 allowance follow analytics.
     assert heads == ["d4b7e19c5a26"]
-    # Mobile session proven generation follows the V12-10 split preference.
+    # Mobile renewal repeat key follows the V12-10 split preference.
     assert parents[heads[0]] == "8cd4850fe042"
     # V12-10 workout split preference follows FD-4.
     assert parents["8cd4850fe042"] == "b4e32c7d9a61"

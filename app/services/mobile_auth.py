@@ -65,6 +65,7 @@ class _RefreshSnapshot:
     # True: the parent is already consumed and its unused replacement only
     # needs a longer access lifetime. False: a normal renewal.
     extends_replacement: bool = False
+    repeat_key_hash: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -422,6 +423,7 @@ def login(username, password, now=None):
 # MobileAuthSession.revoked_reason is String(40).
 CREDENTIAL_CHANGE_REASON = "credential_change"
 GLOBAL_LOGOUT_REASON = "global_logout"
+KEY_RETIRED_REASON = "derivation_key_retired"
 
 
 def _revoke_family(family, reason, now):
@@ -447,40 +449,25 @@ def _revoke_family_and_commit(family, reason, now):
             "storage_unavailable") from exc
 
 
-def _start_late_duplicate_grace(family, generation, now):
-    """Give repeats already on their way when `generation` is first used 10 s.
-
-    The parent of `generation` stops being repeatable at this moment. A copy
-    the same device sent earlier may still arrive, so the parent keeps the
-    short configured grace, counted from the first use.
-    """
-    if family.proven_generation != generation - 1:
-        return
-    parent = MobileRefreshCredential.query.filter_by(
-        session_id=family.id, generation=generation - 1).one_or_none()
-    if parent is None or parent.consumed_at is None:
-        return
-    until = now + timedelta(seconds=current_app.config[
-        "MOBILE_AUTH_REFRESH_RETRY_GRACE_SECONDS"])
-    if parent.grace_expires_at is None or parent.grace_expires_at < until:
-        parent.grace_expires_at = until
+def _is_first_use(family, generation):
+    """True when `generation` was never used and its first use matters."""
+    return (family.used_generation is not None
+            and family.used_generation < generation)
 
 
 def _record_first_use(family_id, generation, now):
-    """Commit that a renewed credential arrived, before the request goes on.
+    """Commit that a renewed credential is being used, before anything else.
 
-    From this commit the consumed parent is no longer repeatable. If it cannot
-    be saved the request fails as retryable: a used replacement must never look
-    unused.
+    From this commit its consumed parent is no longer repeatable, whatever
+    becomes of the request. If it cannot be saved the request fails as
+    retryable: a used replacement must never look unused.
     """
     try:
         family = (MobileAuthSession.query.filter_by(id=family_id)
                   .populate_existing().with_for_update().one_or_none())
         live = family is not None and family.revoked_at is None
-        if (live and family.proven_generation is not None
-                and family.proven_generation < generation):
-            _start_late_duplicate_grace(family, generation, now)
-            family.proven_generation = generation
+        if live and _is_first_use(family, generation):
+            family.used_generation, family.used_at = generation, now
             db.session.commit()
         else:
             db.session.rollback()
@@ -517,6 +504,9 @@ def authenticate_access(raw_access, now=None):
     if family.absolute_expires_at <= now:
         _revoke_family_and_commit(family, "absolute_expired", now)
         raise _failure("AUTH_SESSION_EXPIRED", 401, False, "access_expired")
+    # Whoever presents it holds it, also when this request is refused below.
+    if _is_first_use(family, row.generation):
+        _record_first_use(family.id, row.generation, now)
     if row.expires_at <= now:
         raise _failure("AUTH_SESSION_EXPIRED", 401, False, "access_expired")
     try:
@@ -550,9 +540,6 @@ def authenticate_access(raw_access, now=None):
         _revoke_family_and_commit(family, "ownership_mismatch", now)
         raise _failure(
             "AUTH_SESSION_EXPIRED", 401, False, "ownership_mismatch")
-    if (family.proven_generation is not None
-            and row.generation > family.proven_generation):
-        _record_first_use(family.id, row.generation, now)
     return MobilePrincipal(user, family, claims)
 
 
@@ -560,23 +547,48 @@ def _refresh_failed(reason):
     return _failure("AUTH_REFRESH_FAILED", 401, False, reason)
 
 
-def _replacement_unused(family, parent):
-    """True while nothing issued by the consumed `parent` has been used.
+def _repeats_own_renewal(parent, repeat_key_hash):
+    """True for the client that consumed `parent`: only it knows the key."""
+    return (parent.repeat_key_hash is not None and repeat_key_hash is not None
+            and hmac.compare_digest(parent.repeat_key_hash, repeat_key_hash))
 
-    `proven_generation` is the newest generation known to have reached the
-    device. NULL (a session not yet renewed by this version) means unknown and
-    keeps the short grace only.
-    """
-    if (family.proven_generation is None
-            or family.proven_generation != parent.generation):
+
+def _replacement_unused(family, parent):
+    """True while nobody has used anything issued by the consumed `parent`."""
+    if family.used_generation != parent.generation:
         return False
     child = db.session.get(
         MobileRefreshCredential, parent.replacement_refresh_id)
     return child is not None and child.consumed_at is None
 
 
-def _replacement_needs_extension(family, parent, now):
-    """True when the unused replacement has under half an access life left."""
+def _repeat_allowed(family, parent, repeat_key_hash, now):
+    """Whether a consumed `parent` may return its one replacement again.
+
+    Everybody has the short grace after the renewal. The client that made the
+    renewal may also repeat it while the replacement is unused, and for the
+    same short time after the first use, for copies already on their way.
+    """
+    if not _after_short_grace(parent, now):
+        return True
+    if not _repeats_own_renewal(parent, repeat_key_hash):
+        return False
+    if _replacement_unused(family, parent):
+        return True
+    return (family.used_generation == parent.generation + 1
+            and family.used_at is not None
+            and now <= family.used_at + timedelta(seconds=current_app.config[
+                "MOBILE_AUTH_REFRESH_RETRY_GRACE_SECONDS"]))
+
+
+def _replacement_needs_extension(family, parent, repeat_key_hash, now):
+    """True when an unused replacement has under half an access life left.
+
+    Only for the client that made the renewal; nobody else gets more time.
+    """
+    if not (_repeats_own_renewal(parent, repeat_key_hash)
+            and _replacement_unused(family, parent)):
+        return False
     current = parent.replacement_access_expires_at
     half_life = timedelta(
         seconds=current_app.config["MOBILE_AUTH_ACCESS_TTL_SECONDS"]) / 2
@@ -612,26 +624,23 @@ def _derive_replacement(parent, family, raw_refresh):
             "refresh_replay_unavailable") from exc
 
 
-def _reissue_replacement(parent, family, raw_refresh):
+def _after_short_grace(parent, now):
+    return parent.grace_expires_at is None or now > parent.grace_expires_at
+
+
+def _reissue_replacement(parent, family, raw_refresh, now):
     pair, _ = _derive_replacement(parent, family, raw_refresh)
     issued = IssuedSession(
         pair.access, pair.refresh,
         parent.replacement_access_expires_at,
         parent.replacement_refresh_expires_at)
+    if _after_short_grace(parent, now):
+        _security_event("refresh_late_repeat", family.family_id, "credential")
     db.session.rollback()
     return issued
 
 
-def _replay_consumed_parent(parent, family, raw_refresh, now):
-    """Answer a repeat after the replacement was used: grace, then reuse."""
-    if parent.grace_expires_at is None or now > parent.grace_expires_at:
-        _security_event("refresh_reuse", family.family_id, "credential")
-        _revoke_family_and_commit(family, "refresh_reuse", now)
-        raise _refresh_failed("refresh_reuse")
-    return _reissue_replacement(parent, family, raw_refresh)
-
-
-def _snapshot_refresh(raw_refresh, digest, now):
+def _snapshot_refresh(raw_refresh, digest, repeat_key_hash, now):
     """Lock and validate current state, then return only detached scalars."""
     try:
         located = db.session.query(
@@ -656,11 +665,14 @@ def _snapshot_refresh(raw_refresh, digest, now):
             raise _refresh_failed("refresh_expired")
         extends_replacement = False
         if parent.consumed_at is not None:
-            if not _replacement_unused(family, parent):
-                return _replay_consumed_parent(
-                    parent, family, raw_refresh, now)
-            if not _replacement_needs_extension(family, parent, now):
-                return _reissue_replacement(parent, family, raw_refresh)
+            if not _repeat_allowed(family, parent, repeat_key_hash, now):
+                _security_event(
+                    "refresh_reuse", family.family_id, "credential")
+                _revoke_family_and_commit(family, "refresh_reuse", now)
+                raise _refresh_failed("refresh_reuse")
+            if not _replacement_needs_extension(
+                    family, parent, repeat_key_hash, now):
+                return _reissue_replacement(parent, family, raw_refresh, now)
             extends_replacement = True
         provider_exp = family.cognito_access_expires_at
         if not isinstance(provider_exp, datetime):
@@ -689,8 +701,15 @@ def _snapshot_refresh(raw_refresh, digest, now):
             cognito_username=family.cognito_username,
             cognito_sub=family.cognito_sub,
             extends_replacement=extends_replacement,
+            repeat_key_hash=repeat_key_hash,
         )
-        db.session.rollback()
+        if not extends_replacement and _is_first_use(
+                family, parent.generation):
+            # Presenting it is a use, also when the renewal fails below.
+            family.used_generation, family.used_at = parent.generation, now
+            db.session.commit()
+        else:
+            db.session.rollback()
         return snapshot
     except MobileAuthFailure:
         db.session.rollback()
@@ -785,19 +804,16 @@ def _lock_and_revalidate_refresh(snapshot, raw_refresh, digest, now):
         _revoke_family_and_commit(family, "refresh_expired", now)
         raise _refresh_failed("refresh_expired")
     if parent.consumed_at is not None:
-        if _replacement_unused(family, parent):
-            if not _replacement_needs_extension(family, parent, now):
-                return _reissue_replacement(parent, family, raw_refresh)
         # This request was acceptable when it started and lost a race while no
         # lock was held. That is a conflict to retry, never credential reuse.
-        elif (parent.grace_expires_at is None
-                or now > parent.grace_expires_at):
+        if not _repeat_allowed(family, parent, snapshot.repeat_key_hash, now):
             db.session.rollback()
             raise _failure(
                 "AUTH_TEMPORARILY_UNAVAILABLE", 503, True,
                 "refresh_conflict")
-        else:
-            return _reissue_replacement(parent, family, raw_refresh)
+        if not _replacement_needs_extension(
+                family, parent, snapshot.repeat_key_hash, now):
+            return _reissue_replacement(parent, family, raw_refresh, now)
     if not _snapshot_matches_current(snapshot, family, parent):
         db.session.rollback()
         raise _failure(
@@ -814,7 +830,6 @@ def _persist_refresh(snapshot, raw_refresh, digest, renewed_tokens, now):
         if isinstance(current, IssuedSession):
             return current
         family, parent = current
-        _start_late_duplicate_grace(family, snapshot.parent_generation, now)
         child_generation = snapshot.parent_generation + 1
         key_version = current_app.config[
             "MOBILE_AUTH_ACTIVE_DERIVATION_KEY_VERSION"]
@@ -830,9 +845,18 @@ def _persist_refresh(snapshot, raw_refresh, digest, renewed_tokens, now):
             MobileAuthSession.version: snapshot.family_version + 1,
             MobileAuthSession.last_used_at: now,
             MobileAuthSession.updated_at: now,
-            # Presenting the parent proves it arrived; its child is unused.
-            MobileAuthSession.proven_generation: snapshot.parent_generation,
         }
+        if snapshot.repeat_key_hash is None:
+            # Nothing to repeat later, so nothing is recorded either.
+            family_updates.update({
+                MobileAuthSession.used_generation: None,
+                MobileAuthSession.used_at: None,
+            })
+        elif family.used_generation != snapshot.parent_generation:
+            family_updates.update({
+                MobileAuthSession.used_generation: snapshot.parent_generation,
+                MobileAuthSession.used_at: now,
+            })
         if renewed_tokens is not None:
             family_updates.update({
                 MobileAuthSession.cognito_access_token:
@@ -872,6 +896,7 @@ def _persist_refresh(snapshot, raw_refresh, digest, renewed_tokens, now):
         parent.consumed_at = now
         parent.grace_expires_at = now + timedelta(seconds=current_app.config[
             "MOBILE_AUTH_REFRESH_RETRY_GRACE_SECONDS"])
+        parent.repeat_key_hash = snapshot.repeat_key_hash
         parent.replacement_key_version = key_version
         parent.replacement_generation = child_generation
         parent.replacement_access_id = access.id
@@ -933,6 +958,7 @@ def _persist_extension(snapshot, raw_refresh, digest, renewed_tokens, now):
         issued = IssuedSession(
             pair.access, pair.refresh, snapshot.access_expires_at,
             parent.replacement_refresh_expires_at)
+        late = _after_short_grace(parent, now)
         db.session.commit()
     except MobileAuthFailure:
         db.session.rollback()
@@ -942,8 +968,9 @@ def _persist_extension(snapshot, raw_refresh, digest, renewed_tokens, now):
         raise _failure(
             "AUTH_TEMPORARILY_UNAVAILABLE", 503, True,
             "refresh_transaction_failed") from exc
-    _security_event(
-        "refresh_late_repeat", snapshot.public_family_id, "credential")
+    if late:
+        _security_event(
+            "refresh_late_repeat", snapshot.public_family_id, "credential")
     return issued
 
 
@@ -962,13 +989,13 @@ def _revalidate_and_revoke_provider_failure(
     raise _refresh_failed(reason)
 
 
-def refresh(raw_refresh, now=None):
+def refresh(raw_refresh, repeat_key=None, now=None):
     """Rotate in two short transactions or repeat one committed child.
 
-    A consumed credential keeps returning its one replacement until something
-    from that replacement is used, so a lost answer never ends a session. After
-    the first use it has the short grace, then counts as reuse and revokes the
-    family.
+    `repeat_key` is a random value the client saves before it sends a renewal
+    and sends again only to repeat that renewal. With it a lost answer can be
+    fetched later, until the replacement is used. Without it, or with another
+    one, a consumed credential has the short grace and then counts as reuse.
     """
     fixed_now = now
     phase_one_now = fixed_now or datetime.utcnow()
@@ -977,7 +1004,9 @@ def refresh(raw_refresh, now=None):
     except mobile_credentials.InvalidMobileCredential as exc:
         raise _refresh_failed("refresh_invalid") from exc
 
-    snapshot = _snapshot_refresh(raw_refresh, digest, phase_one_now)
+    snapshot = _snapshot_refresh(
+        raw_refresh, digest, mobile_credentials.hash_repeat_key(repeat_key),
+        phase_one_now)
     if isinstance(snapshot, IssuedSession):
         return snapshot
     try:
@@ -1107,6 +1136,35 @@ def _fence_credential_change(user_id):
     return fenced
 
 
+def _revoke_families(family_ids, reason, now):
+    """Lock, end and commit each family on its own; see the callers."""
+    revoked = []
+    for family_id in family_ids:
+        try:
+            family = (MobileAuthSession.query.filter_by(id=family_id)
+                      .with_for_update().one_or_none())
+        except Exception as exc:
+            db.session.rollback()
+            raise _failure(
+                "AUTH_TEMPORARILY_UNAVAILABLE", 503, True,
+                "storage_unavailable") from exc
+        if family is None or family.revoked_at is not None:
+            db.session.rollback()
+            continue
+        provider_refresh = None
+        if family.cognito_refresh_token:
+            try:
+                provider_refresh = session_store.decrypt_token(
+                    family.cognito_refresh_token)
+            except Exception:
+                provider_refresh = None
+        public_family_id = family.family_id
+        _revoke_family_and_commit(family, reason, now)
+        _security_event(reason, public_family_id, "credential")
+        revoked.append(LogoutResult(public_family_id, provider_refresh))
+    return revoked
+
+
 def _revoke_live_families_for_user(user_id, reason, now):
     """Lock and revoke every currently live mobile family for one local user.
 
@@ -1138,31 +1196,7 @@ def _revoke_live_families_for_user(user_id, reason, now):
         raise _failure(
             "AUTH_TEMPORARILY_UNAVAILABLE", 503, True,
             "storage_unavailable") from exc
-    revoked = []
-    for family_id in candidate_ids:
-        try:
-            family = (MobileAuthSession.query.filter_by(id=family_id)
-                      .with_for_update().one_or_none())
-        except Exception as exc:
-            db.session.rollback()
-            raise _failure(
-                "AUTH_TEMPORARILY_UNAVAILABLE", 503, True,
-                "storage_unavailable") from exc
-        if family is None or family.revoked_at is not None:
-            db.session.rollback()
-            continue
-        provider_refresh = None
-        if family.cognito_refresh_token:
-            try:
-                provider_refresh = session_store.decrypt_token(
-                    family.cognito_refresh_token)
-            except Exception:
-                provider_refresh = None
-        public_family_id = family.family_id
-        _revoke_family_and_commit(family, reason, now)
-        _security_event(reason, public_family_id, "credential")
-        revoked.append(LogoutResult(public_family_id, provider_refresh))
-    return revoked
+    return _revoke_families(candidate_ids, reason, now)
 
 
 def revoke_all_for_user(user_id, reason=CREDENTIAL_CHANGE_REASON, now=None):
@@ -1204,36 +1238,100 @@ def revoke_all_for_global_logout(user_id, now=None):
     return _revoke_live_families_for_user(user_id, GLOBAL_LOGOUT_REASON, now)
 
 
+def _replayable_parents(columns, cutoff):
+    """Consumed parents of live families that may still have to be derived."""
+    grace = timedelta(seconds=current_app.config[
+        "MOBILE_AUTH_REFRESH_RETRY_GRACE_SECONDS"])
+    used = MobileAuthSession.used_generation
+    return db.session.query(*columns).select_from(
+        MobileRefreshCredential).join(
+        MobileAuthSession,
+        MobileAuthSession.id == MobileRefreshCredential.session_id,
+    ).filter(
+        MobileAuthSession.revoked_at.is_(None),
+        MobileRefreshCredential.consumed_at.is_not(None),
+        MobileRefreshCredential.replacement_key_version.is_not(None),
+        db.or_(
+            MobileRefreshCredential.grace_expires_at >= cutoff,
+            # With a repeat key: until the replacement is used and shortly
+            # after, at most until the family's absolute expiry.
+            db.and_(
+                MobileRefreshCredential.repeat_key_hash.is_not(None),
+                MobileAuthSession.absolute_expires_at >= cutoff,
+                db.or_(
+                    used == MobileRefreshCredential.generation,
+                    db.and_(
+                        used == MobileRefreshCredential.generation + 1,
+                        MobileAuthSession.used_at >= cutoff - grace)))),
+    ).distinct()
+
+
+def _derivation_key_cutoff(now):
+    return now - timedelta(seconds=current_app.config[
+        "MOBILE_AUTH_DERIVATION_KEY_RETENTION_BUFFER_SECONDS"])
+
+
 def validate_derivation_key_readiness(now=None):
     """Fail closed while a replayable parent references a removed key version."""
     now = now or datetime.utcnow()
-    cutoff = now - timedelta(seconds=current_app.config[
-        "MOBILE_AUTH_DERIVATION_KEY_RETENTION_BUFFER_SECONDS"])
-    referenced = {
-        row[0] for row in db.session.query(
-            MobileRefreshCredential.replacement_key_version).join(
-                MobileAuthSession,
-                MobileAuthSession.id == MobileRefreshCredential.session_id,
-            ).filter(
-                MobileAuthSession.revoked_at.is_(None),
-                MobileRefreshCredential.consumed_at.is_not(None),
-                db.or_(
-                    MobileRefreshCredential.grace_expires_at >= cutoff,
-                    # Repeatable until its replacement is used, at most until
-                    # the family's absolute expiry.
-                    db.and_(
-                        MobileAuthSession.proven_generation
-                        == MobileRefreshCredential.generation,
-                        MobileAuthSession.absolute_expires_at >= cutoff)),
-                MobileRefreshCredential.replacement_key_version.is_not(None),
-            ).distinct().all()
-    }
+    referenced = {row[0] for row in _replayable_parents(
+        [MobileRefreshCredential.replacement_key_version],
+        _derivation_key_cutoff(now)).all()}
     missing = referenced.difference(current_app.config[
         "MOBILE_AUTH_DERIVATION_KEYRING"])
     if missing:
         raise mobile_credentials.CredentialConfigurationError(
             "missing retained mobile derivation key version: "
             + ",".join(sorted(missing)))
+
+
+def end_sessions_needing_key(key_version, now=None, apply=False):
+    """End every session that keeps `key_version` from being removed.
+
+    For a key that must go before its retention has passed. Returns
+    ``(sessions found, results of the ended ones)``; changes nothing unless
+    `apply` is set. The key must no longer be the active one, or new sessions
+    would need it again at once.
+    """
+    if key_version == current_app.config[
+            "MOBILE_AUTH_ACTIVE_DERIVATION_KEY_VERSION"]:
+        raise mobile_credentials.CredentialConfigurationError(
+            "the active derivation key version cannot be retired")
+    now = now or datetime.utcnow()
+    found = [row[0] for row in _replayable_parents(
+        [MobileAuthSession.id], _derivation_key_cutoff(now)).filter(
+            MobileRefreshCredential.replacement_key_version == key_version)]
+    db.session.rollback()
+    if not apply:
+        return len(found), []
+    return len(found), _revoke_families(found, KEY_RETIRED_REASON, now)
+
+
+def close_late_repeats(apply=False):
+    """Give every live session the short grace only, until its next renewal.
+
+    An earlier build does not record first uses. After the last process of it
+    has stopped, what it served could still look unused. Returns the number of
+    sessions; changes nothing unless `apply` is set.
+    """
+    open_sessions = MobileAuthSession.query.filter(
+        MobileAuthSession.revoked_at.is_(None),
+        MobileAuthSession.used_generation.is_not(None))
+    try:
+        if apply:
+            count = open_sessions.update({
+                MobileAuthSession.used_generation: None,
+                MobileAuthSession.used_at: None}, synchronize_session=False)
+            db.session.commit()
+        else:
+            count = open_sessions.count()
+            db.session.rollback()
+        return count
+    except Exception as exc:
+        db.session.rollback()
+        raise _failure(
+            "AUTH_TEMPORARILY_UNAVAILABLE", 503, True,
+            "storage_unavailable") from exc
 
 
 def purge_expired(now=None):
