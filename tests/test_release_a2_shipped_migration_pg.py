@@ -28,7 +28,7 @@ from tests.test_r6_dual_revision_pg import (  # noqa: E402,F401 - pg_url is a fi
 
 SUPPORT_STORE = "61e59cfd56b0"
 FD4 = "b4e32c7d9a61"
-HEAD = "8cd4850fe042"  # V12-10 split preference follows FD-4
+HEAD = "d4b7e19c5a26"  # mobile session proven generation follows V12-10
 COLUMN = "health_consent_version"
 MESSAGE_COLUMNS = ("id", "user_id", "reference", "key_digest", "payload_digest", "category",
                    "locale", "message", "diagnostics", "status", "created_at",

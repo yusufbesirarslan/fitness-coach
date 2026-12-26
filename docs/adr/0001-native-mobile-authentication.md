@@ -258,6 +258,41 @@ created, no credential is returned, and the response is retryable
 ID, family identifier, key version where applicable, and a redacted failure
 category.
 
+### Lost answers (amended 2026-12-26)
+
+`MobileAuthSession.proven_generation` is the newest generation known to have
+reached the device. A renewal sets it to the presented parent's generation; the
+first accepted request with a newer access credential raises it in its own
+commit before the request goes on, and a renewal with the newer refresh
+credential raises it as part of that renewal. If the first use cannot be saved,
+the request returns retryable `AUTH_TEMPORARILY_UNAVAILABLE`.
+
+A consumed parent is repeatable while its replacement is unused, that is while
+`proven_generation` equals the parent's generation and the child is unconsumed.
+It always returns the one existing pair; no second pair is ever created. When
+less than half an access lifetime is left, the same access row gets a new full
+lifetime, never past the family's absolute expiry, after the usual provider
+coverage check. The provider call holds no lock; the write revalidates the
+family version and the window under the family and parent locks. A repeat that
+loses this race after a use is `refresh_conflict` (retryable), never reuse.
+
+The first use closes the window. From that moment the parent keeps the
+`MOBILE_AUTH_REFRESH_RETRY_GRACE_SECONDS` grace for duplicates already on their
+way, then counts as reuse. Logout, credential change, account deletion and the
+absolute expiry end it at once. `proven_generation` is NULL for a family not
+renewed since the column exists; such a family keeps the grace counted from
+the renewal. A rollback to an earlier build is safe: it ignores the column. A
+later return to this build may treat a replacement first used under the earlier
+build as unused until its next use.
+
+Security effect: whoever presents a stolen consumed credential before the
+device uses the replacement gets the same pair as the device. The next
+presentation of the consumed credential after the grace revokes the family; if
+both hold the same pair, the next renewal by the second holder after the grace
+does. The absolute expiry bounds both.
+
+### Repeats
+
 A concurrent or repeated presentation of the same parent inside grace waits for
 the family and parent locks. It then observes the committed child, recomputes the
 same access/refresh pair, verifies both SHA-256 hashes in constant time against
@@ -308,7 +343,8 @@ allowance represented by
 active key and every configured retained key. Startup/readiness preflight rejects
 a deployment if a replayable parent references a missing version. A key version
 cannot be removed until the last referencing grace deadline plus the retention
-buffer has passed. Replays always use the recorded version, while new first-use
+buffer has passed and no live family has an unused replacement derived from it,
+which can last until the family's absolute expiry. Replays always use the recorded version, while new first-use
 rotations use the active version.
 
 ## Cognito Token Renewal
@@ -355,10 +391,10 @@ failure: the transaction rolls back without consuming the parent or issuing
 opaque credentials and emits a safe structured event without provider text or
 token material.
 
-Because consumed-parent grace replay is recognized before provider-expiry
-evaluation, only the first locked N-to-N+1 transition may renew Cognito. Replays
-return the already committed opaque pair and provider state without a second
-provider call.
+A replay inside grace, or of an unused replacement with enough access lifetime
+left, returns the already committed opaque pair without a provider call. Only
+the first N-to-N+1 transition and the lifetime extension of an unused
+replacement may renew Cognito.
 
 The current Cognito app client uses `REFRESH_TOKEN_AUTH` according to repository
 configuration. PR4 does not enable or assume Cognito refresh-token rotation.

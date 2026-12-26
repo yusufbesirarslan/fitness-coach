@@ -22,6 +22,7 @@ retired, see app/retired_revisions.py):
         -> 61e59cfd56b0 (in-app support message store)
         -> b4e32c7d9a61 (Support health-consent version, FD-4)
         -> 8cd4850fe042 (V12-10 split preference, two nullable columns)
+        -> d4b7e19c5a26 (mobile session proven generation, one nullable column)
 
 Each migration has its own isolated test on synthetic tables. This module is
 the CHAIN qualification on a database built only by the real Alembic history:
@@ -90,7 +91,8 @@ R6_CHAIN = ("d8f1a3c5e7b9", "f01c0a1e0001", "e1a5f0c3d2b4", "f01e2a5e0002")
 CHAIN = R6_CHAIN + ("f01a4e000003", "ad17de1e0001", "e5b27aa4101c", "19cb998acd2f",
                     "5cc5aa7e47ba", "a7d3c9e1f2b4", "b7d2e9f4a1c3", "c8e1f3a5b702", "e6a4b91d702c",
                     "6e25ecb68c09", "f14209ba73c6", "47742cf2ff11", "c4f8a2d61e93", "d879a3276c53",
-                    "7c22e53a6fbc", "61e59cfd56b0", "b4e32c7d9a61", "8cd4850fe042")
+                    "7c22e53a6fbc", "61e59cfd56b0", "b4e32c7d9a61", "8cd4850fe042",
+                    "d4b7e19c5a26")
 HEAD = CHAIN[-1]
 FLOOR_REVISION = "e" * 40
 PREV_SHA = "a" * 40
@@ -788,6 +790,10 @@ def test_a_lock_on_the_third_migration_rolls_back_the_whole_chain_then_rerun_com
                        lambda app: str(trees["previous_dir"]))
         scoped.delenv("FITX_SKIP_DB_INIT", raising=False)
         scoped.setenv("FITX_STARTUP_MODE", "read-only")
+        # This process runs the candidate's code. Its key check reads a column
+        # the previous build neither has nor selects (d4b7e19c5a26).
+        scoped.setattr("app.services.mobile_auth.validate_derivation_key_readiness",
+                       lambda: None)
         from app import create_app
         _dispose(create_app())
 

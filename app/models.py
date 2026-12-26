@@ -415,6 +415,9 @@ class MobileAuthSession(db.Model):
     revoked_reason = db.Column(db.String(40), nullable=True)
     version = db.Column(
         db.Integer, nullable=False, default=1, server_default='1')
+    # Newest credential generation known to have reached the device. NULL: not
+    # renewed since this column exists, so nothing is known.
+    proven_generation = db.Column(db.Integer, nullable=True)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     last_used_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     updated_at = db.Column(
