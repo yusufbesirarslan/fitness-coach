@@ -42,6 +42,7 @@ from app.services.training_generation.output_errors import (
     SchemaInvalidError,
     SemanticInvalidError,
     TruncatedError,
+    WeekAllocationInvalidError,
 )
 from app.services.training_generation.plan_schema import (
     MAX_PROVIDER_COMPLETIONS,
@@ -61,6 +62,7 @@ from app.services.training_generation.response_validator import (
 )
 from app.services.training_generation.semantic_validator import validate_plan_semantics
 from app.services.training_generation import split_generation
+from app.services.training_generation import week_allocation
 from app.services.training_generation import youth_safety
 
 
@@ -84,6 +86,32 @@ _REPAIR_SCHEMA_SUFFIX = (
     'EXERCISE CHOICES list and no "isim"; set/sure_dk/tahmini_kalori '
     "integers; no extra keys anywhere. Return ONLY the complete JSON object."
 )
+
+
+# A strength day's session key is canonical for an opted-in cardio request; the
+# schema turn's "no extra keys" must not talk the provider out of it.
+_REPAIR_SESSION_SUFFIX = (
+    ' A strength day\'s "kardiyo_seansi" block is part of the canonical shape: '
+    "keep it exactly as PROGRAM RULES 1 and 11 require."
+)
+
+_REPAIR_ALLOCATION_SUFFIX = (
+    "REPAIR: previous output had the wrong weekly allocation or put cardio in a "
+    "strength day's exercise list. Follow PROGRAM RULES 1 and 11 exactly: count "
+    "the antrenman, kardiyo and dinlenme days and the cardio total before you "
+    "answer, and keep cardio exercises out of every antrenman day's "
+    '"egzersizler" list. Return ONLY the complete JSON object.'
+)
+
+
+def _repair_suffix(exc, preferences, sessions):
+    if isinstance(exc, WeekAllocationInvalidError):
+        return _REPAIR_ALLOCATION_SUFFIX
+    if not isinstance(exc, SchemaInvalidError):
+        return _REPAIR_JSON_SUFFIX
+    if sessions and preferences.kardiyo_tipi != "yok" and preferences.kardiyo_gun:
+        return _REPAIR_SCHEMA_SUFFIX + _REPAIR_SESSION_SUFFIX
+    return _REPAIR_SCHEMA_SUFFIX
 
 
 @dataclass(frozen=True)
@@ -314,6 +342,12 @@ def generate_training_plan_candidate(
             max_tokens=PRIMARY_MAX_TOKENS, temperature=0.35)
         try:
             plan = _parse_and_validate(text, truncated, preferences, age, sessions)
+            misplaced = week_allocation.misplaced_cardio(plan) if sessions else 0
+            if misplaced:
+                # First answer only: a repaired one goes on to the exercise
+                # authority below, which refuses the placement as before.
+                raise WeekAllocationInvalidError(
+                    "kardiyo egzersizi kuvvet listesinde", {"misplaced_cardio": misplaced})
         except (SchemaInvalidError, SemanticInvalidError):
             # Provider said it stopped at the token cap. A closed-but-short
             # object is still truncation, not a semantic command miss.
@@ -332,21 +366,23 @@ def generate_training_plan_candidate(
     # nothing unvalidated can reach the caller, let alone the save path.
     # SemanticInvalidError is deliberately NOT repaired: that is a candidate
     # contradicting the accepted command, which is a different answer, not a
-    # formatting slip.
-    except (ParseFailedError, TruncatedError, SchemaInvalidError) as exc:
+    # formatting slip. The one exception is WeekAllocationInvalidError: a week
+    # with requested cardio whose counts miss the exact numbers it was given.
+    except (ParseFailedError, TruncatedError, SchemaInvalidError,
+            WeekAllocationInvalidError) as exc:
         if isinstance(exc, TruncatedError):
             category = "truncated"
         elif isinstance(exc, SchemaInvalidError):
             category = "schema_invalid"
+        elif isinstance(exc, WeekAllocationInvalidError):
+            category = "allocation_invalid"
         else:
             category = "parse_failed"
-        _log(logger, category, repair_eligible=1, calls=len(budget.calls))
+        _log(logger, category, repair_eligible=1, calls=len(budget.calls),
+             **getattr(exc, "counts", {}))
         _log(logger, "repair_attempted", reason=type(exc).__name__, calls=len(budget.calls))
         repair_tokens = REPAIR_MAX_TOKENS if isinstance(exc, TruncatedError) else PRIMARY_MAX_TOKENS
-        repair_suffix = (
-            _REPAIR_SCHEMA_SUFFIX if isinstance(exc, SchemaInvalidError)
-            else _REPAIR_JSON_SUFFIX
-        )
+        repair_suffix = _repair_suffix(exc, preferences, sessions)
         try:
             text, truncated = budget.complete(
                 prompt=f"{prompt}\n\n{repair_suffix}",
@@ -355,8 +391,10 @@ def generate_training_plan_candidate(
                 temperature=0.35,
             )
             plan = _parse_and_validate(text, truncated, preferences, age, sessions)
-        except (ParseFailedError, TruncatedError, SchemaInvalidError, SemanticInvalidError):
-            _log(logger, "repair_failed", calls=len(budget.calls))
+        except (ParseFailedError, TruncatedError, SchemaInvalidError,
+                SemanticInvalidError) as repair_exc:
+            _log(logger, "repair_failed", calls=len(budget.calls),
+                 **getattr(repair_exc, "counts", {}))
             raise
     except SemanticInvalidError as exc:
         # The message is server-written (a fixed rule plus requested counts),

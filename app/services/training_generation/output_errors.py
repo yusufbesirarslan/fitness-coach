@@ -82,6 +82,20 @@ class SemanticInvalidError(PlanValidationError):
     i18n_key = I18N_GENERATION_SEMANTICALLY_INVALID
 
 
+class WeekAllocationInvalidError(SemanticInvalidError):
+    """A week with requested cardio whose day/session counts miss the command.
+
+    Same public code as its parent. The only semantic miss that earns the one
+    bounded repair turn: the accepted counts are exact, server-stated numbers,
+    so the correction is as closed as a formatting fix. ``counts`` holds
+    server-counted integers only, safe to log.
+    """
+
+    def __init__(self, message, counts):
+        super().__init__(message)
+        self.counts = counts
+
+
 class GenerationExerciseUnresolvedError(GenerationOutputError):
     """A generated exercise reference does not match any active catalog entry.
 
