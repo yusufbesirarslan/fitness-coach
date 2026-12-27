@@ -5,7 +5,10 @@ accepted PR2 request? Exercise identity and equipment truth are PR4.
 """
 from __future__ import annotations
 
-from app.services.training_generation.output_errors import SemanticInvalidError
+from app.services.training_generation.output_errors import (
+    SemanticInvalidError,
+    WeekAllocationInvalidError,
+)
 from app.services.training_generation.plan_schema import (
     CARDIO_SESSION_KEY,
     MIN_TRAINING_EXERCISES,
@@ -51,14 +54,22 @@ def validate_plan_semantics(plan: dict, preferences=None) -> dict:
     else:
         expected_training = preferences.gun_sayisi
         expected_cardio = _cardio_days(preferences)
+
+        def allocation_error(message):
+            if not expected_cardio:
+                return SemanticInvalidError(message)
+            return WeekAllocationInvalidError(message, {
+                "strength_days": len(training), "cardio_days": len(cardio),
+                "cardio_sessions": len(sessions), "rest_days": len(rest)})
+
         if len(training) != expected_training:
-            raise SemanticInvalidError(
+            raise allocation_error(
                 f"toplam antrenman günü {expected_training} olmalı")
         if len(cardio) + len(sessions) != expected_cardio:
-            raise SemanticInvalidError(
+            raise allocation_error(
                 f"toplam kardiyo günü {expected_cardio} olmalı")
         if len(rest) != 7 - expected_training - len(cardio):
-            raise SemanticInvalidError("dinlenme günü sayısı kanonik tahsise uymalı")
+            raise allocation_error("dinlenme günü sayısı kanonik tahsise uymalı")
 
         requested = preferences.sure
         for day in training:

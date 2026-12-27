@@ -1,4 +1,5 @@
 from app.services import injury_constraints, coach_privacy
+from app.services.training_generation import week_allocation
 from app.services.training_generation.exercise_choices import (
     CompatibleExerciseChoices,
 )
@@ -60,6 +61,7 @@ def build_training_prompt(
     injury_text = injury_constraints.build_injury_directive(preferences.injuries)
     cardio_days = preferences.kardiyo_gun if preferences.kardiyo_tipi != "yok" else 0
     dinlenme_gun = 7 - preferences.gun_sayisi - cardio_days
+    cardio_example = ""
     # G4 (opt-in only): cardio as its own session. Without ``sessions`` the
     # prompt below is byte-identical to the pre-G4 prompt.
     if sessions:
@@ -83,6 +85,10 @@ def build_training_prompt(
             "Antrenman gününün sure_dk ve odak alanları yalnız kuvvet seansını "
             "anlatır. Kardiyoyu yalnız 7 güne sığdırmak için kuvvet listesine "
             "koyma.")
+        if cardio_days:
+            # The server does the week arithmetic; the provider only fills it.
+            allocation_rule = week_allocation.allocation_rule(preferences)
+            cardio_example = week_allocation.cardio_example(preferences, exercise_choices)
     else:
         allocation_rule = (
             f"Haftanın tam 7 günü için plan yap: {preferences.gun_sayisi} "
@@ -133,11 +139,13 @@ def build_training_prompt(
     cardio_label = cardio_labels.get(preferences.kardiyo_tipi, preferences.kardiyo_tipi)
     style_key = canonical_style(preferences.antrenman_tarzi)
     focus_directive = load_focus_directive(preferences.odak_hedef)
+    # With sessions a cardio count is not a day count (6 + 2 fits seven days).
+    cardio_unit = "seans" if sessions else "gün"
     if preferences.kardiyo_tipi != "yok":
         cardio_block = (
             f"- Kardiyo türü: {cardio_label}\n"
-            f"- Haftada {preferences.kardiyo_gun} gün kardiyo\n"
-            f"- Cardio: {cardio_label}, {preferences.kardiyo_gun} gün, "
+            f"- Haftada {preferences.kardiyo_gun} {cardio_unit} kardiyo\n"
+            f"- Cardio: {cardio_label}, {preferences.kardiyo_gun} {cardio_unit}, "
             f"{preferences.kardiyo_sure} dk, {preferences.kardiyo_yogunluk}"
         )
     else:
@@ -221,6 +229,7 @@ PROGRAM RULES
 
 JSON FORMAT
 {{"program":[{{"gun":"Pazartesi","tip":"antrenman","odak":"Full Body","sure_dk":45,"tahmini_kalori":320,"egzersizler":[{{"exercise_id":"{example_id}","set":3,"tekrar":"8-12","dinlenme":"90 sn","not":"{example_note}"}}]}}],"haftalik_ozet":{{"toplam_antrenman_gun":{preferences.gun_sayisi},"toplam_tahmini_kalori":1400,"yogunluk_skoru":7,"denge_skoru":8,"uygunluk_skoru":8}}}}
+{cardio_example}
 """.strip()
     # V12-10: a fixed split adds its role directive; otomatik is byte-identical.
     from app.services.training_generation.split_generation import prompt_block

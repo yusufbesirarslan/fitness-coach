@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import copy
 
-from app.services.exercise_catalog import load_exercise_catalog
+from app.services.exercise_catalog import CARDIO_MOVEMENT, load_exercise_catalog
 from app.services.training_generation import split_preference
 from app.services.training_generation.exercise_choices import CompatibleExerciseChoices
 from app.services.training_generation.output_errors import SemanticInvalidError
@@ -101,7 +101,10 @@ def prompt_block(exercise_choices: CompatibleExerciseChoices, preferences) -> st
         if identity is None:
             continue
         region, movement = identity
-        if region in split_preference.NEUTRAL_REGIONS:
+        if movement == CARDIO_MOVEMENT:
+            # Never "every day": placement refuses cardio in a strength list.
+            label = "yalnız kardiyo (antrenman gününün egzersizler listesine yazılmaz)"
+        elif region in split_preference.NEUTRAL_REGIONS:
             label = "her gün (yardımcı)"
         else:
             fits = [role for role in ordered

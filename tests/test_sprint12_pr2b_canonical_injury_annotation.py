@@ -376,11 +376,13 @@ def test_generation_annotates_after_canonical_exercise_resolution():
     assert source.index(canonicalize_call) < source.index(annotate_call)
     assert source.index(annotate_call) < source.index(ozet_line)
 
-    # The single bounded repair now also covers SchemaInvalidError; the
+    # The single bounded repair also covers SchemaInvalidError and the
+    # closed cardio-week miss (WeekAllocationInvalidError); the
     # invariant this guards is unchanged - neither canonicalization nor
     # annotation may run from inside the repair attempt.
     repair_block = source.split(
-        "except (ParseFailedError, TruncatedError, SchemaInvalidError) as exc:"
+        "except (ParseFailedError, TruncatedError, SchemaInvalidError,\n"
+        "            WeekAllocationInvalidError) as exc:"
     )[1].split("except SemanticInvalidError as exc:")[0]
     assert "annotate_injuries" not in repair_block
     assert "canonicalize_generated_exercises" not in repair_block
