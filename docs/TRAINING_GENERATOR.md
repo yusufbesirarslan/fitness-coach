@@ -532,6 +532,16 @@ Eligible: parse failure, definitive truncation.
 Not eligible: schema invalid, semantic invalid, PR2 contract rejection,
 provider unavailable.
 
+Exception (2026-12-27): `WeekAllocationInvalidError`, a semantic miss of the
+weekly counts on a request **with cardio** (or cardio written into a strength
+day's list, sessions opt-in only), is eligible for the same single repair. The
+public code stays `TRAINING_PLAN_GENERATION_SEMANTICALLY_INVALID`; the log line
+is `allocation_invalid` with server-counted integers. With the sessions opt-in
+the prompt states one exact week (`week_allocation.allocate_week`: cardio fills
+free days, one full rest day is kept, the overflow becomes `kardiyo_seansi`
+blocks) instead of asking the provider to work it out. The validator still
+accepts any week whose totals match.
+
 Maximum **one** repair attempt per generation candidate. Repair output is fully
 re-parsed and re-validated. A failed repair stops. Semantic misses are not
 sent back with “keep it short”.

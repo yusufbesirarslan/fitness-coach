@@ -918,7 +918,8 @@ def test_browser_unresolved_keeps_existing_plan_but_persists_posted_injuries(
 def test_canonicalization_runs_after_the_full_try_except_not_inside_repair():
     source = Path(training_service.__file__).read_text(encoding="utf-8")
     entry_repair_catch = (
-        "except (ParseFailedError, TruncatedError, SchemaInvalidError) as exc:")
+        "except (ParseFailedError, TruncatedError, SchemaInvalidError,\n"
+        "            WeekAllocationInvalidError) as exc:")
     ozet_line = 'ozet = plan.get("haftalik_ozet", {})'
     canonicalize_call = "plan = canonicalize_generated_exercises(plan, exercise_choices)"
 
@@ -937,20 +938,24 @@ def test_canonicalization_runs_after_the_full_try_except_not_inside_repair():
     assert "GenerationExercise" not in repair_block
 
 
-def test_repair_catches_remain_exactly_the_formatting_errors():
-    """Exactly ONE repair entry point, covering exactly the three provider
-    FORMATTING failures. SemanticInvalidError must never be added to it."""
+def test_repair_catches_remain_the_formatting_errors_and_the_week_allocation():
+    """Exactly ONE repair entry point: the three provider FORMATTING failures
+    plus the closed cardio-week count miss. The general SemanticInvalidError
+    must never be added to it."""
     source = Path(training_service.__file__).read_text(encoding="utf-8")
-    entry = "except (ParseFailedError, TruncatedError, SchemaInvalidError) as exc:"
+    entry = (
+        "except (ParseFailedError, TruncatedError, SchemaInvalidError,\n"
+        "            WeekAllocationInvalidError) as exc:")
     assert source.count(entry) == 1
+    assert source.count("budget.complete(") == 2
     assert (
         "except (ParseFailedError, TruncatedError, SchemaInvalidError, "
         "SemanticInvalidError) as exc:"
     ) not in source
     # The inner catch still re-raises every typed failure of the repair turn.
     assert (
-        "except (ParseFailedError, TruncatedError, SchemaInvalidError, "
-        "SemanticInvalidError):"
+        "except (ParseFailedError, TruncatedError, SchemaInvalidError,\n"
+        "                SemanticInvalidError) as repair_exc:"
     ) in source
 
 
