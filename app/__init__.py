@@ -149,16 +149,19 @@ def _install_capacity_sampling(app):
     onlar gerçek bağımlılık probe'u gerektirir ve flush thread'inden çağrılırsa
     metrik yolu ağ'a çıkmış olurdu (bkz. docs/CAPACITY.md "Bilinen sınırlar").
     """
-    from app.services import ai_gate, runtime_metrics
+    from app.services import ai_gate, capacity_monitoring, runtime_metrics
 
     def _sample():
         ai_gate.record_capacity_gauges()
+        capacity_monitoring.sample()
         try:
             with app.app_context():
                 pool = db.engine.pool
                 runtime_metrics.set_gauge("DbPoolCheckedOut", pool.checkedout())
                 runtime_metrics.set_gauge("DbPoolOverflow", pool.overflow())
                 runtime_metrics.set_gauge("DbPoolSize", pool.size())
+                runtime_metrics.set_gauge("DbPoolPeak", capacity_monitoring.take_peak(
+                    "db", pool.checkedout()))
         except Exception:
             pass  # SQLite/StaticPool ya da sürüm farkı — havuz görünümü opsiyonel
 
@@ -360,6 +363,8 @@ def create_app():
     app.wsgi_app = ConsentPublication(app.wsgi_app)
     from app.health_boundary import HealthProcessingBoundary
     app.wsgi_app = HealthProcessingBoundary(app.wsgi_app)
+    from app.services import capacity_monitoring
+    capacity_monitoring.install(app)
     return app
 
 

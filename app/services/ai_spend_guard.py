@@ -360,6 +360,18 @@ class _RedisUnavailable(Exception):
     pass
 
 
+def _note_limit_use(planned, counts):
+    """Metrics only: how full the shared large-model hour and day are."""
+    try:
+        from app.services import capacity_monitoring
+        for (key, limit, _ttl, _scope), count in zip(planned, counts):
+            for window, label in (("d", "day"), ("h", "hour")):
+                if key.startswith(f"{_KEY_PREFIX}:global:heavy:{window}:"):
+                    capacity_monitoring.note_limit_use(label, int(count), limit)
+    except Exception:
+        pass
+
+
 def _redis_admit(client, planned):
     """None when admitted, else EVERY exceeded planned entry, in planned order.
 
@@ -376,6 +388,7 @@ def _redis_admit(client, planned):
     except Exception as exc:
         raise _RedisUnavailable() from exc
     counts = results[0::2]
+    _note_limit_use(planned, counts)
     exceeded = tuple(entry for entry, count in zip(planned, counts)
                      if int(count) > entry[1])
     if exceeded:
@@ -421,6 +434,7 @@ def _redis_admit_shared(client, planned, *, lane, policy, now):
     except Exception as exc:
         raise _RedisUnavailable() from exc
     counts = [int(value) for value in results[0:2 * len(planned):2]]
+    _note_limit_use(planned, counts)
     tail = [int(value or 0) for value in results[2 * len(added):]]
     exceeded = _exceeded_with_shares(
         planned, counts, lane=lane, policy=policy,

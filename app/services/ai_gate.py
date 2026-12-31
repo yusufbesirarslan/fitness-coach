@@ -72,17 +72,27 @@ _scrape_slots = threading.BoundedSemaphore(SCRAPE_MAX_CONCURRENCY)
 # bunlar yalnızca gözlemdir (kaydın patlaması bir isteği ASLA düşürmez).
 _active_lock = threading.Lock()
 _active = {"ai": 0, "model": 0, "scrape": 0, "auth": 0}
+_place_peaks = dict(_active)    # highest value since the last metrics sample
 
 
 def _enter(kind):
     with _active_lock:
         _active[kind] += 1
+        _place_peaks[kind] = max(_place_peaks[kind], _active[kind])
 
 
 def _leave(kind):
     with _active_lock:
         if _active[kind] > 0:
             _active[kind] -= 1
+
+
+def take_place_peaks():
+    """Highest number of places held since the last call (metrics thread)."""
+    with _active_lock:
+        peaks = {kind: _place_peaks[kind] for kind in ("ai", "scrape", "auth")}
+        _place_peaks.update(_active)
+    return peaks
 
 
 def capacity_snapshot():
@@ -142,6 +152,8 @@ def blocking_concurrency_slot(wait_seconds=None):
     """Bound one blocking AI route sequence with the shared capacity gate."""
     wait = AI_GATE_WAIT_SECONDS if wait_seconds is None else wait_seconds
     if not _acquire_before_deadline(_ai_slots, wait):
+        # Sign-in, food search and training plans were refused here uncounted.
+        _record_gate_rejection("SHARED-GATE")
         raise BlockingConcurrencyLimit("shared blocking capacity exhausted")
     _enter("ai")
     try:
