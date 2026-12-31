@@ -424,7 +424,7 @@ def _redis_admit_shared(client, planned, *, lane, policy, now):
     tail = [int(value or 0) for value in results[2 * len(added):]]
     exceeded = _exceeded_with_shares(
         planned, counts, lane=lane, policy=policy,
-        used=dict(zip(others, tail)), signups=tail[-1])
+        used=dict(zip(others, tail)), signups=tail[-1], now=now)
     if exceeded:
         try:
             undo = client.pipeline(transaction=True)
@@ -437,10 +437,10 @@ def _redis_admit_shared(client, planned, *, lane, policy, now):
     return None
 
 
-def _exceeded_with_shares(planned, counts, *, lane, policy, used, signups):
+def _exceeded_with_shares(planned, counts, *, lane, policy, used, signups, now):
     """`planned` limits already leave room for a whole Coach turn (`charge`)."""
     exceeded = [entry for entry, count in zip(planned, counts) if count > entry[1]]
-    held = ai_capacity_policy.held_back(lane, policy, signups, used)
+    held = ai_capacity_policy.held_back(lane, policy, signups, used, now)
     for entry, count in zip(planned, counts):
         key, limit, _ttl, scope = entry
         window = next((w for w in ("d", "h") if key.startswith(
@@ -471,7 +471,7 @@ def _local_admit_shared(planned, *, lane, policy, now):
         exceeded = _exceeded_with_shares(
             planned, counts, lane=lane, policy=policy,
             used={(n, w): _local_counts.get(_lane_key(n, w, now), 0) for n, w in others},
-            signups=0)
+            signups=0, now=now)
         if exceeded:
             return exceeded
         for key in [entry[0] for entry in planned] + (

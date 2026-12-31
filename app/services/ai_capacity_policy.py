@@ -22,16 +22,21 @@ defaults this module changes nothing: no Redis read, no extra counter.
 2. Protected shares (`AI_SPEND_PLAN_SHARE_PERCENT`, `AI_SPEND_COACH_SHARE_PERCENT`).
    Part of the global hour and day ceiling is kept for first plans, part for the
    Coach of established accounts, so neither can use up the other's room.
-   - Plan share: only as much as today's sign-ups can need
-     (`AI_SPEND_PLAN_CALLS_PER_SIGNUP` each), at most the share. A day without
-     sign-ups keeps nothing back.
+   - Plan share: only as much as the day's sign-ups can need
+     (`AI_SPEND_PLAN_CALLS_PER_SIGNUP` each, today's count projected to the whole
+     day by the pace so far), at most the share. A day without sign-ups keeps
+     nothing back.
    - Coach share: established accounts only (`ESTABLISHED_AFTER`). A new
      account's Coach messages use the flexible rest, like photos and menus.
+     The day's share is given back as the usual traffic of the day passes, and
+     an hour keeps only what Coach usually needs in it, so calls that Coach
+     does not need are not lost.
    - Every lane may use the whole flexible rest; a share is a floor, not a cap.
    The ceilings themselves never move: a share only refuses earlier.
 """
 import json
 import logging
+import math
 import os
 import re
 import time
@@ -56,6 +61,18 @@ ESTABLISHED_AFTER = timedelta(hours=24)
 
 PLAN_FEATURES = frozenset({"training_plan", "nutrition_plan"})
 _SIGNUP_PREFIX = "ai:spend:v1:signups:d"
+# Part of a usual day's AI traffic that is over at the end of each UTC hour.
+# ASSUMED curve of the capacity model (peak 19:00-20:00 UTC): replace it with
+# measured traffic before the shares are switched on.
+USUAL_DAY = (
+    0.002, 0.004, 0.009, 0.026, 0.062, 0.104, 0.142, 0.178,
+    0.216, 0.265, 0.311, 0.350, 0.388, 0.434, 0.497, 0.582,
+    0.732, 0.823, 0.901, 0.953, 0.981, 0.992, 0.997, 1.000,
+)
+# The Coach share keeps this many times the usual need of the hour / rest of day.
+COACH_MARGIN = 1.25
+# Early in the day a few sign-ups say little: never project by more than 1/0.15.
+MIN_DAY_PASSED = 0.15
 _SIGNUP_TTL_SECONDS = 86400 + 300
 
 _BY = re.compile(r"[a-z0-9][a-z0-9._-]{0,39}")
@@ -86,7 +103,7 @@ RUNTIME_MAX = {
 }
 PLAN_SHARE = _env_int("AI_SPEND_PLAN_SHARE_PERCENT", 0, 0, MAX_SHARE_SUM)
 COACH_SHARE = _env_int("AI_SPEND_COACH_SHARE_PERCENT", 0, 0, MAX_SHARE_SUM)
-CALLS_PER_SIGNUP = _env_int("AI_SPEND_PLAN_CALLS_PER_SIGNUP", 6, 1, 20)
+CALLS_PER_SIGNUP = _env_int("AI_SPEND_PLAN_CALLS_PER_SIGNUP", 3, 1, 20)
 if PLAN_SHARE + COACH_SHARE > MAX_SHARE_SUM:
     raise ValueError("AI_SPEND_PLAN_SHARE_PERCENT + AI_SPEND_COACH_SHARE_PERCENT "
                      f"must not exceed {MAX_SHARE_SUM}")
@@ -313,7 +330,18 @@ def note_signup(client=None, now=None):
                      type(error).__name__)
 
 
-def held_back(own_lane, limits, signups, used):
+def day_left(now):
+    """Part of a usual day's traffic that comes after the current UTC hour."""
+    return max(0.0, 1.0 - USUAL_DAY[int(now % 86400 // 3600)])
+
+
+def hour_part(now):
+    """Part of a usual day's traffic that falls into the current UTC hour."""
+    hour = int(now % 86400 // 3600)
+    return USUAL_DAY[hour] - (USUAL_DAY[hour - 1] if hour else 0.0)
+
+
+def held_back(own_lane, limits, signups, used, now):
     """{window: calls this lane must leave to the other lanes}.
 
     ``used[(lane, window)]`` = calls that lane already made in the window.
@@ -321,12 +349,17 @@ def held_back(own_lane, limits, signups, used):
     held = {"d": 0, "h": 0}
     totals = {"d": limits.heavy_day, "h": limits.heavy_hour}
     if own_lane != "plan" and limits.plan_share:
-        # What today's sign-ups may still need; never more than the share.
-        need = max(0, CALLS_PER_SIGNUP * signups - used["plan", "d"])
+        # What the day's sign-ups may still need; never more than the share.
+        expected = CALLS_PER_SIGNUP * signups / max(MIN_DAY_PASSED, 1.0 - day_left(now))
+        need = max(0, math.ceil(expected) - used["plan", "d"])
         for window, total in totals.items():
             room = max(0, total * limits.plan_share // 100 - used["plan", window])
             held[window] += min(room, need)
     if own_lane != "coach" and limits.coach_share:
-        for window, total in totals.items():
-            held[window] += max(0, total * limits.coach_share // 100 - used["coach", window])
+        day = totals["d"] * limits.coach_share // 100
+        hour = totals["h"] * limits.coach_share // 100
+        held["d"] += min(max(0, day - used["coach", "d"]),
+                         math.ceil(day * min(1.0, COACH_MARGIN * day_left(now))))
+        held["h"] += max(0, min(hour, math.ceil(COACH_MARGIN * day * hour_part(now)))
+                         - used["coach", "h"])
     return held

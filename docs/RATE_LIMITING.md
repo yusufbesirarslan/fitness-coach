@@ -154,9 +154,13 @@ watching.
 together at most 80). Part of the global hour and day ceiling is kept for first
 plans, part for the Coach of accounts older than 24 h.
 
-- Plans: kept only as far as today's verified sign-ups can still need
-  (`AI_SPEND_PLAN_CALLS_PER_SIGNUP`, default 6), at most the share. A day
-  without sign-ups keeps nothing back.
+- Plans: kept only as far as the day's verified sign-ups can still need
+  (`AI_SPEND_PLAN_CALLS_PER_SIGNUP`, default 3, today's count projected to the
+  whole day by the pace so far), at most the share. A day without sign-ups
+  keeps nothing back. Every plan generation counts, not only the first plan.
+- Coach: the day's share is given back as the usual traffic of the day passes
+  (`USUAL_DAY`, an ASSUMED curve; measure it before switching the shares on).
+  An hour keeps only 1.25 times what Coach usually needs in that hour.
 - A new account's Coach messages, photos and menus use the flexible rest.
 - A share is a floor, not a cap: a lane may use the whole flexible rest, and the
   ceiling itself never moves. Refusals look like a full global ceiling, plus the

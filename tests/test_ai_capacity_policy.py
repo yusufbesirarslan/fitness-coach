@@ -99,6 +99,8 @@ def runtime(monkeypatch, redis):
 def shares(monkeypatch, redis):
     monkeypatch.setattr(policy, "PLAN_SHARE", 30)
     monkeypatch.setattr(policy, "COACH_SHARE", 50)
+    # Lane mechanics with the full share of the hour; the curve has its own tests.
+    monkeypatch.setattr(policy, "hour_part", lambda now: 1.0)
     monkeypatch.setattr(guard, "_account_created_at",
                         lambda subject: None if subject == "new" else datetime(2026, 1, 1))
     return redis
@@ -262,10 +264,59 @@ def test_new_accounts_coach_uses_the_flexible_rest_only(shares):
     assert spend(60, "training_plan", subject=2) == 15
 
 
+def at_hour(hour):
+    return NOW - NOW % 86400 + hour * 3600 + 60
+
+
 def test_the_plan_share_follows_what_todays_signups_can_still_need(shares, monkeypatch):
-    signups(shares, 1)                                  # 6 calls, not the full 15
-    assert spend(60, "coach") == 44
-    assert spend(60, "training_plan", subject=2) == 6
+    evening = at_hour(20)
+    monkeypatch.setattr(guard.time, "time", lambda: evening)
+    policy.note_signup(shares, evening)                 # 3 calls / 98% of the day -> 4, not 15
+    assert spend(60, "coach") == 46
+    assert spend(60, "training_plan", subject=2) == 4
+
+
+LIMITS = policy.Effective(heavy_day=1000, heavy_hour=1000, light_day=10,
+                          plan_share=30, coach_share=50)
+
+
+def held(lane, *, hour, signups=0, plan=0, coach=0):
+    used = {("plan", "d"): plan, ("plan", "h"): 0, ("coach", "d"): coach, ("coach", "h"): 0}
+    return policy.held_back(lane, LIMITS, signups, used, at_hour(hour))["d"]
+
+
+def test_the_usual_day_is_a_complete_rising_curve():
+    assert len(policy.USUAL_DAY) == 24 and policy.USUAL_DAY[-1] == 1.0
+    assert list(policy.USUAL_DAY) == sorted(policy.USUAL_DAY)
+    assert policy.day_left(at_hour(23)) == 0.0 and policy.day_left(at_hour(0)) > 0.99
+
+
+def test_the_unused_coach_share_is_given_back_during_the_day():
+    kept = [held(None, hour=h) for h in range(24)]
+    assert kept[0] == 500 and kept == sorted(kept, reverse=True) and kept[23] == 0
+    assert 0 < kept[17] < 150                           # after the peak hour most of it is free
+    assert held(None, hour=0, coach=450) == 50          # already used calls are never kept twice
+    assert held("coach", hour=0) == 0
+
+
+def test_an_hour_keeps_only_what_coach_usually_needs_in_it():
+    def hourly(hour, used_coach=0, **limits):
+        effective = policy.Effective(**{**dict(heavy_day=2000, heavy_hour=900, light_day=10,
+                                              plan_share=30, coach_share=50), **limits})
+        used = {("plan", "d"): 0, ("plan", "h"): 0, ("coach", "d"): 0, ("coach", "h"): used_coach}
+        return policy.held_back("plan", effective, 0, used, at_hour(hour))["h"]
+    assert hourly(16) == 188                            # peak hour: 15% of 1,000, plus a quarter
+    assert hourly(0) == 3 and hourly(16, used_coach=100) == 88 and hourly(16, used_coach=500) == 0
+    assert hourly(16, heavy_hour=200) == 100            # never above the share of the hour
+
+
+def test_signups_are_projected_by_the_pace_so_far():
+    assert held("coach", hour=0, signups=10) == 200     # 30 calls / at least 15% of the day
+    assert held("coach", hour=16, signups=10) == 41     # 30 / 73%
+    assert held("coach", hour=23, signups=10) == 30
+    assert held("coach", hour=23, signups=10, plan=30) == 0
+    assert held("coach", hour=16, signups=1000) == 300  # never above the share
+    assert held("coach", hour=0) == 0
 
 
 def test_a_share_never_raises_a_ceiling(shares, monkeypatch):
