@@ -803,7 +803,7 @@ def test_mobile_auth_registry_lifecycle_is_still_the_stale_blocked_record():
     # ...and the prerequisite it names really is satisfied in the code.
     mobile_auth = _source("app/services/mobile_auth.py")
     assert "from app.services.ai_gate import (" in mobile_auth
-    assert "blocking_concurrency_slot" in mobile_auth
+    assert "identity_concurrency_slot" in mobile_auth
 
 
 # -- C2: the workout context identity claims no durable identity ------------
