@@ -72,6 +72,8 @@ def _capacity_snapshot():
         "ai_active": live["ai_active"],
         "ai_model_active": live["model_active"],
         "scrape_active": live["scrape_active"],
+        "auth_max_concurrency": ai_gate.AUTH_MAX_CONCURRENCY,
+        "auth_active": live["auth_active"],
         "thread_reserve": live["thread_reserve"],
         "thread_reserve_floor": live["thread_reserve_floor"],
     }

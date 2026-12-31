@@ -91,7 +91,7 @@ from app.services import (
     health_erasure, session_store,
 )
 from app.services.ai_gate import (
-    BlockingConcurrencyLimit, blocking_concurrency_slot,
+    BlockingConcurrencyLimit, identity_concurrency_slot,
 )
 
 
@@ -262,7 +262,7 @@ def _refuse_if_held(user_id):
 def _delete_identity(provider_access):
     """Returns what happened at the provider: 'deleted' or 'already_absent'."""
     try:
-        with blocking_concurrency_slot():
+        with identity_concurrency_slot():
             cognito_service.delete_user(provider_access)
     except BlockingConcurrencyLimit as exc:
         raise DeletionUnavailable("identity", retry_after=15) from exc

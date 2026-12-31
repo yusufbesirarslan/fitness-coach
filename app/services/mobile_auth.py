@@ -16,7 +16,7 @@ from app.services import (
     deleted_identity, mobile_credentials, session_store,
 )
 from app.services.ai_gate import (
-    BlockingConcurrencyLimit, blocking_concurrency_slot,
+    BlockingConcurrencyLimit, identity_concurrency_slot,
 )
 from app.services.cognito_identity import reconcilable_local_user
 
@@ -295,7 +295,7 @@ def login(username, password, now=None):
     now = now or datetime.utcnow()
     fence = _credential_fence(username)
     try:
-        with blocking_concurrency_slot():
+        with identity_concurrency_slot():
             try:
                 result = cognito_service.authenticate(username, password)
                 tokens = dict(result["tokens"])
@@ -613,7 +613,7 @@ def _renew_provider_tokens(snapshot):
     if snapshot.provider_access_expires_at > snapshot.coverage_trigger:
         return None
     try:
-        with blocking_concurrency_slot():
+        with identity_concurrency_slot():
             provider_refresh = session_store.decrypt_token(
                 snapshot.encrypted_provider_refresh_token)
             if db.session().in_transaction():
