@@ -10,7 +10,7 @@ The module owns everything that is not presentation:
 
   - input normalization and validation (the existing `validators` rules),
   - the local username/e-mail collision pre-check,
-  - the provider call, bounded by the shared `blocking_concurrency_slot`,
+  - the provider call, bounded by `ai_gate.identity_concurrency_slot`,
   - classification of provider failures into the closed `Outcome` vocabulary,
   - the local `User` row written at registration (unusable local password,
     `cognito_sub` bound, pending referral marker),
@@ -42,10 +42,11 @@ from app.i18n import AVAILABLE_LOCALES
 from app.models import User
 from app.observability import current_request_id
 from app.services import (
-    cognito_service, deleted_identity, email_service, email_templates,
+    ai_capacity_policy, cognito_service, deleted_identity, email_service,
+    email_templates,
 )
 from app.services.ai_gate import (
-    BlockingConcurrencyLimit, blocking_concurrency_slot,
+    BlockingConcurrencyLimit, identity_concurrency_slot,
 )
 from app.services.referral import consume_referral, ensure_referral_code
 from app.services.validators import (
@@ -153,7 +154,7 @@ def _call_provider(event, table, operation, **kwargs):
     while a permit is held (house rule, docs/CAPACITY.md §3).
     """
     try:
-        with blocking_concurrency_slot():
+        with identity_concurrency_slot():
             return operation(**kwargs)
     except BlockingConcurrencyLimit as exc:
         _event(event, Outcome.CAPACITY_EXHAUSTED, "warning")
@@ -288,6 +289,8 @@ def confirm_account(username, code):
     user = User.query.filter_by(username=username).first()
     referred = _consume_pending_referral(user) if user else False
     _send_welcome_email(user)
+    # Verified sign-ups decide how many AI calls stay free for first plans.
+    ai_capacity_policy.note_signup()
     _event("confirm", "confirmed")
     return ConfirmedAccount(referred=referred)
 

@@ -1301,7 +1301,104 @@ def support_inbox_reapply_cmd(restore_point, quiesced_at, confirm_offline):
     click.echo(json.dumps({"reapplied": removed, "mailbox_reconciled": True}))
 
 
+@click.group("ai-limits")
+def ai_limits_cmd():
+    """Shared AI call limits, changed without a restart (operator only).
+
+    Needs AI_SPEND_RUNTIME_LIMITS_ENABLED=1. Every change is checked against the
+    hard upper bounds, recorded, and followed by all processes with their next
+    AI call. Runs on the server only: `docker compose exec web flask ai-limits`.
+    """
+
+
+def _ai_limits_client():
+    from app.services import ai_spend_guard
+    client = ai_spend_guard._get_redis()
+    if client is None:
+        raise click.ClickException("REDIS_NOT_CONFIGURED")
+    return client
+
+
+def _ai_limits_call(operation):
+    from app.services.ai_capacity_policy import InvalidLimits
+    try:
+        return operation()
+    except InvalidLimits as error:
+        raise click.ClickException(f"REFUSED: {error}") from None
+    except Exception as error:
+        raise click.ClickException(f"UNAVAILABLE: {type(error).__name__}") from None
+
+
+@ai_limits_cmd.command("show")
+def ai_limits_show():
+    """Values in force, configured values and today's use."""
+    import dataclasses
+    import json
+    import time
+
+    from app.services import ai_capacity_policy as policy, ai_spend_guard as guard
+    client, now = _ai_limits_client(), time.time()
+
+    def read():
+        base = policy.configured()
+        names = {f"{kind}_{word}": f"{guard._KEY_PREFIX}:global:{kind}:{w}:{guard._bucket(now, w)}"
+                 for kind, w, word in (("heavy", "d", "day"), ("heavy", "h", "hour"),
+                                       ("light", "d", "day"))}
+        return {
+            "runtime_enabled": policy.RUNTIME_ENABLED,
+            "in_force": dataclasses.asdict(policy.effective(client, now)),
+            "configured": dataclasses.asdict(base),
+            "highest_allowed": {n: policy.upper_bound(n, base) for n in policy.LIMIT_NAMES},
+            "used": {n: int(client.get(key) or 0) for n, key in names.items()},
+            "verified_sign_ups_today": int(client.get(policy.signup_key(now)) or 0)}
+    click.echo(json.dumps(_ai_limits_call(read), indent=1))
+
+
+@ai_limits_cmd.command("set")
+@click.option("--day", "heavy_day", type=int, help="Large-model calls a day, all users.")
+@click.option("--hour", "heavy_hour", type=int, help="Large-model calls an hour, all users.")
+@click.option("--light-day", "light_day", type=int, help="Small-model calls a day, all users.")
+@click.option("--plan-share", type=int, help="Percent kept for first plans.")
+@click.option("--coach-share", type=int, help="Percent kept for established accounts' Coach.")
+@click.option("--hours", type=click.FloatRange(min=0.25, max=48),
+              help="End after this many hours. Required above the configured limit.")
+@click.option("--by", required=True, help="Who decided (short name, no e-mail).")
+@click.option("--reason", required=True, help="Why, 3 to 120 characters.")
+def ai_limits_set(hours, by, reason, **values):
+    """Change one or more values. The others stay as they are."""
+    import json
+
+    from app.services import ai_capacity_policy as policy
+    if all(value is None for value in values.values()):
+        raise click.ClickException("REFUSED: nothing to change")
+    document = _ai_limits_call(lambda: policy.write(
+        _ai_limits_client(), by=by, reason=reason, hours=hours, **values))
+    click.echo(json.dumps(document, sort_keys=True))
+
+
+@ai_limits_cmd.command("reset")
+@click.option("--by", required=True)
+@click.option("--reason", required=True)
+def ai_limits_reset(by, reason):
+    """Back to the configured values at once."""
+    from app.services import ai_capacity_policy as policy
+    _ai_limits_call(lambda: policy.reset(_ai_limits_client(), by=by, reason=reason))
+    click.echo("configured limits are in force")
+
+
+@ai_limits_cmd.command("history")
+@click.option("--count", default=20, show_default=True, type=click.IntRange(1, 200))
+def ai_limits_history(count):
+    """The last changes, newest first."""
+    import json
+
+    from app.services import ai_capacity_policy as policy
+    for entry in _ai_limits_call(lambda: policy.history(_ai_limits_client(), count)):
+        click.echo(json.dumps(entry, sort_keys=True))
+
+
 def register_cli(app):
+    app.cli.add_command(ai_limits_cmd)
     app.cli.add_command(support_inbox_cmd)
     app.cli.add_command(completion_floor_cmd)
     app.cli.command("ai-allowance-sweep")(ai_allowance_sweep_cmd)

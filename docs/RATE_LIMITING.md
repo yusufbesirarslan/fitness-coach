@@ -127,6 +127,43 @@ Each retry, tool round, summary job and fan-out call spends a separate attempt.
   the hard input budget below: every counted attempt has a bounded maximum
   input and output, so calls × per-attempt maximum is a real bound.
 
+### Runtime limits and protected shares (capacity draft, default OFF)
+
+Owner: `app/services/ai_capacity_policy.py`. With the shipped defaults nothing
+changes: no extra Redis read, no extra counter.
+
+**Runtime limits** (`AI_SPEND_RUNTIME_LIMITS_ENABLED=1`). One Redis document
+(`ai:limits:v1`) holds the global ceilings and the shares; every web and worker
+process reads it before each charge, so a change applies with the next call.
+
+| Requirement | How |
+|---|---|
+| Validation | closed keys, whole numbers; checked when written and when read; one wrong value → the whole document is ignored |
+| Hard upper bounds | `AI_SPEND_RUNTIME_MAX_HEAVY_PER_DAY` / `_HEAVY_PER_HOUR` / `_LIGHT_PER_DAY`, never above 7,500 / 2,500 / 7,500 in code. Unset → a runtime value can only LOWER the configured ceiling |
+| No open-ended raise | a value above the configured ceiling needs an end time, at most 48 h; nothing raises a limit by itself |
+| Access | `flask ai-limits show|set|reset|history` on the server only; no HTTP route |
+| Audit | last 200 changes in Redis plus one log line per process and version (`[AI-LIMITS] event=applied`) |
+| Rollback | `flask ai-limits reset` → configured values; an expired, invalid or missing document does the same |
+| Redis unreadable | the call is refused, like an unreadable counter |
+
+Redis runs `allkeys-lru` and writes to disk every 60 s: a lost document means
+the CONFIGURED ceilings. Keep those at the level that is safe without anyone
+watching.
+
+**Protected shares** (`AI_SPEND_PLAN_SHARE_PERCENT`, `AI_SPEND_COACH_SHARE_PERCENT`,
+together at most 80). Part of the global hour and day ceiling is kept for first
+plans, part for the Coach of accounts older than 24 h.
+
+- Plans: kept only as far as today's verified sign-ups can still need
+  (`AI_SPEND_PLAN_CALLS_PER_SIGNUP`, default 6), at most the share. A day
+  without sign-ups keeps nothing back.
+- A new account's Coach messages, photos and menus use the flexible rest.
+- A share is a floor, not a cap: a lane may use the whole flexible rest, and the
+  ceiling itself never moves. Refusals look like a full global ceiling, plus the
+  log line `refused to keep a protected share` and metric `AiShareRefusals`.
+- Lane counters and sign-up counts are read in the same MULTI/EXEC as the
+  call's own increments; a refused call is taken back from all of them.
+
 ### Own-window Retry-After on the native Coach 503 (#547 F-CQA-05)
 
 A spend refusal ends a Coach turn as the soft fallback, which the native
