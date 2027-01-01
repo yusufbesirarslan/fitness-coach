@@ -405,7 +405,7 @@ def test_provider_revocation_is_gated_and_capacity_refusal_is_not_fatal(
             return contextlib.nullcontext()
         raise ai_gate.BlockingConcurrencyLimit("exhausted")
 
-    monkeypatch.setattr(account_recovery, "blocking_concurrency_slot", slot)
+    monkeypatch.setattr(account_recovery, "identity_concurrency_slot", slot)
 
     _reset_context(client)
     response = client.post("/reset-password", json=_reset_payload())

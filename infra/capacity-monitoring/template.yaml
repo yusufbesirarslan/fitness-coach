@@ -1,0 +1,149 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  AxisAI capacity alarms (draft). Reads FitX/Runtime metrics published by
+  app/services/capacity_monitoring.py, ai_gate.py and ai_spend_guard.py. Alarms
+  only: no IAM, no SNS subscription, no compute. NOT applied by the deploy
+  pipeline; needs a separate founder decision. See README.md.
+
+Parameters:
+  AlarmTopicArn:
+    Type: String
+    AllowedPattern: '^arn:aws:sns:[a-z0-9-]+:[0-9]{12}:[A-Za-z0-9_-]+$'
+    Description: Existing SNS topic that already reaches the founder.
+  Namespace:
+    Type: String
+    Default: FitX/Runtime
+  AiPlaces:
+    Type: Number
+    MinValue: 1
+    Description: AI_MAX_CONCURRENCY of the running release (4 at step 1, 12 at step 2).
+  WebThreads:
+    Type: Number
+    MinValue: 8
+    Description: FITX_WEB_THREADS of the running release.
+  ActionsEnabled:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'false'
+    Description: Create with 'false', check that every alarm is OK, then update to 'true'.
+
+Conditions:
+  Actions: !Equals [!Ref ActionsEnabled, 'true']
+
+Resources:
+  SignInRefused:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: AxisAI-Capacity-Sign-In-Refused
+      AlarmDescription: Sign-in or sign-up was refused because every place was taken.
+      ActionsEnabled: !If [Actions, true, false]
+      AlarmActions: [!Ref AlarmTopicArn]
+      TreatMissingData: notBreaching
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      Metrics:
+        - {Id: total, Expression: 'FILL(a,0)+FILL(b,0)+FILL(c,0)', Label: refused, ReturnData: true}
+        - {Id: a, ReturnData: false, MetricStat: {Period: 300, Stat: Sum, Metric: {Namespace: !Ref Namespace, MetricName: JourneySteps, Dimensions: [{Name: Outcome, Value: refused}, {Name: Step, Value: register}]}}}
+        - {Id: b, ReturnData: false, MetricStat: {Period: 300, Stat: Sum, Metric: {Namespace: !Ref Namespace, MetricName: JourneySteps, Dimensions: [{Name: Outcome, Value: refused}, {Name: Step, Value: verify}]}}}
+        - {Id: c, ReturnData: false, MetricStat: {Period: 300, Stat: Sum, Metric: {Namespace: !Ref Namespace, MetricName: JourneySteps, Dimensions: [{Name: Outcome, Value: refused}, {Name: Step, Value: login}]}}}
+
+  AiRefused:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: AxisAI-Capacity-AI-Refused
+      AlarmDescription: More than 5 plan or Coach requests refused in 10 minutes.
+      ActionsEnabled: !If [Actions, true, false]
+      AlarmActions: [!Ref AlarmTopicArn]
+      TreatMissingData: notBreaching
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanThreshold
+      Metrics:
+        - {Id: total, Expression: 'FILL(a,0)+FILL(b,0)+FILL(c,0)', Label: refused, ReturnData: true}
+        - {Id: a, ReturnData: false, MetricStat: {Period: 600, Stat: Sum, Metric: {Namespace: !Ref Namespace, MetricName: JourneySteps, Dimensions: [{Name: Outcome, Value: refused}, {Name: Step, Value: training_plan}]}}}
+        - {Id: b, ReturnData: false, MetricStat: {Period: 600, Stat: Sum, Metric: {Namespace: !Ref Namespace, MetricName: JourneySteps, Dimensions: [{Name: Outcome, Value: refused}, {Name: Step, Value: nutrition_plan}]}}}
+        - {Id: c, ReturnData: false, MetricStat: {Period: 600, Stat: Sum, Metric: {Namespace: !Ref Namespace, MetricName: JourneySteps, Dimensions: [{Name: Outcome, Value: refused}, {Name: Step, Value: coach}]}}}
+
+  DayLimit60:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: AxisAI-Capacity-AI-Day-60-Percent
+      AlarmDescription: 60 percent of the shared AI calls of this UTC day are used.
+      ActionsEnabled: !If [Actions, true, false]
+      AlarmActions: [!Ref AlarmTopicArn]
+      TreatMissingData: ignore
+      Namespace: !Ref Namespace
+      MetricName: AiLimitUsedPercent
+      Dimensions: [{Name: Window, Value: day}]
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 60
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+
+  DayLimit80:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: AxisAI-Capacity-AI-Day-80-Percent
+      AlarmDescription: 80 percent of the shared AI calls of this UTC day are used. Decide on a raise now.
+      ActionsEnabled: !If [Actions, true, false]
+      AlarmActions: [!Ref AlarmTopicArn]
+      TreatMissingData: ignore
+      Namespace: !Ref Namespace
+      MetricName: AiLimitUsedPercent
+      Dimensions: [{Name: Window, Value: day}]
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 80
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+
+  AiPlacesFull:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: AxisAI-Capacity-AI-Places-Full
+      AlarmDescription: Every AI place was in use at some moment of each of 5 minutes in a row.
+      ActionsEnabled: !If [Actions, true, false]
+      AlarmActions: [!Ref AlarmTopicArn]
+      TreatMissingData: notBreaching
+      Namespace: !Ref Namespace
+      MetricName: PlacesPeak
+      Dimensions: [{Name: Kind, Value: ai}]
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 5
+      Threshold: !Ref AiPlaces
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+
+  ThreadsFull:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: AxisAI-Capacity-Threads-Full
+      AlarmDescription: Every server thread was busy at some moment of each of 5 minutes in a row.
+      ActionsEnabled: !If [Actions, true, false]
+      AlarmActions: [!Ref AlarmTopicArn]
+      TreatMissingData: notBreaching
+      Namespace: !Ref Namespace
+      MetricName: RequestsPeak
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 5
+      Threshold: !Ref WebThreads
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+
+  DatabaseWait:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: AxisAI-Capacity-Database-Wait
+      AlarmDescription: A request waited the full pool wait and got no database connection.
+      ActionsEnabled: !If [Actions, true, false]
+      AlarmActions: [!Ref AlarmTopicArn]
+      TreatMissingData: notBreaching
+      Namespace: !Ref Namespace
+      MetricName: DbPoolTimeouts
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold

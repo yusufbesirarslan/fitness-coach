@@ -51,6 +51,10 @@ def _load_mobile_principal():
         g.mobile_user = principal.user
         g.mobile_session = principal.family
         g.mobile_claims = principal.claims
+        # Read from the loaded row, never through the attribute: a later commit
+        # expires it and a re-read would open a connection inside an AI charge.
+        g.mobile_account_id = vars(principal.user).get("id")
+        g.mobile_account_created_at = vars(principal.user).get("created_at")
         result = (principal, None)
     request.environ[_MOBILE_AUTH_CACHE] = result
     return result

@@ -493,7 +493,9 @@ def configure_app(app):
     app.config["DB_POOL_MAX_OVERFLOW"] = _pool_overflow
     app.config["DB_POOL_TIMEOUT_SECONDS"] = _pool_timeout
     if database_url.startswith("postgresql"):
+        from app.services.capacity_monitoring import CountingQueuePool
         app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
+            "poolclass": CountingQueuePool,     # the same pool, plus two counters
             "pool_pre_ping": True,
             "pool_recycle": int(os.environ.get("DB_POOL_RECYCLE_SECONDS", "280")),
             "pool_size": _pool_size,

@@ -316,7 +316,7 @@ def test_capacity_exhaustion_is_retryable_and_deletes_nothing(
         def __exit__(self, *exc):
             return False
     monkeypatch.setattr(
-        account_deletion, "blocking_concurrency_slot", lambda: Full())
+        account_deletion, "identity_concurrency_slot", lambda: Full())
     response = raw_client.delete(PATH, headers=w.a_bearer)
     assert response.status_code == 503
     assert _error(response)["code"] == "ACCOUNT_DELETION_UNAVAILABLE"

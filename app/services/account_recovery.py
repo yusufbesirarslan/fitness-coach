@@ -15,7 +15,7 @@ The module owns everything that is not presentation:
     alias; a reset for `alice` must revoke `Alice`),
   - the canonical password policy (`validators.validate_password`, the same
     rule registration uses),
-  - the provider call, bounded by the shared `blocking_concurrency_slot`,
+  - the provider call, bounded by `ai_gate.identity_concurrency_slot`,
   - classification of provider failures into the closed `Outcome` vocabulary,
   - the non-enumeration rule for reset requests: every provider answer to a
     reset request is swallowed, so no transport can turn one into an oracle,
@@ -52,7 +52,7 @@ from app.services import (
     mobile_auth, session_store,
 )
 from app.services.ai_gate import (
-    BlockingConcurrencyLimit, blocking_concurrency_slot,
+    BlockingConcurrencyLimit, identity_concurrency_slot,
 )
 from app.services.validators import validate_password
 
@@ -196,7 +196,7 @@ def _call_provider(event, operation, *args, **kwargs):
     while a permit is held (house rule, docs/CAPACITY.md §3).
     """
     try:
-        with blocking_concurrency_slot():
+        with identity_concurrency_slot():
             return operation(*args, **kwargs)
     except BlockingConcurrencyLimit as exc:
         _event(event, Outcome.CAPACITY_EXHAUSTED, "warning")
@@ -345,7 +345,7 @@ def _best_effort_provider_revoke_all(user_id, mobile_results, web_refresh_tokens
     """Tell Cognito about revocations already committed locally. Never raises.
 
     Every call here is a blocking provider round-trip, so it takes the shared
-    `blocking_concurrency_slot` the same way every other Cognito/FatSecret/model
+    `identity_concurrency_slot` the same way every other Cognito/FatSecret/model
     caller does: one gunicorn worker with 8 threads cannot afford an ungated
     sequence of network calls (each up to the client's 5s connect + 10s read) or
     /health queues behind it and the deploy gate rolls a healthy build back. One
@@ -372,7 +372,7 @@ def _best_effort_provider_revoke_all(user_id, mobile_results, web_refresh_tokens
             "[AUTH] sağlayıcı iptali üst sınırda kesildi (user=%s skipped=%d)",
             user_id, skipped)
     try:
-        with blocking_concurrency_slot():
+        with identity_concurrency_slot():
             for refresh_token in tokens[:PROVIDER_REVOKE_LIMIT]:
                 try:
                     cognito_service.revoke_token(refresh_token)

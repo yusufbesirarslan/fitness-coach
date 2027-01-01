@@ -19,6 +19,7 @@ rollout'u), `docs/AUTH_CONTRACT.md` (kimlik sınırı).
 | Paylaşılan bloklayıcı izin (`_ai_slots`) | 4 | `AI_MAX_CONCURRENCY` |
 | Model izni (`_model_slots`, iç içe) | 4 | `AI_MODEL_MAX_CONCURRENCY` |
 | Scrape izni (`_scrape_slots`) | 2 | `SCRAPE_MAX_CONCURRENCY` |
+| Kimlik izni (`_auth_slots`) | 0 = AI izinlerini paylaşır | `AUTH_MAX_CONCURRENCY` |
 | DB havuzu | 8 + 4 taşma | `DB_POOL_SIZE`, `DB_POOL_MAX_OVERFLOW` |
 | DB checkout beklemesi | 10 sn | `DB_POOL_TIMEOUT_SECONDS` |
 
@@ -34,6 +35,7 @@ worker/kuyruğa taşımaktır — bayrağı çevirmek değil.
 ```
 bloklayıcı tavan = AI_MAX_CONCURRENCY
                  + SCRAPE_MAX_CONCURRENCY
+                 + AUTH_MAX_CONCURRENCY
                  + max(0, AI_MODEL_MAX_CONCURRENCY - AI_MAX_CONCURRENCY)
 
 rezerv           = FITX_WEB_THREADS - bloklayıcı tavan
@@ -41,7 +43,15 @@ rezerv           = FITX_WEB_THREADS - bloklayıcı tavan
 şart             = DB_POOL_SIZE + DB_POOL_MAX_OVERFLOW >= FITX_WEB_THREADS
 ```
 
-Varsayılanlarla: `4 + 2 + 0 = 6`, rezerv `8 - 6 = 2` ✓; havuz `8 + 4 = 12 ≥ 8` ✓.
+**Kimlik izni (kapasite taslağı, varsayılan KAPALI).** Kayıt, doğrulama, giriş,
+oturum yenileme, kurtarma ve hesap silme Cognito çağrıları
+`identity_concurrency_slot` ile sınırlanır. `AUTH_MAX_CONCURRENCY=0` iken bu,
+paylaşılan AI iznidir (davranış değişmez): bekleyen 4 AI isteği yeni bir girişi
+503 ile geri çevirebilir. `N > 0` iken kendi N izni vardır; N thread rezerv
+hesabına eklenir, yani `FITX_WEB_THREADS` birlikte büyümelidir (12 AI + 2 scrape
++ 4 kimlik + 2 rezerv = 20).
+
+Varsayılanlarla: `4 + 2 + 0 + 0 = 6`, rezerv `8 - 6 = 2` ✓; havuz `8 + 4 = 12 ≥ 8` ✓.
 
 **Model fazlalığı neden sayılır?** Model izinleri bugün her zaman bir route
 kapısının ya da `blocking_concurrency_slot`'un İÇİNDE alınır, yani ek thread

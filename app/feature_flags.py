@@ -982,6 +982,9 @@ OPERATIONAL_BOOLEAN_KEYS = {
     "AI_CACHE_ENABLED": CATEGORY_KILL_SWITCH,
     "AI_RECOVERY_ENABLED": CATEGORY_KILL_SWITCH,
     "AI_SPEND_GUARD_ENABLED": CATEGORY_KILL_SWITCH,
+    # Whether an operator may change the AI ceilings without a restart
+    # (docs/RATE_LIMITING.md). Not a feature: users never see it.
+    "AI_SPEND_RUNTIME_LIMITS_ENABLED": CATEGORY_OPERATIONAL,
     # Environment identity and boot mode. Not tuning knobs and not rollout
     # candidates: they answer "which environment is this?", not "is this feature
     # on?". Flipping one in production changes the security posture of the whole

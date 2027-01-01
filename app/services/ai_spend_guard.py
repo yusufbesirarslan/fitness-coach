@@ -48,6 +48,7 @@ import time
 from contextlib import contextmanager
 from functools import wraps
 
+from app.services import ai_capacity_policy
 from app.services.ai_gate import BlockingConcurrencyLimit
 
 _log = logging.getLogger(__name__)
@@ -304,17 +305,21 @@ def _bucket(now, window):
 WEEKLY_REVIEW_DAILY_ATTEMPT_LIMIT = 200
 
 
-def _planned_keys(cls, subject, now, feature=None):
-    """[(key, limit, ttl_seconds, scope)] for every active ceiling of `cls`."""
+def _planned_keys(cls, subject, now, feature=None, limits=None):
+    """[(key, limit, ttl_seconds, scope)] for every active ceiling of `cls`.
+
+    ``limits`` = the table in force (runtime limits); default `LIMITS`.
+    """
     planned = []
-    for (scope, klass, window), configured in LIMITS.items():
+    limits = LIMITS if limits is None else limits
+    for (scope, klass, window), configured in limits.items():
         limit = configured
         if klass != cls or limit <= 0:
             continue
         if scope == "user":
             if subject is None:
                 continue
-            global_limit = LIMITS.get(("global", cls, window), 0)
+            global_limit = limits.get(("global", cls, window), 0)
             if global_limit > 0:
                 limit = min(limit, max(1, global_limit // _MIN_GLOBAL_SHARES))
             owner = f"user:{subject}"
@@ -355,6 +360,18 @@ class _RedisUnavailable(Exception):
     pass
 
 
+def _note_limit_use(planned, counts):
+    """Metrics only: how full the shared large-model hour and day are."""
+    try:
+        from app.services import capacity_monitoring
+        for (key, limit, _ttl, _scope), count in zip(planned, counts):
+            for window, label in (("d", "day"), ("h", "hour")):
+                if key.startswith(f"{_KEY_PREFIX}:global:heavy:{window}:"):
+                    capacity_monitoring.note_limit_use(label, int(count), limit)
+    except Exception:
+        pass
+
+
 def _redis_admit(client, planned):
     """None when admitted, else EVERY exceeded planned entry, in planned order.
 
@@ -371,6 +388,7 @@ def _redis_admit(client, planned):
     except Exception as exc:
         raise _RedisUnavailable() from exc
     counts = results[0::2]
+    _note_limit_use(planned, counts)
     exceeded = tuple(entry for entry, count in zip(planned, counts)
                      if int(count) > entry[1])
     if exceeded:
@@ -384,6 +402,107 @@ def _redis_admit(client, planned):
             _log.warning("[AI-SPEND] compensation failed; counters over-count until window end")
         return exceeded
     return None
+
+
+# ── Protected shares (ai_capacity_policy, default off) ──────────────────────
+# Same admission as above plus one counter per protected lane. All counters and
+# the other lanes' use are read in the SAME transaction as this call's own
+# increments, so a share is decided on one consistent state. The global ceiling
+# itself is still checked by `planned`; a share can only refuse earlier.
+
+def _lane_key(lane, window, now):
+    return f"{_KEY_PREFIX}:lane:{lane}:heavy:{window}:{_bucket(now, window)}"
+
+
+def _redis_admit_shared(client, planned, *, lane, policy, now):
+    own = [(_lane_key(lane, w, now), _WINDOW_SECONDS[w] + _KEY_TTL_GRACE_SECONDS)
+           for w in ("d", "h")] if lane else []
+    others = [(name, w) for name in ("plan", "coach") if name != lane for w in ("d", "h")]
+    added = [entry[0] for entry in planned] + [key for key, _ttl in own]
+    try:
+        pipe = client.pipeline(transaction=True)
+        for key, _limit, ttl, _scope in planned:
+            pipe.incr(key)
+            pipe.expire(key, ttl, nx=True)
+        for key, ttl in own:
+            pipe.incr(key)
+            pipe.expire(key, ttl, nx=True)
+        for name, window in others:
+            pipe.get(_lane_key(name, window, now))
+        pipe.get(ai_capacity_policy.signup_key(now))
+        results = pipe.execute()
+    except Exception as exc:
+        raise _RedisUnavailable() from exc
+    counts = [int(value) for value in results[0:2 * len(planned):2]]
+    _note_limit_use(planned, counts)
+    tail = [int(value or 0) for value in results[2 * len(added):]]
+    exceeded = _exceeded_with_shares(
+        planned, counts, lane=lane, policy=policy,
+        used=dict(zip(others, tail)), signups=tail[-1], now=now)
+    if exceeded:
+        try:
+            undo = client.pipeline(transaction=True)
+            for key in added:
+                undo.decr(key)
+            undo.execute()
+        except Exception:
+            _log.warning("[AI-SPEND] compensation failed; counters over-count until window end")
+        return exceeded
+    return None
+
+
+def _exceeded_with_shares(planned, counts, *, lane, policy, used, signups, now):
+    """`planned` limits already leave room for a whole Coach turn (`charge`)."""
+    exceeded = [entry for entry, count in zip(planned, counts) if count > entry[1]]
+    held = ai_capacity_policy.held_back(lane, policy, signups, used, now)
+    for entry, count in zip(planned, counts):
+        key, limit, _ttl, scope = entry
+        window = next((w for w in ("d", "h") if key.startswith(
+            f"{_KEY_PREFIX}:global:heavy:{w}:")), None)
+        if scope == "global" and window and entry not in exceeded and count > limit - held[window]:
+            _record_share_refusal(lane, window)
+            exceeded.append(entry)
+    # Global first, as in `_planned_keys`: the operator must see the global one.
+    return tuple(sorted(exceeded, key=lambda item: item[3] != "global"))
+
+
+def _record_share_refusal(lane, window):
+    _log.warning("[AI-SPEND] refused to keep a protected share lane=%s window=%s",
+                 lane or "flexible", window)
+    try:
+        from app.services import runtime_metrics
+        runtime_metrics.increment("AiShareRefusals", dimensions={
+            "Lane": lane or "flexible", "Window": window})
+    except Exception:
+        pass
+
+
+def _local_admit_shared(planned, *, lane, policy, now):
+    """Without Redis (local/test) sign-ups are not counted: only the Coach share holds."""
+    others = [(name, w) for name in ("plan", "coach") if name != lane for w in ("d", "h")]
+    with _local_lock:
+        counts = [_local_counts.get(entry[0], 0) + 1 for entry in planned]
+        exceeded = _exceeded_with_shares(
+            planned, counts, lane=lane, policy=policy,
+            used={(n, w): _local_counts.get(_lane_key(n, w, now), 0) for n, w in others},
+            signups=0, now=now)
+        if exceeded:
+            return exceeded
+        for key in [entry[0] for entry in planned] + (
+                [_lane_key(lane, w, now) for w in ("d", "h")] if lane else []):
+            _local_counts[key] = _local_counts.get(key, 0) + 1
+    return None
+
+
+def _account_created_at(subject):
+    """Creation time of the account making THIS request, without any SQL."""
+    try:
+        from flask import g, has_request_context
+        if not has_request_context() or getattr(g, "mobile_account_id", None) != subject:
+            return None
+        return getattr(g, "mobile_account_created_at", None)
+    except Exception:
+        return None
 
 
 _local_lock = threading.Lock()
@@ -439,7 +558,22 @@ def charge(provider, feature=None):
     if feature is None:
         feature = getattr(_tls, "feature", None)
     now = time.time()
-    planned = _planned_keys(cls, subject, now, feature)
+    client = _get_redis()
+    try:
+        policy = ai_capacity_policy.effective(client, now)
+    except Exception:
+        # The limits in force are unknown: refuse, as for an unreadable counter.
+        _warn_redis_degraded()
+        _record_rejection("backend", cls, provider, subject)
+        _note_user_retry_after(None)
+        raise AISpendLimitExceeded("backend", cls) from None
+    if policy.version == 0:
+        planned = _planned_keys(cls, subject, now, feature)
+    else:
+        planned = _planned_keys(cls, subject, now, feature, {
+            **LIMITS, ("global", "heavy", "d"): policy.heavy_day,
+            ("global", "heavy", "h"): policy.heavy_hour,
+            ("global", "light", "d"): policy.light_day})
     if not planned:
         if feature in {"coach_weekly_review", "coach_weekly_review_workouts"}:
             _record_rejection("backend", cls, provider, subject)
@@ -451,18 +585,24 @@ def charge(provider, feature=None):
         # empty window always admits a turn.
         planned = [(key, max(1, limit - (reserve - 1)), ttl, scope)
                    for key, limit, ttl, scope in planned]
-    client = _get_redis()
     entry = None
+    shared = None
+    if policy.shares_active and cls == "heavy":
+        shared = dict(lane=ai_capacity_policy.lane(
+            cls, feature, ai_capacity_policy.is_established(
+                _account_created_at(subject), now)), policy=policy, now=now)
     if client is not None:
         try:
-            entry = _redis_admit(client, planned)
+            entry = (_redis_admit(client, planned) if shared is None
+                     else _redis_admit_shared(client, planned, **shared))
         except _RedisUnavailable:
             _warn_redis_degraded()
             entry = _BACKEND_REFUSAL
     elif feature in {"coach_weekly_review", "coach_weekly_review_workouts"}:
         entry = _BACKEND_REFUSAL
     else:
-        entry = _local_admit(planned, now)
+        entry = (_local_admit(planned, now) if shared is None
+                 else _local_admit_shared(planned, **shared))
     if entry is not None:
         rejected = entry[0][3]
         retry_after = _own_window_retry_after(entry, now)
